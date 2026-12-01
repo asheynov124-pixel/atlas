@@ -9,7 +9,8 @@ import fs from 'node:fs';
 const home = os.homedir();
 
 export const config = {
-  port: Number(process.env.ATLAS_PORT ?? 7777),
+  // ATLAS_PORT wins; PORT is what most cloud hosts (Ample, Render, Fly…) assign.
+  port: Number(process.env.ATLAS_PORT ?? process.env.PORT ?? 7777),
   host: process.env.ATLAS_HOST ?? '0.0.0.0',
   /** Where projects, the database, installed skills and the encryption key live. */
   dataDir: path.resolve(process.env.ATLAS_DATA_DIR ?? path.join(home, '.atlas-studio')),

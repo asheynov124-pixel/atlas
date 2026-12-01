@@ -1,0 +1,17 @@
+# Deployment config for Ample Computer (cloud hosting). Data lives on the /data volume.
+version = 1
+
+[services.atlas]
+path = "."
+kind = "web"
+runtime = "node"
+template = "node-24"
+install = "npm ci"
+build = "npm run build"
+start = "npm start"
+public = true
+health_path = "/api/health"
+
+[services.atlas.env]
+ATLAS_DATA_DIR = "/data"
+ATLAS_HOST = "0.0.0.0"
