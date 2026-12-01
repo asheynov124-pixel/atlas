@@ -1,0 +1,109 @@
+# Atlas Studio
+
+A self-hosted AI workbench that runs permanently on your own machine. One place to:
+
+- **Build apps** by chatting, Base44-style. Plan mode drafts a plan for you to approve; Build mode writes the code. Every app gets a live preview, its own database and AI endpoint, version history, one-click publishing, and a real Vite project you can download.
+- **Research with receipts**, Perplexity-style, built so you can check every answer. Every cited sentence is re-checked by a *second* model against the exact passage it cites, and the quoted words are confirmed to really appear in the source. Case citations are checked against CourtListener so invented or mismatched cases get flagged.
+- **Make documents**: memos (including a legal-memo format), slide decks (PPTX), spreadsheets with a real formula engine (XLSX), whiteboards (Excalidraw) and animations.
+- **Build and test agents**, including a *recursive, self-improving AI researcher* that only promotes a new version of itself if it beats the old one in the Lab.
+- **Install skills, MCP servers, plugins and templates from GitHub** in one click, with a plain-English review of what each install will do before anything runs.
+
+It works with **Claude, GPT/Codex, Grok, Gemini and Hermes**. Any feature can use any model. Builds can also be handed to **Claude Code** or **Codex**, which run inside the project folder.
+
+---
+
+## Quick start (any Mac or Linux box)
+
+```bash
+cd studio
+npm install
+npm run build
+npm start            # → http://localhost:7777
+```
+
+On first visit you choose a passcode. Then open **Settings** and add at least one model key. To run Hermes free and private with no key, install [Ollama](https://ollama.com) and run `ollama pull hermes3`.
+
+Development (hot reload for server and UI): `npm run dev` → http://localhost:5173.
+
+## Always on: Mac mini (recommended)
+
+```bash
+cd studio
+./deploy/macos/install.sh                       # LaunchAgent: starts at login, restarts on crash
+./deploy/macos/tunnel.sh atlas.yourdomain.com   # HTTPS from anywhere, no open ports
+ATLAS_PUBLIC_URL=https://atlas.yourdomain.com ./deploy/macos/install.sh
+```
+
+Why a Mac mini rather than Cloudflare Workers? Atlas runs coding agents (Claude Code, Codex), shell commands, Python experiments, MCP servers and long research jobs. Those need a real computer with a file system, which Workers don't have. Cloudflare is still used for what it does best: the **Tunnel** for secure remote access, optional **Access** as a second lock, and **Pages** for one-click deploys of the apps you build.
+
+Recommended energy settings so it never sleeps and comes back after a power cut:
+`sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.
+
+Other scripts: `update.sh` (pull, rebuild, restart), `backup.sh` (online SQLite backup + projects + key).
+
+### Docker / VPS / Cloudflare Containers
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml up -d          # Atlas + private SearXNG search
+CLOUDFLARE_TUNNEL_TOKEN=… docker compose -f deploy/docker/docker-compose.yml --profile tunnel up -d
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ATLAS_PORT` | `7777` | HTTP port |
+| `ATLAS_HOST` | `0.0.0.0` (`127.0.0.1` under launchd) | Bind address |
+| `ATLAS_DATA_DIR` | `~/.atlas-studio` | Database, projects, skills, encryption key |
+| `ATLAS_PUBLIC_URL` | — | Your tunnel URL; used for published apps and deploys |
+| `ATLAS_PASSCODE` | — | Set the passcode from the environment instead of the UI |
+| `ATLAS_AUTH` | `on` | `off` only on a machine nobody else can reach |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY`, `NOUS_API_KEY`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, `SERPER_API_KEY`, `GITHUB_TOKEN`, `COURTLISTENER_TOKEN`, `CLOUDFLARE_API_TOKEN` | — | Optional: env vars override keys saved in Settings |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Local models (Hermes) |
+| `ATLAS_ESM_CDN` | `https://esm.sh` | CDN used by app previews |
+
+## How it works
+
+```
+studio/
+  src/server/          Node 22 + Hono + SQLite (node:sqlite)
+    llm/               one streaming interface over Anthropic, OpenAI Responses, and every
+                       OpenAI-compatible API (xAI, Gemini, Nous, OpenRouter, Ollama, custom)
+    agent/             the shared agent loop, tools, skills, and the Claude Code / Codex engines
+    builder/           projects on disk, instant esbuild previews, sandboxed serving, plan/build agent
+    research/          search engines, page/PDF reading, passage ranking, verification, case-cite checks
+    docs/              document models, AI generators, DOCX/PPTX/XLSX exporters, formula engine
+    marketplace/       GitHub / MCP-registry search and install handlers
+    agents/, lab/      agent store, runner, scheduler, recursive researcher; eval suites, graders, arena
+    mcp/               MCP client manager (stdio + Streamable HTTP)
+    hub.ts             long-running Runs with replayable event streams (SSE)
+  src/web/             React 19 + Vite + Tailwind v4 dashboard
+  deploy/              launchd, Cloudflare Tunnel, Docker
+  test/                node:test suites (run offline against a scripted mock model)
+```
+
+**Runs survive the browser.** Builds, research, agent runs and evals run on the server and stream events over SSE. Close the laptop, open your phone, and the run replays from the start and keeps streaming.
+
+**Model roles.** Settings maps roles to models: default, build, plan, fast, research, verifier, documents. Make the *verifier* a different model family from the *research* model. An independent checker catches far more errors than a model grading its own homework.
+
+### Security model
+
+- Passcode (scrypt) and a signed `HttpOnly`, `SameSite=Strict` session cookie. Login attempts are rate limited.
+- Every state-changing API call needs an `x-atlas: 1` header. Browsers can't send that cross-site without a CORS preflight that Atlas never grants, which blocks CSRF.
+- API keys are encrypted with AES-256-GCM. The key file sits next to the database with mode 0600. The UI only ever sees the last four characters.
+- **Generated and imported apps are untrusted code.** They're served with `Content-Security-Policy: sandbox`, which gives them an opaque origin even when opened in their own tab, so they can never use your session. Each app reaches only its own data, through a per-app token.
+- Agent file tools are confined to their workspace, and symlink escapes are blocked. On macOS, shell commands run under a Seatbelt profile that blocks writes outside the workspace. Every child process has its API keys stripped from the environment.
+- URL fetching refuses private, loopback and link-local addresses at every redirect hop (SSRF), so a prompt-injected agent can't probe your home network.
+- Budgets: a monthly ceiling, per-turn and per-run dollar caps, step limits, and recursion depth limits for sub-agents.
+- Marketplace installs show the files, commands, required keys and risk before anything is written. Skills and MCP servers can be disabled or removed at any time.
+
+## Tests
+
+```bash
+npm test          # offline: scripted mock model, local HTTP fixtures
+npm run typecheck
+```
+
+## Model IDs
+
+Defaults ship for each provider. **Settings → Refresh models** pulls each provider's live model list, so new releases appear without an update. Prices for cost tracking are estimates. You can override them per model in settings (`pricing`).

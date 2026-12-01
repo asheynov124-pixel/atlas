@@ -110,7 +110,7 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
     );
     r.emitter.emit('end');
     // Keep the live record briefly so late subscribers get a fast replay.
-    setTimeout(() => live.delete(runId), 60_000);
+    setTimeout(() => live.delete(runId), 60_000).unref();
   };
 
   let ended = false;

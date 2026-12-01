@@ -67,7 +67,9 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
           <div className="flex items-center gap-2">
             <span className="font-semibold">{p.family}</span>
             <span className="text-xs text-faint">{p.label}</span>
-            {p.configured ? (
+            {!p.keyName ? (
+              <Badge tone="accent">local</Badge>
+            ) : p.configured ? (
               <Badge tone="good">
                 <CheckCircle2 className="size-3" /> ready
               </Badge>

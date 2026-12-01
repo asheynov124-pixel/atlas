@@ -236,8 +236,9 @@ export const ENGINES: Engine[] = [
   },
   {
     id: 'courtlistener',
-    label: 'CourtListener (case law)',
-    available: () => true,
+    label: 'CourtListener (case law — needs free token)',
+    needsKey: 'courtlistener',
+    available: () => !!getSecret('courtlistener'),
     async search(q, o) {
       const token = getSecret('courtlistener');
       const j = await json(`https://www.courtlistener.com/api/rest/v4/search/?type=o&q=${encodeURIComponent(q)}`, {
@@ -260,10 +261,16 @@ export const ENGINES: Engine[] = [
     available: () => true,
     async search(q, o) {
       const token = getSecret('github');
-      const j = await json(`https://api.github.com/search/repositories?per_page=${o.max ?? 6}&q=${encodeURIComponent(q)}`, {
-        signal: o.signal,
-        headers: { ...UA, accept: 'application/vnd.github+json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      });
+      const url = `https://api.github.com/search/repositories?per_page=${o.max ?? 6}&q=${encodeURIComponent(q)}`;
+      const headers = { ...UA, accept: 'application/vnd.github+json' };
+      let j: any;
+      try {
+        j = await json(url, { signal: o.signal, headers: token ? { ...headers, authorization: `Bearer ${token}` } : headers });
+      } catch (e) {
+        // A stale or narrowly-scoped token gets 401 even for public search; retry anonymously.
+        if (!token || !/HTTP 401/.test(String((e as Error).message))) throw e;
+        j = await json(url, { signal: o.signal, headers });
+      }
       return (j.items ?? []).map((r: any) => ({
         title: `${r.full_name} ★${r.stargazers_count}`,
         url: r.html_url,
@@ -292,13 +299,16 @@ export const SOURCE_PACKS: Record<string, { label: string; engines: string[]; hi
   academic: { label: 'Academic', engines: ['semanticscholar', 'arxiv', 'pubmed', '__web__'], hint: 'Prefer peer-reviewed papers and primary data.' },
   legal: {
     label: 'Legal',
-    engines: ['courtlistener', '__web__'],
+    engines: ['courtlistener', '__legalweb__', '__web__'],
     hint: 'Prefer primary authority: opinions, statutes, court rules. Note jurisdiction, court level, date and subsequent history.',
   },
   news: { label: 'News', engines: ['__web__', 'hackernews'], hint: 'Prefer recent reporting; note publication dates.' },
   code: { label: 'Code', engines: ['github', '__web__'], hint: 'Prefer official docs and repositories.' },
   encyclopedic: { label: 'Background', engines: ['wikipedia', '__web__'] },
 };
+
+/** Authoritative free legal sources (opinions, statutes, court rules). */
+export const LEGAL_SITES = ['njcourts.gov', 'law.justia.com', 'courtlistener.com', 'law.cornell.edu', 'casetext.com', 'nj.gov', 'pub.njleg.gov', 'supremecourt.gov', 'uscourts.gov', 'govinfo.gov'];
 
 function stripTags(s: string) {
   return s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
@@ -335,6 +345,10 @@ export async function search(q: string, pack = 'web', o: SearchOpts = {}): Promi
   const engines: Engine[] = [];
   for (const id of spec.engines) {
     if (id === '__web__') engines.push(...webEngines().slice(0, 2));
+    else if (id === '__legalweb__') {
+      const w = webEngines()[0];
+      engines.push({ ...w, id: `${w.id}-legal`, search: (qq, oo) => w.search(`${qq} (${LEGAL_SITES.map((s) => `site:${s}`).join(' OR ')})`, oo).then((rs) => rs.map((r) => ({ ...r, source: `${w.id}:legal` }))) });
+    }
     else {
       const e = ENGINES.find((x) => x.id === id);
       if (e?.available()) engines.push(e);

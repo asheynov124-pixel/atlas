@@ -1,0 +1,42 @@
+# Full stack: Atlas Studio + a private SearXNG metasearch engine (free web search for research)
+# + an optional Cloudflare Tunnel.
+#
+#   cd studio && docker compose -f deploy/docker/docker-compose.yml up -d
+#   (then in Settings → Research sources set SearXNG to http://searxng:8080)
+#
+# For the tunnel: create one in Cloudflare Zero Trust → Networks → Tunnels, copy its token,
+# and run with:  CLOUDFLARE_TUNNEL_TOKEN=... docker compose ... --profile tunnel up -d
+services:
+  atlas:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7777:7777"
+    environment:
+      ATLAS_PUBLIC_URL: ${ATLAS_PUBLIC_URL:-}
+      # Ollama on the host (Hermes locally): http://host.docker.internal:11434/v1
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+    volumes:
+      - atlas-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./searxng:/etc/searxng
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [atlas]
+
+volumes:
+  atlas-data:

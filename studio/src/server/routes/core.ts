@@ -122,6 +122,17 @@ core.get('/runs/:id', (c) => {
 core.get('/runs/:id/events', (c) => sseRun(c, c.req.param('id')));
 core.post('/runs/:id/cancel', (c) => c.json({ ok: cancelRun(c.req.param('id')) }));
 
+// Dev-only: script the mock model over HTTP for UI end-to-end tests.
+if (config.devMock) {
+  core.post('/dev/mock', async (c) => {
+    const { mock } = await import('../llm/mock.js');
+    const { replies = [], reset } = await c.req.json();
+    if (reset) mock.reset();
+    mock.push(...replies);
+    return c.json({ ok: true });
+  });
+}
+
 core.get('/stats', (c) => {
   const count = (t: string) => get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`)?.n ?? 0;
   return c.json({
