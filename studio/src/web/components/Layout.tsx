@@ -1,0 +1,133 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
+import { api, money } from '../lib/api';
+import { cx } from './ui';
+
+const NAV = [
+  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/build', label: 'Build', icon: Hammer },
+  { to: '/research', label: 'Research', icon: Telescope },
+  { to: '/docs', label: 'Documents', icon: FileText },
+  { to: '/agents', label: 'Agents', icon: Bot },
+  { to: '/lab', label: 'Lab', icon: FlaskConical },
+  { to: '/market', label: 'Marketplace', icon: Store },
+];
+
+export function Logo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--c-accent)" />
+          <stop offset="1" stopColor="var(--c-accent2)" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#lg)" />
+      <path d="M9 23 16 8l7 15M11.8 18h8.4" stroke="white" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function useTheme() {
+  const [light, setLight] = useState(() => {
+    try {
+      return localStorage.getItem('atlas-theme') === 'light';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', light);
+    try {
+      localStorage.setItem('atlas-theme', light ? 'light' : 'dark');
+    } catch {
+      /* private mode */
+    }
+  }, [light]);
+  return [light, setLight] as const;
+}
+
+export function Layout({ children, full }: { children: ReactNode; full?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [light, setLight] = useTheme();
+  const [spend, setSpend] = useState<number | null>(null);
+  const loc = useLocation();
+  useEffect(() => setOpen(false), [loc.pathname]);
+  useEffect(() => {
+    api
+      .get('/usage')
+      .then((u) => setSpend(u.month))
+      .catch(() => {});
+  }, [loc.pathname]);
+
+  const nav = (
+    <nav className="flex h-full flex-col gap-1 p-3">
+      <div className="mb-4 flex items-center gap-2.5 px-2 pt-1">
+        <Logo className="size-7" />
+        <div className="leading-tight">
+          <div className="text-[15px] font-semibold tracking-tight">Atlas Studio</div>
+          <div className="text-[10.5px] text-faint">build · research · agents</div>
+        </div>
+      </div>
+      {NAV.map((n) => (
+        <NavLink
+          key={n.to}
+          to={n.to}
+          end={n.end}
+          className={({ isActive }) =>
+            cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition', isActive ? 'bg-panel2 font-medium text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')
+          }
+        >
+          <n.icon className="size-4" />
+          {n.label}
+        </NavLink>
+      ))}
+      <div className="mt-auto space-y-1">
+        {spend != null && (
+          <div className="mb-2 rounded-lg border border-line px-2.5 py-2 text-[11px] text-mute">
+            This month <span className="float-right font-medium text-ink">{money(spend)}</span>
+          </div>
+        )}
+        <NavLink to="/settings" className={({ isActive }) => cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm', isActive ? 'bg-panel2 text-ink' : 'text-mute hover:text-ink')}>
+          <Settings className="size-4" /> Settings
+        </NavLink>
+        <div className="flex gap-1">
+          <button onClick={() => setLight(!light)} className="flex flex-1 items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-mute hover:text-ink" title="Toggle theme">
+            {light ? <Moon className="size-4" /> : <Sun className="size-4" />} {light ? 'Dark' : 'Light'}
+          </button>
+          <button
+            onClick={() => api.post('/auth/logout').then(() => location.reload())}
+            className="rounded-lg px-2.5 py-2 text-mute hover:text-ink"
+            title="Sign out"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
+
+  return (
+    <div className="flex h-full">
+      <aside className="hidden w-56 shrink-0 border-r border-line bg-panel md:block">{nav}</aside>
+      {open && (
+        <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setOpen(false)}>
+          <aside className="h-full w-64 border-r border-line bg-panel" onClick={(e) => e.stopPropagation()}>
+            {nav}
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-12 items-center gap-3 border-b border-line px-4 md:hidden">
+          <button onClick={() => setOpen(true)} aria-label="Menu">
+            {open ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
+          <Logo className="size-6" />
+          <span className="font-semibold">Atlas Studio</span>
+        </div>
+        <main className={cx('min-h-0 flex-1', full ? 'overflow-hidden' : 'overflow-y-auto')}>{full ? children : <div className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">{children}</div>}</main>
+      </div>
+    </div>
+  );
+}

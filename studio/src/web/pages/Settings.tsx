@@ -1,0 +1,356 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet } from 'lucide-react';
+import { api, money } from '../lib/api';
+import { loadShared, setSharedSettings, useShared, type ProviderInfo } from '../lib/store';
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, toast } from '../components/ui';
+import { ModelPicker } from '../components/ModelPicker';
+
+function KeyField({ name, status, onSaved, placeholder }: { name: string; status?: { set: boolean; hint?: string; fromEnv?: boolean }; onSaved: () => void; placeholder?: string }) {
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string | null) => {
+    setBusy(true);
+    try {
+      await api.put(`/secrets/${name}`, { value });
+      setV('');
+      onSaved();
+      toast(value ? 'Key saved (encrypted)' : 'Key removed', 'good');
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <Input type="password" value={v} onChange={(e) => setV(e.target.value)} placeholder={status?.set ? `Saved ${status.hint ?? ''}${status.fromEnv ? ' (from env)' : ''}` : (placeholder ?? 'Paste API key')} autoComplete="off" />
+      <Button size="md" onClick={() => save(v)} disabled={!v} loading={busy}>
+        Save
+      </Button>
+      {status?.set && !status.fromEnv && (
+        <Button size="md" variant="ghost" onClick={() => save(null)} title="Remove key">
+          <Trash2 className="size-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; reload: () => void }) {
+  const [testing, setTesting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const test = async () => {
+    setTesting(true);
+    try {
+      const r = await api.post(`/providers/${p.id}/test`);
+      toast(r.ok ? `${p.label}: ${r.model} replied “${r.message}”` : `${p.label}: ${r.message}`, r.ok ? 'good' : 'bad');
+    } finally {
+      setTesting(false);
+    }
+  };
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const r = await api.post(`/providers/${p.id}/refresh`);
+      toast(`${r.models.length} models found`, 'good');
+      reload();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  return (
+    <Card className="p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="font-semibold">{p.family}</span>
+            <span className="text-xs text-faint">{p.label}</span>
+            {p.configured ? (
+              <Badge tone="good">
+                <CheckCircle2 className="size-3" /> ready
+              </Badge>
+            ) : (
+              <Badge>
+                <CircleDashed className="size-3" /> not set up
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-mute">{p.blurb}</p>
+        </div>
+        {p.keyUrl && (
+          <a href={p.keyUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs text-accent2">
+            Get a key <ExternalLink className="size-3" />
+          </a>
+        )}
+      </div>
+      {p.keyName && (
+        <div className="mt-3">
+          <KeyField name={p.keyName} status={secrets[p.keyName]} onSaved={reload} />
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={test} loading={testing} disabled={!p.configured} icon={<Zap className="size-3.5" />}>
+          Test
+        </Button>
+        <Button size="sm" variant="outline" onClick={refresh} loading={refreshing} disabled={!p.configured} icon={<RefreshCw className="size-3.5" />}>
+          Refresh models
+        </Button>
+        <span className="text-xs text-faint">{p.models.length} models</span>
+      </div>
+    </Card>
+  );
+}
+
+export default function Settings() {
+  const shared = useShared();
+  const [secrets, setSecrets] = useState<any>({});
+  const [engines, setEngines] = useState<any[]>([]);
+  const [usage, setUsage] = useState<any>(null);
+  const [custom, setCustom] = useState({ label: '', baseURL: '', models: '' });
+  const [pass, setPass] = useState({ current: '', next: '' });
+  const s = shared.settings;
+
+  const reload = async () => {
+    const [sec, eng, u] = await Promise.all([api.get('/secrets'), api.get('/search-engines'), api.get('/usage')]);
+    setSecrets(sec);
+    setEngines(eng);
+    setUsage(u);
+    await loadShared(true);
+  };
+  useEffect(() => {
+    reload();
+  }, []);
+
+  const patch = async (p: any) => {
+    const next = await api.patch('/settings', p);
+    setSharedSettings(next);
+    await loadShared(true);
+  };
+
+  if (!s) return null;
+  const searchKeys = [
+    { id: 'tavily', label: 'Tavily', url: 'https://app.tavily.com' },
+    { id: 'exa', label: 'Exa', url: 'https://dashboard.exa.ai' },
+    { id: 'brave', label: 'Brave Search', url: 'https://api-dashboard.search.brave.com' },
+    { id: 'serper', label: 'Serper (Google)', url: 'https://serper.dev' },
+  ];
+
+  return (
+    <div className="space-y-10">
+      <PageHeader title="Settings" subtitle="Keys are encrypted at rest on this machine and never sent anywhere except the provider they belong to." icon={<Cog className="size-5" />} />
+
+      <section>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Cpu className="size-4 text-accent" /> Model providers
+        </h2>
+        <p className="mb-4 text-sm text-mute">Add a key for any provider you want to use. Hermes can run free on this machine through Ollama.</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          {shared.providers?.map((p) => <ProviderCard key={p.id} p={p} secrets={secrets} reload={reload} />)}
+        </div>
+        <Card className="mt-3 p-4">
+          <div className="mb-2 text-sm font-medium">Add an OpenAI-compatible endpoint</div>
+          <div className="grid gap-2 md:grid-cols-[1fr_1.5fr_1.5fr_auto]">
+            <Input placeholder="Name (e.g. LM Studio)" value={custom.label} onChange={(e) => setCustom({ ...custom, label: e.target.value })} />
+            <Input placeholder="Base URL (http://127.0.0.1:1234/v1)" value={custom.baseURL} onChange={(e) => setCustom({ ...custom, baseURL: e.target.value })} />
+            <Input placeholder="Models, comma separated" value={custom.models} onChange={(e) => setCustom({ ...custom, models: e.target.value })} />
+            <Button
+              icon={<Plus className="size-4" />}
+              disabled={!custom.label || !custom.baseURL}
+              onClick={async () => {
+                const pid = custom.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                await patch({ customProviders: [...s.customProviders.filter((c: any) => c.id !== pid), { id: pid, label: custom.label, baseURL: custom.baseURL, keyName: pid, models: custom.models.split(',').map((m) => m.trim()).filter(Boolean) }] });
+                setCustom({ label: '', baseURL: '', models: '' });
+                toast('Endpoint added. Add its key above if it needs one.', 'good');
+              }}
+            >
+              Add
+            </Button>
+          </div>
+          {s.customProviders.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {s.customProviders.map((c: any) => (
+                <Badge key={c.id}>
+                  {c.label}
+                  <button onClick={() => patch({ customProviders: s.customProviders.filter((x: any) => x.id !== c.id) })}>
+                    <Trash2 className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 font-semibold">Default models</h2>
+        <p className="mb-4 text-sm text-mute">
+          Each feature uses a role. Tip: make <b>Verifier</b> a different family from <b>Research</b> — a second model checking the first catches far more errors than a model checking itself.
+        </p>
+        <Card className="grid gap-4 p-4 md:grid-cols-2">
+          {(
+            [
+              ['default', 'Default', 'Chat and anything unspecified'],
+              ['build', 'Build', 'Writes code in the App Builder'],
+              ['plan', 'Plan', 'Plan mode'],
+              ['fast', 'Fast', 'Titles, extraction, small jobs'],
+              ['research', 'Research', 'Plans searches and writes reports'],
+              ['verifier', 'Verifier', 'Independently checks every cited claim'],
+              ['docs', 'Documents', 'Slides, sheets, memos, whiteboards'],
+            ] as const
+          ).map(([k, label, hint]) => (
+            <Field key={k} label={label} hint={hint}>
+              <ModelPicker value={s.models[k]} onChange={(v) => patch({ models: { [k]: v } })} />
+            </Field>
+          ))}
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Search className="size-4 text-accent" /> Research sources
+        </h2>
+        <p className="mb-4 text-sm text-mute">
+          Research works without keys (DuckDuckGo, Wikipedia, arXiv, Semantic Scholar, PubMed, CourtListener, GitHub), but a paid search API makes it markedly better. Exa and Tavily are the strongest for deep research.
+        </p>
+        <div className="grid gap-3 md:grid-cols-2">
+          {searchKeys.map((k) => (
+            <Card key={k.id} className="p-4">
+              <div className="mb-2 flex items-center justify-between text-sm font-medium">
+                {k.label}
+                <a href={k.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-normal text-accent2">
+                  Get a key <ExternalLink className="size-3" />
+                </a>
+              </div>
+              <KeyField name={k.id} status={secrets[k.id]} onSaved={reload} />
+            </Card>
+          ))}
+          <Card className="p-4">
+            <div className="mb-2 text-sm font-medium">SearXNG (self-hosted, free)</div>
+            <Input defaultValue={s.research.searxngUrl ?? ''} placeholder="http://127.0.0.1:8888" onBlur={(e) => patch({ research: { searxngUrl: e.target.value } })} />
+          </Card>
+          <Card className="p-4">
+            <div className="mb-2 text-sm font-medium">CourtListener token (optional, raises limits)</div>
+            <KeyField name="courtlistener" status={secrets.courtlistener} onSaved={reload} placeholder="Token" />
+          </Card>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {engines.map((e) => (
+            <Badge key={e.id} tone={e.available ? 'good' : 'default'}>
+              {e.label}
+            </Badge>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-6">
+          <Toggle checked={s.research.verifyClaims} onChange={(v) => patch({ research: { verifyClaims: v } })} label="Verify every cited claim with the Verifier model" />
+          <label className="flex items-center gap-2 text-sm">
+            Max sources per report
+            <Input type="number" className="w-20" defaultValue={s.research.maxSources} onBlur={(e) => patch({ research: { maxSources: Number(e.target.value) || 24 } })} />
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-1 font-semibold">Builder & agents</h2>
+        <Card className="space-y-4 p-4">
+          <Field label="Default build engine" hint="Atlas works with any model. Claude Code and Codex run the vendor’s own coding agent inside your project folder.">
+            <Select value={s.builder.engine} onChange={(e) => patch({ builder: { engine: e.target.value } })}>
+              <option value="atlas">Atlas (any model)</option>
+              <option value="claude-code" disabled={!shared.engines?.['claude-code']?.available}>
+                Claude Code {shared.engines?.['claude-code']?.available ? '' : `— ${shared.engines?.['claude-code']?.reason ?? ''}`}
+              </option>
+              <option value="codex" disabled={!shared.engines?.codex?.available}>
+                Codex {shared.engines?.codex?.available ? '' : `— ${shared.engines?.codex?.reason ?? ''}`}
+              </option>
+            </Select>
+          </Field>
+          <Toggle checked={s.builder.allowShell} onChange={(v) => patch({ builder: { allowShell: v } })} label="Builder may run shell commands in project folders (npm, tests, builds)" />
+          <Toggle checked={s.agents.allowCodeExec} onChange={(v) => patch({ agents: { allowCodeExec: v } })} label="Agents may execute JavaScript/Python snippets" />
+          <Toggle checked={s.agents.allowShell} onChange={(v) => patch({ agents: { allowShell: v } })} label="Agents may run shell commands in their workspace" />
+          <p className="text-xs text-faint">On macOS, commands run under a sandbox profile that blocks writes outside the workspace. API keys are stripped from every child process.</p>
+          <Field label="GitHub token (optional — raises Marketplace search limits, enables code search)">
+            <KeyField name="github" status={secrets.github} onSaved={reload} placeholder="ghp_…" />
+          </Field>
+          <Field label="Cloudflare API token (optional — one-click deploy of built apps to Cloudflare Pages)">
+            <KeyField name="cloudflare" status={secrets.cloudflare} onSaved={reload} placeholder="Token with Pages:Edit" />
+          </Field>
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Wallet className="size-4 text-accent" /> Spend
+        </h2>
+        <Card className="p-4">
+          <div className="flex flex-wrap items-end gap-6">
+            <div>
+              <div className="text-xs text-mute">This month</div>
+              <div className="text-2xl font-semibold">{money(usage?.month ?? 0)}</div>
+            </div>
+            <Field label="Monthly ceiling (USD, 0 = none)">
+              <Input type="number" className="w-32" defaultValue={s.monthlyBudgetUsd} onBlur={(e) => patch({ monthlyBudgetUsd: Number(e.target.value) || 0 })} />
+            </Field>
+            <Field label="Default per-run agent budget (USD)">
+              <Input type="number" className="w-32" defaultValue={s.agents.defaultBudgetUsd} onBlur={(e) => patch({ agents: { defaultBudgetUsd: Number(e.target.value) || 0 } })} />
+            </Field>
+          </div>
+          {usage?.byModel?.length > 0 && (
+            <table className="mt-4 w-full text-sm">
+              <thead className="text-left text-xs text-faint">
+                <tr>
+                  <th className="py-1">Model (30 days)</th>
+                  <th>Calls</th>
+                  <th>Tokens in / out</th>
+                  <th className="text-right">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usage.byModel.map((r: any) => (
+                  <tr key={r.provider + r.model} className="border-t border-line">
+                    <td className="py-1.5">
+                      {r.provider}:{r.model}
+                    </td>
+                    <td>{r.calls}</td>
+                    <td className="text-mute">
+                      {Math.round(r.input / 1000)}k / {Math.round(r.output / 1000)}k
+                    </td>
+                    <td className="text-right">{money(r.cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Shield className="size-4 text-accent" /> Security
+        </h2>
+        <Card className="flex flex-wrap items-end gap-2 p-4">
+          <Field label="Current passcode">
+            <Input type="password" value={pass.current} onChange={(e) => setPass({ ...pass, current: e.target.value })} />
+          </Field>
+          <Field label="New passcode">
+            <Input type="password" value={pass.next} onChange={(e) => setPass({ ...pass, next: e.target.value })} />
+          </Field>
+          <Button
+            icon={<KeyRound className="size-4" />}
+            onClick={async () => {
+              try {
+                await api.post('/account/passcode', pass);
+                setPass({ current: '', next: '' });
+                toast('Passcode changed. Other devices were signed out.', 'good');
+              } catch (e) {
+                toast((e as Error).message, 'bad');
+              }
+            }}
+          >
+            Change passcode
+          </Button>
+        </Card>
+      </section>
+    </div>
+  );
+}
