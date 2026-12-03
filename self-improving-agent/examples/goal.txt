@@ -1,0 +1,10 @@
+# one "type: input" item per line
+phone: 1-973-555-0142
+phone: (862) 555-0111
+date: 03/25/2024
+date: March 4, 2024
+money: 1.234,50 EUR
+money: (45.00)
+money: $19.99
+slug: Hello, World!
+slug: Brief — Reply to MTD (Amended)
