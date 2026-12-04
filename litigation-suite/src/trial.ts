@@ -60,9 +60,16 @@ export async function proofChart(claim: Claim, record: RecordDoc[], side: string
     system: `You build trial proof charts for ${side}. For each element or defense, list the evidence in the record that bears on it (with exhibit cite and the witness who can sponsor it), then assess candidly: strong, contested, thin or none. Use only the record given. An honest "none" is worth more than a stretch.`,
     user: `CLAIM: ${claim.name}\n\n${[...claim.elements, ...claim.defenses].map((e) => `[${e.id}] ${e.text}`).join("\n")}\n\nRECORD:\n${record.map((d) => `Ex. ${d.label} (${d.title}):\n${d.pages.map((p) => `[page ${p.n}] ${p.text}`).join("\n")}`).join("\n\n")}`,
   });
-  const labels = new Set(record.map((d) => d.label));
-  // Evidence that cites an exhibit not in the record is dropped.
-  return res.rows.map((r) => ({ ...r, evidence: r.evidence.filter((e) => { const m = e.cite.match(/Ex(?:hibit)?\.?\s*([A-Z]{1,2}|\d{1,3})/i); return m ? labels.has(m[1].toUpperCase()) : false; }) }));
+  // Evidence that cites an exhibit not in the record, or a page that exhibit does not have, is dropped; an element
+  // left with nothing is marked "none" whatever the model thought of it.
+  return res.rows.map((r) => {
+    const evidence = r.evidence.filter((e) => {
+      const m = e.cite.match(/Ex(?:h(?:ibit)?)?\.?\s*([A-Z]{1,2}|\d{1,3})\b(?:\D{0,12}?(\d{1,4}))?/i);
+      const d = m && record.find((x) => x.label === m[1].toUpperCase());
+      return !!d && (!m![2] || d.pages.some((p) => p.n === +m![2]));
+    });
+    return { ...r, evidence, assessment: evidence.length ? r.assessment : "none" as const };
+  });
 }
 
 export const proofChartDocx = (rows: ProofChart, claim: Claim) => {
