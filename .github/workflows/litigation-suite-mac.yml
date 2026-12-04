@@ -51,7 +51,8 @@ jobs:
       - name: Confirm the installer carries this commit's code
         run: |
           B="release/mac-arm64/Litigation Suite.app/Contents/Resources/app/app/build/main.mjs"
-          grep -c "a describing parenthetical may sit between the label and the pinpoint" "$B"
+          # The plural-exhibit test from the cite-checking fix ("Exhs. 15 & 16"); comments do not survive bundling, code does.
+          grep -cF 'Ex(?:h(?:ibit)?)?s' "$B"
           echo "Built from $GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
