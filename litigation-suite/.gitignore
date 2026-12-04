@@ -5,3 +5,5 @@ certs/
 .no-ai
 public-matter/
 .no-citator
+app/build/
+release/

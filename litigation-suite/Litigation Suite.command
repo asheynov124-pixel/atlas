@@ -7,16 +7,14 @@ fail() { print -P "\n%F{red}$1%f\n"; read -k1 "?Press any key to close."; exit 1
 command -v node >/dev/null || fail "Node.js is not installed. Install it from https://nodejs.org (the LTS button), then double-click this file again."
 
 MATTER="${1:-$PWD/sample-matter}"
-CERTS="$HOME/.office-addin-dev-certs"
+CERTS="$HOME/.litigation-suite/certs"
 WEF="$HOME/Library/Containers/com.microsoft.Word/Data/Documents/wef"
 
 if [ ! -d node_modules ]; then say_step "First run: installing (about two minutes)…"; npm install --no-audit --no-fund || fail "Install failed. Check your internet connection and try again."; fi
 if [ ! -d sample-matter ]; then say_step "Building the practice matter (Rivera v. Township of Eastfield)…"; npm run -s sample || fail "Could not build the practice matter."; fi
 if [ ! -f addin/dist/taskpane.js ] || [ addin/taskpane.ts -nt addin/dist/taskpane.js ]; then npm run -s build:addin || fail "Could not build the Word panel."; fi
-if [ ! -f "$CERTS/localhost.crt" ]; then
-  say_step "Creating a certificate so Word trusts this computer's own address. macOS will ask for your password."
-  npx --yes office-addin-dev-certs install || fail "The certificate was not installed. Word needs it; run this file again to retry."
-fi
+[ -f "$CERTS/localhost.crt" ] || say_step "Creating a certificate so Word trusts this computer's own address. macOS will ask for your password."
+npx tsx src/certs.ts "$CERTS" >/dev/null || fail "The certificate was not created or trusted. Word needs it; run this file again to retry."
 if [ -d "$(dirname "$WEF")" ] && ! cmp -s addin/manifest.xml "$WEF/litigation-suite.xml"; then
   mkdir -p "$WEF" && cp addin/manifest.xml "$WEF/litigation-suite.xml" && WORD_NEW=1
 fi
