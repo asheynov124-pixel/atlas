@@ -1,53 +1,177 @@
 #!/usr/bin/env node
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { checkForm, collectAuthorities } from "./authorities.ts";
 import { checkDocument, checkResponse, summarize } from "./check.ts";
+import { checkAuthority, checkQuotes, courtListener } from "./citator.ts";
+import { compareWithModel } from "./compare.ts";
+import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
+import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
 import { readDocx } from "./docx.ts";
+import { CLAIMS, claimById } from "./elements.ts";
+import { providerFromEnv, type ModelProvider } from "./model.ts";
+import { addHighlights, batesIndex, batesStamp, loadPdf, locate, setBookmarks, textBoxes } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
+import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
+import { buildSumf, sumfDocx } from "./sumf.ts";
+import { authoritiesOf, toaDocx } from "./toa.ts";
+import { chronology, chronologyDocx, exhibitListDocx, proofChart, proofChartDocx } from "./trial.ts";
 import type { Finding, Forum } from "./types.ts";
 
-const USAGE = `Usage:
-  check <statement-or-brief.docx> --matter <folder> [--brief] [--forum nj-state|dnj] [--json]
-      Verify every record cite against the exhibits in the matter folder.
-  respond <movant-statement.docx> --matter <folder> -o <out.docx> [--forum ...]
-      Draft the shell of a responding statement, with the cited record quoted for each paragraph.
-  check-response <movant.docx> <response.docx> --matter <folder> [--forum ...]
-      Confirm every movant paragraph is answered and every dispute cites the record.
-  index --matter <folder>
-      List the exhibits found and how they were read.`;
+const USAGE = `Litigation Suite. Commands marked [AI] need a model in the firm's cloud (LS_MODEL_PROVIDER); [CL] needs COURTLISTENER_TOKEN.
 
-function print(findings: Finding[], json: boolean) {
+Summary judgment
+  check <statement-or-brief.docx> --matter <dir> [--brief] [--ai]     Verify every record cite; --ai reads each statement against its passage [AI]
+  respond <movant.docx> --matter <dir> -o <out.docx>                   Shell of a responding statement with the record quoted
+  check-response <movant.docx> <response.docx> --matter <dir>          Every paragraph answered, every dispute cited
+  sumf --matter <dir> --claim <id> --position "<text>" -o <out.docx>   Draft the statement of facts from the record [AI]
+  claims                                                               List the element maps
+Authorities
+  authorities <brief.pdf|docx> [-o <toa.docx>] [--citator]             Citation-form screen and table of authorities; --citator checks existence, quotations and treatment [CL]
+  research "<question>" --position "<text>"                            Cited memo, adverse authority first [AI][CL]
+Discovery
+  deadline --event <yyyy-mm-dd> [--ids rogs,rfp,rfa,msj-file,msj-opp,msj-reply] [--holidays d1,d2]
+  responses <responses.docx> --kind rogs|rfp [-o <letter.docx>]        Screen written responses; draft the deficiency letter
+  privlog <log.csv> [--attorneys a,b] [--inside domain1,domain2]       Screen a privilege log
+  bates <file.pdf>... --prefix <TWP> [--start 1] [--legend TEXT] -o <dir>
+  depo index|search|digest|impeach <exhibit label> --matter <dir> [--q "<phrase>"] [--side "<whose case>"]   digest and impeach are [AI]; digest writes bookmarks and highlights into marked/
+Trial
+  chronology --matter <dir> [-o <out.docx>]
+  exhibit-list --matter <dir> --party <name> -o <out.docx>
+  proof-chart --matter <dir> --claim <id> --side "<whose case>" -o <out.docx>   [AI]
+  index --matter <dir>
+
+Common: --forum nj-state|dnj (default nj-state)   --json`;
+
+const MARK = { error: "ERROR", warn: "CHECK", info: "ok   " };
+function print(findings: Finding[], json: boolean, label = (f: Finding) => `¶${f.num ?? `(text ${f.para + 1})`}`) {
   if (json) return console.log(JSON.stringify({ summary: summarize(findings), findings }, null, 2));
-  const mark = { error: "ERROR", warn: "CHECK", info: "ok   " };
   for (const f of findings) {
     if (f.code === "PASSAGE") continue;
-    console.log(`${mark[f.severity]}  ¶${f.num ?? `(text ${f.para + 1})`}  ${f.message}`);
-    if (f.passage) console.log(`       record: "${f.passage.slice(0, 220)}${f.passage.length > 220 ? "…" : ""}"`);
+    console.log(`${MARK[f.severity]}  ${label(f)}  ${f.message}`);
+    if (f.passage && !f.code.startsWith("AI_")) console.log(`       record: "${f.passage.slice(0, 220)}${f.passage.length > 220 ? "…" : ""}"`);
   }
-  const s = summarize(findings);
-  console.log(`\n${s.citesVerified} record cites located, ${s.errors} errors, ${s.warnings} to check by eye.`);
+}
+const tally = (f: Finding[]) => { const s = summarize(f); return `${s.errors} errors, ${s.warnings} to check by eye`; };
+
+async function needModel(): Promise<ModelProvider> {
+  const m = await providerFromEnv();
+  if (!m) throw new Error("This command needs an AI model. Set LS_MODEL_PROVIDER to foundry or bedrock (a deployment in the firm's own cloud account). Nothing was sent anywhere.");
+  console.error(`Using ${m.name}. Record text is sent to that deployment and nowhere else.`);
+  return m;
+}
+function needSource() {
+  const t = process.env.COURTLISTENER_TOKEN;
+  if (!t) throw new Error("This command reads case law from CourtListener. Set COURTLISTENER_TOKEN (free account at courtlistener.com). Only citations and search terms are sent, never client documents.");
+  return courtListener(t);
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { matter: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" } } });
+  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
+    matter: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
+    kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, help: { type: "boolean", short: "h" },
+  } });
   const [cmd, a, b] = positionals;
-  const forum = values.forum as Forum;
-  if (!cmd || !values.matter || !["nj-state", "dnj"].includes(forum)) { console.error(USAGE); process.exit(2); }
-  const record = await indexMatter(values.matter);
-  if (cmd === "index") {
-    for (const d of record) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`);
-  } else if (cmd === "check" && a) {
-    const f = checkDocument(await readDocx(a), record, { forum, mode: values.brief ? "brief" : "sumf" });
-    print(f, !!values.json);
-    process.exitCode = summarize(f).errors ? 1 : 0;
-  } else if (cmd === "respond" && a && values.out) {
-    await writeFile(values.out, await draftResponse(await readDocx(a), record, forum));
-    console.log(`Wrote ${values.out}`);
-  } else if (cmd === "check-response" && a && b) {
-    const f = checkResponse(await readDocx(a), await readDocx(b), record, forum);
-    print(f, !!values.json);
-    process.exitCode = summarize(f).errors ? 1 : 0;
-  } else { console.error(USAGE); process.exit(2); }
+  const forum = v.forum as Forum;
+  const json = !!v.json;
+  const fail = (msg?: string): never => { console.error(msg ? `${msg}\n\n${USAGE}` : USAGE); process.exit(2); };
+  if (!cmd || v.help || !["nj-state", "dnj"].includes(forum)) fail();
+  const matter = async () => indexMatter(v.matter ?? fail("--matter <dir> is required for this command."));
+  const claim = () => claimById(v.claim ?? "") ?? fail(`--claim must be one of: ${CLAIMS.map((c) => c.id).join(", ")}`);
+  const save = async (buf: Uint8Array) => { await writeFile(v.out ?? fail("-o <file> is required."), buf); console.log(`Wrote ${v.out}`); };
+
+  switch (cmd) {
+    case "index": for (const d of await matter()) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`); break;
+    case "claims": for (const c of CLAIMS) { console.log(`\n${c.id}: ${c.name}`); for (const e of [...c.elements, ...c.defenses]) console.log(`  [${e.id}] ${e.text}\n      ${e.authority}${e.checked ? "" : "  (unverified)"}`); } break;
+    case "check": {
+      const paras = await readDocx(a ?? fail()), record = await matter();
+      let f = checkDocument(paras, record, { forum, mode: v.brief ? "brief" : "sumf" });
+      if (v.ai) f = [...f, ...await compareWithModel(paras, f, await needModel())];
+      print(f, json);
+      if (!json) console.log(`\n${summarize(f).citesVerified} record cites located, ${tally(f)}.`);
+      process.exitCode = summarize(f).errors ? 1 : 0; break;
+    }
+    case "respond": await save(await draftResponse(await readDocx(a ?? fail()), await matter(), forum)); break;
+    case "check-response": { const f = checkResponse(await readDocx(a ?? fail()), await readDocx(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
+    case "sumf": {
+      const c = claim(), draft = await buildSumf(await matter(), c, v.position ?? fail("--position is required."), await needModel());
+      await save(await sumfDocx(draft, c, forum));
+      console.log(`${draft.facts.length} facts verified against the record, ${draft.rejected.length} proposals rejected, ${draft.gaps.length} elements without support.`); break;
+    }
+    case "authorities": {
+      const { units, refLabel, auths } = await authoritiesOf(a ?? fail());
+      const form = checkForm(units, forum);
+      if (json && !v.citator) { console.log(JSON.stringify({ authorities: auths, form }, null, 2)); break; }
+      console.log(`${auths.length} authorities: ${["case", "statute", "rule", "regulation", "unpublished"].map((k) => `${auths.filter((x) => x.kind === k).length} ${k}`).join(", ")}.\n`);
+      print(form.filter((f) => f.severity !== "info" || !json), false, (f) => `${refLabel.toLowerCase()} ${f.para}`);
+      if (v.out) await save(await toaDocx(auths, refLabel));
+      if (v.citator) {
+        const source = needSource(), model = await providerFromEnv();
+        console.log(`\nCitator (${source.name}${model ? `, signals reviewed by ${model.name}` : ", signals unreviewed: treatment words near a citation may refer to a neighbouring case"})`);
+        for (const au of auths.filter((x) => x.kind === "case")) {
+          const e = await checkAuthority(au, source, { model });
+          const head = { "not-found": "NOT FOUND ", negative: "NEGATIVE  ", caution: "CAUTION   ", positive: "ok        ", cited: "ok        ", "no-citing-cases": "ok (uncited)" }[e.status];
+          console.log(`${head} ${au.display}${e.nameMismatch ? `\n           name on that page is "${e.nameMismatch}"` : ""}`);
+          for (const t of e.treatments.filter((x) => x.kind === "negative" || x.kind === "caution").slice(0, 4)) console.log(`           ${t.signal}: ${t.by.name} (${t.by.court} ${t.by.year ?? ""})\n           "${t.quote}"${t.by.url ? `\n           ${t.by.url}` : ""}`);
+        }
+        const quotes = await checkQuotes(units.map((u) => u.text).join("\n"), source);
+        for (const q of quotes.filter((x) => x.result !== "verified")) console.log(`QUOTE     "${q.quote.slice(0, 90)}…" is ${q.result === "not-in-opinion" ? "not in" : "attributed to an authority that could not be found:"} ${q.name ?? q.key}`);
+        console.log(`${quotes.filter((x) => x.result === "verified").length} of ${quotes.length} quotations verified against the opinions.`);
+      }
+      break;
+    }
+    case "research": { const m = await researchMemo(a ?? fail(), v.position ?? fail("--position is required."), needSource(), await needModel()); console.log(json ? JSON.stringify(m, null, 2) : memoText(m)); break; }
+    case "deadline": {
+      const ids = (v.ids ?? DEADLINES[forum].map((r) => r.id).join(",")).split(",");
+      for (const d of deadlinesFor(forum, v.event ?? fail("--event <yyyy-mm-dd> is required."), ids, v.holidays?.split(","))) console.log(`${d.due}  ${d.label} (${d.days} days ${d.before ? "before" : "after"}; ${d.rule})${d.note ? `\n            ${d.note}` : ""}`);
+      console.log("\nCourt orders, consent extensions and the court's holiday list control. Pass --holidays to account for them."); break;
+    }
+    case "responses": {
+      const kind = v.kind === "rogs" || v.kind === "rfp" ? v.kind : fail("--kind rogs|rfp is required.");
+      const f = checkResponses(await readDocx(a ?? fail()), forum, kind);
+      print(f, json, (x) => (x.num ? `No. ${x.num}` : "General")); if (!json) console.log(`\n${tally(f)}.`);
+      if (v.out) await save(await deficiencyLetter(f, forum, kind)); break;
+    }
+    case "privlog": {
+      const f = checkPrivilegeLog(parseCsv(await readFile(a ?? fail(), "utf8")), { attorneys: v.attorneys?.split(","), insideDomains: v.inside?.split(",") });
+      print(f, json, (x) => `entry ${x.num}`); if (!json) console.log(`\n${tally(f)}.`); break;
+    }
+    case "bates": {
+      const files = positionals.slice(1); if (!files.length || !v.prefix || !v.out) fail("bates needs files, --prefix and -o <dir>.");
+      const { results } = await batesStamp(await Promise.all(files.map(async (f) => ({ name: basename(f), data: await loadPdf(f) }))), { prefix: v.prefix!, start: v.start ? +v.start : 1, legend: v.legend });
+      await mkdir(v.out!, { recursive: true });
+      for (const r of results) await writeFile(join(v.out!, r.file), r.pdf);
+      await writeFile(join(v.out!, "production-index.csv"), batesIndex(results));
+      console.log(batesIndex(results)); break;
+    }
+    case "depo": {
+      const record = await matter();
+      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
+      if (a === "index") { const ix = indexTranscript(doc); console.log(json ? JSON.stringify(ix, null, 2) : [`Objections: ${ix.objections.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Instructions not to answer: ${ix.instructions.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Exhibits marked: ${ix.exhibitsMarked.map((o) => `${o.exhibit} at ${o.page}:${o.line}`).join(", ") || "none"}`].join("\n")); }
+      else if (a === "search") for (const h of searchTranscript(doc, v.q ?? fail("--q is required."))) console.log(`${h.page}:${h.line}  ${h.text}`);
+      else if (a === "digest") {
+        const topics = await digestDeposition(doc, await needModel(), v.side ?? fail("--side is required, e.g. \"the defendant Township\"."));
+        for (const t of topics) console.log(`${t.cite}  [${t.helps}]  ${t.title}\n    ${t.summary}${t.quote ? `\n    "${t.quote}"` : ""}`);
+        if (doc.file.toLowerCase().endsWith(".pdf")) {
+          const data = await loadPdf(doc.file), boxes = await textBoxes(data);
+          const phys = (n: number) => doc.pages.findIndex((p) => p.n === n) + 1;
+          let pdf = await addHighlights(data, topics.filter((t) => t.quote).map((t) => ({ page: phys(t.start.page), rects: locate(boxes, phys(t.start.page), t.quote!), note: `${t.title}: ${t.summary}`, color: t.helps === "them" ? [1, 0.6, 0.6] as [number, number, number] : undefined })));
+          pdf = await setBookmarks(pdf, topics.map((t) => ({ title: `${t.start.page}:${t.start.line}  ${t.title}`, page: phys(t.start.page) })));
+          const dir = join(v.matter!, "marked"); await mkdir(dir, { recursive: true });
+          await writeFile(join(dir, basename(doc.file)), pdf);
+          console.log(`\nBookmarks and highlights written to ${join(dir, basename(doc.file))}. Open it in Acrobat.`);
+        }
+      } else if (a === "impeach") for (const c of await findImpeachment(doc, record, await needModel())) console.log(`${c.testimony.cite}: "${c.testimony.quote}"\n  vs ${c.other.cite}: "${c.other.quote}"\n  ${c.why}\n`);
+      else fail();
+      break;
+    }
+    case "chronology": { const ev = chronology(await matter()); if (v.out) await save(await chronologyDocx(ev)); else for (const e of ev) console.log(`${e.date}  ${e.text}  [${e.cite}]`); break; }
+    case "exhibit-list": await save(await exhibitListDocx(await matter(), v.party ?? fail("--party is required."))); break;
+    case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
+    default: fail(`Unknown command "${cmd}".`);
+  }
 }
 main().catch((e) => { console.error(e.message); process.exit(1); });

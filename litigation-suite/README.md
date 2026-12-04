@@ -1,60 +1,59 @@
 # Litigation Suite
 
-An AI litigation workbench for a small New Jersey defense practice, built into Word and a companion PDF workspace.
-The rule the whole product follows: every sentence it writes must point at its proof, either a page and line in
-the record or a quoted passage of an authority.
+A litigation workbench for a small New Jersey defense practice: a Word task pane, a companion PDF workspace, and a
+command line. One rule runs through all of it: **every sentence it produces must point at its proof**, a page and
+line of the record or the quoted words of an opinion, and a quotation that cannot be found where it is said to be is
+thrown out before a lawyer sees it.
 
-## What works today (v0.1): Record Check
+## What it does (v0.2)
 
-The first slice of the summary judgment package. It needs no AI model and no cloud account, so client
-documents never leave the computer.
+| Area | Works with no AI and nothing leaving the computer | Adds when a model in the firm's cloud is configured |
+|---|---|---|
+| **Summary judgment** | Verify every record cite in a statement of facts or brief; draft a responding statement shell; check a responding statement; element maps for Title 59, LAD and Civil Rights Act claims | Read each statement against its cited passage (supports / partly / contradicts / silent); draft the statement of facts from the record, element by element, with gaps reported |
+| **Authorities** | Find every case, statute, rule and unpublished opinion; citation-form screen; table of authorities (real page numbers from the filed PDF; Word's own TA/TOA fields from the pane) | With a case-law source: does the case exist, is the name right, is each quotation in the opinion, and how have later courts treated it, shown with the sentence that proves it. The model then weeds out signals aimed at a neighbouring case |
+| **Research** | | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator |
+| **Discovery** | Response deadlines with their rules; screen written responses and draft the deficiency letter; privilege-log screen; Bates stamping with a production index; transcript index and search | Deposition digest by page and line, written into the PDF as bookmarks and highlights; impeachment finder (testimony against documents, both sides quoted); deposition outline |
+| **Trial** | Chronology read off the record with cites; exhibit list | Proof chart: evidence, sponsoring witness and candid assessment for each element |
+| **PDF workspace** | Browse and search the record, click a line to copy its cite, save highlights with notes into a working copy that Acrobat shows as ordinary comments | |
 
-- **Index a matter folder.** Exhibits named `Ex. A - Rivera Dep.pdf`, `Ex. B - Okafor Cert.txt` and so on are read
-  down to page and line. Deposition transcripts are recognised and indexed by their printed page numbers.
-- **Check a statement of material facts or a brief.** For each record cite (`Ex. A at 44:1-4`, `Exhibit C at 2`,
-  `Okafor Cert. ¶ 4`, `Rivera Dep. 44:24-45:2`) it reports:
-  - a numbered fact with no record cite (R. 4:46-2(a) / L. Civ. R. 56.1(a));
-  - an exhibit that is not in the record, or a page, line or paragraph that does not exist;
-  - a date or amount in the statement that is not in the cited passage;
-  - a cited passage that shares almost no words with the statement;
-  - an unpublished opinion (R. 1:36-3 reminder in state court).
-- **Draft a responding statement shell.** Each of the movant's paragraphs restated, a response slot, and a drafting
-  note quoting what the cited record actually says.
-- **Check a responding statement.** Every movant paragraph answered; every dispute backed by a record cite.
-- **Word task pane.** Runs the check on the open document, jumps to the paragraph, and inserts the findings as comments.
+## Data handling
 
-### Known limits
-
-- The support check is a word-overlap screen. A cite whose passage says the *opposite* of the statement can pass
-  (there is a test that documents this). Catching it is the job of the AI comparison layer, which is not built yet.
-- Scanned PDFs without a text layer are not read; they need OCR first.
-- The Word task pane has been exercised in a browser against a stand-in for Word, not inside Word itself.
-- Rule references were written from memory and have not been checked against the current rules.
+- The local service listens on this computer only, refuses requests from other sites, and reads one matter folder.
+- AI is **off by default**. `LS_MODEL_PROVIDER=foundry` (Microsoft Foundry) or `bedrock` (Amazon Bedrock) points it at a
+  deployment in the firm's own cloud account; there is no consumer-endpoint option. Each AI command says which deployment it used.
+- The case-law source (CourtListener, `COURTLISTENER_TOKEN`) receives citations and search terms only, never client documents.
+- Highlights and bookmarks go to `marked/` in the matter folder. Original exhibits are never altered.
 
 ## Try it
 
 ```
-npm install
-npm run sample                      # writes a fictional matter to sample-matter/
-npx tsx src/cli.ts index --matter sample-matter
+npm install && npm test
+npm run sample                                  # fictional matter in sample-matter/
+npx tsx src/cli.ts --help
 npx tsx src/cli.ts check "sample-matter/Plaintiff SUMF.docx" --matter sample-matter
-npx tsx src/cli.ts respond "sample-matter/Plaintiff SUMF.docx" --matter sample-matter -o response.docx --forum dnj
-npm test
+npx tsx src/cli.ts authorities brief.pdf -o toa.docx
+npx tsx src/cli.ts deadline --event 2026-12-04
+npx tsx src/cli.ts bates a.pdf b.pdf --prefix TWP -o production
+npm run build:addin && MATTER_DIR=sample-matter PORT=3443 npm run serve   # then open http://localhost:3443/workspace.html
 ```
 
-Word task pane: `npm run build:addin`, then `MATTER_DIR=<folder> TLS_CERT=<cert> TLS_KEY=<key> npm run serve`
-and sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so a locally trusted certificate is required.
+Word: sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so also set `TLS_CERT` and `TLS_KEY` to a locally trusted certificate.
 
-## Roadmap
+## What has and has not been proven
 
-| Phase | Scope |
-|---|---|
-| 1. Summary judgment | Record Check (done). Next: AI comparison of statement against passage, statement of facts built from the record, element map for Title 59 / LAD / Civil Rights Act claims, exhibit set with counsel's certification. |
-| 2. Cite-check and citator | Existence and quotation check for every authority; treatment classification with the quoted language as proof; table of authorities; a published accuracy benchmark. |
-| 3. Research | Cited memos on NJ and Third Circuit law with adverse authority first; closest-case search; statute history. |
-| 4. Discovery | Written discovery and objections, privilege log, Bates stamping, deposition outlines and digests written into the PDF, impeachment finder, expert critique. |
-| 5. Strategy and trial | Case theory, chronology, proof chart, in limine motions, jury charges, cross outlines. |
+Tested here (35 automated tests, plus a browser run of the workspace and pane): every deterministic feature, on a
+fictional matter; and every AI feature's guard rails, using a stand-in model that returns good answers, invented
+quotations and non-existent cites to confirm the bad ones are rejected.
 
-Decisions already made: first user is one lawyer, then the firm; NJ state courts, D.N.J. and the Third Circuit;
-files live in SharePoint / OneDrive; AI models must run inside a cloud account the firm controls; the PDF side is a
-companion workspace that writes standard annotations Acrobat displays.
+Not yet proven, in order of importance:
+
+1. **No live model run.** The AI features have never been run against a real model, so the quality of their answers is unmeasured. That needs the firm's cloud deployment.
+2. **No live case-law run.** The CourtListener client is tested against recorded response shapes, not the live service (no token here).
+3. **Not run inside Word.** The pane was driven in a browser against a stand-in for Word. The table-of-authorities button writes Word field codes and is the part most likely to need adjustment in real Word.
+4. **No real matter.** Transcript formats vary; scanned PDFs without a text layer are not read (OCR first).
+5. **The citator has no benchmark.** Without the model review, treatment words near a citation can belong to a neighbouring case (a test documents this). Until it is measured against known-overruled cases, treat it as a second look, not a substitute for Shepard's or KeyCite.
+6. **Not built:** SharePoint / OneDrive connection (it reads a synced folder), expert-report tools, in limine motions, jury charges, statute history, sign-in and multi-user use for the firm.
+
+Rule and statute references were checked against primary or verbatim sources on 2026-12-04 (the njcourts.gov rules page
+would not load, so court-rule text came from verbatim reproductions cross-checked with the 2026 omnibus rule order).
+Element-map entries that were not checked are labelled "from memory" in `src/elements.ts` and print as "(unverified)".

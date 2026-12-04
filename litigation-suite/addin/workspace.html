@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Record Workspace</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; color: #1b1b1b; display: grid; grid-template-columns: 220px 1fr 360px; height: 100vh; }
+    aside, section { overflow: auto; padding: 12px; }
+    aside { border-right: 1px solid #ddd; background: #fafafa; }
+    section { border-left: 1px solid #ddd; }
+    h1 { font-size: 15px; margin: 0 0 10px; } h2 { font-size: 13px; margin: 14px 0 6px; }
+    .ex { display: block; width: 100%; text-align: left; padding: 6px 8px; margin-bottom: 4px; border: 1px solid #ddd; background: #fff; border-radius: 3px; cursor: pointer; font: inherit; }
+    .ex[aria-current="true"] { border-color: #1d4f91; background: #eaf1fb; }
+    main { display: flex; flex-direction: column; min-width: 0; }
+    #bar { padding: 8px 12px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; align-items: center; }
+    #view { flex: 1; border: 0; width: 100%; }
+    #text { flex: 1; overflow: auto; padding: 16px 24px; white-space: pre-wrap; font: 13px/1.6 ui-monospace, Consolas, monospace; display: none; }
+    #text .ln { color: #888; display: inline-block; width: 2.5em; }
+    #text .row { cursor: pointer; } #text .row:hover { background: #fff7c2; }
+    input, textarea, button, select { font: inherit; padding: 5px 8px; }
+    input[type=search], textarea { width: 100%; }
+    button.primary { border: 1px solid #1d4f91; background: #1d4f91; color: #fff; border-radius: 3px; cursor: pointer; }
+    .hit { padding: 5px 6px; border-left: 3px solid #1d4f91; background: #f6f6f6; margin-bottom: 5px; cursor: pointer; }
+    .hit b { display: block; }
+    .tabs button { border: 0; background: none; padding: 4px 8px; cursor: pointer; border-bottom: 2px solid transparent; }
+    .tabs button[aria-selected="true"] { border-color: #1d4f91; font-weight: 600; }
+    #status { color: #555; min-height: 1.4em; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <aside><h1>Record</h1><div id="exhibits"></div></aside>
+  <main>
+    <div id="bar">
+      <strong id="title">Choose an exhibit</strong>
+      <label>Page <select id="page" aria-label="Page"></select></label>
+      <label><input type="checkbox" id="astext" /> Show as text with line numbers</label>
+    </div>
+    <iframe id="view" title="Exhibit"></iframe>
+    <div id="text"></div>
+  </main>
+  <section>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-search" aria-selected="true">Search</button>
+      <button role="tab" id="tab-mark" aria-selected="false">Highlight</button>
+      <button role="tab" id="tab-chron" aria-selected="false">Chronology</button>
+    </div>
+    <div id="pane-search"><h2>Search the whole record</h2><input type="search" id="q" placeholder="word or phrase" aria-label="Search the record" /><div id="hits"></div></div>
+    <div id="pane-mark" hidden>
+      <h2>Highlight a passage</h2>
+      <p>Click a line in the text view, or paste the passage. The highlight and note are saved into a working copy of the PDF, where Acrobat shows them as ordinary comments.</p>
+      <textarea id="passage" rows="4" placeholder="Passage to highlight" aria-label="Passage"></textarea>
+      <textarea id="note" rows="2" placeholder="Note (why it matters)" aria-label="Note"></textarea>
+      <button class="primary" id="save">Save highlight</button>
+      <div id="status"></div>
+      <h2>Marks in this exhibit</h2><div id="marks"></div>
+    </div>
+    <div id="pane-chron" hidden><h2>Dated statements in the record</h2><div id="chron"></div></div>
+  </section>
+  <script src="dist/workspace.js"></script>
+</body>
+</html>

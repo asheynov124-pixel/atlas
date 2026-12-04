@@ -5,33 +5,115 @@ import http from "node:http";
 import https from "node:https";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } from "./authorities.ts";
 import { checkDocument, summarize } from "./check.ts";
+import { checkAuthority, checkQuotes, courtListener, type AuthoritySource } from "./citator.ts";
+import { compareWithModel } from "./compare.ts";
+import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
+import { squash, type ModelProvider } from "./model.ts";
+import { addHighlights, loadPdf, locate, readMarks, textBoxes } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
-import type { Forum, RecordDoc } from "./types.ts";
+import { chronology } from "./trial.ts";
+import type { Finding, Forum, RecordDoc } from "./types.ts";
+
+export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource }
 
 const ADDIN = fileURLToPath(new URL("../addin/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".xml": "text/xml", ".png": "image/png" };
 
-export function createHandler(matterDir: string) {
+export function createHandler(matterDir: string, opts: ServerOptions = {}) {
   let record: Promise<RecordDoc[]> | undefined;
   const load = () => (record ??= indexMatter(matterDir));
+  const find = async (label: string | null) => (await load()).find((d) => d.label === (label ?? "").toUpperCase());
+  // Marks are written to a working copy in marked/ so the original exhibit is never altered.
+  const marked = (d: RecordDoc) => join(matterDir, "marked", basename(d.file));
+  const working = async (d: RecordDoc) => loadPdf(marked(d)).catch(() => loadPdf(d.file));
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const send = (code: number, body: unknown) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    const readBody = async () => { let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > 20e6) throw new Error("Document too large"); } return JSON.parse(raw) as unknown; };
     try {
+      // Only this computer's own pages may call the service: refuse other sites' scripts and rebound host names.
+      const host = (req.headers.host ?? "").replace(/:\d+$/, "");
+      const origin = req.headers.origin;
+      if (!["localhost", "127.0.0.1"].includes(host) || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) return send(403, { error: "Forbidden" });
       const url = new URL(req.url ?? "/", "http://localhost");
       if (req.method === "GET" && url.pathname === "/api/record") {
         if (url.searchParams.has("refresh")) record = undefined;
         return send(200, (await load()).map((d) => ({ label: d.label, title: d.title, kind: d.kind, pages: d.pages.length })));
       }
       if (req.method === "POST" && url.pathname === "/api/check") {
-        let raw = "";
-        for await (const chunk of req) { raw += chunk; if (raw.length > 20e6) return send(413, { error: "Document too large" }); }
-        const body = JSON.parse(raw) as { paragraphs: { text: string; num?: string }[]; forum?: Forum; mode?: "sumf" | "brief" };
+        const body = (await readBody()) as { paragraphs: { text: string; num?: string }[]; forum?: Forum; mode?: "sumf" | "brief"; ai?: boolean };
         // Trust Word's own list numbers when the pane supplies them; otherwise read leading "12." from the text.
         const paras = withNumbers(body.paragraphs.map((p) => ({ text: p.text }))).map((p, i) => ({ ...p, num: body.paragraphs[i].num || p.num }));
-        const findings = checkDocument(paras, await load(), { forum: body.forum === "dnj" ? "dnj" : "nj-state", mode: body.mode === "brief" ? "brief" : "sumf" });
-        return send(200, { summary: summarize(findings), findings });
+        let findings = checkDocument(paras, await load(), { forum: body.forum === "dnj" ? "dnj" : "nj-state", mode: body.mode === "brief" ? "brief" : "sumf" });
+        if (body.ai && opts.model) findings = [...findings, ...await compareWithModel(paras, findings, opts.model)];
+        return send(200, { summary: summarize(findings), findings, ai: body.ai && opts.model ? opts.model.name : null });
+      }
+      if (req.method === "GET" && url.pathname === "/api/capabilities")
+        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null });
+      if (req.method === "POST" && url.pathname === "/api/authorities") {
+        const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; citator?: boolean };
+        const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
+        const units = body.paragraphs.map((p, i) => ({ ref: i, text: p.text }));
+        const auths = collectAuthorities(units);
+        const findings: Finding[] = checkForm(units, forum);
+        if (body.citator && opts.source) {
+          for (const a of auths.filter((x) => x.kind === "case")) {
+            const e = await checkAuthority(a, opts.source, { model: opts.model });
+            const para = a.refs[0];
+            if (!e.found) findings.push({ para, severity: "error", code: "AUTHORITY_NOT_FOUND", cite: a.display, message: `No opinion was found at ${a.key}. Check the citation before filing.` });
+            if (e.nameMismatch) findings.push({ para, severity: "error", code: "NAME_MISMATCH", cite: a.display, message: `The opinion at ${a.key} is "${e.nameMismatch}", not "${a.name}".` });
+            for (const t of e.treatments.filter((x) => x.kind === "negative" || x.kind === "caution").slice(0, 3))
+              findings.push({ para, severity: t.kind === "negative" ? "error" : "warn", code: t.kind === "negative" ? "NEGATIVE_TREATMENT" : "CAUTION_TREATMENT", cite: a.display, message: `${a.name ?? a.key}: ${t.signal} by ${t.by.name} (${t.by.court} ${t.by.year ?? ""}).${t.reviewed ? "" : " Unreviewed signal: read the sentence."}`, passage: t.quote });
+          }
+          for (const [i, u] of units.entries()) for (const q of await checkQuotes(u.text, opts.source))
+            if (q.result === "not-in-opinion") findings.push({ para: i, severity: "error", code: "QUOTE_NOT_FOUND", cite: q.key, message: `This quotation is not in ${q.name ?? q.key}: "${q.quote.slice(0, 120)}${q.quote.length > 120 ? "…" : ""}"` });
+        }
+        // `marks` tells the pane where each first citation sits so it can insert Word's own table-of-authorities fields.
+        const seen = new Set<string>();
+        const marks = units.flatMap((u) => findAuthorities(u.text).filter((a) => !a.short && a.kind !== "unpublished" && !seen.has(a.key) && seen.add(a.key)).map((a) => ({ para: u.ref, text: u.text.slice(a.start, a.end), long: a.display, category: a.kind === "case" ? 1 : a.kind === "statute" ? 2 : a.kind === "rule" ? 4 : 6 })));
+        return send(200, { summary: summarize(findings), findings, table: tableOfAuthorities(auths, "Paragraph"), marks, citator: body.citator && opts.source ? opts.source.name : null });
+      }
+      if (req.method === "GET" && url.pathname === "/api/page") {
+        const d = await find(url.searchParams.get("label")); const n = +(url.searchParams.get("n") ?? 0);
+        const page = d?.pages.find((p) => p.n === n) ?? d?.pages[0];
+        if (!d || !page) return send(404, { error: "No such exhibit or page" });
+        return send(200, { label: d.label, title: d.title, kind: d.kind, n: page.n, pages: d.pages.map((p) => p.n), lines: page.lines ?? null, text: page.text });
+      }
+      if (req.method === "GET" && url.pathname === "/api/search") {
+        const q = url.searchParams.get("q") ?? ""; const want = squash(q);
+        if (want.length < 2) return send(200, []);
+        const hits = (await load()).flatMap((d) => d.kind === "transcript"
+          ? searchTranscript(d, q).map((h) => ({ label: d.label, title: d.title, page: h.page, line: h.line as number | null, text: h.text }))
+          : d.pages.flatMap((p) => p.text.split(/\n/).filter((l) => squash(l).includes(want)).map((text) => ({ label: d.label, title: d.title, page: p.n, line: null as number | null, text }))));
+        return send(200, hits.slice(0, 200));
+      }
+      if (req.method === "GET" && url.pathname === "/api/chronology") return send(200, chronology(await load()));
+      if (req.method === "GET" && url.pathname === "/api/file") {
+        const d = await find(url.searchParams.get("label"));
+        if (!d || !d.file.toLowerCase().endsWith(".pdf")) return send(404, { error: "No PDF for that exhibit" });
+        res.writeHead(200, { "content-type": "application/pdf", "cache-control": "no-store" });
+        return res.end(await working(d));
+      }
+      if (req.method === "GET" && url.pathname === "/api/marks") {
+        const d = await find(url.searchParams.get("label"));
+        if (!d || !d.file.toLowerCase().endsWith(".pdf")) return send(200, { highlights: [], bookmarks: [] });
+        return send(200, await readMarks(await working(d)));
+      }
+      if (req.method === "POST" && url.pathname === "/api/highlight") {
+        const body = (await readBody()) as { label: string; page: number; passage: string; note: string };
+        const d = await find(body.label);
+        if (!d || !d.file.toLowerCase().endsWith(".pdf")) return send(404, { error: "Highlights can be added to PDF exhibits only" });
+        const data = await working(d);
+        const phys = d.pages.findIndex((p) => p.n === body.page) + 1;
+        const rects = phys ? locate(await textBoxes(data), phys, body.passage) : [];
+        if (!rects.length) return send(422, { error: "That text was not found on that page" });
+        await mkdir(join(matterDir, "marked"), { recursive: true });
+        await writeFile(marked(d), await addHighlights(data, [{ page: phys, rects, note: String(body.note ?? "").slice(0, 2000) }]));
+        return send(200, { saved: `marked/${basename(d.file)}`, lines: rects.length });
       }
       if (req.method === "GET") {
         const rel = normalize(url.pathname === "/" ? "/taskpane.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
@@ -51,7 +133,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const matter = process.env.MATTER_DIR ?? process.argv[2];
   if (!matter) { console.error("Usage: MATTER_DIR=<matter folder> npm run serve   (Word needs HTTPS: also set TLS_CERT and TLS_KEY)"); process.exit(2); }
   const port = +(process.env.PORT ?? 3443);
-  const handler = createHandler(matter);
+  const { providerFromEnv } = await import("./model.ts");
+  const model = await providerFromEnv();
+  const source = process.env.COURTLISTENER_TOKEN ? courtListener(process.env.COURTLISTENER_TOKEN) : undefined;
+  const handler = createHandler(matter, { model, source });
+  console.log(`AI model: ${model?.name ?? "off (deterministic checks only)"}. Case-law source: ${source?.name ?? "off"}.`);
   const { TLS_CERT, TLS_KEY } = process.env;
   const server = TLS_CERT && TLS_KEY ? https.createServer({ cert: await readFile(TLS_CERT), key: await readFile(TLS_KEY) }, handler) : http.createServer(handler);
   server.listen(port, "127.0.0.1", () => console.log(`Serving ${matter} on ${TLS_CERT ? "https" : "http"}://localhost:${port}`));

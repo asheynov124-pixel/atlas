@@ -1,0 +1,90 @@
+// Companion PDF workspace: browse the record, search it, cite it, and write highlights Acrobat can read.
+export {};
+interface Exhibit { label: string; title: string; kind: string; pages: number }
+interface Page { label: string; title: string; kind: string; n: number; pages: number[]; lines: Record<string, string> | null; text: string }
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const api = async <T>(path: string, init?: RequestInit): Promise<T> => { const r = await fetch(path, init); const d = await r.json(); if (!r.ok) throw new Error(d.error ?? r.statusText); return d as T; };
+const el = (tag: string, cls: string, text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+let current: Page | undefined;
+
+async function open(label: string, n?: number) {
+  current = await api<Page>(`/api/page?label=${encodeURIComponent(label)}${n ? `&n=${n}` : ""}`);
+  $("title").textContent = `Ex. ${current.label}: ${current.title}`;
+  document.querySelectorAll(".ex").forEach((b) => b.setAttribute("aria-current", String((b as HTMLElement).dataset.label === label)));
+  const sel = $<HTMLSelectElement>("page");
+  sel.replaceChildren(...current.pages.map((p) => { const o = document.createElement("option"); o.value = String(p); o.textContent = String(p); o.selected = p === current!.n; return o; }));
+  show();
+  void marks();
+}
+
+function show() {
+  if (!current) return;
+  const asText = $<HTMLInputElement>("astext").checked;
+  const view = $<HTMLIFrameElement>("view"), text = $("text");
+  view.style.display = asText ? "none" : "block";
+  text.style.display = asText ? "block" : "none";
+  if (!asText) { view.src = `/api/file?label=${encodeURIComponent(current.label)}#page=${current.pages.indexOf(current.n) + 1}`; return; }
+  text.replaceChildren();
+  const rows = current.lines ? Object.entries(current.lines) : current.text.split("\n").map((t, i) => [String(i + 1), t] as [string, string]);
+  for (const [l, t] of rows) {
+    const row = el("div", "row");
+    row.append(el("span", "ln", current.lines ? l : ""), document.createTextNode(t));
+    row.title = "Click to copy the cite and use this line as the passage";
+    row.addEventListener("click", () => {
+      const cite = current!.lines ? `Ex. ${current!.label} at ${current!.n}:${l}` : `Ex. ${current!.label} at ${current!.n}`;
+      $<HTMLTextAreaElement>("passage").value = t;
+      void navigator.clipboard?.writeText(cite).catch(() => undefined);
+      $("status").textContent = `Copied ${cite}`;
+      tab("mark");
+    });
+    text.append(row);
+  }
+}
+
+async function marks() {
+  if (!current) return;
+  const m = await api<{ highlights: { page: number; note: string }[]; bookmarks: string[] }>(`/api/marks?label=${encodeURIComponent(current.label)}`);
+  $("marks").replaceChildren(...(m.highlights.length || m.bookmarks.length ? [...m.bookmarks.map((b) => el("div", "hit", `Bookmark: ${b}`)), ...m.highlights.map((h) => el("div", "hit", `PDF page ${h.page}: ${h.note}`))] : [el("div", "", "None yet.")]));
+}
+
+function tab(name: "search" | "mark" | "chron") {
+  for (const t of ["search", "mark", "chron"]) { $(`pane-${t}`).hidden = t !== name; $(`tab-${t}`).setAttribute("aria-selected", String(t === name)); }
+  if (name === "chron") void chron();
+}
+
+async function chron() {
+  const ev = await api<{ date: string; text: string; cite: string }[]>("/api/chronology");
+  $("chron").replaceChildren(...ev.map((e) => { const d = el("div", "hit"); d.append(el("b", "", `${e.date}  [${e.cite}]`), document.createTextNode(e.text)); const m = e.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }));
+}
+
+let timer: number | undefined;
+function search() {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(async () => {
+    const hits = await api<{ label: string; title: string; page: number; line: number | null; text: string }[]>(`/api/search?q=${encodeURIComponent($<HTMLInputElement>("q").value)}`);
+    $("hits").replaceChildren(...hits.map((h) => { const d = el("div", "hit"); d.append(el("b", "", `Ex. ${h.label} at ${h.page}${h.line ? `:${h.line}` : ""}`), document.createTextNode(h.text)); d.addEventListener("click", () => void open(h.label, h.page)); return d; }));
+    if (!hits.length) $("hits").textContent = "No matches.";
+  }, 200);
+}
+
+async function save() {
+  if (!current) return;
+  try {
+    const r = await api<{ saved: string }>("/api/highlight", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ label: current.label, page: current.n, passage: $<HTMLTextAreaElement>("passage").value, note: $<HTMLTextAreaElement>("note").value }) });
+    $("status").textContent = `Saved to ${r.saved}`;
+    await marks();
+    if (!$<HTMLInputElement>("astext").checked) show();
+  } catch (e) { $("status").textContent = (e as Error).message; }
+}
+
+void (async () => {
+  const list = await api<Exhibit[]>("/api/record");
+  $("exhibits").replaceChildren(...list.map((x) => { const b = el("button", "ex", `Ex. ${x.label}  ${x.title}`) as HTMLButtonElement; b.dataset.label = x.label; b.addEventListener("click", () => void open(x.label)); return b; }));
+  $("page").addEventListener("change", () => current && void open(current.label, +$<HTMLSelectElement>("page").value));
+  $("astext").addEventListener("change", show);
+  $("q").addEventListener("input", search);
+  $("save").addEventListener("click", () => void save());
+  for (const t of ["search", "mark", "chron"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
+  if (list[0]) await open(list[0].label);
+})();

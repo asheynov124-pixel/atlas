@@ -4,7 +4,7 @@ import { readDocx } from "./docx.ts";
 import type { Locator, RecordDoc, RecordPage } from "./types.ts";
 
 /** Text lines of each PDF page, top to bottom. */
-async function pdfLines(file: string): Promise<string[][]> {
+export async function pdfLines(file: string): Promise<string[][]> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const pdf = await getDocument({ data: new Uint8Array(await readFile(file)), useSystemFonts: true, verbosity: 0 }).promise;
   const pages: string[][] = [];

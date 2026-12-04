@@ -1,20 +1,24 @@
 {
   "name": "litigation-suite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "tsx --test test/*.test.ts",
     "sample": "tsx scripts/make-sample.ts",
     "typecheck": "tsc -p .",
-    "build:addin": "esbuild addin/taskpane.ts --bundle --outfile=addin/dist/taskpane.js --format=iife",
+    "build:addin": "esbuild addin/taskpane.ts addin/workspace.ts --bundle --outdir=addin/dist --format=iife",
     "serve": "tsx src/server.ts"
   },
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "^1.2.1",
+    "@anthropic-ai/foundry-sdk": "^1.1.1",
+    "@anthropic-ai/sdk": "^1.17.0",
     "docx": "^9.16.2",
     "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^4.10.38"
+    "pdfjs-dist": "^4.10.38",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -22,5 +26,8 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "bin": {
+    "litigation-suite": "src/cli.ts"
   }
 }
