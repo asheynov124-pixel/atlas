@@ -27,19 +27,20 @@ thrown out before a lawyer sees it.
 - Sign-in is off by default (one lawyer, one computer). With `LS_TENANT` and `LS_CLIENT_ID` set, every request needs the lawyer's own firm account and is logged; document text is never written to the log.
 - Highlights and bookmarks go to `marked/` in the matter folder. Original exhibits are never altered.
 
-## Start it (Mac)
+## Install it (Mac)
 
-1. Download this repository (green **Code** button > **Download ZIP**) and unzip it.
-2. Open the `litigation-suite` folder and double-click **Litigation Suite.command**. The first time, macOS may refuse because the file was downloaded: right-click it, choose **Open**, then **Open** again.
-3. The first run installs everything, builds a fictional practice matter, creates a certificate Word will trust (macOS asks for your password once), and offers to store a Claude API key in your Keychain for the AI features. Later runs start in seconds.
+1. Download **Litigation Suite** (`.dmg`) from the repository's Releases page, or from the latest "Litigation Suite (Mac app)" run under the Actions tab.
+2. Open the `.dmg` and drag **Litigation Suite** into Applications.
+3. Open it. The first time, macOS will say it cannot verify the developer: go to System Settings > Privacy & Security and click **Open Anyway**. (That step disappears once the app is signed with an Apple Developer ID.)
+4. macOS asks for your password once, to trust the app's private certificate for this computer's own address. Word requires it.
 
-It then opens the PDF workspace in your browser. In Word: Insert > Add-ins > My Add-ins > Developer Add-ins > Litigation Suite (quit and reopen Word after the first run). To work on your own matter, drag its folder onto the launcher window's command line, or run `./"Litigation Suite.command" /path/to/matter`.
+The app opens on a fictional practice matter. **File > Open Matter Folder** points it at your own. **File > Settings** holds the Claude API key and the CourtListener token, encrypted with your keychain. **Help > Set Up the Word Panel** registers the panel; then in Word: Insert > Add-ins > My Add-ins > Developer Add-ins > Litigation Suite. Keep the app open while you use Word.
 
-Needs Node.js (nodejs.org, LTS). Commands for everything else: `npx tsx src/cli.ts --help`. Developers: `npm install && npm test`.
+Without the app: double-click `Litigation Suite.command` in this folder (needs Node.js), or use the command line, `npx tsx src/cli.ts --help`. Developers: `npm install && npm test`, `npm run app`.
 
 ## What has and has not been proven
 
-Tested here (56 automated tests, plus a browser run of the workspace and pane):
+Tested here (57 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;
