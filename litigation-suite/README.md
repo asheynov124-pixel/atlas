@@ -11,7 +11,7 @@ thrown out before a lawyer sees it.
 |---|---|---|
 | **Summary judgment** | Verify every record cite in a statement of facts or brief; draft a responding statement shell; check a responding statement; element maps for Title 59, LAD and Civil Rights Act claims | Read each statement against its cited passage (supports / partly / contradicts / silent); draft the statement of facts from the record, element by element, with gaps reported |
 | **Authorities** | Find every case, statute, rule and unpublished opinion; citation-form screen; table of authorities (real page numbers from the filed PDF; Word's own TA/TOA fields from the pane) | With a case-law source: does the case exist, is the name right, is each quotation in the opinion, and how have later courts treated it, shown with the sentence that proves it. The model then weeds out signals aimed at a neighbouring case |
-| **Research and statutes** | Statute map (subsections, defined terms, cross-references, shall/may, exceptions); amendment comparison, subsection by subsection | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator; text-first statute reading against the facts |
+| **Research and statutes** | Statute map (subsections, defined terms, cross-references, shall/may, exceptions); amendment comparison, subsection by subsection; amendment history read from the source note, with a warning when a change postdates the claim | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator; text-first statute reading against the facts |
 | **Brief writing** | Structure, length, facts without record cites, points without authority, label headings, conclusion without relief | Argument drafted only from verified facts and verified authorities; any paragraph citing outside them is struck |
 | **Case strategy** | Tort Claims Act notice and limitations timeline; LAD two-year screen | Candid case assessment built on the proof chart: both sides' theories, element-by-element standing, motions, risks, next steps |
 | **Discovery** | Response deadlines with their rules; screen written responses and draft the deficiency letter; privilege-log screen; Bates stamping with a production index; transcript index and search; expert-report screen (net opinion, Rule 26(a)(2)(B) contents) and expert deposition topics; SharePoint / OneDrive sync | Expert's assumed facts tested against the record; deposition digest by page and line, written into the PDF as bookmarks and highlights; impeachment finder (testimony against documents, both sides quoted); deposition outline |
@@ -24,6 +24,7 @@ thrown out before a lawyer sees it.
 - AI is **off by default**. `LS_MODEL_PROVIDER=foundry` (Microsoft Foundry) or `bedrock` (Amazon Bedrock) points it at a
   deployment in the firm's own cloud account; there is no consumer-endpoint option. Each AI command says which deployment it used.
 - The case-law source (CourtListener, `COURTLISTENER_TOKEN`) receives citations and search terms only, never client documents.
+- Sign-in is off by default (one lawyer, one computer). With `LS_TENANT` and `LS_CLIENT_ID` set, every request needs the lawyer's own firm account and is logged; document text is never written to the log.
 - Highlights and bookmarks go to `marked/` in the matter folder. Original exhibits are never altered.
 
 ## Try it
@@ -43,7 +44,7 @@ Word: sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so also
 
 ## What has and has not been proven
 
-Tested here (47 automated tests, plus a browser run of the workspace and pane):
+Tested here (52 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;
@@ -56,8 +57,9 @@ Not yet proven, in order of importance:
 3. **Not run inside Word.** The pane was driven in a browser against a stand-in for Word. The table-of-authorities button writes Word field codes and is the part most likely to need adjustment in real Word.
 4. **No real matter.** Transcript formats vary; scanned PDFs without a text layer are not read (OCR first).
 5. **The citator is measured, and it is not Shepard's.** `npm run benchmark` runs the treatment classifier (no model) over 30 passages from real opinions with known treatment (Brown on Plessy, Loper Bright on Chevron, Witt on Pena-Flores, and so on), eight of them traps where a harsh word sits next to the case but is aimed elsewhere. Result: 25 of 30 labels right; of 10 overrulings or abrogations it flagged 8; it never called a good case bad; no trap fooled it. That flatters it: the rules were tuned on 15 of the passages and score 15 of 15 there. On the 15 it had never seen it scored 10, catching 3 of 5 negative treatments (it missed Twombly retiring Conley and Fowler on Swierkiewicz). Every miss fell toward "cited", so the failure mode is silence, not a false alarm, and silence is the dangerous one. It also sees only the citing opinions CourtListener returns, and no subsequent appellate history. Use it as a second look before filing, never as the only one.
-6. **SharePoint / OneDrive sync is tested against recorded Microsoft Graph responses, not a live tenant,** and it needs a Graph token from the firm's own sign-in, which the suite does not obtain.
-7. **Not built:** sign-in and multi-user use for the firm; fetching statute text and amendment history from an official source (the lawyer pastes the versions); matching requests to charge to the Model Civil Jury Charges by number.
+6. **Firm sign-in and SharePoint are built but have never met a real tenant.** `LS_TENANT` and `LS_CLIENT_ID` (an app registration in the firm's Microsoft Entra ID; no secret is stored) turn on two things: `sync` signs in by device code and pulls the matter folder, and the service refuses any request without a token from the firm's tenant and writes who-did-what to `audit.log` in the matter folder. Tested with locally signed tokens and recorded Microsoft responses. The Word pane asks Office for the token, which also needs the app's ID added to the manifest; that step is untested.
+7. **One matter, one folder, one service.** Several lawyers can use a shared service and are identified, but there are no per-matter permissions or ethical walls yet: whoever can sign in can see the matter it serves.
+8. **Not built:** fetching statute text from an official source (the lawyer pastes the text and source note); matching requests to charge to the Model Civil Jury Charges by number.
 
 Rule and statute references were checked against primary or verbatim sources on 2026-12-04 (the njcourts.gov rules page
 would not load, so court-rule text came from verbatim reproductions cross-checked with the 2026 omnibus rule order).

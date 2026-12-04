@@ -7,7 +7,7 @@ import { checkBrief } from "./brief.ts";
 import { checkPremises, expertDepoTopics, screenExpertReport } from "./experts.ts";
 import { graph } from "./graph.ts";
 import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
-import { compareVersions, mapStatute, readStatute } from "./statute.ts";
+import { amendmentsSince, compareVersions, mapStatute, readStatute, statuteHistory } from "./statute.ts";
 import { assessCase, assessmentText, ladTimeline, tcaTimeline } from "./strategy.ts";
 import { checkDocument, checkResponse, summarize } from "./check.ts";
 import { checkAuthority, checkQuotes, courtListener } from "./citator.ts";
@@ -40,6 +40,7 @@ Authorities
   brief-check <brief.docx> --matter <dir> [--reply] [--pages N]        Structure, length, uncited facts, points without authority
   statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
   statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
+  statute history "<source note>" [--since <year>]                     Laws that enacted and amended a section; which postdate the claim
   statute read <file.txt> --cite "<cite>" --facts "<facts>"            Text-first reading against the facts [AI]
 Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
@@ -47,7 +48,7 @@ Strategy
   assess --matter <dir> --claim <id> --side "<whose case>" --posture "<where the case stands>"   Candid case assessment [AI]
 Discovery
   expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
-  sync "<drive location>" --matter <dir>                               Copy a SharePoint / OneDrive matter folder down (needs GRAPH_TOKEN)
+  sync "<drive location>" --matter <dir>                               Copy a SharePoint / OneDrive matter folder down (signs in with the firm's Microsoft 365)
   deadline --event <yyyy-mm-dd> [--ids rogs,rfp,rfa,msj-file,msj-opp,msj-reply] [--holidays d1,d2]
   responses <responses.docx> --kind rogs|rfp [-o <letter.docx>]        Screen written responses; draft the deficiency letter
   privlog <log.csv> [--attorneys a,b] [--inside domain1,domain2]       Screen a privilege log
@@ -88,7 +89,7 @@ function needSource() {
 
 async function main() {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
-    matter: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    matter: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
     kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
   } });
@@ -191,6 +192,7 @@ async function main() {
     case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
     case "brief-check": { const f = checkBrief(await readDocx(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
     case "statute": {
+      if (a === "history") { const all = statuteHistory(b ?? fail('Give the source note in quotes, e.g. "L.1972, c.45; amended 2025, c.29".')); for (const e of all) console.log(`${e.kind.padEnd(8)} L.${e.year}, c.${e.chapter}${e.section ? `, s.${e.section}` : ""}${e.effective ? ` (eff. ${e.effective})` : ""}`); if (v.since) { const late = amendmentsSince(b!, +v.since); console.log(late.length ? `\n${late.length} change(s) in or after ${v.since}: confirm which version governs a claim that arose then.` : `\nNo change in or after ${v.since}.`); } break; }
       const text = await readFile(b ?? fail("Give the statute text as a .txt file."), "utf8");
       if (a === "map") { const m = mapStatute(text); console.log(json ? JSON.stringify(m, null, 2) : [`Subsections: ${m.subsections.map((x) => x.path || "(opening)").join(", ")}`, `Defined terms: ${m.definitions.map((d) => `"${d.term}" (${d.path || "opening"})`).join("; ") || "none"}`, `Cross-references: ${m.crossRefs.join("; ") || "none"}`, `Commands: ${m.mandatory.map((x) => `${x.word} (${x.path || "opening"})`).join(", ") || "none"}`, `Exceptions:\n${m.exceptions.map((x) => `  ${x.path || "(opening)"}: ${x.text}`).join("\n") || "  none"}`].join("\n")); }
       else if (a === "diff") for (const c of compareVersions(text, await readFile(positionals[3] ?? fail("statute diff needs two files."), "utf8"))) console.log(`${c.kind.toUpperCase()}  ${c.path}${c.before ? `\n  was: ${c.before}` : ""}${c.after ? `\n  now: ${c.after}` : ""}`);
@@ -214,7 +216,10 @@ async function main() {
       } else fail();
       break;
     }
-    case "sync": { const t = process.env.GRAPH_TOKEN ?? fail("sync needs a Microsoft Graph access token in GRAPH_TOKEN (the firm's own Microsoft 365 sign-in)."); const r = await graph({ token: t }).pull(a ?? fail(), v.matter ?? fail("--matter <dir> is required.")); console.log(`Downloaded ${r.downloaded.length} (${r.downloaded.join(", ") || "none"}); ${r.skipped.length} already current.`); break; }
+    case "sync": {
+      const { LS_TENANT, LS_CLIENT_ID, GRAPH_TOKEN } = process.env;
+      const t = GRAPH_TOKEN ?? (LS_TENANT && LS_CLIENT_ID ? (await (await import("./auth.ts")).deviceCodeSignIn({ tenant: LS_TENANT, clientId: LS_CLIENT_ID }, ["Files.Read.All", "Sites.Read.All"], (m) => console.error(m))).accessToken : fail("sync needs the firm's Microsoft 365 sign-in: set LS_TENANT and LS_CLIENT_ID (you will be shown a code to enter at microsoft.com/devicelogin), or supply GRAPH_TOKEN."));
+      const r = await graph({ token: t }).pull(a ?? fail(), v.matter ?? fail("--matter <dir> is required.")); console.log(`Downloaded ${r.downloaded.length} (${r.downloaded.join(", ") || "none"}); ${r.skipped.length} already current.`); break; }
     case "limine": { const spots = spotLimineIssues(await matter()); if (v.out) await save(await limineDocx(spots, v.party ?? fail("--party is required."))); else for (const s of spots) console.log(`${s.issue} (${s.rule})  ${s.cite}\n  "${s.text}"`); break; }
     case "charge": await save(await chargeDocx(claim(), v.party ?? fail("--party is required."))); break;
     default: fail(`Unknown command "${cmd}".`);

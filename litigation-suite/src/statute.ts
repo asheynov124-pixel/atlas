@@ -81,3 +81,24 @@ export async function readStatute(cite: string, text: string, facts: string, mod
   const ambiguities = res.ambiguities.filter((a) => quoteAppears(a.words, text));
   return { ...res, elements, ambiguities, dropped: res.elements.length - elements.length + res.ambiguities.length - ambiguities.length };
 }
+
+export interface Enactment { year: number; chapter: string; section?: string; kind: "enacted" | "amended" | "repealed"; effective?: string }
+
+/**
+ * Reads the source note printed under a New Jersey statute ("L.1972, c.45, s.59:4-2; amended 2025, c.29, s.3, eff. July 1, 2025")
+ * or a public-law citation in federal form ("Pub. L. 101-336, 104 Stat. 327") into a dated list of the laws that made and changed the section.
+ */
+export function statuteHistory(note: string): Enactment[] {
+  const out: Enactment[] = [];
+  let kind: Enactment["kind"] = "enacted";
+  for (const part of note.replace(/\s+/g, " ").split(/;\s*/)) {
+    if (/\brepeal/i.test(part)) kind = "repealed"; else if (/\bamend/i.test(part) || out.length) kind = "amended";
+    const eff = part.match(/\beff(?:ective|\.)\s+([A-Z][a-z]+\.? \d{1,2}, \d{4}|\d{1,2}\/\d{1,2}\/\d{4})/)?.[1];
+    const hits = [...part.matchAll(/(?:\bP\.?L\.?\s?|\bL\.\s?)?\b((?:17|18|19|20)\d{2}),\s?c\.\s?(\d+[A-Z]?)(?:,\s?(?:s\.|§+)\s?([\w:.-]+?)(?=[,;.]?(?:\s|$)))?/g)];
+    for (const m of hits) out.push({ year: +m[1], chapter: m[2], section: m[3], kind: /\brepeal/i.test(part) ? "repealed" : out.length ? "amended" : kind, effective: hits.length === 1 ? eff : undefined });
+  }
+  return out;
+}
+
+/** The amendments a litigator must check against the date the claim arose: every law that changed the section on or after that year. */
+export function amendmentsSince(note: string, year: number): Enactment[] { return statuteHistory(note).filter((e) => e.kind !== "enacted" && e.year >= year); }

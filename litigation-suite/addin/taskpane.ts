@@ -56,8 +56,11 @@ function render(findings: Finding[]) {
   }
 }
 
+// When the service requires a firm sign-in, Word supplies the signed-in user's token (Office single sign-on).
+let needSignIn = false;
+const bearer = async (): Promise<Record<string, string>> => needSignIn ? { authorization: `Bearer ${await Office.auth.getAccessToken({ allowSignInPrompt: true })}` } : {};
 const post = async (path: string, body: unknown) => {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...await bearer() }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? res.statusText);
   return data;
@@ -146,6 +149,7 @@ Office.onReady(async () => {
   sync();
   try {
     const caps = await (await fetch("/api/capabilities")).json();
+    needSignIn = !!caps.signIn;
     $<HTMLInputElement>("ai").disabled = !caps.ai; $("ai-label").textContent = caps.ai ? `Read each statement against its passage (${caps.ai})` : "AI reading is off: no model is configured in the firm's cloud";
     $<HTMLInputElement>("citator").disabled = !caps.citator; $("citator-label").textContent = caps.citator ? `Check existence, quotations and later treatment (${caps.citator})` : "Citator is off: no case-law source is configured";
   } catch { /* the service will report the problem when a check is run */ }

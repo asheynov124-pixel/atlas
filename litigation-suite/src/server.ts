@@ -19,8 +19,9 @@ import { addHighlights, loadPdf, locate, readMarks, textBoxes } from "./pdfwork.
 import { indexMatter } from "./record.ts";
 import { chronology } from "./trial.ts";
 import type { Finding, Forum, RecordDoc } from "./types.ts";
+import { audit, tokenVerifier, type FirmUser } from "./auth.ts";
 
-export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource }
+export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource; /** When set, every /api call must carry a token from the firm's tenant, and is written to the matter's audit log. */ verify?: (token: string) => Promise<FirmUser> }
 
 const ADDIN = fileURLToPath(new URL("../addin/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".xml": "text/xml", ".png": "image/png" };
@@ -41,6 +42,12 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
       const origin = req.headers.origin;
       if (!["localhost", "127.0.0.1"].includes(host) || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) return send(403, { error: "Forbidden" });
       const url = new URL(req.url ?? "/", "http://localhost");
+      if (opts.verify && url.pathname.startsWith("/api/") && url.pathname !== "/api/capabilities") {
+        const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+        const user = token ? await opts.verify(token).catch(() => undefined) : undefined;
+        if (!user) return send(401, { error: "Sign in with your firm account." });
+        await audit(join(matterDir, "audit.log"), user, `${req.method} ${url.pathname}`);
+      }
       if (req.method === "GET" && url.pathname === "/api/record") {
         if (url.searchParams.has("refresh")) record = undefined;
         return send(200, (await load()).map((d) => ({ label: d.label, title: d.title, kind: d.kind, pages: d.pages.length })));
@@ -59,7 +66,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         return send(200, { summary: summarize(findings), findings });
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
-        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null });
+        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, signIn: !!opts.verify });
       if (req.method === "POST" && url.pathname === "/api/authorities") {
         const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; citator?: boolean };
         const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
@@ -142,7 +149,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { providerFromEnv } = await import("./model.ts");
   const model = await providerFromEnv();
   const source = process.env.COURTLISTENER_TOKEN ? courtListener(process.env.COURTLISTENER_TOKEN) : undefined;
-  const handler = createHandler(matter, { model, source });
+  // Shared use: set LS_TENANT and LS_CLIENT_ID to require a firm sign-in on every request.
+  const { LS_TENANT, LS_CLIENT_ID } = process.env;
+  const verify = LS_TENANT && LS_CLIENT_ID ? tokenVerifier({ tenant: LS_TENANT, clientId: LS_CLIENT_ID }) : undefined;
+  const handler = createHandler(matter, { model, source, verify });
+  console.log(`Sign-in: ${verify ? "firm accounts required; requests logged to audit.log" : "off (single user on this computer)"}.`);
   console.log(`AI model: ${model?.name ?? "off (deterministic checks only)"}. Case-law source: ${source?.name ?? "off"}.`);
   const { TLS_CERT, TLS_KEY } = process.env;
   const server = TLS_CERT && TLS_KEY ? https.createServer({ cert: await readFile(TLS_CERT), key: await readFile(TLS_KEY) }, handler) : http.createServer(handler);
