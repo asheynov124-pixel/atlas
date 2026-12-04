@@ -1,0 +1,88 @@
+{
+  "facts": [
+    {
+      "element": "dc-condition",
+      "fact": "Plaintiff had noticed the raised slab a few weeks before the day she fell.",
+      "cite": "Ex. A at 44:10-12",
+      "quote": "Yes. I had noticed it a few weeks earlier."
+    },
+    {
+      "element": "dc-condition",
+      "fact": "Plaintiff did not measure the raised edge, and her figure of about an inch and a half is her estimate.",
+      "cite": "Ex. A at 45:1-4",
+      "quote": "I would say about an inch and a half. Q. Did you measure it? A. No. That is my estimate."
+    },
+    {
+      "element": "dc-condition",
+      "fact": "The responding officer took no measurement of the raised slab.",
+      "cite": "Ex. C at 2",
+      "quote": "No measurement was taken."
+    },
+    {
+      "element": "dc-cause",
+      "fact": "When plaintiff fell, she was looking at her phone, reading a text message from her daughter.",
+      "cite": "Ex. A at 44:17-20",
+      "quote": "I was looking at my phone. Q. Were you reading something? A. A text message from my daughter."
+    },
+    {
+      "element": "dc-notice",
+      "fact": "Plaintiff did not report the raised slab to anyone at the Township before her fall.",
+      "cite": "Ex. A at 44:13-14",
+      "quote": "No, I did not."
+    },
+    {
+      "element": "dc-notice",
+      "fact": "The Department of Public Works last inspected the Maple Avenue sidewalk before the incident on October 12, 2022.",
+      "cite": "Ex. B ¶ 2",
+      "quote": "Maple Avenue was last inspected before the incident on October 12, 2022."
+    },
+    {
+      "element": "dc-notice",
+      "fact": "The October 12, 2022 inspection recorded no defect on the sidewalk in front of the municipal library.",
+      "cite": "Ex. B ¶ 3",
+      "quote": "The October 12, 2022 inspection recorded no defect on the sidewalk in front of the municipal library."
+    },
+    {
+      "element": "dc-notice",
+      "fact": "The Department's resident complaint log for January 1, 2020 through March 3, 2023 contains no complaint about the Maple Avenue sidewalk.",
+      "cite": "Ex. B ¶ 4",
+      "quote": "I searched the log for January 1, 2020 through March 3, 2023 and found no complaint about the Maple Avenue sidewalk."
+    },
+    {
+      "element": "dc-palpable",
+      "fact": "The Department of Public Works inspects Township sidewalks on a rotating schedule.",
+      "cite": "Ex. B ¶ 2",
+      "quote": "The Department inspects Township sidewalks on a rotating schedule."
+    },
+    {
+      "element": "tca-notice-of-claim",
+      "fact": "Plaintiff's fall occurred on March 3, 2023.",
+      "cite": "Ex. C at 1",
+      "quote": "Date of incident: March 3, 2023"
+    },
+    {
+      "element": "tca-notice-of-claim",
+      "fact": "The Township received plaintiff's notice of claim on July 14, 2023.",
+      "cite": "Ex. B ¶ 5",
+      "quote": "The Township received the notice of claim in this matter on July 14, 2023."
+    },
+    {
+      "element": "tca-threshold",
+      "fact": "Plaintiff did not have surgery and wore a cast for six weeks.",
+      "cite": "Ex. A at 45:11-12",
+      "quote": "No. I wore a cast for six weeks."
+    },
+    {
+      "element": "tca-threshold",
+      "fact": "Plaintiff returned to work on April 24, 2023.",
+      "cite": "Ex. A at 45:13-14",
+      "quote": "Yes, I went back on April 24, 2023."
+    },
+    {
+      "element": "tca-threshold",
+      "fact": "Asked whether any doctor had told her that her lifting restriction is permanent, plaintiff testified that Dr. Lin said it might improve.",
+      "cite": "Ex. A at 45:18-19",
+      "quote": "Dr. Lin said it might improve."
+    }
+  ]
+}
