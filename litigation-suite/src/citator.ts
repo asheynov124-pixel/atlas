@@ -239,8 +239,16 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
       const subs = await get(`${base}/opinions/?cluster=${op.id}&fields=id`);
       const ids = (subs.results as any[]).map((o) => o.id);
       if (!ids.length) return [];
-      const found = await get(`${base}/search/?type=o&order_by=${encodeURIComponent("dateFiled desc")}&q=${encodeURIComponent(`cites:(${ids.join(" OR ")})`)}`);
-      return Promise.all((found.results as any[]).slice(0, limit).map(row));
+      // The newest citations alone would miss an overruling from years ago, so first ask for citing opinions that use
+      // the words courts use when they retire a case, naming it; then fill the rest with the most recent.
+      const cites = `cites:(${ids.join(" OR ")})`;
+      const short = shortNames(op.name)[0];
+      const harsh = `${cites} AND (overrul* OR overturn* OR abrogat* OR superseded OR disapprov* OR "no longer" OR repudiat* OR "decline to follow")${short ? ` AND "${short}"` : ""}`;
+      const [warn, recent] = await Promise.all([get(`${base}/search/?type=o&q=${encodeURIComponent(harsh)}`), get(`${base}/search/?type=o&order_by=${encodeURIComponent("dateFiled desc")}&q=${encodeURIComponent(cites)}`)]);
+      const picked = new Map<number, any>();
+      for (const r of (warn.results as any[]).slice(0, Math.ceil(limit / 2))) picked.set(r.cluster_id, r);
+      for (const r of recent.results as any[]) if (picked.size < limit) picked.set(r.cluster_id, r);
+      return Promise.all([...picked.values()].map(row));
     },
   };
 }
