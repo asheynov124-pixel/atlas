@@ -25,6 +25,8 @@ type Aim = "after" | "before" | "either";
 const SIGNALS: [TreatmentKind, RegExp, string, Aim][] = [
   // A court that asks whether to overrule and declines has reaffirmed. These are tested first.
   ["positive", /\b(?:declin\w+|refus\w+) to (?:overrule|overturn|abandon|reconsider|revisit)\b|\b(?:do|does|did|will) not (?:overrule|overturn|abandon)\b/i, "declined to overrule", "after"],
+  // A party's request is not a holding: "the State argues that X should be overturned."
+  ["cited", /\b(?:argu\w+|contend\w*|urg\w+|ask\w*|maintain\w*|insist\w*|submit\w*|request\w*|invit\w+)\b[^.;]{0,80}\b(?:should|must|ought to) be (?:overruled|overturned|abandoned|abrogated|reconsidered|rejected)\b|\b(?:dissent\w*|amic\w+)\b[^.;]{0,80}\b(?:overrul|overturn|abandon)/i, "asked to overrule", "either"],
   ["cited", /\bwhether (?:we|this court|the court|it) should (?:overrule|overturn|abandon|reconsider)\b|\b(?:asks?|urges?|invites?) (?:us|this court|the court) to (?:overrule|overturn|abandon|reconsider)\b/i, "asked to overrule", "after"],
   ["negative", /\b(?:is|are|was|were|must be|should be|has been|have been|been|hereby|now) (?:\w+ )?(?:overruled|abrogated|disapproved|repudiated|abandoned|overturned|superseded)\b/i, "overruled", "before"],
   ["negative", /\boverruled (?:on other grounds |in part )?(?:by|in)\b/i, "overruled by", "before"],
@@ -73,7 +75,7 @@ export function shortNames(name?: string): string[] {
   return out;
 }
 const lastName = (name?: string) => shortNames(name)[0];
-const ANAPHOR = /\b(?:it|them|they|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
+const ANAPHOR = /\b(?:it|them|they|th(?:is|at|e) (?:famous |familiar |oft-quoted )?(?:observation|phrase|language|passage|formulation|standard|test|rule)|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
 const OTHER_CASE = /\b[A-Z][A-Za-z'’-]{2,}(?:[’']s)?\b/g;
 
 /**

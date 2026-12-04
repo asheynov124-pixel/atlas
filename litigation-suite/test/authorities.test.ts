@@ -152,5 +152,14 @@ test("citator benchmark on real opinions: no trap fooled, no false negative-trea
   assert.equal(r.trapsFooled, 0);
   assert.equal(r.negativePrecision, 1);
   assert.ok(r.negativeRecall >= 0.8);
-  assert.ok(r.correct >= 25);
+  assert.ok(r.correct >= 26);
+});
+
+test("citator on 20 whole opinions fetched from the live case-law service: every negative treatment caught, no good case flagged", async () => {
+  const { runLive } = await import("../scripts/citator-live.ts");
+  const rows = await runLive();
+  assert.equal(rows.length, 20);
+  assert.ok(rows.every((r) => r.worst !== "missed"));
+  for (const r of rows) assert.equal(r.worst === "negative", r.it.knownTreatment === "negative", r.it.citing.name);
+  assert.match(rows.find((r) => r.it.citing.name.includes("Witt"))!.proof, /no longer applies/);
 });
