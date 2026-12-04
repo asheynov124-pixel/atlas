@@ -81,10 +81,10 @@ test("citator reports negative treatment with the sentence that proves it", asyn
   assert.ok(entry.treatments.some((t) => t.kind === "positive" && t.signal === "followed"));
 });
 
-test("known limit: 'overruled' aimed at a neighbouring case is flagged until a model reviews it", async () => {
+test("'overruled' aimed at a neighbouring case is not charged to the target, with or without a model", async () => {
   const lund = (await source.citing(HARLOW, 5))[1];
   const raw = treatmentsIn(lund, { volume: 301, reporter: "N.J.", page: 410, name: HARLOW.name });
-  assert.equal(raw[0].kind, "negative"); // false alarm: the note belongs to Ames, not Harlow
+  assert.ok(raw.every((t) => t.kind !== "negative")); // the note belongs to Ames, not Harlow
   const harlow = collectAuthorities(units).find((a) => a.key === "301 N.J. 410")!;
   const model = fakeProvider((req) => ({ items: [...req.user.matchAll(/\[(\d+)\] ([^:]+):/g)].map((m) => ({ index: +m[1], directedAtTarget: m[2] === "Vance v. Corbin", kind: "negative", signal: "overruled" })) }));
   const entry = await checkAuthority(harlow, source, { model });
@@ -144,4 +144,13 @@ test("AI comparison: catches the opposite-meaning passage and discards an invent
   assert.equal(out[0].code, "AI_CONTRADICTS");
   assert.equal(out[0].severity, "error");
   assert.equal(out[1].code, "AI_QUOTE_REJECTED");
+});
+
+test("citator benchmark on real opinions: no trap fooled, no false negative-treatment flag, recall floor", async () => {
+  const { runBenchmark } = await import("../scripts/citator-benchmark.ts");
+  const r = await runBenchmark();
+  assert.equal(r.trapsFooled, 0);
+  assert.equal(r.negativePrecision, 1);
+  assert.ok(r.negativeRecall >= 0.8);
+  assert.ok(r.correct >= 25);
 });

@@ -43,7 +43,7 @@ Word: sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so also
 
 ## What has and has not been proven
 
-Tested here (46 automated tests, plus a browser run of the workspace and pane):
+Tested here (47 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;
@@ -55,7 +55,7 @@ Not yet proven, in order of importance:
 2. **No live case-law run.** The CourtListener client is tested against recorded response shapes, not the live service (no token here).
 3. **Not run inside Word.** The pane was driven in a browser against a stand-in for Word. The table-of-authorities button writes Word field codes and is the part most likely to need adjustment in real Word.
 4. **No real matter.** Transcript formats vary; scanned PDFs without a text layer are not read (OCR first).
-5. **The citator has no benchmark.** Without the model review, treatment words near a citation can belong to a neighbouring case (a test documents this). Until it is measured against known-overruled cases, treat it as a second look, not a substitute for Shepard's or KeyCite.
+5. **The citator is measured, and it is not Shepard's.** `npm run benchmark` runs the treatment classifier (no model) over 30 passages from real opinions with known treatment (Brown on Plessy, Loper Bright on Chevron, Witt on Pena-Flores, and so on), eight of them traps where a harsh word sits next to the case but is aimed elsewhere. Result: 25 of 30 labels right; of 10 overrulings or abrogations it flagged 8; it never called a good case bad; no trap fooled it. That flatters it: the rules were tuned on 15 of the passages and score 15 of 15 there. On the 15 it had never seen it scored 10, catching 3 of 5 negative treatments (it missed Twombly retiring Conley and Fowler on Swierkiewicz). Every miss fell toward "cited", so the failure mode is silence, not a false alarm, and silence is the dangerous one. It also sees only the citing opinions CourtListener returns, and no subsequent appellate history. Use it as a second look before filing, never as the only one.
 6. **SharePoint / OneDrive sync is tested against recorded Microsoft Graph responses, not a live tenant,** and it needs a Graph token from the firm's own sign-in, which the suite does not obtain.
 7. **Not built:** sign-in and multi-user use for the firm; fetching statute text and amendment history from an official source (the lawyer pastes the versions); matching requests to charge to the Model Civil Jury Charges by number.
 

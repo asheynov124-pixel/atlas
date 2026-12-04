@@ -20,27 +20,27 @@ export type TreatmentKind = "negative" | "caution" | "positive" | "cited";
 export interface Treatment { kind: TreatmentKind; signal: string; quote: string; by: { name: string; cite?: string; court: string; year?: number; url?: string }; reviewed?: "model" }
 export interface CitatorEntry { key: string; name?: string; found: boolean; nameMismatch?: string; treatments: Treatment[]; status: TreatmentKind | "not-found" | "no-citing-cases"; citingRead: number }
 
-const SIGNALS: [TreatmentKind, RegExp, string][] = [
-  ["negative", /\boverrul(?:ed|es|ing|e)\b/i, "overruled"],
-  ["negative", /\babrogat(?:ed|es|ing|ion)\b/i, "abrogated"],
-  ["negative", /\bsuperseded\b/i, "superseded"],
-  ["negative", /\bdisapprov(?:ed|es|ing|al)\b/i, "disapproved"],
-  ["negative", /\bno longer (?:good law|controlling|viable|valid)\b/i, "no longer good law"],
-  ["negative", /\bdeclin(?:e|ed|es|ing) to follow\b/i, "declined to follow"],
-  ["negative", /\brev(?:'d|ersed)\b/i, "reversed"],
-  ["negative", /\bvacat(?:ed|ing)\b/i, "vacated"],
-  ["caution", /\bdistinguish(?:ed|es|ing|able)?\b/i, "distinguished"],
-  ["caution", /\bcritici[sz](?:ed|es|ing|m)\b/i, "criticized"],
-  ["caution", /\blimit(?:ed|s|ing) (?:to|by|its|the holding)\b/i, "limited"],
-  ["caution", /\bquestion(?:ed|ing)\b/i, "questioned"],
-  ["caution", /\bbut see\b/i, "but see"],
-  ["caution", /\bmodif(?:ied|ying)\b/i, "modified"],
-  ["positive", /\bfollow(?:ed|ing|s)?\b/i, "followed"],
-  ["positive", /\breaffirm(?:ed|s|ing)?\b/i, "reaffirmed"],
-  ["positive", /\badopt(?:ed|s|ing)?\b/i, "adopted"],
-  ["positive", /\b(?:relied|rely(?:ing)?) (?:up)?on\b/i, "relied on"],
-  ["positive", /\baff(?:'d|irmed)\b/i, "affirmed"],
-  ["positive", /\bas (?:we|the court) (?:held|explained|stated|said|recognized) in\b/i, "held in"],
+/** `aim` says where the treated case sits relative to the signal: "after" for active verbs ("we overrule X"), "before" for passives ("X is overruled"). */
+type Aim = "after" | "before" | "either";
+const SIGNALS: [TreatmentKind, RegExp, string, Aim][] = [
+  // A court that asks whether to overrule and declines has reaffirmed. These are tested first.
+  ["positive", /\b(?:declin\w+|refus\w+) to (?:overrule|overturn|abandon|reconsider|revisit)\b|\b(?:do|does|did|will) not (?:overrule|overturn|abandon)\b/i, "declined to overrule", "after"],
+  ["cited", /\bwhether (?:we|this court|the court|it) should (?:overrule|overturn|abandon|reconsider)\b|\b(?:asks?|urges?|invites?) (?:us|this court|the court) to (?:overrule|overturn|abandon|reconsider)\b/i, "asked to overrule", "after"],
+  ["negative", /\b(?:is|are|was|were|must be|should be|has been|have been|been|hereby|now) (?:\w+ )?(?:overruled|abrogated|disapproved|repudiated|abandoned|overturned|superseded)\b/i, "overruled", "before"],
+  ["negative", /\boverruled (?:on other grounds |in part )?(?:by|in)\b/i, "overruled by", "before"],
+  ["negative", /\b(?:overrul(?:e|es|ed|ing)|overturn(?:s|ed|ing)?|abrogat(?:e|es|ed|ing)|disapprov(?:e|es|ed|ing)|repudiat(?:e|es|ed|ing)|abandon(?:s|ed|ing)?|jettison(?:s|ed)?)\b/i, "overruled", "after"],
+  ["negative", /\b(?:contrary to this (?:finding|holding)|to the contrary) (?:is|are) rejected\b|\b(?:is|are|was|were) (?:hereby |expressly )?rejected\b|\bwashed away\b|\bwrongly decided\b|\begregiously wrong\b/i, "rejected", "before"],
+  ["negative", /\bno longer (?:good law|controlling|viable|valid|applies|apply|be regarded|binding|the law|tenable|sound)\b|\bearned its retirement\b|\bbest forgotten\b/i, "no longer good law", "before"],
+  ["negative", /\bsuperseded by (?:statute|rule|amendment)\b/i, "superseded", "before"],
+  ["negative", /\b(?:declin\w+|refus\w+) to follow\b/i, "declined to follow", "after"],
+  ["negative", /\brev(?:'d|ersed) (?:by|in|sub nom|on other grounds)\b|\bvacated (?:by|in|sub nom|on other grounds)\b/i, "reversed", "before"],
+  ["caution", /\b(?:declin\w+|refus\w+) to (?:extend|apply)\b/i, "declined to extend", "after"],
+  ["caution", /\bdistinguish(?:ed|es|ing|able)?\b/i, "distinguished", "either"],
+  ["caution", /\bcritici[sz](?:ed|es|ing|m)\b|\bquestion(?:ed|ing|able)\b|\bcalled into (?:question|doubt)\b|\bdoubt(?:ed|ful)\b/i, "criticized", "either"],
+  ["caution", /\blimit(?:ed|s|ing)? (?:to|by|its|the holding|it)\b|\b(?:reinforce|cabin|confine|narrow)\w* (?:its|the) (?:limits|reach|scope|holding)\b|\bbears little resemblance\b|\banomal(?:y|ous)\b|\bconfined to its facts\b/i, "limited", "either"],
+  ["caution", /\bbut see\b|\bmodif(?:ied|ying)\b/i, "but see", "after"],
+  ["positive", /\bfollow(?:ed|ing|s)?\b|\breaffirm(?:ed|s|ing)?\b|\badher(?:e|ed|es|ing)\b|\buphold(?:s|ing)?\b|\bupheld\b|\badopt(?:ed|s|ing)?\b|\b(?:relied|rely(?:ing)?) (?:up)?on\b/i, "followed", "either"],
+  ["positive", /\b(?:return|adhere) to the (?:standard|rule|test|approach)\b|\bstandard set forth in\b|\bunderl(?:ie|ies|ying) our decision in\b|\bwe take from\b|\bappl(?:ies|y|ied) (?:equally|with (?:equal|full) force)\b|\bcontrols?\b|\bgoverns?\b|\bas (?:we|the court) (?:held|explained|stated|said|recognized) in\b|\bconsistent with\b|\baff(?:'d|irmed)\b/i, "applied", "either"],
 ];
 const RANK: Record<TreatmentKind, number> = { negative: 0, caution: 1, positive: 2, cited: 3 };
 
@@ -51,8 +51,8 @@ export function sentences(text: string): string[] {
   let start = 0;
   for (const m of flat.matchAll(/[.?!]["”’)]?\s+(?=[A-Z“"(])/g)) {
     const before = flat.slice(Math.max(0, m.index! - 12), m.index! + 1);
-    // Not a sentence end: "v.", single capitals, reporter and court abbreviations, "Id."
-    if (/(?:\bv|\b[A-Z][a-z']{0,4}|\b(?:Inc|Co|Corp|Ltd|No|Div|Super|App|Supp|Cir|Ct|Ed|Stat|Ann|Civ|Evid|Rev|Dep't|Dept|Cf|Mr|Ms|Dr|Jr|Sr|Twp|Cty|Bd|Ass'n|Bros|Ins|Mfg|Hosp|Auth|Educ|e\.g|i\.e|n|p|pp|[A-Z]\.[A-Z]|[0-9]d))\.$/.test(before)) continue;
+    // Not a sentence end: "v.", short capitalised abbreviations, reporter and court abbreviations, "Id."
+    if (/(?:\bv|\b[A-Z][a-z']{0,4}|\b(?:Inc|Co|Corp|Ltd|No|Div|Super|App|Supp|Cir|Ct|Ed|Stat|Ann|Civ|Evid|Rev|Dep't|Dept|Cf|Mr|Ms|Dr|Jr|Sr|Twp|Cty|Bd|Ass'n|Bros|Ins|Mfg|Hosp|Auth|Educ|e\.g|i\.e|n|p|pp|[A-Z]\.[A-Z]|[0-9]d))\.$/.test(before) && !/\b(?:[a-z]+ed|law|it|so|them|facts)\.$/.test(before)) continue;
     out.push(flat.slice(start, m.index! + m[0].length).trim());
     start = m.index! + m[0].length;
   }
@@ -60,24 +60,60 @@ export function sentences(text: string): string[] {
   return out.filter(Boolean);
 }
 
-const lastName = (name?: string) => name?.split(/\s+v\.\s+/)[0].replace(/^(In re|Matter of|In the Matter of|Estate of|State|United States)\s*/i, "").split(/[\s,]+/).filter((w) => /^[A-Z]/.test(w))[0];
+const GENERIC = new Set("state states united people commonwealth matter estate board city county township borough town village department dept division office commission authority district school schools education government national american general new jersey york north south east west inc co corp corporation company ltd llc assn association bank trust insurance ins mut mutual life group holdings enterprises industries services systems the of and for in re ex rel parte washington florida arizona california maryland kentucky mississippi texas virginia georgia ohio illinois michigan pennsylvania massachusetts connecticut delaware louisiana alabama tennessee missouri oregon colorado nevada utah kansas iowa indiana wisconsin minnesota oklahoma arkansas montana idaho wyoming nebraska hawaii alaska maine vermont carolina dakota hampshire rhode island mexico columbia".split(" "));
 
-/** Every sentence in a later opinion that mentions the cited case, classified by the treatment words in it. */
+/** The short names a later opinion would use for a case: "Chevron", "Twombly", "Pena-Flores". */
+export function shortNames(name?: string): string[] {
+  if (!name) return [];
+  const out: string[] = [];
+  for (const side of name.replace(/\([^)]*\)/g, " ").split(/\s+v\.?\s+/)) {
+    const tok = side.split(/[\s,]+/).map((w) => w.replace(/[^A-Za-z'’-]/g, "")).find((w) => /^[A-Z]/.test(w) && w.replace(/[^A-Za-z]/g, "").length >= 3 && !GENERIC.has(w.toLowerCase().replace(/[^a-z]/g, "")));
+    if (tok && !out.includes(tok)) out.push(tok.replace(/[’']s$/, ""));
+  }
+  return out;
+}
+const lastName = (name?: string) => shortNames(name)[0];
+const ANAPHOR = /\b(?:it|them|they|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
+const OTHER_CASE = /\b[A-Z][A-Za-z'’-]{2,}(?:[’']s)?\b/g;
+
+/**
+ * Every sentence in a later opinion that treats the cited case, classified by the treatment words aimed at it.
+ * A signal counts only when the target is its grammatical object: the name after an active verb ("we overrule X"),
+ * before a passive ("X is overruled"), or a pronoun standing for it. Treatment words aimed at another case are
+ * reported as a plain citation.
+ */
 export function treatmentsIn(citing: Opinion, target: { volume: number; reporter: string; page: number; name?: string }): Treatment[] {
   const rep = target.reporter.replace(/[.\s]+/g, "\\.?\\s?");
-  const byCite = new RegExp(`\\b${target.volume}\\s+${rep}\\s+(?:${target.page}\\b|at\\s+\\d)`, "i");
-  const party = lastName(target.name);
-  const byName = party && party.length > 3 ? new RegExp(`\\b${party.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b(?:,?\\s+supra|\\s+(?:court|held|rule|standard|test|doctrine))`, "i") : undefined;
+  const names = shortNames(target.name).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const mention = new RegExp(`\\b${target.volume}\\s+${rep}\\s+(?:${target.page}\\b|at\\s+\\d)${names.length ? `|\\b(?:${names.join("|")})\\b` : ""}`, "g");
+  const has = (s: string) => { mention.lastIndex = 0; return mention.test(s); };
   const by = { name: citing.name, cite: citing.cite, court: citing.court, year: citing.year, url: citing.url };
-  const out: Treatment[] = [];
   const all = sentences(citing.text);
+  const out: Treatment[] = [];
+  const classify = (s: string, carried: boolean): { kind: TreatmentKind; signal: string } | undefined => {
+    for (const [kind, re, signal, aim] of SIGNALS) {
+      const m = s.match(re);
+      if (!m) continue;
+      const before = s.slice(Math.max(0, m.index! - 110), m.index!), after = s.slice(m.index! + m[0].length, m.index! + m[0].length + 110);
+      const side = aim === "after" ? after : aim === "before" ? before : `${before} ${after}`;
+      if (has(side)) return { kind, signal };
+      if (carried && ANAPHOR.test(aim === "either" ? s : side)) return { kind, signal };
+      if (aim === "either" && has(s)) return { kind, signal };
+      // The signal has an object and it is not the target: say so rather than guess.
+      const others = [...side.matchAll(OTHER_CASE)].filter((x) => !GENERIC.has(x[0].toLowerCase()) && !/^(?:We|The|This|That|Court|Courts|Today|For|In|See|It|Its|Our|But|And|As|Because|Although|Congress|Constitution|Amendment|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|Eleventh|Fourteenth|Rule|Act|Circuit|Justice|Chief|Government|Federal|Supreme)$/.test(x[0]));
+      if (others.length) return { kind: "cited", signal: `"${signal}" refers to another case` };
+    }
+    return undefined;
+  };
   all.forEach((s, i) => {
-    if (!byCite.test(s) && !(byName && byName.test(s))) return;
-    // A signal counts when it sits in the same sentence as the citation; the previous sentence is checked for "we overrule" set-ups.
-    let window = s;
-    let hit = SIGNALS.find(([, re]) => re.test(s));
-    if (!hit && s.length < 80 && i > 0) { window = `${all[i - 1]} ${s}`; hit = SIGNALS.find(([, re]) => re.test(window)); if (!hit) window = s; }
-    out.push({ kind: hit ? hit[0] : "cited", signal: hit ? hit[2] : "cited", quote: window.length > 700 ? window.slice(0, 700) + "…" : window, by });
+    const here = has(s);
+    // A sentence with no name can still treat the case named just before it: "The decisions are overruled."
+    const carried = !here && i > 0 && has(all[i - 1]) && ANAPHOR.test(s);
+    if (!here && !carried) return;
+    const hit = classify(s, carried || (i > 0 && has(all[i - 1])));
+    if (!here && (!hit || hit.kind === "cited")) return;
+    const quote = carried ? `${all[i - 1]} ${s}` : s;
+    out.push({ kind: hit?.kind ?? "cited", signal: hit?.signal ?? "cited", quote: quote.length > 700 ? quote.slice(0, 700) + "…" : quote, by });
   });
   return out;
 }

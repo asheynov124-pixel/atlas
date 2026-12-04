@@ -1,0 +1,602 @@
+[
+  {
+    "target": {
+      "name": "Plessy v. Ferguson",
+      "volume": 163,
+      "reporter": "U.S.",
+      "page": 537,
+      "year": 1896
+    },
+    "citing": {
+      "name": "Brown v. Board of Education",
+      "cite": "347 U.S. 483",
+      "court": "Supreme Court of the United States",
+      "year": 1954,
+      "url": "https://www.courtlistener.com/opinion/105221/brown-v-board-of-education/"
+    },
+    "excerpt": "Any language in Plessy v. Ferguson contrary to this finding is rejected. We conclude that in the field of public education the doctrine of “separate but equal” has no place. Separate educational facilities are inherently unequal.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Court expressly rejects Plessy and holds separate-but-equal has no place in public education (overruled in that field)."
+  },
+  {
+    "target": {
+      "name": "Bowers v. Hardwick",
+      "volume": 478,
+      "reporter": "U.S.",
+      "page": 186,
+      "year": 1986
+    },
+    "citing": {
+      "name": "Lawrence v. Texas",
+      "cite": "539 U.S. 558",
+      "court": "Supreme Court of the United States",
+      "year": 2003,
+      "url": "https://www.courtlistener.com/opinion/130160/lawrence-v-texas/"
+    },
+    "excerpt": "Bowers was not correct when it was decided, and it is not correct today. It ought not to remain binding precedent. Bowers v. Hardwick should be and now is overruled.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Express overruling of the target."
+  },
+  {
+    "target": {
+      "name": "Chevron U.S.A. Inc. v. Natural Resources Defense Council, Inc.",
+      "volume": 467,
+      "reporter": "U.S.",
+      "page": 837,
+      "year": 1984
+    },
+    "citing": {
+      "name": "Loper Bright Enterprises v. Raimondo",
+      "cite": "603 U.S. 369",
+      "court": "Supreme Court of the United States",
+      "year": 2024,
+      "url": "https://www.law.cornell.edu/supremecourt/text/22-451"
+    },
+    "excerpt": "Chevron is overruled. Courts must exercise their independent judgment in deciding whether an agency has acted within its statutory authority, as the APA requires.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Express overruling of the target."
+  },
+  {
+    "target": {
+      "name": "Roe v. Wade",
+      "volume": 410,
+      "reporter": "U.S.",
+      "page": 113,
+      "year": 1973
+    },
+    "citing": {
+      "name": "Dobbs v. Jackson Women's Health Organization",
+      "cite": "597 U.S. 215",
+      "court": "Supreme Court of the United States",
+      "year": 2022,
+      "url": "https://www.courtlistener.com/opinion/6481357/dobbs-v-jackson-womens-health-organization/"
+    },
+    "excerpt": "We hold that Roe and Casey must be overruled.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Express overruling of the target (short name only in this sentence)."
+  },
+  {
+    "target": {
+      "name": "Saucier v. Katz",
+      "volume": 533,
+      "reporter": "U.S.",
+      "page": 194,
+      "year": 2001
+    },
+    "citing": {
+      "name": "Pearson v. Callahan",
+      "cite": "555 U.S. 223",
+      "court": "Supreme Court of the United States",
+      "year": 2009,
+      "url": "https://www.courtlistener.com/opinion/145918/pearson-v-callahan/"
+    },
+    "excerpt": "On reconsidering the procedure required in Saucier, we conclude that, while the sequence set forth there is often appropriate, it should no longer be regarded as mandatory. The judges of the district courts and the courts of appeals should be permitted to exercise their sound discretion in deciding which of the two prongs of the qualified immunity analysis should be addressed first in light of the circumstances in the particular case at hand.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Court recedes from Saucier's mandatory two-step sequence (overruled in part)."
+  },
+  {
+    "target": {
+      "name": "Conley v. Gibson",
+      "volume": 355,
+      "reporter": "U.S.",
+      "page": 41,
+      "year": 1957
+    },
+    "citing": {
+      "name": "Bell Atlantic Corp. v. Twombly",
+      "cite": "550 U.S. 544",
+      "court": "Supreme Court of the United States",
+      "year": 2007,
+      "url": "https://www.courtlistener.com/opinion/145730/bell-atlantic-corp-v-twombly/"
+    },
+    "excerpt": "We could go on, but there is no need to pile up further citations to show that Conley's \"no set of facts\" language has been questioned, criticized, and explained away long enough. To be fair to the Conley Court, the passage should be understood in light of the opinion's preceding summary of the complaint's concrete allegations, which the Court quite reasonably understood as amply stating a claim for relief. But the passage so often quoted fails to mention this understanding on the part of the Court, and after puzzling the profession for 50 years, this famous observation has earned its retirement.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Court retires (abrogates) Conley's \"no set of facts\" pleading standard."
+  },
+  {
+    "target": {
+      "name": "State v. Pena-Flores",
+      "volume": 198,
+      "reporter": "N.J.",
+      "page": 6,
+      "year": 2009
+    },
+    "citing": {
+      "name": "State v. Witt",
+      "cite": "223 N.J. 409",
+      "court": "Supreme Court of New Jersey",
+      "year": 2015,
+      "url": "https://www.courtlistener.com/opinion/2993869/state-v-william-l-witt074468/"
+    },
+    "excerpt": "For the reasons expressed, the exigent-circumstances test in Cooke and Pena-Flores no longer applies. We return to the standard set forth in Alston for warrantless searches of automobiles based on probable cause.",
+    "expected": "negative",
+    "trap": false,
+    "note": "New Jersey Supreme Court abandons its own Pena-Flores exigency test (overruled prospectively)."
+  },
+  {
+    "target": {
+      "name": "Avellino & Bienes v. M. Frenville Co. (Matter of M. Frenville Co.)",
+      "volume": 744,
+      "reporter": "F.2d",
+      "page": 332,
+      "year": 1984
+    },
+    "citing": {
+      "name": "Jeld-Wen, Inc. v. Van Brunt (In re Grossman's Inc.)",
+      "cite": "607 F.3d 114",
+      "court": "U.S. Court of Appeals for the Third Circuit (en banc)",
+      "year": 2010,
+      "url": "https://www.courtlistener.com/opinion/147678/jeld-wen-inc-v-van-brunt-in-re-grossmans-inc/"
+    },
+    "excerpt": "We are persuaded that the widespread criticism of Frenville’s accrual test is justified, as it imposes too narrow an interpretation of a “claim” under the Bankruptcy Code. Accordingly, the Frenville accrual test should be and now is overruled.",
+    "expected": "negative",
+    "trap": false,
+    "note": "En banc Third Circuit expressly overrules its own precedent."
+  },
+  {
+    "target": {
+      "name": "Spaziano v. Florida",
+      "volume": 468,
+      "reporter": "U.S.",
+      "page": 447,
+      "year": 1984
+    },
+    "citing": {
+      "name": "Hurst v. Florida",
+      "cite": "577 U.S. 92",
+      "court": "Supreme Court of the United States",
+      "year": 2016,
+      "url": "https://www.law.cornell.edu/supremecourt/text/14-7505"
+    },
+    "excerpt": "Time and subsequent cases have washed away the logic of Spaziano and Hildwin. The decisions are overruled to the extent they allow a sentencing judge to find an aggravating circumstance, independent of a jury’s factfinding, that is necessary for imposition of the death penalty.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Express (partial) overruling of the target."
+  },
+  {
+    "target": {
+      "name": "Swierkiewicz v. Sorema N. A.",
+      "volume": 534,
+      "reporter": "U.S.",
+      "page": 506,
+      "year": 2002
+    },
+    "citing": {
+      "name": "Fowler v. UPMC Shadyside",
+      "cite": "578 F.3d 203",
+      "court": "U.S. Court of Appeals for the Third Circuit",
+      "year": 2009,
+      "url": "https://www.courtlistener.com/opinion/1456482/fowler-v-upmc-shadyside/"
+    },
+    "excerpt": "We have to conclude, therefore, that because Conley has been specifically repudiated by both Twombly and Iqbal, so too has Swierkiewicz, at least insofar as it concerns pleading requirements and relies on Conley.",
+    "expected": "negative",
+    "trap": false,
+    "note": "Third Circuit recognizes the target as repudiated in part by later Supreme Court decisions (abrogation recognized; partial)."
+  },
+  {
+    "target": {
+      "name": "Smith v. Maryland",
+      "volume": 442,
+      "reporter": "U.S.",
+      "page": 735,
+      "year": 1979
+    },
+    "citing": {
+      "name": "Carpenter v. United States",
+      "cite": "585 U.S. 296",
+      "court": "Supreme Court of the United States",
+      "year": 2018,
+      "url": "https://www.courtlistener.com/opinion/4510032/carpenter-v-united-states/"
+    },
+    "excerpt": "We decline to extend Smith and Miller to cover these novel circumstances. Given the unique nature of cell phone location records, the fact that the information is held by a third party does not by itself overcome the user’s claim to Fourth Amendment protection.",
+    "expected": "caution",
+    "trap": false,
+    "note": "Declined to extend / distinguished; target remains good law in its own domain."
+  },
+  {
+    "target": {
+      "name": "United States v. Miller",
+      "volume": 425,
+      "reporter": "U.S.",
+      "page": 435,
+      "year": 1976
+    },
+    "citing": {
+      "name": "Carpenter v. United States",
+      "cite": "585 U.S. 296",
+      "court": "Supreme Court of the United States",
+      "year": 2018,
+      "url": "https://www.law.cornell.edu/supremecourt/text/16-402"
+    },
+    "excerpt": "We therefore decline to extend Smith and Miller to the collection of CSLI. Given the unique nature of cell phone location information, the fact that the Government obtained the information from a third party does not overcome Carpenter’s claim to Fourth Amendment protection.",
+    "expected": "caution",
+    "trap": false,
+    "note": "Declined to extend / limited to its facts."
+  },
+  {
+    "target": {
+      "name": "United States v. Robinson",
+      "volume": 414,
+      "reporter": "U.S.",
+      "page": 218,
+      "year": 1973
+    },
+    "citing": {
+      "name": "Riley v. California",
+      "cite": "573 U.S. 373",
+      "court": "Supreme Court of the United States",
+      "year": 2014,
+      "url": "https://www.courtlistener.com/opinion/2680439/riley-v-cal-united-states/"
+    },
+    "excerpt": "A search of the information on a cell phone bears little resemblance to the type of brief physical search considered in Robinson. We therefore decline to extend Robinson to searches of data on cell phones, and hold instead that officers must generally secure a warrant before conducting such a search.",
+    "expected": "caution",
+    "trap": false,
+    "note": "Distinguished and declined to extend."
+  },
+  {
+    "target": {
+      "name": "Abood v. Detroit Board of Education",
+      "volume": 431,
+      "reporter": "U.S.",
+      "page": 209,
+      "year": 1977
+    },
+    "citing": {
+      "name": "Harris v. Quinn",
+      "cite": "573 U.S. 616",
+      "court": "Supreme Court of the United States",
+      "year": 2014,
+      "url": "https://www.courtlistener.com/opinion/2681318/harris-v-quinn/"
+    },
+    "excerpt": "The Abood Court's analysis is questionable on several grounds. Some of these were noted or apparent at or before the time of the decision, but several have become more evident and troubling in the years since then.",
+    "expected": "caution",
+    "trap": false,
+    "note": "Criticized / questioned without being overruled in this opinion."
+  },
+  {
+    "target": {
+      "name": "Auer v. Robbins",
+      "volume": 519,
+      "reporter": "U.S.",
+      "page": 452,
+      "year": 1997
+    },
+    "citing": {
+      "name": "Kisor v. Wilkie",
+      "cite": "588 U.S. 558",
+      "court": "Supreme Court of the United States",
+      "year": 2019,
+      "url": "https://www.courtlistener.com/opinion/4632953/kisor-v-wilkie/"
+    },
+    "excerpt": "Auer deference retains an important role in construing agency regulations. But even as we uphold it, we reinforce its limits. Auer deference is sometimes appropriate and sometimes not.",
+    "expected": "caution",
+    "trap": false,
+    "note": "Upheld but expressly limited (cabined in scope)."
+  },
+  {
+    "target": {
+      "name": "Roe v. Wade",
+      "volume": 410,
+      "reporter": "U.S.",
+      "page": 113,
+      "year": 1973
+    },
+    "citing": {
+      "name": "Planned Parenthood of Southeastern Pa. v. Casey",
+      "cite": "505 U.S. 833",
+      "court": "Supreme Court of the United States",
+      "year": 1992,
+      "url": "https://www.courtlistener.com/opinion/112786/planned-parenthood-of-southeastern-pa-v-casey/"
+    },
+    "excerpt": "It must be stated at the outset and with clarity that Roe’s essential holding, the holding we reaffirm, has three parts. First is a recognition of the right of the woman to choose to have an abortion before viability and to obtain it without undue interference from the State.",
+    "expected": "positive",
+    "trap": false,
+    "note": "Reaffirms the target's essential holding."
+  },
+  {
+    "target": {
+      "name": "Bell Atlantic Corp. v. Twombly",
+      "volume": 550,
+      "reporter": "U.S.",
+      "page": 544,
+      "year": 2007
+    },
+    "citing": {
+      "name": "Ashcroft v. Iqbal",
+      "cite": "556 U.S. 662",
+      "court": "Supreme Court of the United States",
+      "year": 2009,
+      "url": "https://www.courtlistener.com/opinion/145875/ashcroft-v-iqbal/"
+    },
+    "excerpt": "Two working principles underlie our decision in Twombly. First, the tenet that a court must accept as true all of the allegations contained in a complaint is inapplicable to legal conclusions. Threadbare recitals of the elements of a cause of action, supported by mere conclusory statements, do not suffice.",
+    "expected": "positive",
+    "trap": false,
+    "note": "Follows and applies the target as the governing pleading standard."
+  },
+  {
+    "target": {
+      "name": "Ashcroft v. Iqbal",
+      "volume": 556,
+      "reporter": "U.S.",
+      "page": 662,
+      "year": 2009
+    },
+    "citing": {
+      "name": "Fowler v. UPMC Shadyside",
+      "cite": "578 F.3d 203",
+      "court": "U.S. Court of Appeals for the Third Circuit",
+      "year": 2009,
+      "url": "https://www.courtlistener.com/opinion/1456482/fowler-v-upmc-shadyside/"
+    },
+    "excerpt": "Therefore, after Iqbal, when presented with a motion to dismiss for failure to state a claim, district courts should conduct a two-part analysis. First, the factual and legal elements of a claim should be separated.",
+    "expected": "positive",
+    "trap": false,
+    "note": "Third Circuit follows the target and adopts its two-step analysis."
+  },
+  {
+    "target": {
+      "name": "Ring v. Arizona",
+      "volume": 536,
+      "reporter": "U.S.",
+      "page": 584,
+      "year": 2002
+    },
+    "citing": {
+      "name": "Hurst v. Florida",
+      "cite": "577 U.S. 92",
+      "court": "Supreme Court of the United States",
+      "year": 2016,
+      "url": "https://www.law.cornell.edu/supremecourt/text/14-7505"
+    },
+    "excerpt": "The analysis the Ring Court applied to Arizona’s sentencing scheme applies equally to Florida’s. Like Arizona at the time of Ring, Florida does not require the jury to make the critical findings necessary to impose the death penalty.",
+    "expected": "positive",
+    "trap": false,
+    "note": "Follows and applies the target to control the outcome."
+  },
+  {
+    "target": {
+      "name": "Harlow v. Fitzgerald",
+      "volume": 457,
+      "reporter": "U.S.",
+      "page": 800,
+      "year": 1982
+    },
+    "citing": {
+      "name": "Pearson v. Callahan",
+      "cite": "555 U.S. 223",
+      "court": "Supreme Court of the United States",
+      "year": 2009,
+      "url": "https://www.courtlistener.com/opinion/145918/pearson-v-callahan/"
+    },
+    "excerpt": "The doctrine of qualified immunity protects government officials “from liability for civil damages insofar as their conduct does not violate clearly established statutory or constitutional rights of which a reasonable person would have known.” Harlow v. Fitzgerald, 457 U. S. 800, 818 (1982).",
+    "expected": "cited",
+    "trap": false,
+    "note": "Quoted for a background rule statement; no evaluative treatment of the target."
+  },
+  {
+    "target": {
+      "name": "Carroll v. United States",
+      "volume": 267,
+      "reporter": "U.S.",
+      "page": 132,
+      "year": 1925
+    },
+    "citing": {
+      "name": "State v. Witt",
+      "cite": "223 N.J. 409",
+      "court": "Supreme Court of New Jersey",
+      "year": 2015,
+      "url": "https://www.courtlistener.com/opinion/2993869/state-v-william-l-witt074468/"
+    },
+    "excerpt": "The United States Supreme Court has identified three rationales for the current automobile exception: (1) the inherent mobility of the vehicle, Carroll v. United States, 267 U.S. 132, 153, 45 S. Ct. 280, 285, 69 L. Ed. 543, 551 (1925); (2) the lesser expectation of privacy in an automobile compared to a home, California v. Carney, 471 U.S. 386, 391-93, 105 S. Ct. 2066, 2069-70, 85 L. Ed. 2d 406, 413-14 (1985); and (3) the recognition that a Fourth Amendment intrusion occasioned by a prompt search based on probable cause is not necessarily greater than a prolonged detention of the vehicle and its occupants while the police secure a warrant, Chambers, supra, 399 U.S. at 51-52, 90 S. Ct. at 1981, 26 L. Ed. 2d at 428.",
+    "expected": "cited",
+    "trap": false,
+    "note": "Descriptive string citation of federal law; no evaluative treatment."
+  },
+  {
+    "target": {
+      "name": "Chimel v. California",
+      "volume": 395,
+      "reporter": "U.S.",
+      "page": 752,
+      "year": 1969
+    },
+    "citing": {
+      "name": "Riley v. California",
+      "cite": "573 U.S. 373",
+      "court": "Supreme Court of the United States",
+      "year": 2014,
+      "url": "https://www.law.cornell.edu/supremecourt/text/13-132"
+    },
+    "excerpt": "That debate has focused on the extent to which officers may search property found on or near the arrestee. Three related precedents set forth the rules governing such searches: The first, Chimel v. California, 395 U. S. 752 (1969), laid the groundwork for most of the existing search incident to arrest doctrine.",
+    "expected": "cited",
+    "trap": false,
+    "note": "Neutral description of the target as background precedent."
+  },
+  {
+    "target": {
+      "name": "State v. Alston",
+      "volume": 88,
+      "reporter": "N.J.",
+      "page": 211,
+      "year": 1981
+    },
+    "citing": {
+      "name": "State v. Witt",
+      "cite": "223 N.J. 409",
+      "court": "Supreme Court of New Jersey",
+      "year": 2015,
+      "url": "https://www.courtlistener.com/opinion/2993869/state-v-william-l-witt074468/"
+    },
+    "excerpt": "For the reasons expressed, the exigent-circumstances test in Cooke and Pena-Flores no longer applies. We return to the standard set forth in Alston for warrantless searches of automobiles based on probable cause.",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"No longer applies\" is aimed at Cooke and Pena-Flores; the target Alston standard is readopted."
+  },
+  {
+    "target": {
+      "name": "Washington v. Glucksberg",
+      "volume": 521,
+      "reporter": "U.S.",
+      "page": 702,
+      "year": 1997
+    },
+    "citing": {
+      "name": "Dobbs v. Jackson Women's Health Organization",
+      "cite": "597 U.S. 215",
+      "court": "Supreme Court of the United States",
+      "year": 2022,
+      "url": "https://www.law.cornell.edu/supremecourt/text/19-1392"
+    },
+    "excerpt": "We hold that Roe and Casey must be overruled. The Constitution makes no reference to abortion, and no such right is implicitly protected by any constitutional provision, including the one on which the defenders of Roe and Casey now chiefly rely—the Due Process Clause of the Fourteenth Amendment. That provision has been held to guarantee some rights that are not mentioned in the Constitution, but any such right must be “deeply rooted in this Nation’s history and tradition” and “implicit in the concept of ordered liberty.” Washington v. Glucksberg, 521 U. S. 702, 721 (1997) (internal quotation marks omitted).",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"Overruled\" is aimed at Roe and Casey; Glucksberg supplies the test the Court applies."
+  },
+  {
+    "target": {
+      "name": "Bell Atlantic Corp. v. Twombly",
+      "volume": 550,
+      "reporter": "U.S.",
+      "page": 544,
+      "year": 2007
+    },
+    "citing": {
+      "name": "Phillips v. County of Allegheny",
+      "cite": "515 F.3d 224",
+      "court": "U.S. Court of Appeals for the Third Circuit",
+      "year": 2008,
+      "url": "https://www.courtlistener.com/opinion/1387268/phillips-v-county-of-allegheny/"
+    },
+    "excerpt": "The second important concept we take from the Twombly opinion is the rejection of Conley’s “no set of facts” language. The Conley language was problematic because, for example, it could be viewed as requiring judges to speculate about undisclosed facts.",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"Rejection\" is aimed at Conley; Twombly is the decision being followed."
+  },
+  {
+    "target": {
+      "name": "Batson v. Kentucky",
+      "volume": 476,
+      "reporter": "U.S.",
+      "page": 79,
+      "year": 1986
+    },
+    "citing": {
+      "name": "Flowers v. Mississippi",
+      "cite": "588 U.S. 284",
+      "court": "Supreme Court of the United States",
+      "year": 2019,
+      "url": "https://www.law.cornell.edu/supremecourt/text/17-9572"
+    },
+    "excerpt": "In reaching that conclusion, we break no new legal ground. We simply enforce and reinforce Batson by applying it to the extraordinary facts of this case. We reverse the judgment of the Supreme Court of Mississippi, and we remand the case for further proceedings not inconsistent with this opinion.",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"Reverse\" is the disposition of the lower-court judgment; Batson is applied and reinforced."
+  },
+  {
+    "target": {
+      "name": "Brulotte v. Thys Co.",
+      "volume": 379,
+      "reporter": "U.S.",
+      "page": 29,
+      "year": 1964
+    },
+    "citing": {
+      "name": "Kimble v. Marvel Entertainment, LLC",
+      "cite": "576 U.S. 446",
+      "court": "Supreme Court of the United States",
+      "year": 2015,
+      "url": "https://www.law.cornell.edu/supremecourt/text/13-720"
+    },
+    "excerpt": "In Brulotte v. Thys Co., 379 U. S. 29 (1964), this Court held that a patent holder cannot charge royalties for the use of his invention after its patent term has expired. The sole question presented here is whether we should overrule Brulotte. Adhering to principles of stare decisis, we decline to do so.",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"Overrule\" is negated: the Court declines to overrule and adheres to the target."
+  },
+  {
+    "target": {
+      "name": "Miranda v. Arizona",
+      "volume": 384,
+      "reporter": "U.S.",
+      "page": 436,
+      "year": 1966
+    },
+    "citing": {
+      "name": "Dickerson v. United States",
+      "cite": "530 U.S. 428",
+      "court": "Supreme Court of the United States",
+      "year": 2000,
+      "url": "https://www.courtlistener.com/opinion/118380/dickerson-v-united-states/"
+    },
+    "excerpt": "In sum, we conclude that Miranda announced a constitutional rule that Congress may not supersede legislatively. Following the rule of stare decisis, we decline to overrule Miranda ourselves.",
+    "expected": "positive",
+    "trap": true,
+    "note": "\"Supersede\" and \"overrule\" are negated: the target is reaffirmed."
+  },
+  {
+    "target": {
+      "name": "Iqbal v. Hasty",
+      "volume": 490,
+      "reporter": "F.3d",
+      "page": 143,
+      "year": 2007
+    },
+    "citing": {
+      "name": "Phillips v. County of Allegheny",
+      "cite": "515 F.3d 224",
+      "court": "U.S. Court of Appeals for the Third Circuit",
+      "year": 2008,
+      "url": "https://www.courtlistener.com/opinion/1387268/phillips-v-county-of-allegheny/"
+    },
+    "excerpt": "We find that these two aspects of the decision are intended to apply to the Rule 12(b)(6) standard in general. See Iqbal v. Hasty, 490 F.3d 143, 157 n. 7 (2d Cir.2007) (“[I]t would be cavalier to believe that the Court’s rejection of the ‘no set of facts’ language from Conley ... applies only to section 1 antitrust claims.”).",
+    "expected": "cited",
+    "trap": true,
+    "note": "\"Rejection\" in the parenthetical is aimed at Conley; the target is a supporting See cite."
+  },
+  {
+    "target": {
+      "name": "United States v. Gaudin",
+      "volume": 515,
+      "reporter": "U.S.",
+      "page": 506,
+      "year": 1995
+    },
+    "citing": {
+      "name": "Hurst v. Florida",
+      "cite": "577 U.S. 92",
+      "court": "Supreme Court of the United States",
+      "year": 2016,
+      "url": "https://www.law.cornell.edu/supremecourt/text/14-7505"
+    },
+    "excerpt": "And in the Apprendi context, we have found that “stare decisis does not compel adherence to a decision whose ‘underpinnings’ have been ‘eroded’ by subsequent developments of constitutional law.” Alleyne, 570 U. S., at ___ (Sotomayor, J., concurring) (slip op., at 2); see also United States v. Gaudin, 515 U. S. 506, 519–520 (1995) (over- ruling Sinclair v. United States, 279 U. S. 263 (1929)); Ring, 536 U. S., at 609 (overruling Walton, 497 U. S., at 639); Alleyne, 570 U. S., at ___ (slip op., at 15) (overruling Harris v. United States, 536 U. S. 545 (2002)).",
+    "expected": "cited",
+    "trap": true,
+    "note": "\"Overruling\" parentheticals are aimed at Sinclair, Walton and Harris; the target is merely cited as an example."
+  }
+]
