@@ -31,6 +31,12 @@ if [ -z "$KEY" ] && [ ! -f .no-ai ]; then
 fi
 if [ -n "$KEY" ]; then export LS_MODEL_PROVIDER=anthropic ANTHROPIC_API_KEY="$KEY"; fi
 CL="$(security find-generic-password -a "$USER" -s litigation-suite-courtlistener -w 2>/dev/null)"
+if [ -z "$CL" ] && [ ! -f .no-citator ]; then
+  say_step "Citator and research (optional)"
+  print "Paste your free CourtListener API token (courtlistener.com > Profile > API) and press Return.\nPress Return with nothing typed to skip."
+  read -s "CL?Token: "; print
+  if [ -n "$CL" ]; then security add-generic-password -U -a "$USER" -s litigation-suite-courtlistener -w "$CL" || fail "Could not save the token to the Keychain."; else touch .no-citator; fi
+fi
 [ -n "$CL" ] && export COURTLISTENER_TOKEN="$CL"
 
 say_step "Litigation Suite is starting."
