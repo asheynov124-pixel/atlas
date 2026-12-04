@@ -22,6 +22,7 @@ export interface CheckOptions { forum: Forum; /** "sumf": every numbered paragra
 export function checkDocument(paras: Para[], record: RecordDoc[], opts: CheckOptions): Finding[] {
   const findings: Finding[] = [];
   const rule = RULE[opts.forum];
+  const missing = new Map<string, { count: number; finding: Finding }>();
   for (const p of paras) {
     if (!p.text.trim()) continue;
     const at = { para: p.index, num: p.num };
@@ -35,7 +36,13 @@ export function checkDocument(paras: Para[], record: RecordDoc[], opts: CheckOpt
     let pinpointed = false;
     for (const c of cites) {
       const doc = docFor(c, record);
-      if (!doc) { findings.push({ ...at, severity: "error", code: "UNKNOWN_EXHIBIT", cite: c.raw, message: `"${c.raw}" points to an exhibit that is not in the record folder.` }); continue; }
+      if (!doc) {
+        // One finding per missing exhibit, not one per cite: a statement can cite the same absent transcript a hundred times.
+        const key = c.label ?? c.alias ?? c.raw, seen = missing.get(key);
+        if (seen) { seen.count++; seen.finding.message = `Exhibit ${key} is not in the record folder. It is cited ${seen.count} times, first here; none of those cites could be checked.`; }
+        else { const finding: Finding = { ...at, severity: "error", code: "UNKNOWN_EXHIBIT", cite: c.raw, message: `"${c.raw}" points to an exhibit that is not in the record folder.` }; missing.set(key, { count: 1, finding }); findings.push(finding); }
+        continue;
+      }
       if (c.loc.kind === "whole") { findings.push({ ...at, severity: "info", code: "NO_PINPOINT", cite: c.raw, message: `"${c.raw}" has no page, line or paragraph pinpoint.` }); continue; }
       const r = resolve(doc, c.loc);
       if (!r.ok) { findings.push({ ...at, severity: "error", code: "CITE_NOT_FOUND", cite: c.raw, message: `"${c.raw}": ${r.reason}.` }); continue; }

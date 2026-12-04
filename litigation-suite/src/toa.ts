@@ -1,7 +1,8 @@
 import { extname } from "node:path";
+import type { Para } from "./types.ts";
 import { Document, LeaderType, Packer, Paragraph, TabStopType, TextRun } from "docx";
 import { collectAuthorities, tableOfAuthorities, type Authority, type Unit } from "./authorities.ts";
-import { readDocx } from "./docx.ts";
+import { readDocx, withNumbers } from "./docx.ts";
 import { pdfLines } from "./record.ts";
 
 /** Read a brief as citable units: pages of a PDF (so the table carries real page numbers) or paragraphs of a Word file. */
@@ -23,3 +24,20 @@ export async function toaDocx(auths: Authority[], refLabel: "Page" | "Paragraph"
 }
 
 export const authoritiesOf = async (file: string) => { const { units, refLabel } = await briefUnits(file); return { units, refLabel, auths: collectAuthorities(units) }; };
+
+/**
+ * Reads a filing as paragraphs whether it arrives as Word or as a filed PDF. In a PDF, a line that opens with "12."
+ * starts a new numbered paragraph; a filed PDF has lost Word's own numbering, so this is the only signal there is.
+ */
+export async function readParas(file: string): Promise<Para[]> {
+  if (extname(file).toLowerCase() !== ".pdf") return readDocx(file);
+  const paras: string[] = [];
+  for (const page of await pdfLines(file))
+    for (const line of page) {
+      const t = line.trim();
+      if (!t || /^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)) continue; // ECF header, page numbers
+      if (/^\d{1,4}\.\s+\S/.test(t) || /^[A-Z][A-Z .,'’&-]{8,}$/.test(t) || !paras.length) paras.push(t);
+      else paras[paras.length - 1] += (/-$/.test(paras[paras.length - 1]) ? "" : " ") + t;
+    }
+  return withNumbers(paras.map((text) => ({ text })));
+}

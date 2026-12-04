@@ -14,7 +14,6 @@ import { checkAuthority, checkQuotes, liveSource } from "./citator.ts";
 import { compareWithModel } from "./compare.ts";
 import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
 import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
-import { readDocx } from "./docx.ts";
 import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
 import { addHighlights, batesIndex, batesStamp, loadPdf, locate, setBookmarks, textBoxes } from "./pdfwork.ts";
@@ -22,7 +21,7 @@ import { indexMatter } from "./record.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
-import { authoritiesOf, toaDocx } from "./toa.ts";
+import { authoritiesOf, readParas, toaDocx } from "./toa.ts";
 import { chronology, chronologyDocx, exhibitListDocx, proofChart, proofChartDocx } from "./trial.ts";
 import type { Finding, Forum } from "./types.ts";
 
@@ -106,15 +105,15 @@ async function main() {
     case "index": for (const d of await matter()) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`); break;
     case "claims": for (const c of CLAIMS) { console.log(`\n${c.id}: ${c.name}`); for (const e of [...c.elements, ...c.defenses]) console.log(`  [${e.id}] ${e.text}\n      ${e.authority}${e.checked ? "" : "  (unverified)"}`); } break;
     case "check": {
-      const paras = await readDocx(a ?? fail()), record = await matter();
+      const paras = await readParas(a ?? fail()), record = await matter();
       let f = checkDocument(paras, record, { forum, mode: v.brief ? "brief" : "sumf" });
       if (v.ai) f = [...f, ...await compareWithModel(paras, f, await needModel())];
       print(f, json);
       if (!json) console.log(`\n${summarize(f).citesVerified} record cites located, ${tally(f)}.`);
       process.exitCode = summarize(f).errors ? 1 : 0; break;
     }
-    case "respond": await save(await draftResponse(await readDocx(a ?? fail()), await matter(), forum)); break;
-    case "check-response": { const f = checkResponse(await readDocx(a ?? fail()), await readDocx(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
+    case "respond": await save(await draftResponse(await readParas(a ?? fail()), await matter(), forum)); break;
+    case "check-response": { const f = checkResponse(await readParas(a ?? fail()), await readParas(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
     case "sumf": {
       const c = claim(), draft = await buildSumf(await matter(), c, v.position ?? fail("--position is required."), await needModel());
       await save(await sumfDocx(draft, c, forum));
@@ -150,7 +149,7 @@ async function main() {
     }
     case "responses": {
       const kind = v.kind === "rogs" || v.kind === "rfp" ? v.kind : fail("--kind rogs|rfp is required.");
-      const f = checkResponses(await readDocx(a ?? fail()), forum, kind);
+      const f = checkResponses(await readParas(a ?? fail()), forum, kind);
       print(f, json, (x) => (x.num ? `No. ${x.num}` : "General")); if (!json) console.log(`\n${tally(f)}.`);
       if (v.out) await save(await deficiencyLetter(f, forum, kind)); break;
     }
@@ -190,7 +189,7 @@ async function main() {
     case "chronology": { const ev = chronology(await matter()); if (v.out) await save(await chronologyDocx(ev)); else for (const e of ev) console.log(`${e.date}  ${e.text}  [${e.cite}]`); break; }
     case "exhibit-list": await save(await exhibitListDocx(await matter(), v.party ?? fail("--party is required."))); break;
     case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
-    case "brief-check": { const f = checkBrief(await readDocx(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
+    case "brief-check": { const f = checkBrief(await readParas(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
     case "statute": {
       if (a === "history") { const all = statuteHistory(b ?? fail('Give the source note in quotes, e.g. "L.1972, c.45; amended 2025, c.29".')); for (const e of all) console.log(`${e.kind.padEnd(8)} L.${e.year}, c.${e.chapter}${e.section ? `, s.${e.section}` : ""}${e.effective ? ` (eff. ${e.effective})` : ""}`); if (v.since) { const late = amendmentsSince(b!, +v.since); console.log(late.length ? `\n${late.length} change(s) in or after ${v.since}: confirm which version governs a claim that arose then.` : `\nNo change in or after ${v.since}.`); } break; }
       const text = await readFile(b ?? fail("Give the statute text as a .txt file."), "utf8");
