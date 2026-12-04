@@ -2,7 +2,7 @@
 // shows which elements have evidence behind them and which do not.
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { z } from "zod";
-import { sentences } from "./citator.ts";
+import { sentences, stripCourtStamp } from "./citator.ts";
 import type { Claim } from "./elements.ts";
 import type { ModelProvider } from "./model.ts";
 import type { RecordDoc } from "./types.ts";
@@ -19,7 +19,9 @@ export function chronology(record: RecordDoc[]): Event[] {
   for (const d of record)
     for (const p of d.pages) {
       const lines = p.lines ? Object.entries(p.lines).map(([l, t]) => ({ line: +l, t })) : undefined;
-      for (const s of sentences(p.text.replace(/\n/g, " ")))
+      for (const s of sentences(stripCourtStamp(p.text.replace(/\n/g, " ")))) {
+        // A lawyer marking an exhibit or a discovery request restating its own subject is not an event.
+        if (/marked for identification|\bmark this document\b|^\s*(?:DOCUMENT REQUEST|INTERROGATORY|REQUEST FOR)\b/i.test(s)) continue;
         for (const m of s.matchAll(DATE)) {
           let y: number, mo: number, day: number;
           if (m[1]) { mo = MONTHS.findIndex((x) => x.startsWith(m[1].toLowerCase().slice(0, 3))) + 1; day = +m[2]; y = +m[3]; }
@@ -33,6 +35,7 @@ export function chronology(record: RecordDoc[]): Event[] {
           seen.add(key);
           out.push({ date, text: s.trim().replace(/\s+\d{1,3}\.$/, ""), cite });
         }
+      }
     }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.cite.localeCompare(b.cite));
 }

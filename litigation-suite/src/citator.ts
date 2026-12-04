@@ -255,3 +255,6 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
 
 /** The live case-law source as the suite uses it: CourtListener through the on-disk opinion cache (LS_CACHE, default ~/.litigation-suite/opinions). */
 export const liveSource = (token: string) => courtListener(token, cachingFetch(process.env.LS_CACHE ?? join(homedir(), ".litigation-suite", "opinions")));
+
+/** Removes the stamp a federal court prints across the top of every filed page, so its filing date is not read as a fact. */
+export const stripCourtStamp = (text: string) => text.replace(/Case \d:\d{2}-[a-z]{2}-\d+(?:-[A-Z]+)*\s+Document\s+[\d-]+\s+Filed\s+\d\d\/\d\d\/\d\d\s+Page\s+\d+\s+of\s+\d+(?:\s+PageID:?\s*\d+)?/g, " ");

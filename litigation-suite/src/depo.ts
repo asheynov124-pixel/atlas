@@ -23,7 +23,10 @@ export function indexTranscript(doc: RecordDoc): TranscriptIndex {
     if (/\bobjection\b|\bobject to\b/i.test(l.text)) out.objections.push(l);
     if (/(?:instruct|direct)\w*\s+(?:you|the witness|him|her)\s+not to answer|don'?t answer/i.test(l.text)) out.instructions.push(l);
     const ex = l.text.match(/\b(?:marked|mark)\b.*?\b(?:Exhibit\s+)?([A-Z]{1,2}-?\d{1,3}|\d{1,3})\b.*\b(?:identification|exhibit)\b|\bExhibit\s+([A-Z]{0,2}-?\d{1,3})\b.*\bmarked\b/i);
-    if (ex) out.exhibitsMarked.push({ page: l.page, line: l.line, exhibit: ex[1] ?? ex[2] });
+    // The reporter's own parenthetical: "(CBP Deposition Exhibit Number 5, ... marked for identification.)"
+    const rep = l.text.match(/^\(.*\bExhibit\s+(?:Number|No\.?)\s+([A-Z]{0,2}-?\d{1,3})\b/i);
+    const id = rep?.[1] ?? ex?.[1] ?? ex?.[2];
+    if (id && !out.exhibitsMarked.some((e) => e.exhibit === id)) out.exhibitsMarked.push({ page: l.page, line: l.line, exhibit: id });
   }
   return out;
 }

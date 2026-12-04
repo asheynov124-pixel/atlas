@@ -1,0 +1,81 @@
+// Forms that real filings take and the sample matter did not: filed PDFs of briefs and discovery responses, a court's
+// stamp across every page, a reporter's exhibit parenthetical, an officer's training recital. Each case below failed
+// on a public filing before it was fixed. The text here is invented to the same shape; no filing is copied.
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { checkBrief } from "../src/brief.ts";
+import { indexTranscript } from "../src/depo.ts";
+import { checkResponses } from "../src/discovery.ts";
+import { spotLimineIssues } from "../src/limine.ts";
+import { readParas } from "../src/toa.ts";
+import { chronology } from "../src/trial.ts";
+import type { RecordDoc } from "../src/types.ts";
+
+async function pdfOf(lines: string[]): Promise<string> {
+  const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.TimesRoman);
+  const page = pdf.addPage([612, 792]);
+  lines.forEach((t, i) => page.drawText(t, { x: 72, y: 730 - i * 16, size: 11, font }));
+  const file = join(await mkdtemp(join(tmpdir(), "ls-real-")), "filed.pdf");
+  await writeFile(file, await pdf.save());
+  return file;
+}
+const doc = (kind: RecordDoc["kind"], text: string, lines?: Record<number, string>): RecordDoc => ({ label: "7", title: "Doc", aliases: [], file: "x.pdf", kind, pages: [{ n: 3, text, lines }] });
+const codes = (f: { code: string }[]) => f.map((x) => x.code);
+
+test("a brief filed as a PDF: contents page ignored, bare POINT headings joined to their words, no ARGUMENT banner needed", async () => {
+  const paras = await readParas(await pdfOf([
+    "TABLE OF CONTENTS",
+    "POINT I.................................................. 8",
+    "PRELIMINARY STATEMENT OF FACTS",
+    "The plaintiff fell on a sidewalk the Township had inspected the month before, as its own log shows in detail.",
+    "POINT I",
+    "THE TOWNSHIP HAD NO NOTICE OF THE CONDITION",
+    "AND IS IMMUNE UNDER THE TORT CLAIMS ACT",
+    "Notice is an element. Polzo v. County of Essex, 209 N.J. 51 (2012).",
+    "CONCLUSION",
+    "For these reasons the motion should be granted and the complaint dismissed with prejudice.",
+  ]));
+  const f = checkBrief(paras, [], "dnj");
+  assert.ok(!f.some((x) => x.code === "NO_SECTION"), JSON.stringify(f));
+  assert.ok(!codes(f).includes("WEAK_HEADING"), "the heading's words sit on the lines under POINT I");
+  assert.ok(!codes(f).includes("POINT_WITHOUT_AUTHORITY") || !f.some((x) => /\.{5}/.test(x.message)), "contents lines are not points");
+});
+
+test("discovery responses filed as a PDF are split by request and screened", async () => {
+  const paras = await readParas(await pdfOf([
+    "DEFENDANT'S OBJECTIONS AND RESPONSES",
+    "INTERROGATORY NO. 1",
+    "Identify every inspection of the sidewalk.",
+    "Defendant's Response: Defendant objects to this interrogatory as vague and overly broad.",
+    "Defendant further objects to the extent it seeks information protected by the attorney-client privilege.",
+    "Subject to these objections, Defendant states that it inspected the sidewalk in March.",
+    "INTERROGATORY NO. 2",
+    "State the name of the inspector.",
+    "Defendant's Response: Dana Okafor. See her answer to Interrogatory No. 1, which",
+    "Interrogatory No. 1, Exhibit C, also describes.",
+  ]));
+  const f = checkResponses(paras, "dnj", "rogs");
+  assert.deepEqual(f.filter((x) => x.num === "1").map((x) => x.code).sort(), ["BOILERPLATE", "NO_PRIVILEGE_LOG", "WITHHOLDING_UNSTATED"]);
+  assert.ok(!f.some((x) => x.num === "2" && x.code !== "VAGUE_REFERENCE"), "a wrapped mention of another interrogatory does not open a new one");
+});
+
+test("chronology: the court's filing stamp, an exhibit being marked and a request's own wording are not events", () => {
+  const ev = chronology([doc("document", "Case 1:17-cv-11730-DJC Document 91-18 Filed 04/30/19 Page 2 of 13 The directive issued January 4, 2018. DOCUMENT REQUEST 18 Documents reflecting the search on January 9, 2016. (Exhibit 5, a report dated August 12, 2016, marked for identification.)")]);
+  assert.deepEqual(ev.map((e) => e.date), ["2018-01-04"]);
+});
+
+test("in limine: a training recital is not criminal history or drug use; an arrest is", () => {
+  const spots = spotLimineIssues([doc("document", "I attended a course at the academy on arrest, search and seizure and narcotic identification. A records check showed he was arrested in 2005 for possession of marijuana.")]);
+  assert.deepEqual([...new Set(spots.map((s) => s.issue))].sort(), ["Alcohol or drug use", "Criminal history"]);
+  assert.ok(spots.every((s) => /records check/.test(s.text)));
+});
+
+test("deposition index reads the reporter's exhibit parenthetical once per exhibit", () => {
+  const lines = { 17: "(CBP Deposition Exhibit Number 5,", 18: "Privacy Impact Assessment,", 21: "marked for identification, as of", 22: "this date.)" };
+  const ix = indexTranscript(doc("transcript", Object.values(lines).join("\n"), lines));
+  assert.deepEqual(ix.exhibitsMarked.map((e) => `${e.exhibit}@${e.line}`), ["5@17"]);
+});

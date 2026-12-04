@@ -167,7 +167,7 @@ async function main() {
     }
     case "depo": {
       const record = await matter();
-      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
+      const doc = record.find((d) => d.label === (b ?? "").replace(/^ex(?:h(?:ibit)?)?\.?\s*/i, "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
       if (a === "index") { const ix = indexTranscript(doc); console.log(json ? JSON.stringify(ix, null, 2) : [`Objections: ${ix.objections.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Instructions not to answer: ${ix.instructions.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Exhibits marked: ${ix.exhibitsMarked.map((o) => `${o.exhibit} at ${o.page}:${o.line}`).join(", ") || "none"}`].join("\n")); }
       else if (a === "search") for (const h of searchTranscript(doc, v.q ?? fail("--q is required."))) console.log(`${h.page}:${h.line}  ${h.text}`);
       else if (a === "digest") {
@@ -204,7 +204,7 @@ async function main() {
     case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }
     case "expert": {
       const record = await matter();
-      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the report by exhibit label, e.g. expert screen D --matter <dir>.");
+      const doc = record.find((d) => d.label === (b ?? "").replace(/^ex(?:h(?:ibit)?)?\.?\s*/i, "").toUpperCase()) ?? fail("Name the report by exhibit label, e.g. expert screen D --matter <dir>.");
       const screen = screenExpertReport(doc.pages, forum);
       if (a === "screen") { print(screen, json, (x) => (x.para ? `page ${x.para}` : "report")); if (!json) console.log(`\n${tally(screen)}.`); }
       else if (a === "premises" || a === "topics") {
