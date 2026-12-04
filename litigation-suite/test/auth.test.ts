@@ -88,3 +88,11 @@ test("opinion cache: a fetched opinion is not fetched twice; a throttled reply i
   throttle = false;
   assert.equal((await cf("https://x/api/opinions/?cluster=2")).status, 200);
 });
+
+test("personal Claude key provider: needs a key, and says in its name that it is not the firm's cloud", async () => {
+  const { providerFromEnv } = await import("../src/model.ts");
+  await assert.rejects(providerFromEnv({ LS_MODEL_PROVIDER: "anthropic" }), /needs a Claude API key/);
+  const p = await providerFromEnv({ LS_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" });
+  assert.match(p!.name, /testing only, not firm cloud: claude-opus-5-5/);
+  assert.equal(await providerFromEnv({}), undefined);
+});

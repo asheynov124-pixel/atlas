@@ -2,3 +2,4 @@ node_modules/
 addin/dist/
 sample-matter/
 certs/
+.no-ai

@@ -22,29 +22,24 @@ thrown out before a lawyer sees it.
 
 - The local service listens on this computer only, refuses requests from other sites, and reads one matter folder.
 - AI is **off by default**. `LS_MODEL_PROVIDER=foundry` (Microsoft Foundry) or `bedrock` (Amazon Bedrock) points it at a
-  deployment in the firm's own cloud account; there is no consumer-endpoint option. Each AI command says which deployment it used.
+  deployment in the firm's own cloud account. `anthropic` uses a personal Claude API key for testing on the practice matter and public filings; it is not a firm-controlled cloud, says so wherever its name appears, and should not see client documents. Each AI command says which it used.
 - The case-law source (CourtListener, `COURTLISTENER_TOKEN`) receives citations and search terms only, never client documents.
 - Sign-in is off by default (one lawyer, one computer). With `LS_TENANT` and `LS_CLIENT_ID` set, every request needs the lawyer's own firm account and is logged; document text is never written to the log.
 - Highlights and bookmarks go to `marked/` in the matter folder. Original exhibits are never altered.
 
-## Try it
+## Start it (Mac)
 
-```
-npm install && npm test
-npm run sample                                  # fictional matter in sample-matter/
-npx tsx src/cli.ts --help
-npx tsx src/cli.ts check "sample-matter/Plaintiff SUMF.docx" --matter sample-matter
-npx tsx src/cli.ts authorities brief.pdf -o toa.docx
-npx tsx src/cli.ts deadline --event 2026-12-04
-npx tsx src/cli.ts bates a.pdf b.pdf --prefix TWP -o production
-npm run build:addin && MATTER_DIR=sample-matter PORT=3443 npm run serve   # then open http://localhost:3443/workspace.html
-```
+1. Download this repository (green **Code** button > **Download ZIP**) and unzip it.
+2. Open the `litigation-suite` folder and double-click **Litigation Suite.command**. The first time, macOS may refuse because the file was downloaded: right-click it, choose **Open**, then **Open** again.
+3. The first run installs everything, builds a fictional practice matter, creates a certificate Word will trust (macOS asks for your password once), and offers to store a Claude API key in your Keychain for the AI features. Later runs start in seconds.
 
-Word: sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so also set `TLS_CERT` and `TLS_KEY` to a locally trusted certificate.
+It then opens the PDF workspace in your browser. In Word: Insert > Add-ins > My Add-ins > Developer Add-ins > Litigation Suite (quit and reopen Word after the first run). To work on your own matter, drag its folder onto the launcher window's command line, or run `./"Litigation Suite.command" /path/to/matter`.
+
+Needs Node.js (nodejs.org, LTS). Commands for everything else: `npx tsx src/cli.ts --help`. Developers: `npm install && npm test`.
 
 ## What has and has not been proven
 
-Tested here (53 automated tests, plus a browser run of the workspace and pane):
+Tested here (55 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;
