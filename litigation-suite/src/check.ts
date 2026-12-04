@@ -1,6 +1,6 @@
 import { docFor, findRecordCites, findUnpublished } from "./cites.ts";
 import { resolve } from "./record.ts";
-import type { Finding, Forum, Para, RecordDoc } from "./types.ts";
+import type { Finding, Forum, Para, RecordDoc, RecordCite } from "./types.ts";
 
 const RULE = {
   "nj-state": { fact: "R. 4:46-2(a)", response: "R. 4:46-2(b)" },
@@ -23,15 +23,22 @@ export function checkDocument(paras: Para[], record: RecordDoc[], opts: CheckOpt
   const findings: Finding[] = [];
   const rule = RULE[opts.forum];
   const missing = new Map<string, { count: number; finding: Finding }>();
+  let carry: RecordCite | undefined;
   for (const p of paras) {
     if (!p.text.trim()) continue;
     const at = { para: p.index, num: p.num };
-    const cites = findRecordCites(p.text, record);
+    const cites = findRecordCites(p.text, record, carry);
+    if (cites.length) carry = cites[cites.length - 1];
     if (opts.mode === "sumf" && p.num && cites.length === 0)
       findings.push({ ...at, severity: "error", code: "NO_RECORD_CITE", message: `Paragraph ${p.num} cites nothing in the motion record. ${rule.fact} requires a record citation for each fact.` });
 
     let statement = p.text;
-    for (const c of [...cites].reverse()) statement = statement.slice(0, c.start) + statement.slice(c.end);
+    // Drop each cite and the rest of its citation sentence ("Exh. 19 § 5.1.4; Defs. 1266."), so section and Bates
+    // numbers that belong to the citation are not mistaken for facts the passage must contain.
+    for (const c of [...cites].reverse()) {
+      const tail = statement.slice(c.end).search(/\.["”’)]?\s+(?=[A-Z][a-z]+,?\s+[a-z])/);
+      statement = statement.slice(0, c.start) + (tail < 0 ? "" : statement.slice(c.end + tail));
+    }
     const passages: string[] = [];
     let pinpointed = false;
     for (const c of cites) {

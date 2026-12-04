@@ -31,13 +31,19 @@ export const authoritiesOf = async (file: string) => { const { units, refLabel }
  */
 export async function readParas(file: string): Promise<Para[]> {
   if (extname(file).toLowerCase() !== ".pdf") return readDocx(file);
+  const lines = (await pdfLines(file)).flat().map((l) => l.trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
+  const numAt = lines.map((t) => +(t.match(/^(\d{1,4})\.\s+\S/)?.[1] ?? NaN));
   const paras: string[] = [];
-  for (const page of await pdfLines(file))
-    for (const line of page) {
-      const t = line.trim();
-      if (!t || /^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)) continue; // ECF header, page numbers
-      if (/^\d{1,4}\.\s+\S/.test(t) || /^[A-Z][A-Z .,'’&-]{8,}$/.test(t) || !paras.length) paras.push(t);
-      else paras[paras.length - 1] += (/-$/.test(paras[paras.length - 1]) ? "" : " ") + t;
-    }
+  let last = 0;
+  lines.forEach((t, i) => {
+    // A numbered paragraph must continue the count. "13." opening a wrapped line is usually an exhibit number, and a
+    // "1." after paragraph 24 is a sub-heading unless the lines after it count 2, 3 before the old count resumes.
+    const n = numAt[i];
+    let numbered = n === last + 1;
+    if (!numbered && n === 1 && last > 1) { const next = numAt.slice(i + 1).find((x) => x === 2 || x === last + 1); numbered = next === 2 && last + 1 !== 2; }
+    if (numbered) last = n;
+    if (numbered || /^[A-Z][A-Z .,'’&-]{8,}$/.test(t) || !paras.length) paras.push(t);
+    else paras[paras.length - 1] += (/-$/.test(paras[paras.length - 1]) ? "" : " ") + t;
+  });
   return withNumbers(paras.map((text) => ({ text })));
 }
