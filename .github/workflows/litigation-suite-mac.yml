@@ -1,7 +1,7 @@
 name: Litigation Suite (Mac app)
 
 # Builds the Mac app on a real Mac, checks that it starts, and keeps the installer as a downloadable file.
-# Runs when the app's own files change, when asked by hand, and for version tags (suite-v0.4.0), which also publish a release.
+# Runs when anything that ships inside the app changes, when asked by hand, and for version tags (suite-v0.4.0), which also publish a release.
 on:
   workflow_dispatch:
   push:
@@ -9,7 +9,11 @@ on:
     branches: ["main", "claude/**"]
     paths:
       - "litigation-suite/app/**"
+      - "litigation-suite/src/**"
+      - "litigation-suite/addin/**"
+      - "litigation-suite/scripts/make-sample.ts"
       - "litigation-suite/package.json"
+      - "litigation-suite/package-lock.json"
       - ".github/workflows/litigation-suite-mac.yml"
 
 permissions:
@@ -44,9 +48,14 @@ jobs:
           for i in $(seq 1 60); do grep -q "SMOKE record=A,B,C" smoke.log && break; sleep 2; done
           grep -E "READY|SMOKE|FATAL" smoke.log
           grep -q "SMOKE record=A,B,C" smoke.log
+      - name: Confirm the installer carries this commit's code
+        run: |
+          B="release/mac-arm64/Litigation Suite.app/Contents/Resources/app/app/build/main.mjs"
+          grep -c "a describing parenthetical may sit between the label and the pinpoint" "$B"
+          echo "Built from $GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
-          name: Litigation-Suite-Mac
+          name: Litigation-Suite-Mac-${{ github.sha }}
           path: |
             litigation-suite/release/*.dmg
           retention-days: 30
