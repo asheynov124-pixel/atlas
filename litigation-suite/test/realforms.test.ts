@@ -79,3 +79,17 @@ test("deposition index reads the reporter's exhibit parenthetical once per exhib
   const ix = indexTranscript(doc("transcript", Object.values(lines).join("\n"), lines));
   assert.deepEqual(ix.exhibitsMarked.map((e) => `${e.exhibit}@${e.line}`), ["5@17"]);
 });
+
+test("deposition digest keeps a topic that spans pages an excerpted exhibit left out, and still checks its quote", async () => {
+  const { digestDeposition } = await import("../src/depo.ts");
+  const { fakeProvider } = await import("../src/model.ts");
+  const page = (n: number, a: string): RecordDoc["pages"][number] => ({ n, text: a, lines: { 1: "Q. What happened next?", 2: a } });
+  const depo: RecordDoc = { label: "7", title: "Okafor Dep", aliases: ["Okafor Dep."], file: "x.pdf", kind: "transcript", pages: [page(60, "A. I inspected the slab in March."), page(66, "A. Nobody repaired it until June.")] };
+  const answer = { topics: [
+    { title: "Inspection to repair", startPage: 60, startLine: 1, endPage: 66, endLine: 2, summary: "Inspected in March, repaired in June.", quote: "Nobody repaired it until June.", helps: "us" },
+    { title: "Invented", startPage: 60, startLine: 1, endPage: 66, endLine: 2, summary: "x", quote: "I never saw the slab.", helps: "us" },
+    { title: "Off the page", startPage: 61, startLine: 1, endPage: 62, endLine: 2, summary: "x", quote: "", helps: "neutral" },
+  ] };
+  const topics = await digestDeposition(depo, fakeProvider(() => answer), "the plaintiff");
+  assert.deepEqual(topics.map((t) => [t.title, t.quote]), [["Inspection to repair", "Nobody repaired it until June."], ["Invented", undefined]]);
+});

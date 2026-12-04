@@ -40,7 +40,17 @@ export function searchTranscript(doc: RecordDoc, phrase: string): (Spot & { text
 const text = (doc: RecordDoc, from: number, to: number) =>
   doc.pages.filter((p) => p.n >= from && p.n <= to).map((p) => `--- page ${p.n} ---\n${Object.entries(p.lines ?? {}).map(([l, t]) => `${l}  ${t}`).join("\n") || p.text}`).join("\n");
 
-const passage = (doc: RecordDoc, a: Spot, b: Spot) => { const r = resolve(doc, { kind: "pageline", p1: a.page, l1: a.line, p2: b.page, l2: b.line }); return r.ok ? r.passage : ""; };
+/**
+ * The words between two spots. An exhibit is usually an excerpt, so a topic may run across pages that were never
+ * filed (60 to 66 with 61 to 65 left out); the passage is then the lines that are there, provided both ends exist.
+ */
+const passage = (doc: RecordDoc, a: Spot, b: Spot) => {
+  const r = resolve(doc, { kind: "pageline", p1: a.page, l1: a.line, p2: b.page, l2: b.line });
+  if (r.ok) return r.passage;
+  const has = (s: Spot) => doc.pages.find((p) => p.n === s.page)?.lines?.[s.line] !== undefined;
+  if (!has(a) || !has(b) || a.page > b.page) return "";
+  return eachLine(doc).filter((l) => (l.page > a.page || (l.page === a.page && l.line >= a.line)) && (l.page < b.page || (l.page === b.page && l.line <= b.line))).map((l) => l.text).join(" ");
+};
 
 const Topics = z.object({ topics: z.array(z.object({
   title: z.string(), startPage: z.number().int(), startLine: z.number().int(), endPage: z.number().int(), endLine: z.number().int(),
