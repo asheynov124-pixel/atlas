@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Record Check</title>
+  <!-- Microsoft requires Office.js to load from its own CDN; it is updated in place, so a pinned integrity hash would break it. -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <style>
+    body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 12px; color: #1b1b1b; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .row { display: flex; gap: 6px; margin-bottom: 8px; }
+    select, button { font: inherit; padding: 5px 8px; }
+    button { cursor: pointer; border: 1px solid #1d4f91; background: #1d4f91; color: #fff; border-radius: 3px; }
+    button.secondary { background: #fff; color: #1d4f91; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { color: #555; margin-bottom: 8px; }
+    .finding { border-left: 4px solid #999; background: #f6f6f6; padding: 6px 8px; margin-bottom: 6px; cursor: pointer; }
+    .finding.error { border-color: #b3261e; } .finding.warn { border-color: #c77700; }
+    .finding .where { font-weight: 600; }
+    .finding .passage { color: #444; font-style: italic; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Record Check</h1>
+  <div class="row">
+    <select id="mode" aria-label="Document type"><option value="sumf">Statement of facts</option><option value="brief">Brief</option></select>
+    <select id="forum" aria-label="Court"><option value="nj-state">NJ Superior Court</option><option value="dnj">D.N.J.</option></select>
+  </div>
+  <div class="row">
+    <button id="run">Check record cites</button>
+    <button id="comment" class="secondary" disabled>Add as comments</button>
+  </div>
+  <div id="status">Checks every record cite in this document against the matter's exhibits.</div>
+  <div id="findings"></div>
+  <script src="dist/taskpane.js"></script>
+</body>
+</html>

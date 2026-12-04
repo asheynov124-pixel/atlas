@@ -1,0 +1,26 @@
+{
+  "name": "litigation-suite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "sample": "tsx scripts/make-sample.ts",
+    "typecheck": "tsc -p .",
+    "build:addin": "esbuild addin/taskpane.ts --bundle --outfile=addin/dist/taskpane.js --format=iife",
+    "serve": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "jszip": "^3.10.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/office-js": "^1.0.618",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
