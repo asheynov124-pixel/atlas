@@ -105,3 +105,10 @@ test("highlights land on a transcript page despite line numbers and clock times,
   assert.equal(m.placed, 1);
   assert.equal((await readMarks(m.pdf)).highlights[0].page, 2);
 });
+
+test("expert screen: an opinion resting on experience alone is flagged; a litigant's deposition is not the expert's testimony list; a site visit is a method", async () => {
+  const { screenExpertReport } = await import("../src/experts.ts");
+  const f = screenExpertReport([{ n: 4, text: "I reviewed the materials listed and visited the jail in person. The plaintiff testified at deposition that he fell. It is my professional opinion based upon my specialized training, background and education that staff acted properly. I will supplement this report if asked. It is my opinion based upon the materials reviewed and my education, training and experience that the policies meet the American Correctional Association standards. My qualifications are attached. My fees are in the retainer agreement." }], "dnj");
+  assert.deepEqual(f.map((x) => x.code).sort(), ["EXPERIENCE_ONLY", "NO_CERTAINTY", "NO_EXHIBITS", "NO_PRIOR_TESTIMONY"]);
+  assert.match(f.find((x) => x.code === "EXPERIENCE_ONLY")!.passage!, /acted properly/);
+});

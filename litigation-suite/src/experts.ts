@@ -5,8 +5,8 @@ import { sentences } from "./citator.ts";
 import { type ModelProvider, quoteAppears } from "./model.ts";
 import type { Finding, Forum, RecordDoc } from "./types.ts";
 
-const OPINION = /\b(?:in my (?:professional )?opinion|it is my opinion|I (?:conclude|opine|believe|find) that|my conclusion is|I am of the opinion)\b/i;
-const BASIS = /\bbecause\b|\bbased (?:up)?on\b|\bas (?:shown|demonstrated|measured|documented|reflected)\b|\bpursuant to\b|\baccording to\b|\bin accordance with\b|\bmeasur(?:ed|ement)|\btest(?:ed|ing)\b|\bstandard\b|\bcode\b|\bsection\b|§|\bASTM\b|\bANSI\b|\bOSHA\b|\bMUTCD\b|\bliterature\b|\bstud(?:y|ies)\b|\bdata\b/i;
+const OPINION = /\b(?:in my (?:professional )?opinion|it is my (?:professional |expert )?opinion|I (?:conclude|opine|believe|find) that|my conclusion is|I am of the opinion)\b/i;
+const BASIS = /\bbecause\b|\bbased (?:up)?on\b|\bas (?:shown|demonstrated|measured|documented|reflected)\b|\bpursuant to\b|\baccording to\b|\bin accordance with\b|\bmeasur(?:ed|ement)|\btest(?:ed|ing)\b|\bstandards?\b|\bcodes?\b|\bsection\b|§|\bBates\b|\bDoc\.\s|\bdeposition\b|\btestified\b|\bASTM\b|\bANSI\b|\bOSHA\b|\bMUTCD\b|\bliterature\b|\bstud(?:y|ies)\b|\bdata\b/i;
 
 /**
  * Screen an expert report. In New Jersey an expert must give the why and wherefore of the opinion, not a bare
@@ -21,18 +21,22 @@ export function screenExpertReport(pages: { n: number; text: string }[], forum: 
     ss.forEach((s, i) => {
       if (!OPINION.test(s)) return;
       const around = `${ss[i - 1] ?? ""} ${s} ${ss[i + 1] ?? ""}`;
-      if (!BASIS.test(around))
+      // "Based upon my training, background and education" names the witness, not a reason. Set that clause aside and see what is left.
+      const sayso = /\bbased (?:up)?on\b[^.;]{0,260}?\b(?:training|experience|education|background)\b(?:[^.;]{0,200}?\b(?:nationwide|nationally|experience|education|field)\b)?/gi;
+      if (sayso.test(s) && !BASIS.test(s.replace(sayso, " ")) && !BASIS.test(`${ss[i + 1] ?? ""}`))
+        out.push({ para: p.n, severity: "warn", code: "EXPERIENCE_ONLY", message: `Page ${p.n}: the only basis given for this opinion is the expert's own training and experience; no standard, source, measurement or record fact is tied to it. Candidate for a net-opinion or Rule 702 challenge.`, passage: s });
+      else if (!BASIS.test(around))
         out.push({ para: p.n, severity: "warn", code: "BARE_OPINION", message: `Page ${p.n}: an opinion is stated with no reason, measurement, standard or source beside it. Candidate for a net-opinion challenge.`, passage: s });
     });
   });
   const need = (code: string, re: RegExp, message: string, severity: Finding["severity"] = "warn") => { if (!re.test(all)) out.push({ para: 0, severity, code, message }); };
-  need("NO_STANDARD", /\b(?:standard|code|regulation|guideline|ASTM|ANSI|OSHA|MUTCD|AASHTO|IBC|BOCA|N\.J\.A\.C\.|peer[- ]reviewed|literature|treatise)\b/i, "The report cites no objective standard, code, regulation or literature. An opinion resting only on the expert's say-so is the classic net opinion.");
+  need("NO_STANDARD", /\b(?:standards?|codes?|regulations?|guidelines?|ASTM|ANSI|OSHA|MUTCD|AASHTO|IBC|BOCA|N\.J\.A\.C\.|peer[- ]reviewed|literature|treatise)\b/i, "The report cites no objective standard, code, regulation or literature. An opinion resting only on the expert's say-so is the classic net opinion.");
   need("NO_MATERIALS", /\b(?:documents?|materials?|records?) (?:reviewed|considered|relied)\b|\bI (?:have )?reviewed\b|\breview of\b/i, "The report does not list the facts, data or materials the expert considered.");
-  need("NO_METHOD", /\bmethod(?:ology)?\b|\binspect(?:ed|ion)\b|\bmeasur(?:ed|ement)|\btest(?:ed|ing)\b|\bexamin(?:ed|ation)\b|\bcalculat/i, "The report describes no method: no inspection, measurement, testing, examination or calculation.");
+  need("NO_METHOD", /\bmethod(?:ology)?\b|\binspect(?:ed|ion)\b|\bmeasur(?:ed|ement)|\btest(?:ed|ing)\b|\bexamin(?:ed|ation)\b|\bcalculat|\b(?:site |in-? ?person )?visit(?:ed)?\b|\baudit(?:ed)?\b/i, "The report describes no method: no inspection, visit, measurement, testing, examination or calculation.");
   need("NO_CERTAINTY", /reasonable (?:degree of )?(?:\w+ ){0,3}(?:certainty|probability)/i, "No opinion is stated to a reasonable degree of certainty or probability in the expert's field.", "info");
   if (forum === "dnj") {
     need("NO_QUALIFICATIONS", /\bcurriculum vitae\b|\bC\.?V\.?\b|\bqualifications\b|\bpublications?\b/i, "Fed. R. Civ. P. 26(a)(2)(B)(iv): no statement of qualifications or list of publications from the previous 10 years.");
-    need("NO_PRIOR_TESTIMONY", /\btestif(?:ied|y)\b.*\b(?:trial|deposition)\b|\bprior testimony\b|\bcases in which\b/is, "Fed. R. Civ. P. 26(a)(2)(B)(v): no list of cases in which the witness testified in the previous 4 years.");
+    need("NO_PRIOR_TESTIMONY", /\b(?:I|witness) (?:have |has )?(?:previously )?testified\b|\btestified as an expert\b|\b(?:prior|previous|expert) testimony\b|\bcases in which\b|\btestimony (?:history|list)\b|\bdepositions? and (?:court|trial) testimony\b/i, "Fed. R. Civ. P. 26(a)(2)(B)(v): no list of cases in which the witness testified in the previous 4 years.");
     need("NO_COMPENSATION", /\bcompensat|\bhourly rate\b|\bfee(?:s| schedule)?\b|\$\s?\d+\s*(?:per|\/)\s*hour/i, "Fed. R. Civ. P. 26(a)(2)(B)(vi): no statement of the compensation to be paid.");
     need("NO_EXHIBITS", /\bexhibits?\b|\bphotographs?\b|\bfigures?\b|\bappendix\b/i, "Fed. R. Civ. P. 26(a)(2)(B)(iii): no exhibits identified that will be used to summarize or support the opinions.", "info");
   }
