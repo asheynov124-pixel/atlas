@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } from "./authorities.ts";
+import { checkBrief } from "./brief.ts";
 import { checkDocument, summarize } from "./check.ts";
 import { checkAuthority, checkQuotes, courtListener, type AuthoritySource } from "./citator.ts";
 import { compareWithModel } from "./compare.ts";
@@ -51,6 +52,11 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         let findings = checkDocument(paras, await load(), { forum: body.forum === "dnj" ? "dnj" : "nj-state", mode: body.mode === "brief" ? "brief" : "sumf" });
         if (body.ai && opts.model) findings = [...findings, ...await compareWithModel(paras, findings, opts.model)];
         return send(200, { summary: summarize(findings), findings, ai: body.ai && opts.model ? opts.model.name : null });
+      }
+      if (req.method === "POST" && url.pathname === "/api/brief") {
+        const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; reply?: boolean };
+        const findings = checkBrief(body.paragraphs.map((p, index) => ({ index, text: p.text })), await load(), body.forum === "dnj" ? "dnj" : "nj-state", { reply: !!body.reply });
+        return send(200, { summary: summarize(findings), findings });
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
         return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null });

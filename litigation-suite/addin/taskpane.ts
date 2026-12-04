@@ -76,6 +76,11 @@ async function run() {
       shown = (data.findings as Finding[]).filter((f) => f.severity !== "info" || checked("minor"));
       marks = data.marks as Mark[];
       status.textContent = `${marks.length} authorities. ${data.summary.errors} errors, ${data.summary.warnings} to check.${data.citator ? ` Checked against ${data.citator}.` : " Citation form only: the citator is off."}`;
+    } else if (mode.startsWith("structure")) {
+      const data = await post("/api/brief", { paragraphs, forum, reply: mode === "structure-reply" });
+      shown = (data.findings as Finding[]).filter((f) => f.severity !== "info" || checked("minor"));
+      marks = [];
+      status.textContent = `${data.summary.errors} errors, ${data.summary.warnings} to check.`;
     } else {
       const data = await post("/api/check", { paragraphs, mode, forum, ai: checked("ai") });
       shown = (data.findings as Finding[]).filter((f) => f.code !== "PASSAGE" && (f.code !== "AI_SUPPORTS" || checked("minor")));
@@ -136,7 +141,7 @@ Office.onReady(async () => {
   $("run").addEventListener("click", () => void run());
   $("comment").addEventListener("click", () => void addComments());
   $("toa").addEventListener("click", () => void insertTable().catch((e) => { $("status").textContent = `Could not insert the table: ${(e as Error).message}`; }));
-  const sync = () => { const auth = $<HTMLSelectElement>("mode").value === "authorities"; $("row-ai").hidden = auth; $("row-citator").hidden = !auth; $("toa").hidden = !auth; };
+  const sync = () => { const m = $<HTMLSelectElement>("mode").value, auth = m === "authorities"; $("row-ai").hidden = auth || m.startsWith("structure"); $("row-citator").hidden = !auth; $("toa").hidden = !auth; };
   $("mode").addEventListener("change", sync);
   sync();
   try {

@@ -5,15 +5,17 @@ command line. One rule runs through all of it: **every sentence it produces must
 line of the record or the quoted words of an opinion, and a quotation that cannot be found where it is said to be is
 thrown out before a lawyer sees it.
 
-## What it does (v0.2)
+## What it does (v0.3)
 
 | Area | Works with no AI and nothing leaving the computer | Adds when a model in the firm's cloud is configured |
 |---|---|---|
 | **Summary judgment** | Verify every record cite in a statement of facts or brief; draft a responding statement shell; check a responding statement; element maps for Title 59, LAD and Civil Rights Act claims | Read each statement against its cited passage (supports / partly / contradicts / silent); draft the statement of facts from the record, element by element, with gaps reported |
 | **Authorities** | Find every case, statute, rule and unpublished opinion; citation-form screen; table of authorities (real page numbers from the filed PDF; Word's own TA/TOA fields from the pane) | With a case-law source: does the case exist, is the name right, is each quotation in the opinion, and how have later courts treated it, shown with the sentence that proves it. The model then weeds out signals aimed at a neighbouring case |
-| **Research** | | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator |
-| **Discovery** | Response deadlines with their rules; screen written responses and draft the deficiency letter; privilege-log screen; Bates stamping with a production index; transcript index and search | Deposition digest by page and line, written into the PDF as bookmarks and highlights; impeachment finder (testimony against documents, both sides quoted); deposition outline |
-| **Trial** | Chronology read off the record with cites; exhibit list | Proof chart: evidence, sponsoring witness and candid assessment for each element |
+| **Research and statutes** | Statute map (subsections, defined terms, cross-references, shall/may, exceptions); amendment comparison, subsection by subsection | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator; text-first statute reading against the facts |
+| **Brief writing** | Structure, length, facts without record cites, points without authority, label headings, conclusion without relief | Argument drafted only from verified facts and verified authorities; any paragraph citing outside them is struck |
+| **Case strategy** | Tort Claims Act notice and limitations timeline; LAD two-year screen | Candid case assessment built on the proof chart: both sides' theories, element-by-element standing, motions, risks, next steps |
+| **Discovery** | Response deadlines with their rules; screen written responses and draft the deficiency letter; privilege-log screen; Bates stamping with a production index; transcript index and search; expert-report screen (net opinion, Rule 26(a)(2)(B) contents) and expert deposition topics; SharePoint / OneDrive sync | Expert's assumed facts tested against the record; deposition digest by page and line, written into the PDF as bookmarks and highlights; impeachment finder (testimony against documents, both sides quoted); deposition outline |
+| **Trial** | Chronology read off the record with cites; exhibit list; in limine issue spotter with cites; requests to charge and verdict-sheet questions from the element map | Proof chart: evidence, sponsoring witness and candid assessment for each element |
 | **PDF workspace** | Browse and search the record, click a line to copy its cite, save highlights with notes into a working copy that Acrobat shows as ordinary comments | |
 
 ## Data handling
@@ -41,18 +43,21 @@ Word: sideload `addin/manifest.xml`. Word only loads add-ins over HTTPS, so also
 
 ## What has and has not been proven
 
-Tested here (35 automated tests, plus a browser run of the workspace and pane): every deterministic feature, on a
-fictional matter; and every AI feature's guard rails, using a stand-in model that returns good answers, invented
-quotations and non-existent cites to confirm the bad ones are rejected.
+Tested here (46 automated tests, plus a browser run of the workspace and pane):
+
+- every deterministic feature, on a fictional matter;
+- every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;
+- **one recorded run of a real model** on the sample matter (`test/recorded.test.ts`). The suite's actual requests were answered by a real model and replayed through the guards. It caught the paragraph whose cited passage says the opposite (which the word screen passes), called a second contradiction and a silent cite correctly, and drafted 14 statement-of-facts paragraphs of which all 14 survived cite-and-quotation verification, with two elements honestly reported as unsupported. One clean fictional matter is an anecdote, not a measurement.
 
 Not yet proven, in order of importance:
 
-1. **No live model run.** The AI features have never been run against a real model, so the quality of their answers is unmeasured. That needs the firm's cloud deployment.
+1. **No run through the firm's cloud.** The recorded run above went around the Foundry / Bedrock connection, which has never been exercised, and covered four of the AI features on one small matter. Quality on a real record is unmeasured.
 2. **No live case-law run.** The CourtListener client is tested against recorded response shapes, not the live service (no token here).
 3. **Not run inside Word.** The pane was driven in a browser against a stand-in for Word. The table-of-authorities button writes Word field codes and is the part most likely to need adjustment in real Word.
 4. **No real matter.** Transcript formats vary; scanned PDFs without a text layer are not read (OCR first).
 5. **The citator has no benchmark.** Without the model review, treatment words near a citation can belong to a neighbouring case (a test documents this). Until it is measured against known-overruled cases, treat it as a second look, not a substitute for Shepard's or KeyCite.
-6. **Not built:** SharePoint / OneDrive connection (it reads a synced folder), expert-report tools, in limine motions, jury charges, statute history, sign-in and multi-user use for the firm.
+6. **SharePoint / OneDrive sync is tested against recorded Microsoft Graph responses, not a live tenant,** and it needs a Graph token from the firm's own sign-in, which the suite does not obtain.
+7. **Not built:** sign-in and multi-user use for the firm; fetching statute text and amendment history from an official source (the lawyer pastes the versions); matching requests to charge to the Model Civil Jury Charges by number.
 
 Rule and statute references were checked against primary or verbatim sources on 2026-12-04 (the njcourts.gov rules page
 would not load, so court-rule text came from verbatim reproductions cross-checked with the 2026 omnibus rule order).

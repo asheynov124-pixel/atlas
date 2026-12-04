@@ -1,0 +1,74 @@
+{
+  "topics": [
+    {
+      "title": "Location and time of the fall",
+      "startPage": 44,
+      "startLine": 1,
+      "endPage": 44,
+      "endLine": 7,
+      "summary": "The witness was walking on the sidewalk along Maple Avenue in front of the municipal library on the morning of March 3, 2023. She said it was about 7:15 a.m. and still fairly dark out.",
+      "quote": "About 7:15 in the morning. It was still fairly dark out.",
+      "helps": "neutral"
+    },
+    {
+      "title": "Familiarity with the route and prior knowledge of the slab",
+      "startPage": 44,
+      "startLine": 8,
+      "endPage": 44,
+      "endLine": 16,
+      "summary": "She had walked the route almost every day for two years and had noticed the raised slab a few weeks before the fall. She did not report it to anyone at the Township because she assumed they already knew about it.",
+      "quote": "Yes. I had noticed it a few weeks earlier.",
+      "helps": "us"
+    },
+    {
+      "title": "How the fall happened",
+      "startPage": 44,
+      "startLine": 17,
+      "endPage": 44,
+      "endLine": 25,
+      "summary": "When she fell she was looking at her phone, reading a text message from her daughter. Her right foot caught the edge and she went down on her left wrist; she knows of no one who saw the fall.",
+      "quote": "I was looking at my phone.",
+      "helps": "us"
+    },
+    {
+      "title": "Height of the raised edge and photographs",
+      "startPage": 45,
+      "startLine": 1,
+      "endPage": 45,
+      "endLine": 6,
+      "summary": "She estimated the raised edge at about an inch and a half but did not measure it. Her husband took photographs two days later.",
+      "quote": "No. That is my estimate.",
+      "helps": "us"
+    },
+    {
+      "title": "Treatment and injury",
+      "startPage": 45,
+      "startLine": 7,
+      "endPage": 45,
+      "endLine": 12,
+      "summary": "She was treated at the Eastfield General emergency room and diagnosed with a fractured left wrist. She did not have surgery and wore a cast for six weeks.",
+      "quote": "No. I wore a cast for six weeks.",
+      "helps": "neutral"
+    },
+    {
+      "title": "Return to work and current restrictions",
+      "startPage": 45,
+      "startLine": 13,
+      "endPage": 45,
+      "endLine": 19,
+      "summary": "She returned to work on April 24, 2023. She cannot lift more than ten pounds with that hand, and Dr. Lin told her it might improve.",
+      "quote": "Dr. Lin said it might improve.",
+      "helps": "us"
+    },
+    {
+      "title": "Notice of claim",
+      "startPage": 45,
+      "startLine": 20,
+      "endPage": 45,
+      "endLine": 25,
+      "summary": "Her lawyer filed the notice of claim. She believes it was filed in July, and agreed it was July of 2023.",
+      "quote": "I believe it was in July.",
+      "helps": "us"
+    }
+  ]
+}
