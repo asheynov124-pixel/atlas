@@ -1,6 +1,6 @@
 {
   "name": "litigation-suite",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "sample": "tsx scripts/make-sample.ts",
     "typecheck": "tsc -p .",
     "build:addin": "esbuild addin/taskpane.ts addin/workspace.ts --bundle --outdir=addin/dist --format=iife",
-    "serve": "tsx src/server.ts"
+    "serve": "tsx src/server.ts",
+    "benchmark": "tsx scripts/citator-benchmark.ts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^1.2.1",
