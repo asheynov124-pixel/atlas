@@ -93,3 +93,15 @@ test("deposition digest keeps a topic that spans pages an excerpted exhibit left
   const topics = await digestDeposition(depo, fakeProvider(() => answer), "the plaintiff");
   assert.deepEqual(topics.map((t) => [t.title, t.quote]), [["Inspection to repair", "Nobody repaired it until June."], ["Invented", undefined]]);
 });
+
+test("highlights land on a transcript page despite line numbers and clock times, and on a later page of the topic", async () => {
+  const { locate, markTranscript, readMarks } = await import("../src/pdfwork.ts");
+  const row = (page: number, y: number, n: number, t: string, clock?: string) => [{ page, text: String(n), x: 40, y, w: 10, h: 10 }, { page, text: t, x: 100, y, w: 300, h: 10 }, ...(clock ? [{ page, text: clock, x: 500, y, w: 30, h: 10 }] : [])];
+  const boxes = [...row(1, 300, 23, "Searching electronic devices is no"), ...row(1, 285, 24, "different than checking a traveler's"), ...row(1, 270, 25, "belongings.", "09:26")];
+  assert.equal(locate(boxes, 1, "Searching electronic devices is no different than checking a traveler's belongings.").length, 3);
+  const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Courier);
+  for (const lines of [["1  Q. Did you inspect it?"], ["1  A. I inspected the slab", "2  in March.        09:26"]]) { const pg = pdf.addPage([612, 792]); lines.forEach((t, i) => pg.drawText(t, { x: 72, y: 700 - i * 20, size: 11, font })); }
+  const m = await markTranscript({ pages: [{ n: 60 }, { n: 61 }] }, [{ title: "Inspection", summary: "s", quote: "I inspected the slab in March.", helps: "us", start: { page: 60, line: 1 }, end: { page: 61 } }], await pdf.save());
+  assert.equal(m.placed, 1);
+  assert.equal((await readMarks(m.pdf)).highlights[0].page, 2);
+});

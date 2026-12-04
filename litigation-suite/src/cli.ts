@@ -16,7 +16,7 @@ import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } 
 import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
 import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
-import { addHighlights, batesIndex, batesStamp, loadPdf, locate, setBookmarks, textBoxes } from "./pdfwork.ts";
+import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
@@ -174,10 +174,7 @@ async function main() {
         const topics = await digestDeposition(doc, await needModel(), v.side ?? fail("--side is required, e.g. \"the defendant Township\"."));
         for (const t of topics) console.log(`${t.cite}  [${t.helps}]  ${t.title}\n    ${t.summary}${t.quote ? `\n    "${t.quote}"` : ""}`);
         if (doc.file.toLowerCase().endsWith(".pdf")) {
-          const data = await loadPdf(doc.file), boxes = await textBoxes(data);
-          const phys = (n: number) => doc.pages.findIndex((p) => p.n === n) + 1;
-          let pdf = await addHighlights(data, topics.filter((t) => t.quote).map((t) => ({ page: phys(t.start.page), rects: locate(boxes, phys(t.start.page), t.quote!), note: `${t.title}: ${t.summary}`, color: t.helps === "them" ? [1, 0.6, 0.6] as [number, number, number] : undefined })));
-          pdf = await setBookmarks(pdf, topics.map((t) => ({ title: `${t.start.page}:${t.start.line}  ${t.title}`, page: phys(t.start.page) })));
+          const { pdf } = await markTranscript(doc, topics, await loadPdf(doc.file));
           const dir = join(v.matter!, "marked"); await mkdir(dir, { recursive: true });
           await writeFile(join(dir, basename(doc.file)), pdf);
           console.log(`\nBookmarks and highlights written to ${join(dir, basename(doc.file))}. Open it in Acrobat.`);
