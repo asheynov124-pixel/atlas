@@ -74,3 +74,17 @@ test("statute history: reads a New Jersey source note and finds amendments after
   assert.deepEqual(amendmentsSince(note, 2023).map((e) => e.year), [2025]);
   assert.deepEqual(amendmentsSince("L.1972, c.45, s.59:4-2.", 2023), []);
 });
+
+test("opinion cache: a fetched opinion is not fetched twice; a throttled reply is not cached and says when to retry", async () => {
+  const { cachingFetch, courtListener } = await import("../src/citator.ts");
+  const dir = await mkdtemp(join(tmpdir(), "ls-cache-"));
+  let calls = 0, throttle = false;
+  const f = (async () => { calls++; return throttle ? new Response("{}", { status: 429, headers: { "retry-after": "133" } }) : new Response(JSON.stringify({ results: [{ plain_text: "Opinion text." }] })); }) as typeof fetch;
+  const cf = cachingFetch(dir, f);
+  await cf("https://x/api/opinions/?cluster=1"); await cf("https://x/api/opinions/?cluster=1");
+  assert.equal(calls, 1);
+  throttle = true;
+  await assert.rejects(courtListener("t", cachingFetch(dir, f)).lookup(1, "N.J.", 1), /limit is reached; it reopens in about 3 minute/);
+  throttle = false;
+  assert.equal((await cf("https://x/api/opinions/?cluster=2")).status, 200);
+});

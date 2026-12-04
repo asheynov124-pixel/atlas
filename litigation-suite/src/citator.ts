@@ -1,4 +1,8 @@
 // A citator built on open case-law data. For each authority it reads the later opinions that cite it and
+import { createHash } from "node:crypto";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 // reports how they treated it, always with the sentence that proves the point. A signal with no quotation is
 // never shown: the lawyer sees the words, not a coloured flag.
 import { z } from "zod";
@@ -174,12 +178,35 @@ export async function checkQuotes(text: string, source: AuthoritySource): Promis
   return out;
 }
 
+const limitOr = (r: Response, where: string) => r.status === 429
+  ? new Error(`CourtListener's request limit is reached${r.headers.get("retry-after") ? `; it reopens in about ${Math.ceil(+r.headers.get("retry-after")! / 60)} minute(s)` : ""}. Opinions already read are kept on this computer and will not be fetched again.`)
+  : new Error(`CourtListener ${r.status} ${where}`);
+
+/**
+ * Keeps every successful answer from the case-law service on disk. Published opinions do not change, and the free
+ * service allows few requests an hour, so an opinion is fetched once. Searches for citing opinions are kept for a day.
+ */
+export function cachingFetch(dir: string, fetchFn: typeof fetch = fetch, now = () => Date.now()): typeof fetch {
+  return (async (input: any, init?: RequestInit) => {
+    const url = String(input), key = createHash("sha256").update(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`).digest("hex");
+    const file = join(dir, `${key}.json`);
+    const hit = await stat(file).catch(() => undefined);
+    if (hit && (!url.includes("/search/") || now() - hit.mtimeMs < 864e5)) return new Response(await readFile(file), { status: 200, headers: { "content-type": "application/json" } });
+    const r = await fetchFn(input, init);
+    if (!r.ok) return r;
+    const body = await r.text();
+    await mkdir(dir, { recursive: true });
+    await writeFile(file, body);
+    return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+}
+
 /** CourtListener (Free Law Project) as the case-law source. Needs an API token in COURTLISTENER_TOKEN. Only citations and public opinions travel; no client material is sent. */
 export function courtListener(token: string, fetchFn: typeof fetch = fetch, base = "https://www.courtlistener.com/api/rest/v4"): AuthoritySource & { search(query: string, opts: { courts?: string[]; limit?: number }): Promise<Opinion[]> } {
   const headers = { Authorization: `Token ${token}` };
   const get = async (url: string) => {
     const r = await fetchFn(url, { headers });
-    if (!r.ok) throw new Error(`CourtListener ${r.status} for ${url.split("?")[0]}`);
+    if (!r.ok) throw limitOr(r, `for ${url.split("?")[0]}`);
     return r.json() as Promise<any>;
   };
   const strip = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "’").replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
@@ -195,7 +222,7 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
     name: "courtlistener",
     async lookup(volume, reporter, page) {
       const r = await fetchFn(`${base}/citation-lookup/`, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ volume: String(volume), reporter, page: String(page) }) });
-      if (!r.ok) throw new Error(`CourtListener ${r.status} on citation lookup`);
+      if (!r.ok) throw limitOr(r, "on citation lookup");
       const hits = (await r.json()) as any[];
       const clusters = hits.flatMap((h) => (h.status === 200 ? h.clusters : []));
       return Promise.all(clusters.map(async (c: any) => ({
@@ -217,3 +244,6 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
     },
   };
 }
+
+/** The live case-law source as the suite uses it: CourtListener through the on-disk opinion cache (LS_CACHE, default ~/.litigation-suite/opinions). */
+export const liveSource = (token: string) => courtListener(token, cachingFetch(process.env.LS_CACHE ?? join(homedir(), ".litigation-suite", "opinions")));

@@ -10,7 +10,7 @@ import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
 import { amendmentsSince, compareVersions, mapStatute, readStatute, statuteHistory } from "./statute.ts";
 import { assessCase, assessmentText, ladTimeline, tcaTimeline } from "./strategy.ts";
 import { checkDocument, checkResponse, summarize } from "./check.ts";
-import { checkAuthority, checkQuotes, courtListener } from "./citator.ts";
+import { checkAuthority, checkQuotes, liveSource } from "./citator.ts";
 import { compareWithModel } from "./compare.ts";
 import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
 import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
@@ -84,7 +84,7 @@ async function needModel(): Promise<ModelProvider> {
 function needSource() {
   const t = process.env.COURTLISTENER_TOKEN;
   if (!t) throw new Error("This command reads case law from CourtListener. Set COURTLISTENER_TOKEN (free account at courtlistener.com). Only citations and search terms are sent, never client documents.");
-  return courtListener(t);
+  return liveSource(t);
 }
 
 async function main() {
