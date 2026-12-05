@@ -33,11 +33,14 @@ export async function researchMemo(question: string, position: string, source: S
   const byId = new Map(found.map((o) => [o.id, o]));
   const points: MemoPoint[] = [];
   let dropped = 0;
+  const checked = new Map<string, CitatorEntry | undefined>();
   for (const p of res.points) {
     const op = byId.get(p.caseId);
     if (!op || !quoteAppears(p.quote, op.text)) { dropped++; continue; }
     const m = op.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
-    const entry = m ? await checkAuthority({ kind: "case", key: op.cite!, display: op.cite!, name: op.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, source, { model }) : undefined;
+    // Several points often rest on one case: check each authority once.
+    const entry = !m ? undefined : checked.has(op.cite!) ? checked.get(op.cite!) : await checkAuthority({ kind: "case", key: op.cite!, display: op.cite!, name: op.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, source, { model });
+    if (m) checked.set(op.cite!, entry);
     points.push({ proposition: p.proposition, authority: `${op.name}, ${op.cite ?? "unreported"} (${op.court} ${op.year ?? ""})`.replace(/\s+\)/, ")"), quote: p.quote, adverse: p.adverse, url: op.url, citator: entry?.status });
   }
   return { question, shortAnswer: res.shortAnswer, adverse: points.filter((p) => p.adverse), supporting: points.filter((p) => !p.adverse), dropped, openQuestions: res.openQuestions, read: found.length };

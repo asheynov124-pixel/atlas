@@ -112,3 +112,38 @@ test("expert screen: an opinion resting on experience alone is flagged; a litiga
   assert.deepEqual(f.map((x) => x.code).sort(), ["EXPERIENCE_ONLY", "NO_CERTAINTY", "NO_EXHIBITS", "NO_PRIOR_TESTIMONY"]);
   assert.match(f.find((x) => x.code === "EXPERIENCE_ONLY")!.passage!, /acted properly/);
 });
+
+test("a refusal to overrule, or a dissent describing the majority, is not an overruling", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const target = { volume: 198, reporter: "N.J.", page: 6, name: "State v. Pena-Flores" };
+  const op = (text: string) => ({ id: "1", name: "State v. Witt", court: "N.J.", text });
+  const kinds = (text: string) => treatmentsIn(op(text), target).map((t) => t.kind);
+  assert.deepEqual(kinds("Let me be clear as to what the State seeks: I would not overturn Pena-Flores and Cooke."), ["cited"]);
+  assert.deepEqual(kinds('The Attorney General acknowledges this court "does not have the authority to overturn" Pena-Flores.'), ["cited"]);
+  assert.deepEqual(kinds('The Attorney General seeks to have "overturn[ed] the rule of law announced in State v. Pena-Flores, 198 N.J. 6 (2009)."'), ["cited"]);
+  assert.deepEqual(kinds("That point requires attention in my response to the reason advanced by the majority for overturning both Pena-Flores and Cooke."), ["cited"]);
+  assert.deepEqual(kinds("For the reasons expressed, the exigent-circumstances test in Cooke and Pena-Flores no longer applies."), ["negative"]);
+  assert.deepEqual(kinds("We overrule Pena-Flores today."), ["negative"]);
+});
+
+test("a short wait at the case-law service is waited out; a long one is reported", async () => {
+  const { cachingFetch } = await import("../src/citator.ts");
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "ls-wait-"));
+  let calls = 0; const waits: number[] = [];
+  const flaky = (async () => ++calls === 1 ? new Response("{}", { status: 429, headers: { "retry-after": "30" } }) : new Response('{"ok":true}', { status: 200 })) as typeof fetch;
+  const r = await cachingFetch(dir, flaky, Date.now, async (ms) => { waits.push(ms); })("https://x/opinions/1");
+  assert.equal(r.status, 200); assert.deepEqual(waits, [31000]);
+  const daily = (async () => new Response("{}", { status: 429, headers: { "retry-after": "40000" } })) as typeof fetch;
+  const d = await cachingFetch(dir, daily, Date.now, async () => { throw new Error("should not wait"); })("https://x/opinions/2");
+  assert.equal(d.status, 429);
+});
+
+test("the official reporter is preferred to the regional one", async () => {
+  const { officialCite } = await import("../src/citator.ts");
+  assert.equal(officialCite(["960 A.2d 375", "196 N.J. 569"]), "196 N.J. 569");
+  assert.equal(officialCite(["2015 WL 1", "100 A.3d 5"]), "100 A.3d 5");
+  assert.equal(officialCite(undefined), undefined);
+});
