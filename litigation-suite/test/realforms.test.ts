@@ -147,3 +147,10 @@ test("the official reporter is preferred to the regional one", async () => {
   assert.equal(officialCite(["2015 WL 1", "100 A.3d 5"]), "100 A.3d 5");
   assert.equal(officialCite(undefined), undefined);
 });
+
+test("a county or city party does not lend its name to the case", async () => {
+  const { shortNames } = await import("../src/citator.ts");
+  assert.deepEqual(shortNames("Polzo v. County of Essex"), ["Polzo"]);
+  assert.deepEqual(shortNames("Velez v. City of Jersey City"), ["Velez"]);
+  assert.deepEqual(shortNames("State v. Pena-Flores"), ["Pena-Flores"]);
+});

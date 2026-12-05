@@ -72,7 +72,11 @@ const GENERIC = new Set("state states united people commonwealth matter estate b
 export function shortNames(name?: string): string[] {
   if (!name) return [];
   const out: string[] = [];
-  for (const side of name.replace(/\([^)]*\)/g, " ").split(/\s+v\.?\s+/)) {
+  const sides = name.replace(/\([^)]*\)/g, " ").split(/\s+v\.?\s+/);
+  // "County of Essex" lends its name to every case about Essex; when the other side has a name of its own, use only that.
+  const place = (s: string) => /^\s*(?:(?:County|City|Township|Twp\.?|Borough|Town|Village|State|Board|Bd\.?|Department|Dep't) of|(?:State|People|United States|Commonwealth)\b)/i.test(s);
+  const named = sides.some((s) => !place(s)) ? sides.filter((s) => !place(s)) : sides;
+  for (const side of named) {
     const tok = side.split(/[\s,]+/).map((w) => w.replace(/[^A-Za-z'’-]/g, "")).find((w) => /^[A-Z]/.test(w) && w.replace(/[^A-Za-z]/g, "").length >= 3 && !GENERIC.has(w.toLowerCase().replace(/[^a-z]/g, "")));
     if (tok && !out.includes(tok)) out.push(tok.replace(/[’']s$/, ""));
   }

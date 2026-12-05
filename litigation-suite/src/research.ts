@@ -41,7 +41,7 @@ export async function researchMemo(question: string, position: string, source: S
     // Several points often rest on one case: check each authority once.
     const entry = !m ? undefined : checked.has(op.cite!) ? checked.get(op.cite!) : await checkAuthority({ kind: "case", key: op.cite!, display: op.cite!, name: op.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, source, { model });
     if (m) checked.set(op.cite!, entry);
-    points.push({ proposition: p.proposition, authority: `${op.name}, ${op.cite ?? "unreported"} (${op.court} ${op.year ?? ""})`.replace(/\s+\)/, ")"), quote: p.quote, adverse: p.adverse, url: op.url, citator: entry?.status });
+    points.push({ proposition: p.proposition, authority: `${op.name}, ${op.cite ?? "unreported"} (${op.court} ${op.year ?? ""})`.replace(/\s+\)/, ")"), quote: p.quote.replace(/\s+/g, " ").trim(), adverse: p.adverse, url: op.url, citator: entry?.status });
   }
   return { question, shortAnswer: res.shortAnswer, adverse: points.filter((p) => p.adverse), supporting: points.filter((p) => !p.adverse), dropped, openQuestions: res.openQuestions, read: found.length };
 }
