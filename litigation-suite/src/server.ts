@@ -23,7 +23,8 @@ import { audit, tokenVerifier, type FirmUser } from "./auth.ts";
 
 export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource; /** When set, every /api call must carry a token from the firm's tenant, and is written to the matter's audit log. */ verify?: (token: string) => Promise<FirmUser> }
 
-const ADDIN = fileURLToPath(new URL("../addin/", import.meta.url));
+// The packaged app keeps the pane and workspace pages elsewhere and says where.
+const ADDIN = process.env.LS_ADDIN_DIR ? join(process.env.LS_ADDIN_DIR, "/") : fileURLToPath(new URL("../addin/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".xml": "text/xml", ".png": "image/png" };
 
 export function createHandler(matterDir: string, opts: ServerOptions = {}) {
@@ -142,7 +143,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
   };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (!process.versions.electron && process.argv[1] === fileURLToPath(import.meta.url)) {
   const matter = process.env.MATTER_DIR ?? process.argv[2];
   if (!matter) { console.error("Usage: MATTER_DIR=<matter folder> npm run serve   (Word needs HTTPS: also set TLS_CERT and TLS_KEY)"); process.exit(2); }
   const port = +(process.env.PORT ?? 3443);

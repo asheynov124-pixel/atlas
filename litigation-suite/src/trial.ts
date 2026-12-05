@@ -2,7 +2,7 @@
 // shows which elements have evidence behind them and which do not.
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { z } from "zod";
-import { sentences } from "./citator.ts";
+import { sentences, stripCourtStamp } from "./citator.ts";
 import type { Claim } from "./elements.ts";
 import type { ModelProvider } from "./model.ts";
 import type { RecordDoc } from "./types.ts";
@@ -19,7 +19,9 @@ export function chronology(record: RecordDoc[]): Event[] {
   for (const d of record)
     for (const p of d.pages) {
       const lines = p.lines ? Object.entries(p.lines).map(([l, t]) => ({ line: +l, t })) : undefined;
-      for (const s of sentences(p.text.replace(/\n/g, " ")))
+      for (const s of sentences(stripCourtStamp(p.text.replace(/\n/g, " ")))) {
+        // A lawyer marking an exhibit or a discovery request restating its own subject is not an event.
+        if (/marked for identification|\bmark this document\b|^\s*(?:DOCUMENT REQUEST|INTERROGATORY|REQUEST FOR)\b/i.test(s)) continue;
         for (const m of s.matchAll(DATE)) {
           let y: number, mo: number, day: number;
           if (m[1]) { mo = MONTHS.findIndex((x) => x.startsWith(m[1].toLowerCase().slice(0, 3))) + 1; day = +m[2]; y = +m[3]; }
@@ -33,6 +35,7 @@ export function chronology(record: RecordDoc[]): Event[] {
           seen.add(key);
           out.push({ date, text: s.trim().replace(/\s+\d{1,3}\.$/, ""), cite });
         }
+      }
     }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.cite.localeCompare(b.cite));
 }
@@ -57,9 +60,16 @@ export async function proofChart(claim: Claim, record: RecordDoc[], side: string
     system: `You build trial proof charts for ${side}. For each element or defense, list the evidence in the record that bears on it (with exhibit cite and the witness who can sponsor it), then assess candidly: strong, contested, thin or none. Use only the record given. An honest "none" is worth more than a stretch.`,
     user: `CLAIM: ${claim.name}\n\n${[...claim.elements, ...claim.defenses].map((e) => `[${e.id}] ${e.text}`).join("\n")}\n\nRECORD:\n${record.map((d) => `Ex. ${d.label} (${d.title}):\n${d.pages.map((p) => `[page ${p.n}] ${p.text}`).join("\n")}`).join("\n\n")}`,
   });
-  const labels = new Set(record.map((d) => d.label));
-  // Evidence that cites an exhibit not in the record is dropped.
-  return res.rows.map((r) => ({ ...r, evidence: r.evidence.filter((e) => { const m = e.cite.match(/Ex(?:hibit)?\.?\s*([A-Z]{1,2}|\d{1,3})/i); return m ? labels.has(m[1].toUpperCase()) : false; }) }));
+  // Evidence that cites an exhibit not in the record, or a page that exhibit does not have, is dropped; an element
+  // left with nothing is marked "none" whatever the model thought of it.
+  return res.rows.map((r) => {
+    const evidence = r.evidence.filter((e) => {
+      const m = e.cite.match(/Ex(?:h(?:ibit)?)?\.?\s*([A-Z]{1,2}|\d{1,3})\b(?:\D{0,12}?(\d{1,4}))?/i);
+      const d = m && record.find((x) => x.label === m[1].toUpperCase());
+      return !!d && (!m![2] || d.pages.some((p) => p.n === +m![2]));
+    });
+    return { ...r, evidence, assessment: evidence.length ? r.assessment : "none" as const };
+  });
 }
 
 export const proofChartDocx = (rows: ProofChart, claim: Claim) => {

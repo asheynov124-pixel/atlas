@@ -14,15 +14,14 @@ import { checkAuthority, checkQuotes, liveSource } from "./citator.ts";
 import { compareWithModel } from "./compare.ts";
 import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
 import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
-import { readDocx } from "./docx.ts";
 import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
-import { addHighlights, batesIndex, batesStamp, loadPdf, locate, setBookmarks, textBoxes } from "./pdfwork.ts";
+import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
-import { authoritiesOf, toaDocx } from "./toa.ts";
+import { authoritiesOf, readParas, toaDocx } from "./toa.ts";
 import { chronology, chronologyDocx, exhibitListDocx, proofChart, proofChartDocx } from "./trial.ts";
 import type { Finding, Forum } from "./types.ts";
 
@@ -106,15 +105,15 @@ async function main() {
     case "index": for (const d of await matter()) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`); break;
     case "claims": for (const c of CLAIMS) { console.log(`\n${c.id}: ${c.name}`); for (const e of [...c.elements, ...c.defenses]) console.log(`  [${e.id}] ${e.text}\n      ${e.authority}${e.checked ? "" : "  (unverified)"}`); } break;
     case "check": {
-      const paras = await readDocx(a ?? fail()), record = await matter();
+      const paras = await readParas(a ?? fail()), record = await matter();
       let f = checkDocument(paras, record, { forum, mode: v.brief ? "brief" : "sumf" });
       if (v.ai) f = [...f, ...await compareWithModel(paras, f, await needModel())];
       print(f, json);
       if (!json) console.log(`\n${summarize(f).citesVerified} record cites located, ${tally(f)}.`);
       process.exitCode = summarize(f).errors ? 1 : 0; break;
     }
-    case "respond": await save(await draftResponse(await readDocx(a ?? fail()), await matter(), forum)); break;
-    case "check-response": { const f = checkResponse(await readDocx(a ?? fail()), await readDocx(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
+    case "respond": await save(await draftResponse(await readParas(a ?? fail()), await matter(), forum)); break;
+    case "check-response": { const f = checkResponse(await readParas(a ?? fail()), await readParas(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
     case "sumf": {
       const c = claim(), draft = await buildSumf(await matter(), c, v.position ?? fail("--position is required."), await needModel());
       await save(await sumfDocx(draft, c, forum));
@@ -150,7 +149,7 @@ async function main() {
     }
     case "responses": {
       const kind = v.kind === "rogs" || v.kind === "rfp" ? v.kind : fail("--kind rogs|rfp is required.");
-      const f = checkResponses(await readDocx(a ?? fail()), forum, kind);
+      const f = checkResponses(await readParas(a ?? fail()), forum, kind);
       print(f, json, (x) => (x.num ? `No. ${x.num}` : "General")); if (!json) console.log(`\n${tally(f)}.`);
       if (v.out) await save(await deficiencyLetter(f, forum, kind)); break;
     }
@@ -168,17 +167,14 @@ async function main() {
     }
     case "depo": {
       const record = await matter();
-      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
+      const doc = record.find((d) => d.label === (b ?? "").replace(/^ex(?:h(?:ibit)?)?\.?\s*/i, "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
       if (a === "index") { const ix = indexTranscript(doc); console.log(json ? JSON.stringify(ix, null, 2) : [`Objections: ${ix.objections.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Instructions not to answer: ${ix.instructions.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Exhibits marked: ${ix.exhibitsMarked.map((o) => `${o.exhibit} at ${o.page}:${o.line}`).join(", ") || "none"}`].join("\n")); }
       else if (a === "search") for (const h of searchTranscript(doc, v.q ?? fail("--q is required."))) console.log(`${h.page}:${h.line}  ${h.text}`);
       else if (a === "digest") {
         const topics = await digestDeposition(doc, await needModel(), v.side ?? fail("--side is required, e.g. \"the defendant Township\"."));
         for (const t of topics) console.log(`${t.cite}  [${t.helps}]  ${t.title}\n    ${t.summary}${t.quote ? `\n    "${t.quote}"` : ""}`);
         if (doc.file.toLowerCase().endsWith(".pdf")) {
-          const data = await loadPdf(doc.file), boxes = await textBoxes(data);
-          const phys = (n: number) => doc.pages.findIndex((p) => p.n === n) + 1;
-          let pdf = await addHighlights(data, topics.filter((t) => t.quote).map((t) => ({ page: phys(t.start.page), rects: locate(boxes, phys(t.start.page), t.quote!), note: `${t.title}: ${t.summary}`, color: t.helps === "them" ? [1, 0.6, 0.6] as [number, number, number] : undefined })));
-          pdf = await setBookmarks(pdf, topics.map((t) => ({ title: `${t.start.page}:${t.start.line}  ${t.title}`, page: phys(t.start.page) })));
+          const { pdf } = await markTranscript(doc, topics, await loadPdf(doc.file));
           const dir = join(v.matter!, "marked"); await mkdir(dir, { recursive: true });
           await writeFile(join(dir, basename(doc.file)), pdf);
           console.log(`\nBookmarks and highlights written to ${join(dir, basename(doc.file))}. Open it in Acrobat.`);
@@ -190,7 +186,7 @@ async function main() {
     case "chronology": { const ev = chronology(await matter()); if (v.out) await save(await chronologyDocx(ev)); else for (const e of ev) console.log(`${e.date}  ${e.text}  [${e.cite}]`); break; }
     case "exhibit-list": await save(await exhibitListDocx(await matter(), v.party ?? fail("--party is required."))); break;
     case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
-    case "brief-check": { const f = checkBrief(await readDocx(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
+    case "brief-check": { const f = checkBrief(await readParas(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
     case "statute": {
       if (a === "history") { const all = statuteHistory(b ?? fail('Give the source note in quotes, e.g. "L.1972, c.45; amended 2025, c.29".')); for (const e of all) console.log(`${e.kind.padEnd(8)} L.${e.year}, c.${e.chapter}${e.section ? `, s.${e.section}` : ""}${e.effective ? ` (eff. ${e.effective})` : ""}`); if (v.since) { const late = amendmentsSince(b!, +v.since); console.log(late.length ? `\n${late.length} change(s) in or after ${v.since}: confirm which version governs a claim that arose then.` : `\nNo change in or after ${v.since}.`); } break; }
       const text = await readFile(b ?? fail("Give the statute text as a .txt file."), "utf8");
@@ -205,7 +201,7 @@ async function main() {
     case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }
     case "expert": {
       const record = await matter();
-      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the report by exhibit label, e.g. expert screen D --matter <dir>.");
+      const doc = record.find((d) => d.label === (b ?? "").replace(/^ex(?:h(?:ibit)?)?\.?\s*/i, "").toUpperCase()) ?? fail("Name the report by exhibit label, e.g. expert screen D --matter <dir>.");
       const screen = screenExpertReport(doc.pages, forum);
       if (a === "screen") { print(screen, json, (x) => (x.para ? `page ${x.para}` : "report")); if (!json) console.log(`\n${tally(screen)}.`); }
       else if (a === "premises" || a === "topics") {

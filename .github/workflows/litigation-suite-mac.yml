@@ -1,0 +1,67 @@
+name: Litigation Suite (Mac app)
+
+# Builds the Mac app on a real Mac, checks that it starts, and keeps the installer as a downloadable file.
+# Runs when anything that ships inside the app changes, when asked by hand, and for version tags (suite-v0.4.0), which also publish a release.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["suite-v*"]
+    branches: ["main", "claude/**"]
+    paths:
+      - "litigation-suite/app/**"
+      - "litigation-suite/src/**"
+      - "litigation-suite/addin/**"
+      - "litigation-suite/scripts/make-sample.ts"
+      - "litigation-suite/package.json"
+      - "litigation-suite/package-lock.json"
+      - ".github/workflows/litigation-suite-mac.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: litigation-suite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: litigation-suite/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build the installer (signed ad hoc; no Apple developer account)
+        run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Check the signature and start the app once
+        run: |
+          APP="release/mac-arm64/Litigation Suite.app"
+          codesign --verify --deep --strict "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier"
+          LS_APP_SMOKE=1 "$APP/Contents/MacOS/Litigation Suite" > smoke.log 2>&1 &
+          for i in $(seq 1 60); do grep -q "SMOKE record=A,B,C" smoke.log && break; sleep 2; done
+          grep -E "READY|SMOKE|FATAL" smoke.log
+          grep -q "SMOKE record=A,B,C" smoke.log
+      - name: Confirm the installer carries this commit's code
+        run: |
+          B="release/mac-arm64/Litigation Suite.app/Contents/Resources/app/app/build/main.mjs"
+          # The plural-exhibit test from the cite-checking fix ("Exhs. 15 & 16"); comments do not survive bundling, code does.
+          grep -cF 'Ex(?:h(?:ibit)?)?s' "$B"
+          echo "Built from $GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Litigation-Suite-Mac-${{ github.sha }}
+          path: |
+            litigation-suite/release/*.dmg
+          retention-days: 30
+      - name: Publish a release for a version tag
+        if: startsWith(github.ref, 'refs/tags/suite-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: litigation-suite/release/*.dmg

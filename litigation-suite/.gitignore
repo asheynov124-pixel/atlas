@@ -2,3 +2,10 @@ node_modules/
 addin/dist/
 sample-matter/
 certs/
+.no-ai
+public-matter/
+.no-citator
+app/build/
+release/
+public-matter-2/
+public-matter-3/

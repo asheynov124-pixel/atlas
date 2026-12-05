@@ -72,7 +72,11 @@ const GENERIC = new Set("state states united people commonwealth matter estate b
 export function shortNames(name?: string): string[] {
   if (!name) return [];
   const out: string[] = [];
-  for (const side of name.replace(/\([^)]*\)/g, " ").split(/\s+v\.?\s+/)) {
+  const sides = name.replace(/\([^)]*\)/g, " ").split(/\s+v\.?\s+/);
+  // "County of Essex" lends its name to every case about Essex; when the other side has a name of its own, use only that.
+  const place = (s: string) => /^\s*(?:(?:County|City|Township|Twp\.?|Borough|Town|Village|State|Board|Bd\.?|Department|Dep't) of|(?:State|People|United States|Commonwealth)\b)/i.test(s);
+  const named = sides.some((s) => !place(s)) ? sides.filter((s) => !place(s)) : sides;
+  for (const side of named) {
     const tok = side.split(/[\s,]+/).map((w) => w.replace(/[^A-Za-z'’-]/g, "")).find((w) => /^[A-Z]/.test(w) && w.replace(/[^A-Za-z]/g, "").length >= 3 && !GENERIC.has(w.toLowerCase().replace(/[^a-z]/g, "")));
     if (tok && !out.includes(tok)) out.push(tok.replace(/[’']s$/, ""));
   }
@@ -80,6 +84,8 @@ export function shortNames(name?: string): string[] {
 }
 const lastName = (name?: string) => shortNames(name)[0];
 const ANAPHOR = /\b(?:it|them|they|th(?:is|at|e) (?:famous |familiar |oft-quoted )?(?:observation|phrase|language|passage|formulation|standard|test|rule)|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
+const NEGATED = /\b(?:not|never|nor|cannot|without|rather than|instead of|declin\w+ to|refus\w+ to|no (?:reason|basis|need|occasion|justification) (?:to|for)|lacks? (?:the )?(?:authority|power) to|(?:authority|power|free|whether|asks?|asking|asked|urg\w+|invit\w+|seeks?|sought|request\w*)(?: (?:us|this court|the court|that we))? to)[\s"“]+(?:[\w'’]+[\s"“]+){0,5}$/i;
+const SEPARATE_VOICE = /\bI (?:would|will|do|am|cannot|can|dissent|concur|write|decline|believe|agree|disagree|respectfully|join|think|see|find)\b|\bmy (?:view|colleagues|dissent|response|opinion|judgment)\b|\bLet me be\b|\b(?:advanced|offered|given) by the majority\b|\bthe majority(?:['’]s)? (?:opinion|holds|overturns?|overrules?|today|concludes?|reasons?|decision|abandons?|jettisons?)\b/;
 const OTHER_CASE = /\b[A-Z][A-Za-z'’-]{2,}(?:[’']s)?\b/g;
 
 /**
@@ -102,9 +108,12 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
       if (!m) continue;
       const before = s.slice(Math.max(0, m.index! - 110), m.index!), after = s.slice(m.index! + m[0].length, m.index! + m[0].length + 110);
       const side = aim === "after" ? after : aim === "before" ? before : `${before} ${after}`;
-      if (has(side)) return { kind, signal };
-      if (carried && ANAPHOR.test(aim === "either" ? s : side)) return { kind, signal };
-      if (aim === "either" && has(s)) return { kind, signal };
+      if (has(side) || (carried && ANAPHOR.test(aim === "either" ? s : side)) || (aim === "either" && has(s))) {
+        // "I would not overturn X" is a refusal, and a dissent's "the majority overturns X" is not the court speaking.
+        if (kind === "negative" && NEGATED.test(before)) return { kind: "cited", signal: `declined: not "${signal}"` };
+        if ((kind === "negative" || kind === "caution") && SEPARATE_VOICE.test(s)) return { kind: "cited", signal: `"${signal}" in a separate opinion` };
+        return { kind, signal };
+      }
       // The signal has an object and it is not the target: say so rather than guess.
       const others = [...side.matchAll(OTHER_CASE)].filter((x) => !GENERIC.has(x[0].toLowerCase()) && !/^(?:We|The|This|That|Court|Courts|Today|For|In|See|It|Its|Our|But|And|As|Because|Although|Congress|Constitution|Amendment|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|Eleventh|Fourteenth|Rule|Act|Circuit|Justice|Chief|Government|Federal|Supreme)$/.test(x[0]));
       if (others.length) return { kind: "cited", signal: `"${signal}" refers to another case` };
@@ -119,7 +128,10 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
     const hit = classify(s, carried || (i > 0 && has(all[i - 1])));
     if (!here && (!hit || hit.kind === "cited")) return;
     const quote = carried ? `${all[i - 1]} ${s}` : s;
-    out.push({ kind: hit?.kind ?? "cited", signal: hit?.signal ?? "cited", quote: quote.length > 700 ? quote.slice(0, 700) + "…" : quote, by });
+    const kind = hit?.kind ?? "cited";
+    // One opinion is often published in two copies; say each thing once.
+    if (out.some((t) => t.quote.startsWith(quote.slice(0, 700)) && t.kind === kind)) return;
+    out.push({ kind, signal: hit?.signal ?? "cited", quote: quote.length > 700 ? quote.slice(0, 700) + "…" : quote, by });
   });
   return out;
 }
@@ -186,20 +198,35 @@ const limitOr = (r: Response, where: string) => r.status === 429
  * Keeps every successful answer from the case-law service on disk. Published opinions do not change, and the free
  * service allows few requests an hour, so an opinion is fetched once. Searches for citing opinions are kept for a day.
  */
-export function cachingFetch(dir: string, fetchFn: typeof fetch = fetch, now = () => Date.now()): typeof fetch {
+export function cachingFetch(dir: string, fetchFn: typeof fetch = fetch, now = () => Date.now(), pause = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))): typeof fetch {
+  let line = Promise.resolve();
   return (async (input: any, init?: RequestInit) => {
     const url = String(input), key = createHash("sha256").update(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`).digest("hex");
     const file = join(dir, `${key}.json`);
     const hit = await stat(file).catch(() => undefined);
     if (hit && (!url.includes("/search/") || now() - hit.mtimeMs < 864e5)) return new Response(await readFile(file), { status: 200, headers: { "content-type": "application/json" } });
-    const r = await fetchFn(input, init);
+    // One request at a time: a burst of parallel requests trips the limit together and retries together.
+    const turn = line; let done!: () => void; line = new Promise<void>((ok) => { done = ok; });
+    await turn;
+    try {
+    let r = await fetchFn(input, init);
+    // The service's per-minute limit clears quickly: wait it out rather than fail a memo halfway. The daily limit does not, so that one is reported.
+    for (let tries = 0; r.status === 429 && tries < 6 && +(r.headers.get("retry-after") ?? 1e9) <= 120; tries++) {
+      await pause((+r.headers.get("retry-after")! + 1) * 1000);
+      r = await fetchFn(input, init);
+    }
     if (!r.ok) return r;
     const body = await r.text();
     await mkdir(dir, { recursive: true });
     await writeFile(file, body);
     return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    } finally { done(); }
   }) as typeof fetch;
 }
+
+/** The cite a New Jersey brief would use: the official reporter before the regional one ("209 N.J. 51", not "36 A.3d 1075"). */
+export const officialCite = (cites?: string[]): string | undefined =>
+  cites?.find((c) => /\d\s+(?:N\.J\.(?: Super\.| Tax)?|U\.S\.)\s+\d/.test(c)) ?? cites?.find((c) => /\d\s+F\.(?:2d|3d|4th| Supp\.(?: 2d| 3d)?)\s+\d/.test(c)) ?? cites?.find((c) => !/\b(?:WL|LEXIS)\b/.test(c)) ?? cites?.[0];
 
 /** CourtListener (Free Law Project) as the case-law source. Needs an API token in COURTLISTENER_TOKEN. Only citations and public opinions travel; no client material is sent. */
 export function courtListener(token: string, fetchFn: typeof fetch = fetch, base = "https://www.courtlistener.com/api/rest/v4"): AuthoritySource & { search(query: string, opts: { courts?: string[]; limit?: number }): Promise<Opinion[]> } {
@@ -215,7 +242,7 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
     return (list.results as any[]).map((o) => o.plain_text || strip(o.html_with_citations ?? "")).join("\n\n");
   };
   const row = async (r: any): Promise<Opinion> => ({
-    id: String(r.cluster_id), name: r.caseName, cite: r.citation?.[0], court: r.court_citation_string || r.court || "", year: r.dateFiled ? +r.dateFiled.slice(0, 4) : undefined,
+    id: String(r.cluster_id), name: r.caseName, cite: officialCite(r.citation), court: r.court_citation_string || r.court || "", year: r.dateFiled ? +r.dateFiled.slice(0, 4) : undefined,
     text: await opinionsOf({ id: r.cluster_id }), url: r.absolute_url ? `https://www.courtlistener.com${r.absolute_url}` : undefined,
   });
   return {
@@ -239,11 +266,22 @@ export function courtListener(token: string, fetchFn: typeof fetch = fetch, base
       const subs = await get(`${base}/opinions/?cluster=${op.id}&fields=id`);
       const ids = (subs.results as any[]).map((o) => o.id);
       if (!ids.length) return [];
-      const found = await get(`${base}/search/?type=o&order_by=${encodeURIComponent("dateFiled desc")}&q=${encodeURIComponent(`cites:(${ids.join(" OR ")})`)}`);
-      return Promise.all((found.results as any[]).slice(0, limit).map(row));
+      // The newest citations alone would miss an overruling from years ago, so first ask for citing opinions that use
+      // the words courts use when they retire a case, naming it; then fill the rest with the most recent.
+      const cites = `cites:(${ids.join(" OR ")})`;
+      const short = shortNames(op.name)[0];
+      const harsh = `${cites} AND (overrul* OR overturn* OR abrogat* OR superseded OR disapprov* OR "no longer" OR repudiat* OR "decline to follow")${short ? ` AND "${short}"` : ""}`;
+      const [warn, recent] = await Promise.all([get(`${base}/search/?type=o&q=${encodeURIComponent(harsh)}`), get(`${base}/search/?type=o&order_by=${encodeURIComponent("dateFiled desc")}&q=${encodeURIComponent(cites)}`)]);
+      const picked = new Map<number, any>();
+      for (const r of (warn.results as any[]).slice(0, Math.ceil(limit / 2))) picked.set(r.cluster_id, r);
+      for (const r of recent.results as any[]) if (picked.size < limit) picked.set(r.cluster_id, r);
+      return Promise.all([...picked.values()].map(row));
     },
   };
 }
 
 /** The live case-law source as the suite uses it: CourtListener through the on-disk opinion cache (LS_CACHE, default ~/.litigation-suite/opinions). */
 export const liveSource = (token: string) => courtListener(token, cachingFetch(process.env.LS_CACHE ?? join(homedir(), ".litigation-suite", "opinions")));
+
+/** Removes the stamp a federal court prints across the top of every filed page, so its filing date is not read as a fact. */
+export const stripCourtStamp = (text: string) => text.replace(/Case \d:\d{2}-[a-z]{2}-\d+(?:-[A-Z]+)*\s+Document\s+[\d-]+\s+Filed\s+\d\d\/\d\d\/\d\d\s+Page\s+\d+\s+of\s+\d+(?:\s+PageID:?\s*\d+)?/g, " ");
