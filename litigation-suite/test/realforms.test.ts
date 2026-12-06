@@ -164,3 +164,17 @@ test("citator: 'no case has abrogated' and 'much less distinguish' are not treat
   const b = treatmentsIn({ ...by, text: "Plaintiff's brief did not even cite Brill, much less attempt to distinguish Brill." }, target);
   assert.ok(b.every((t: any) => t.kind === "cited"), JSON.stringify(b));
 });
+
+test("a negative signal belongs to the nearest case, not to every case in the sentence", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const polzo = { volume: 209, reporter: "N.J.", page: 51, name: "Polzo v. County of Essex" };
+  const op = (text: string) => ({ name: "Later v. Case", court: "N.J. Super. Ct. App. Div.", year: 2021, text } as never);
+  // Real form: the parenthetical's own source was overruled, not the case being quoted from.
+  const quoting = treatmentsIn(op('The standard is settled. Polzo, 209 N.J. at 64 (quoting Polyard v. Terry, 160 N.J. Super. 497, 508 (App. Div. 1978), partially overruled on other grounds by Cartel Capital Corp. v. Fireco of N.J., 81 N.J. 548 (1980)).'), polzo);
+  assert.ok(quoting.length && quoting.every((t) => t.kind !== "negative"));
+  // Real form: a footnote about a different decision run into the same sentence.
+  const footnote = treatmentsIn(op('See Boylan, 307 N.J. Super. at 167 (quoting Polzo, 209 N.J. at 64). We note the holding of In re Local 195 has been superseded in part by statute.'), polzo);
+  assert.ok(footnote.every((t) => t.kind !== "negative"));
+  // And the real thing still registers.
+  assert.equal(treatmentsIn(op("We now hold that Polzo, 209 N.J. 51, is overruled."), polzo)[0].kind, "negative");
+});

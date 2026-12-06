@@ -88,6 +88,8 @@ const lastName = (name?: string) => shortNames(name)[0];
 const ANAPHOR = /\b(?:it|them|they|th(?:is|at|e) (?:famous |familiar |oft-quoted )?(?:observation|phrase|language|passage|formulation|standard|test|rule)|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
 const NEGATED = /\b(?:not|never|nor|much less|cannot|without|rather than|instead of|declin\w+ to|refus\w+ to|no (?:reason|basis|need|occasion|justification) (?:to|for)|no (?:[\w'’-]+ ){1,4}?(?:has|have|had|did|does|could|can|would|will)|lacks? (?:the )?(?:authority|power) to|(?:authority|power|free|whether|asks?|asking|asked|urg\w+|invit\w+|seeks?|sought|request\w*)(?: (?:us|this court|the court|that we))? to)[\s"“]+(?:[\w'’]+[\s"“]+){0,5}$/i;
 const SEPARATE_VOICE = /\bI (?:would|will|do|am|cannot|can|dissent|concur|write|decline|believe|agree|disagree|respectfully|join|think|see|find)\b|\bmy (?:view|colleagues|dissent|response|opinion|judgment)\b|\bLet me be\b|\b(?:advanced|offered|given) by the majority\b|\bthe majority(?:['’]s)? (?:opinion|holds|overturns?|overrules?|today|concludes?|reasons?|decision|abandons?|jettisons?)\b/;
+/** Another decision named between the cited case and the treatment word: "X v. Y", "In re Z", or a reporter citation. */
+const INTERVENING = /\b[A-Z][\w.'’&-]+ v\.? [A-Z]|\bIn re [A-Z]|\bState v\.|\b\d{1,3} (?:N\.J\.(?: Super\.)?|A\.[23]d|U\.S\.|F\.[234]d|F\. ?Supp\.(?: ?[23]d)?) \d{1,4}\b/;
 const OTHER_CASE = /\b[A-Z][A-Za-z'’-]{2,}(?:[’']s)?\b/g;
 
 /**
@@ -110,6 +112,14 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
       if (!m) continue;
       const before = s.slice(Math.max(0, m.index! - 110), m.index!), after = s.slice(m.index! + m[0].length, m.index! + m[0].length + 110);
       const side = aim === "after" ? after : aim === "before" ? before : `${before} ${after}`;
+      // The signal belongs to the case nearest it. "Polzo (quoting Polyard v. Terry, overruled by ...)" overrules Polyard.
+      const gap = (() => {
+        const hits = (t: string) => { mention.lastIndex = 0; return [...t.matchAll(mention)]; };
+        const b = hits(before), a = hits(after);
+        const fromBefore = b.length ? before.slice(b[b.length - 1].index! + b[b.length - 1][0].length) : undefined, fromAfter = a.length ? after.slice(0, a[0].index!) : undefined;
+        return aim === "before" ? fromBefore : aim === "after" ? fromAfter : fromBefore !== undefined && (fromAfter === undefined || fromBefore.length <= fromAfter.length) ? fromBefore : fromAfter;
+      })();
+      if (kind === "negative" && gap !== undefined && INTERVENING.test(gap)) return { kind: "cited", signal: `"${signal}" refers to another case` };
       if (has(side) || (carried && ANAPHOR.test(aim === "either" ? s : side)) || (aim === "either" && has(s))) {
         // "I would not overturn X" is a refusal, and a dissent's "the majority overturns X" is not the court speaking.
         if ((kind === "negative" || kind === "caution") && NEGATED.test(before)) return { kind: "cited", signal: `declined: not "${signal}"` };
