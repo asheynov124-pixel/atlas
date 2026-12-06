@@ -246,6 +246,8 @@ export function createApp({ dataDir } = {}) {
     if (body.clearKey) web.apiKey = '';
     else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
       const key = cleanKey(body.apiKey);
+      const twin = store.config.providers.find((p) => p.apiKey && p.apiKey === key);
+      if (twin) throw new HttpError(400, `That is the key saved for ${twin.name}, not a search key. Your phone or password manager may have filled it in. Paste the key from the search service instead.`);
       const prefix = ENGINES.find((e) => e.key === web.engine).keyPrefix;
       if (prefix && !key.startsWith(prefix)) throw new HttpError(400, `That does not look like a ${ENGINES.find((e) => e.key === web.engine).label} key: theirs start with ${prefix} Copy it again from their API Keys page.`);
       web.apiKey = key;

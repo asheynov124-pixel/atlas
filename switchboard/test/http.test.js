@@ -601,6 +601,14 @@ test('search service settings: a key of the wrong shape is caught when it is sav
   const wrong = await call('PATCH', '/api/web', { engine: 'tavily', apiKey: 'BSA-this-is-some-other-services-key' });
   assert.equal(wrong.status, 400);
   assert.match(wrong.json.error, /does not look like a Tavily key: theirs start with tvly-/);
+  // A model service's key filled into the search box (phones do this) is named for what it is.
+  const added = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'My Server', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'ABC_1234567890_model_key' });
+  assert.equal(added.status, 200, JSON.stringify(added.json));
+  for (const engine of ['tavily', 'brave']) {
+    const twin = await call('PATCH', '/api/web', { engine, apiKey: 'ABC_1234567890_model_key' });
+    assert.equal(twin.status, 400);
+    assert.match(twin.json.error, /That is the key saved for My Server, not a search key/);
+  }
   const saved = await call('PATCH', '/api/web', { engine: 'tavily', apiKey: ' tvly-dev-abc123xyz ' });
   assert.equal(saved.status, 200);
   assert.deepEqual([saved.json.engine, saved.json.hasKey, saved.json.keyTail], ['tavily', true, '3xyz']);

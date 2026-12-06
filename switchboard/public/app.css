@@ -529,3 +529,7 @@ table.usage .price input { width: 4.6rem; padding: 0.25rem 0.4rem; font: inherit
   .print-sheet .md a { color: #000; text-decoration: underline; }
   .print-sheet .md blockquote { border-left: 2pt solid #999; margin-left: 0; padding-left: 0.8rem; color: #333; }
 }
+
+/* API key boxes: text boxes with the characters hidden. */
+input.secret { -webkit-text-security: disc; text-security: disc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+input.secret::placeholder { -webkit-text-security: none; font-family: inherit; }

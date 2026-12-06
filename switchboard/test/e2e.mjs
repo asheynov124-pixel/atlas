@@ -62,10 +62,10 @@ try {
 
   const connect = async (name, type, url) => {
     await page.selectOption('form.card select >> nth=0', 'custom');
-    await page.fill('form.card input[type=text] >> nth=0', name);
-    await page.fill('form.card input[type=text] >> nth=1', url);
+    await page.fill('form.card input[type=text]:not(.secret) >> nth=0', name);
+    await page.fill('form.card input[type=text]:not(.secret) >> nth=1', url);
     await page.selectOption('form.card select >> nth=1', type);
-    await page.fill('form.card input[type=password]', 'test-key-0000');
+    await page.fill('form.card input.secret', 'test-key-0000');
     await page.click('form.card button[type=submit]');
     await page.waitForFunction((n) => [...document.querySelectorAll('.conn b')].some((b) => b.textContent === n), name);
   };
