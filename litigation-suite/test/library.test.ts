@@ -94,4 +94,47 @@ test("an annotated section: decisions that construe it, grouped by element, high
   assert.deepEqual(a.groups[1].cases.map((c) => c.name), ["Polzo v. County of Essex"]);
   assert.match(a.groups[1].cases[0].passages[0], /palpably unreasonable/);
   assert.match(annotationText(a), /209 N\.J\. 51/);
+
+  // Topic search over the same library: the index is built with it.
+  const lib = await librarySource(dir);
+  assert.equal(lib.searchable, true);
+  const plain = await lib.find("What must a plaintiff show about notice of a pothole?");
+  assert.equal(plain.results[0].decision.name, "Polzo v. County of Essex");
+  assert.match(plain.results[0].passage, /constructive notice of the pothole/);
+  assert.equal(plain.results[0].published, true);
+  // Connectors: "notice" within five words of "complaints" is only in the Appellate Division case; ! is a root expander.
+  assert.deepEqual((await lib.find("notic! /5 complaint!")).results.map((r) => r.decision.name), ["Massi v. Barr"]);
+  assert.deepEqual((await lib.find('notice & "palpably unreasonable"')).results.map((r) => r.decision.name), ["Polzo v. County of Essex"]);
+  assert.deepEqual((await lib.find("notice % pothole")).results.map((r) => r.decision.name), ["Massi v. Barr"]);
+  assert.deepEqual((await lib.find("notice", { courts: ["njsuperctappdiv"] })).results.map((r) => r.decision.name), ["Massi v. Barr"]);
+  // A question no decision answers in full falls back to any of its words, and says so.
+  const loose = await lib.find("bicycle pothole shoulder");
+  assert.equal(loose.matched, "any");
+  assert.equal(loose.results[0].decision.name, "Polzo v. County of Essex");
+  await assert.rejects(lib.find("the of and"), /too common/);
+  assert.deepEqual((await lib.search("pothole notice", {})).map((o) => o.name), ["Polzo v. County of Essex", "Massi v. Barr"]); // all terms first, then any
+
+  // The Word panel's "Find me authority": the selected sentence in, ranked cites with a passage and a citator flag out.
+  const http = await import("node:http");
+  const { createHandler } = await import("../src/server.ts");
+  const server = http.createServer(createHandler(dir, { source: lib })).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    assert.equal((await (await fetch(`${base}/api/capabilities`)).json()).find, true);
+    const res = await (await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: "The plaintiff must show constructive notice of the pothole.", published: true }) })).json();
+    assert.deepEqual(res.results.map((r: { cite: string }) => r.cite), ["Polzo v. County of Essex, 209 N.J. 51 (2012)"]);
+    assert.match(res.results[0].passage, /constructive notice/);
+    const all = await (await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: "notice complaints" }) })).json();
+    assert.ok(all.results.some((r: { cite: string; published: boolean }) => r.cite === "Massi v. Barr (App. Div. Jul 1, 2024)" && !r.published), JSON.stringify(all.results.map((r: { cite: string }) => r.cite)));
+    assert.equal((await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: " " }) })).status, 400);
+  } finally { server.close(); }
+});
+
+test("connectors read in the order research services use", async () => {
+  const { toQuery } = await import("../src/search.ts");
+  assert.equal(toQuery('pothole /p "palpably unreasonable"').match, 'NEAR("pothole" "palpably unreasonable", 75)');
+  assert.equal(toQuery("notice knowledge /s dangerous & shoulder").match, '(NEAR("notice" "dangerous", 25) OR NEAR("knowledge" "dangerous", 25)) AND "shoulder"');
+  assert.equal(toQuery("immun! % design").match, '("immun"*) NOT ("design")');
+  assert.equal(toQuery("Is a county liable for a pothole on the shoulder?").match, '"county" AND "liable" AND "pothole" AND "shoulder"');
 });

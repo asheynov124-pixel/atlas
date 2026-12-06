@@ -1,7 +1,7 @@
 // The desktop app. It is the same local service the command line starts, wrapped in a window: it creates the
 // certificate Word insists on, registers the Word panel, keeps the API keys in the system keychain, and shows the
 // PDF workspace. Nothing here listens on anything but this computer's own address.
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, safeStorage, shell, utilityProcess, type UtilityProcess } from "electron";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import https from "node:https";
@@ -37,11 +37,14 @@ async function startService(): Promise<string> {
   certPem = tls.cert;
   const key = open(settings.claudeKey), token = open(settings.courtListener);
   const model = key ? await providerFromEnv({ LS_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: key }) : undefined;
-  const source = token ? liveSource(token) : undefined;
+  // The library on this computer answers first; CourtListener, when a token is saved, covers what it does not hold.
+  const { libraryMeta, librarySource } = await import("../src/library.ts");
+  const live = token ? liveSource(token) : undefined;
+  const source = (await libraryMeta()) ? await librarySource(undefined, live) : live;
   const handler = createHandler(settings.matter!, { model, source });
   server = https.createServer({ cert: tls.cert, key: tls.key }, handler);
   await new Promise<void>((resolve, reject) => { server!.once("error", reject); server!.listen(PORT, "127.0.0.1", resolve); });
-  return `AI: ${model ? "on (personal key, testing only)" : "off"}. Citator: ${source ? "on" : "off"}.`;
+  return `AI: ${model ? "on (personal key, testing only)" : "off"}. Citator: ${source ? source.name : "off"}.`;
 }
 
 /** Word on a Mac loads a panel from a file in its own container folder. */
@@ -83,6 +86,30 @@ ipcMain.handle("settings:save", async (_e, v: { claudeKey?: string | null; court
   return true;
 });
 
+// The case-law library: one long job in its own process. The computer is kept awake while it runs.
+let libraryJob: UtilityProcess | undefined, libraryLine = "";
+async function buildLibraryNow() {
+  if (libraryJob) { dialog.showMessageBox(win!, { message: "The library is being built.", detail: libraryLine || "Starting…" }); return; }
+  const go = await dialog.showMessageBox(win!, { type: "question", buttons: ["Build the Library", "Not Now"], defaultId: 0, cancelId: 1, message: "Build the case-law library on this computer?",
+    detail: "Every New Jersey state and federal decision, the Third Circuit and the U.S. Supreme Court, from Free Law Project's public files. After this, finding authority, the citator and annotated statutes work with no account, no limits and nothing leaving this computer.\n\nIt reads about 63 GB as it downloads and keeps about 25 GB. Expect several hours on a good connection; leave the app open and the computer plugged in. If it stops, choose this again and it picks up where it left off." });
+  if (go.response !== 0) return;
+  const awake = powerSaveBlocker.start("prevent-app-suspension");
+  libraryJob = utilityProcess.fork(join(HERE, "library-job.mjs"), [], { serviceName: "Litigation Suite library", execArgv: ["--max-old-space-size=6000"] });
+  win?.setProgressBar(2); // indeterminate
+  libraryJob.on("message", async (m: { log?: string; done?: string; error?: string }) => {
+    if (m.log) { libraryLine = m.log; console.log(`LIBRARY ${m.log}`); }
+    if (m.done) { await restart(); dialog.showMessageBox(win!, { message: "The case-law library is ready.", detail: `${m.done}\n\nIn Word, the panel's Find me authority now reads it.` }); }
+    if (m.error) dialog.showMessageBox(win!, { type: "warning", message: "The library build stopped.", detail: `${m.error}\n\nChoose Library > Build the Case-Law Library again; finished steps are kept.` });
+  });
+  libraryJob.on("exit", () => { libraryJob = undefined; powerSaveBlocker.stop(awake); win?.setProgressBar(-1); });
+}
+async function libraryStatus() {
+  const { libraryMeta, libraryDir } = await import("../src/library.ts");
+  const m = await libraryMeta();
+  dialog.showMessageBox(win!, { message: libraryJob ? "The library is being built." : m ? "The case-law library is on this computer." : "No case-law library yet.",
+    detail: libraryJob ? libraryLine || "Starting…" : m ? `${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links, through ${m.snapshot}.\n${libraryDir()}` : "Choose Library > Build the Case-Law Library. Until then, the citator uses CourtListener when a token is saved in Settings, and Find me authority is off." });
+}
+
 function menu() {
   const word = async () => {
     const ok = await registerWord();
@@ -98,6 +125,10 @@ function menu() {
       { label: "Show Matter Folder", click: () => shell.openPath(settings.matter!) },
       { type: "separator" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: openSettings },
       { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" },
+    ] },
+    { label: "Library", submenu: [
+      { label: "Build the Case-Law Library…", click: () => void buildLibraryNow() },
+      { label: "Library Status…", click: () => void libraryStatus() },
     ] },
     { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
     { label: "Help", submenu: [

@@ -10,7 +10,7 @@
     "build:addin": "esbuild addin/taskpane.ts addin/workspace.ts --bundle --outdir=addin/dist --format=iife",
     "serve": "tsx src/server.ts",
     "benchmark": "tsx scripts/citator-benchmark.ts",
-    "build:app": "esbuild app/main.ts --bundle --platform=node --format=esm --packages=external --outfile=app/build/main.mjs",
+    "build:app": "esbuild app/main.ts app/library-job.ts --bundle --platform=node --format=esm --packages=external --outdir=app/build --out-extension:.js=.mjs",
     "app": "npm run -s build:addin && npm run -s build:app && electron .",
     "dist:mac": "npm run -s build:addin && npm run -s build:app && electron-builder --mac --publish never"
   },

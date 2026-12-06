@@ -8,7 +8,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { StringDecoder } from "node:string_decoder";
-import { officialCite, shortNames, type AuthoritySource, type Opinion } from "./citator.ts";
+import { officialCite, sentences, shortNames, type AuthoritySource, type Opinion } from "./citator.ts";
+import { bestPassage, buildIndex, openIndex, toQuery } from "./search.ts";
 
 /** New Jersey Supreme Court, Appellate Division, Superior Court trial divisions, old Court of Chancery and Tax Court; D.N.J.; the Third Circuit; the U.S. Supreme Court. */
 export const LIBRARY_COURTS = ["nj", "njsuperctappdiv", "njsuper", "njch", "njtaxct", "njd", "ca3", "scotus"];
@@ -185,15 +186,39 @@ export async function buildLibrary(opts: { dir?: string; snapshot: string; court
   await rename(join(dir, "citing.jsonl.tmp"), join(dir, "citing.jsonl"));
   const meta: LibraryMeta = { snapshot: opts.snapshot, courts: [...courts], built: new Date().toISOString(), clusters: kept.length, opinions: opToCluster.size, edges: edges.reduce((n, e) => n + e[1].length, 0) };
   await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
+  await indexLibrary(dir, log);
   return meta;
+}
+
+/** Build the topic-search index for a library already on disk. Safe to run again; the old index stays until the new one is whole. */
+export async function indexLibrary(dir = libraryDir(), log: (s: string) => void = () => {}): Promise<number> {
+  const rows: ClusterRow[] = [];
+  for await (const line of createInterface({ input: createReadStream(join(dir, "clusters.jsonl")) })) if (line) rows.push(JSON.parse(line) as ClusterRow);
+  // Read the text file front to back: decisions in the order their first opinion sits in it.
+  rows.sort((a, b) => (a.ops[0]?.[0] ?? 0) - (b.ops[0]?.[0] ?? 0));
+  const fh = await open(join(dir, "texts.dat"), "r");
+  try {
+    return await buildIndex(dir, (async function* () {
+      for (const c of rows) yield [c.id, `${c.name}\n${(await Promise.all(c.ops.map(async ([off, len]) => (await fh.read(Buffer.alloc(len), 0, len, off)).buffer.toString("utf8")))).join("\n\n")}`] as [number, string];
+    })(), log);
+  } finally { await fh.close(); }
 }
 
 export async function libraryMeta(dir = libraryDir()): Promise<LibraryMeta | undefined> {
   return existsSync(join(dir, "meta.json")) ? JSON.parse(await readFile(join(dir, "meta.json"), "utf8")) : undefined;
 }
 
-export type LibrarySource = AuthoritySource & { search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>; mentions(needle: string): Promise<{ decision: Opinion; court: string; date: string; count: number }[]>; meta: LibraryMeta };
+export interface Found { decision: Opinion; passage: string; score: number; published: boolean; date: string }
+export type LibrarySource = AuthoritySource & {
+  search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>;
+  /** Ranked decisions on a question or a terms-and-connectors search, each with the passage that answers it. */
+  find(q: string, o?: { courts?: string[]; limit?: number; after?: number }): Promise<{ results: Found[]; total: number; matched: "all" | "any" | "connectors"; query: string }>;
+  mentions(needle: string): Promise<{ decision: Opinion; court: string; date: string; count: number }[]>;
+  meta: LibraryMeta;
+  searchable: boolean;
+};
 
+const COURT_WEIGHT: [RegExp, number][] = [[/^N\.J\.$/, 1.5], [/^(?:SCOTUS|U\.S\.)$/, 1.4], [/App\. Div\./, 1.2], [/3r?d Cir/, 1.15]];
 const HARSH = /\b(?:overrul|overturn|abrogat|supersed|disapprov|repudiat|no longer|declin\w+ to follow|abandon)/i;
 
 /**
@@ -216,10 +241,12 @@ export async function librarySource(dir = libraryDir(), fallback?: AuthoritySour
     if (!citingMap) { citingMap = new Map(); for await (const line of createInterface({ input: createReadStream(join(dir, "citing.jsonl")) })) if (line) { const [k, v] = JSON.parse(line) as [number, number[]]; citingMap.set(k, v); } }
     return citingMap.get(id) ?? [];
   };
+  const index = await openIndex(dir);
+  const courtName: Record<string, string> = existsSync(join(dir, "step-courts.json")) ? JSON.parse(await readFile(join(dir, "step-courts.json"), "utf8")) : {};
   const fh = await open(join(dir, "texts.dat"), "r");
   const text = async (c: ClusterRow) => (await Promise.all(c.ops.map(async ([off, len]) => (await fh.read(Buffer.alloc(len), 0, len, off)).buffer.toString("utf8")))).join("\n\n");
   const opinion = async (c: ClusterRow, cite?: string): Promise<Opinion> => ({ id: String(c.id), name: c.name, cite: cite ?? officialCite(c.cites), court: c.court, year: c.date ? +c.date.slice(0, 4) : undefined, text: await text(c), url: `https://www.courtlistener.com/opinion/${c.id}/opinion/` });
-  return {
+  const lib: LibrarySource = {
     name: `library on this computer (${meta.clusters.toLocaleString()} decisions through ${meta.snapshot})${fallback ? `, then ${fallback.name}` : ""}`,
     meta,
     async lookup(volume, reporter, page) {
@@ -265,9 +292,29 @@ export async function librarySource(dir = libraryDir(), fallback?: AuthoritySour
       }
       return Promise.all([...counts].map(async ([c, count]) => ({ decision: await opinion(c), court: c.court, date: c.date, count })));
     },
+    searchable: !!index,
+    async find(q, o = {}) {
+      if (!index) throw new Error("This library has no search index yet. Run: library index");
+      const query = toQuery(q), limit = o.limit ?? 12;
+      const want = o.courts?.length ? new Set(o.courts.map((id) => courtName[id] ?? id)) : undefined;
+      const { hits, matched, total } = index.find(query, 400);
+      const now = +meta.snapshot.slice(0, 4);
+      const ranked = hits.map((h) => ({ h, c: byId.get(h.id)! })).filter(({ c }) => c && (!want || want.has(c.court)) && (!o.after || +(c.date ?? "0").slice(0, 4) >= o.after)).map(({ h, c }) => {
+        const published = c.cites.some((x) => /^\d+ (?:N\.J\.(?: Super\.| Tax)?|U\.S\.|S\. ?Ct\.|F\.(?:2d|3d|4th)?|F\. ?Supp\.(?: 2d| 3d)?|A\.(?:2d|3d)?) \d+$/.test(x));
+        const age = Math.max(0, now - +(c.date ?? "1900").slice(0, 4));
+        // Relevance first. A Supreme Court decision outranks an equally relevant trial-court one; a published decision
+        // outranks an unpublished one (R. 1:36-3); and thirty years of age costs about a fifth.
+        const weight = (COURT_WEIGHT.find(([re]) => re.test(c.court))?.[1] ?? 1) * (published ? 1.25 : 1) * (1 - Math.min(age, 60) / 150);
+        return { c, published, score: h.score * weight };
+      }).sort((a, b) => b.score - a.score).slice(0, limit);
+      const results = await Promise.all(ranked.map(async ({ c, published, score }) => { const decision = await opinion(c); return { decision, passage: bestPassage(decision.text, query.terms, sentences), score, published, date: c.date }; }));
+      return { results, total, matched, query: query.match };
+    },
     async search(q, o) {
+      if (index) return (await lib.find(q, o)).results.map((r) => r.decision);
       if (fallback?.search) return fallback.search(q, o);
-      throw new Error("Searching by topic still uses CourtListener. Set COURTLISTENER_TOKEN; cite checking and the citator work from the library without it.");
+      throw new Error("This library has no search index yet. Run: library index");
     },
   };
+  return lib;
 }

@@ -18,7 +18,7 @@ import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
 import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
-import { buildLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
+import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
 import { annotateSection, annotationText } from "./annotate.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
@@ -43,6 +43,7 @@ Authorities
   statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
   statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
   statute history "<source note>" [--since <year>]                     Laws that enacted and amended a section; which postdate the claim
+  find "<question or terms>" [--courts nj,njsuperctappdiv] [--since 2010] [--limit n] [--citator]   Ranked authority from the library; plain English or connectors (/5 /s /p & % ! "phrase")
   statute cases "<cite>" [--terms "notice,palpably unreasonable"] [--citator]   Every decision construing a section, by element, highest court first (needs the library)
   statute read <file.txt> --cite "<cite>" --facts "<facts>"            Text-first reading against the facts [AI]
 Strategy
@@ -94,7 +95,7 @@ async function needSource() {
 
 async function main() {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" }, terms: { type: "string" }, limit: { type: "string" },
-    matter: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    matter: { type: "string" }, courts: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
     kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
   } });
@@ -149,11 +150,25 @@ async function main() {
     }
     case "library": {
       if (a === "status") { const m = await libraryMeta(); console.log(m ? `${m.clusters.toLocaleString()} decisions, ${m.edges.toLocaleString()} citing links, through ${m.snapshot}, in ${libraryDir()}` : "No library on this computer yet. Run: library build"); break; }
-      if (a !== "build") fail("library build | library status");
+      if (a === "index") { console.error("Indexing every decision for topic search. On a full library this takes a while and can be run again."); console.log(`${(await indexLibrary(libraryDir(), (l) => console.error(l))).toLocaleString()} decisions indexed.`); break; }
+      if (a !== "build") fail("library build | library index | library status");
       const snapshot = v.snapshot ?? await latestSnapshot();
       console.error(`Building from Free Law Project's ${snapshot} files into ${libraryDir()}. About 63 GB is downloaded and read as it arrives; only the kept decisions are stored. Expect several hours. It can be stopped and run again: finished steps are kept.`);
       const m = await buildLibrary({ snapshot, open: openBulk(snapshot), log: (l) => console.error(l) });
       console.log(`${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links kept, through ${m.snapshot}.`);
+      break;
+    }
+    case "find": {
+      if (!(await libraryMeta())) fail("find reads the case-law library on this computer. Run: library build");
+      const lib = await librarySource(libraryDir());
+      const r = await lib.find(a ?? fail('Give a question or search terms in quotes, e.g. find "pothole /p \\"palpably unreasonable\\""'), { courts: v.courts?.split(","), limit: v.limit ? +v.limit : undefined, after: v.since ? +v.since : undefined });
+      if (json) { console.log(JSON.stringify({ ...r, results: r.results.map((x) => ({ ...x, decision: { ...x.decision, text: undefined } })) }, null, 2)); break; }
+      console.log(`${r.total.toLocaleString()} decisions match${r.matched === "any" ? " at least one term (too few had them all)" : r.matched === "all" ? " every term" : ""}. Best ${r.results.length}:\n`);
+      for (const [i, x] of r.results.entries()) {
+        let flag = "";
+        if (v.citator && x.decision.cite) { const m = x.decision.cite.match(/^(\d+)\s+(.+?)\s+(\d+)$/); if (m) { const e = await checkAuthority({ kind: "case", key: x.decision.cite, display: x.decision.cite, name: x.decision.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, lib); const t = e.treatments[0]; if (t && (e.status === "negative" || e.status === "caution")) flag = `  ** ${e.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")}) **`; } }
+        console.log(`${i + 1}. ${x.decision.name}${x.decision.cite ? `, ${x.decision.cite}` : ""} (${x.decision.court} ${x.date.slice(0, 4)})${x.published ? "" : "  [unpublished]"}${flag}\n     "${x.passage}"\n     ${x.decision.url}`);
+      }
       break;
     }
     case "research": { const m = await researchMemo(a ?? fail(), v.position ?? fail("--position is required."), await needSource(), await needModel()); console.log(json ? JSON.stringify(m, null, 2) : memoText(m)); break; }

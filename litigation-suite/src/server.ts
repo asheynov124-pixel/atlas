@@ -11,7 +11,8 @@ import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } fr
 import { checkBrief } from "./brief.ts";
 import { checkDocument, summarize } from "./check.ts";
 import { checkAuthority, checkQuotes, liveSource, type AuthoritySource } from "./citator.ts";
-import { libraryDir, libraryMeta, librarySource } from "./library.ts";
+import { libraryDir, libraryMeta, librarySource, type LibrarySource } from "./library.ts";
+import { citeFor } from "./search.ts";
 import { compareWithModel } from "./compare.ts";
 import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
@@ -68,7 +69,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         return send(200, { summary: summarize(findings), findings });
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
-        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, signIn: !!opts.verify });
+        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify });
       if (req.method === "POST" && url.pathname === "/api/authorities") {
         const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; citator?: boolean };
         const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
@@ -91,6 +92,24 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const seen = new Set<string>();
         const marks = units.flatMap((u) => findAuthorities(u.text).filter((a) => !a.short && a.kind !== "unpublished" && !seen.has(a.key) && seen.add(a.key)).map((a) => ({ para: u.ref, text: u.text.slice(a.start, a.end), long: a.display, category: a.kind === "case" ? 1 : a.kind === "statute" ? 2 : a.kind === "rule" ? 4 : 6 })));
         return send(200, { summary: summarize(findings), findings, table: tableOfAuthorities(auths, "Paragraph"), marks, citator: body.citator && opts.source ? opts.source.name : null });
+      }
+      if (req.method === "POST" && url.pathname === "/api/find") {
+        // "Find me authority": the sentence selected in the brief, or the lawyer's own terms, against the library on this computer.
+        const body = (await readBody()) as { text: string; forum?: Forum; limit?: number; since?: number; published?: boolean };
+        const lib = opts.source as Partial<LibrarySource> | undefined;
+        if (!lib?.find || !lib.searchable) return send(409, { error: "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library." });
+        if (!body.text?.trim()) return send(400, { error: "Select the sentence that needs authority, or type what to look for." });
+        const r = await lib.find(body.text.slice(0, 1200), { limit: Math.min(body.limit ?? 8, 25) * (body.published ? 3 : 1), after: body.since });
+        const results = [];
+        for (const x of r.results.filter((y) => !body.published || y.published).slice(0, Math.min(body.limit ?? 8, 25))) {
+          const d = x.decision, m = x.published && d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
+          const e = m ? await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!) : undefined;
+          const t = e && (e.status === "negative" || e.status === "caution") ? e.treatments[0] : undefined;
+          results.push({ name: d.name, cite: citeFor(d, x.date), court: d.court, year: +x.date.slice(0, 4), published: x.published, passage: x.passage, url: d.url,
+            treatment: t ? { kind: t.kind, signal: t.signal, by: `${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})`, quote: t.quote.slice(0, 400) } : undefined,
+            citing: e?.citingRead });
+        }
+        return send(200, { results, total: r.total, matched: r.matched, source: opts.source!.name });
       }
       if (req.method === "GET" && url.pathname === "/api/page") {
         const d = await find(url.searchParams.get("label")); const n = +(url.searchParams.get("n") ?? 0);

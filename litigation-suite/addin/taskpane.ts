@@ -140,7 +140,56 @@ async function insertTable() {
   });
 }
 
+interface Hit { name: string; cite: string; court: string; year: number; published: boolean; passage: string; url?: string; citing?: number; treatment?: { kind: string; signal: string; by: string; quote: string } }
+
+/** Put the citation after the sentence the lawyer selected, as a citation sentence of its own. */
+async function insertCite(h: Hit) {
+  await Word.run(async (ctx) => {
+    const sel = ctx.document.getSelection();
+    sel.load("text");
+    await ctx.sync();
+    const lead = !sel.text ? "" : /\s$/.test(sel.text) ? "" : " ";
+    sel.insertText(`${lead}See ${h.cite}.`, "End");
+    await ctx.sync();
+  });
+  $("find-status").textContent = `Inserted: ${h.cite}. Read the case and add the pin cite before filing.`;
+}
+
+async function findAuthority() {
+  const status = $("find-status"), box = $("hits");
+  $<HTMLButtonElement>("find").disabled = true;
+  try {
+    const typed = $<HTMLInputElement>("terms").value.trim();
+    const selected = typed ? "" : await Word.run(async (ctx) => { const s = ctx.document.getSelection(); s.load("text"); await ctx.sync(); return s.text.trim(); });
+    if (!typed && !selected) { status.textContent = "Select the sentence that needs authority, or type what to look for."; return; }
+    status.textContent = "Searching the library…";
+    const data = await post("/api/find", { text: typed || selected, forum: $<HTMLSelectElement>("forum").value, published: checked("published") });
+    box.replaceChildren();
+    for (const h of data.results as Hit[]) {
+      const el = document.createElement("div");
+      el.className = `hit ${h.treatment?.kind ?? ""}`;
+      const cite = document.createElement("div"); cite.className = "cite"; cite.textContent = h.cite;
+      if (!h.published) { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "  unpublished: not precedent, R. 1:36-3"; cite.append(tag); }
+      const passage = document.createElement("div"); passage.className = "passage"; passage.textContent = `"${h.passage}"`;
+      el.append(cite, passage);
+      if (h.treatment) { const flag = document.createElement("div"); flag.className = "flag"; flag.textContent = `${h.treatment.kind === "negative" ? "Negative treatment" : "Caution"}: ${h.treatment.signal} — ${h.treatment.by}. "${h.treatment.quote}"`; el.append(flag); }
+      else if (h.citing !== undefined) { const ok = document.createElement("div"); ok.className = "tag"; ok.textContent = `No negative treatment in the ${h.citing} citing decisions read.`; el.append(ok); }
+      const ins = document.createElement("button"); ins.textContent = "Insert cite"; ins.addEventListener("click", () => void insertCite(h).catch((e) => { status.textContent = `Could not insert: ${(e as Error).message}`; }));
+      el.append(ins);
+      if (h.url) { const a = document.createElement("a"); a.href = h.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Read the opinion"; el.append(a); }
+      box.append(el);
+    }
+    status.textContent = data.results.length ? `${Number(data.total).toLocaleString()} decisions match${data.matched === "any" ? " at least one term (too few had them all)" : ""}. Best ${data.results.length}, highest courts and published decisions first.` : "No decision in the library matches. Try fewer words, or connectors: notice /s pothole.";
+  } catch (e) {
+    status.textContent = `Could not search: ${(e as Error).message}`;
+  } finally {
+    $<HTMLButtonElement>("find").disabled = false;
+  }
+}
+
 Office.onReady(async () => {
+  $("find").addEventListener("click", () => void findAuthority());
+  $("terms").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") void findAuthority(); });
   $("run").addEventListener("click", () => void run());
   $("comment").addEventListener("click", () => void addComments());
   $("toa").addEventListener("click", () => void insertTable().catch((e) => { $("status").textContent = `Could not insert the table: ${(e as Error).message}`; }));
@@ -150,6 +199,7 @@ Office.onReady(async () => {
   try {
     const caps = await (await fetch("/api/capabilities")).json();
     needSignIn = !!caps.signIn;
+    if (!caps.find) { $<HTMLButtonElement>("find").disabled = true; $("find-status").textContent = "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library."; }
     $<HTMLInputElement>("ai").disabled = !caps.ai; $("ai-label").textContent = caps.ai ? `Read each statement against its passage (${caps.ai})` : "AI reading is off: no model is configured in the firm's cloud";
     $<HTMLInputElement>("citator").disabled = !caps.citator; $("citator-label").textContent = caps.citator ? `Check existence, quotations and later treatment (${caps.citator})` : "Citator is off: no case-law source is configured";
   } catch { /* the service will report the problem when a check is run */ }
