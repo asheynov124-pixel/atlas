@@ -19,12 +19,13 @@ export interface ClaimMap { counts: MappedCount[]; common: number; dates: { date
 const ORD = "FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH";
 const NUM = "ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\\d{1,2}";
 const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORD}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUM})|COUNT(?=\\s*$))\\b[\\s:.–—-]*(.*)$`, "i");
+const CLOSING = /^\s*(?:JURY DEMAND|DEMAND FOR (?:A )?(?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION\b|DEMAND FOR (?:PRESERVATION|PRODUCTION|ANSWERS|INSURANCE|STATEMENT)|NOTICE (?:OF|PURSUANT|TO PRESERVE)|(?:LITIGATION HOLD|PRESERVATION) (?:NOTICE|DEMAND)|RULE 4:5-1)/i;
 const END = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR (?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION)\b/i;
 
 /** Split a complaint into its counts. Paragraphs before the first count are the facts every count incorporates. */
 export function splitCounts(paras: Para[]): { common: (Para & { index: number })[]; counts: Count[] } {
   const common: (Para & { index: number })[] = [], counts: Count[] = [];
-  let cur: Count | undefined, titling = false;
+  let cur: Count | undefined, titling = false, closed = false;
   paras.forEach((p, index) => {
     const text = p.text.trim();
     if (!text) return;
@@ -33,6 +34,9 @@ export function splitCounts(paras: Para[]): { common: (Para & { index: number })
     // A count's title often runs onto the next line or two, in capitals or parentheses, before its first paragraph.
     if (cur && titling && !p.num && text.length < 240 && (text === text.toUpperCase() || /^\(.*\)$/.test(text) || (!cur.title && !/[.;]$/.test(text)))) { cur.title = `${cur.title} ${text}`.trim(); return; }
     titling = false;
+    // After the last count come the jury demand, the certifications and the preservation notice: not allegations of any count.
+    if (closed) return;
+    if (cur && !p.num && CLOSING.test(text)) { closed = true; return; }
     if (cur && END.test(text) && !p.num) { cur.paras.push({ ...p, index }); return; }
     (cur ? cur.paras : common).push({ ...p, index });
   });
