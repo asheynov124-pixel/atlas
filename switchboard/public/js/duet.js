@@ -15,15 +15,15 @@ const PRESETS = {
     a: { name: 'First voice', role: 'Give your honest analysis of the question. Where you disagree with the other participant, say so and explain why.' },
     b: { name: 'Second voice', role: 'Give your honest analysis of the question, looking for what the other participant has missed or got wrong. Where you agree, say so briefly and then add something new.' },
   },
-  moot: {
-    label: 'Moot court',
-    a: { name: 'Counsel', role: 'You are counsel arguing the position the moderator describes. Present the argument as you would to an appellate bench and answer the court’s questions directly. Cite authority only when you are confident it exists, and say so plainly when you are unsure of a citation.' },
-    b: { name: 'The Court', role: 'You are a skeptical appellate judge hearing argument. Ask what a prepared bench would ask: the standard of review, the weakest link in the reasoning, the best contrary authority, and the limiting principle. Ask one or two pointed questions per turn and follow up on evasive answers.' },
+  redteam: {
+    label: 'Build and red-team',
+    a: { name: 'Builder', role: 'Propose a concrete plan or design for what the moderator asks, with enough detail to act on. After each round of criticism, revise it: fix what was fairly attacked and say briefly which objections you reject and why.' },
+    b: { name: 'Red team', role: 'Find how the proposal fails: wrong assumptions, missing cases, security and cost problems, and anything that will not survive contact with reality. Rank the problems by how much they matter and be specific enough that each can be fixed.' },
   },
-  adversaries: {
-    label: 'Opposing counsel',
-    a: { name: 'Movant', role: 'You represent the party the moderator names first. Argue their position and answer your adversary’s points. Cite authority only when you are confident it exists.' },
-    b: { name: 'Opponent', role: 'You represent the other side. Argue against the position just presented and expose its factual and legal weaknesses. Cite authority only when you are confident it exists.' },
+  interview: {
+    label: 'Interviewer and expert',
+    a: { name: 'Interviewer', role: 'Draw out a clear, complete explanation of the topic. Ask one sharp question at a time, follow up on anything vague or hand-waved, and push for concrete examples and numbers.' },
+    b: { name: 'Expert', role: 'Answer as a deep specialist in the topic. Be precise, give concrete examples, and say plainly when something is uncertain or when you do not know.' },
   },
   devil: {
     label: 'Devil’s advocate',
@@ -92,7 +92,7 @@ function landing(app) {
           'div',
           { class: 'modes' },
           mode('compare', 'A | B', 'Side by side', 'Ask once; two models answer in parallel columns. See where they agree, and where one of them is bluffing.'),
-          mode('debate', 'A ⇄ B', 'Round table', 'Two models talk to each other while you moderate. Moot court, devil’s advocate, or draft and critique.'),
+          mode('debate', 'A ⇄ B', 'Round table', 'Two models talk to each other while you moderate. Open debate, build and red-team, devil’s advocate, or draft and critique.'),
           mode('cowrite', '¶ + AI', 'Co-write', 'A document on the left, a model on the right. It edits the page itself; you keep the pen and an undo button.'),
         ),
       ),

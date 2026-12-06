@@ -7,7 +7,7 @@ import { buildDocx } from './docx.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
 
 const STARTERS = [
-  ['Pressure-test an argument', 'Here is my argument. Give me the three strongest responses an adversary would make, and how I should answer each:\n\n'],
+  ['Pressure-test an idea', 'Here is my idea. Give me the three strongest objections to it, and how I should answer each:\n\n'],
   ['Explain it plainly', 'Explain the following to a smart reader who is new to the subject, in plain English:\n\n'],
   ['Tighten my draft', 'Edit the following for clarity and economy. Keep my voice, cut what does no work, and show me the revised version followed by a short list of what you changed:\n\n'],
   ['Check this computer', 'Tell me how much free disk space this computer has and what is using the most.'],
@@ -47,7 +47,7 @@ function newChat(app) {
   const box = composer({
     placeholder: 'Ask anything…',
     left: [picker, persona, termToggle, promptsButton(() => box)],
-    note: 'Models can be confidently wrong. Check anything that matters, especially citations.',
+    note: 'Models can be confidently wrong. Check anything that matters before you rely on it.',
     onSend: async (text) => {
       const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal }, ...(personaId ? { personaId } : {}) });
       await post(`/api/conversations/${conversation.id}/send`, { text });

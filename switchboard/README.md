@@ -121,7 +121,7 @@ would rather see the refusal.
   its own earlier answers. "Continue alone" carries one column into a normal
   chat.
 - **Round table.** Two models take turns while you moderate. Formats include
-  moot court (counsel and a skeptical bench), opposing counsel, devil's
+  build and red-team, interviewer and expert, devil's
   advocate, and draft-and-critique; or write your own briefs. Add a note
   between rounds to steer them.
 - **Co-write.** A document on the left, a model on the right. The model edits
@@ -137,7 +137,7 @@ print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
 be exported on its own.
 
 A caution that belongs on the tin: two models agreeing is not proof. They share
-training data and failure modes. Verify citations against the source.
+training data and failure modes. Check anything important against the source.
 
 ## The terminal, and commands from models
 

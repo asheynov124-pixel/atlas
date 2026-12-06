@@ -165,14 +165,14 @@ try {
   await page.click('a[data-nav=duet]');
   await page.click('.mode >> nth=1');
   await page.waitForSelector('.speakers');
-  await page.selectOption('.page select >> nth=0', 'moot');
+  await page.selectOption('.page select >> nth=0', 'redteam');
   await page.selectOption('.page select >> nth=1', '1');
   await shot(page, '11-round-table-setup');
-  await page.fill('.composer textarea', 'Should summary judgment have been granted on the breach claim?');
+  await page.fill('.composer textarea', 'Should we cache results in memory or on disk?');
   await page.click('.composer .btn.primary');
   await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length === 2 && !document.querySelector('.msg.live'));
   const names = await page.$$eval('.msg.assistant .who', (els) => els.map((e) => e.textContent));
-  if (names.join('|') !== 'Counsel|The Court') throw new Error(`speakers: ${names}`);
+  if (names.join('|') !== 'Builder|Red team') throw new Error(`speakers: ${names}`);
   await page.fill('.composer textarea', 'Address the standard of review.');
   await page.click('.composer .btn.primary');
   await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length >= 4 && !document.querySelector('.msg.live'));
@@ -204,26 +204,26 @@ try {
 
   // --- saved prompts and personas ---
   await page.goto(`${base}/#/settings/library`);
-  await page.click('button:has-text("Skeptical bench")');
-  await page.waitForSelector('.lib-item b:has-text("Skeptical bench")');
+  await page.click('button:has-text("Skeptical reviewer")');
+  await page.waitForSelector('.lib-item b:has-text("Skeptical reviewer")');
   const promptForm = page.locator('.card:has(h3:has-text("Saved prompts")) form.lib-form');
-  await promptForm.locator('input[type=text]').fill('Case brief');
-  await promptForm.locator('textarea').fill('Brief the following case in five lines:');
+  await promptForm.locator('input[type=text]').fill('Summarise this');
+  await promptForm.locator('textarea').fill('Summarise the following in five lines:');
   await promptForm.locator('button[type=submit]').click();
-  await page.waitForSelector('.lib-item b:has-text("Case brief")');
+  await page.waitForSelector('.lib-item b:has-text("Summarise this")');
   await shot(page, '13a-library');
   await page.click('a[data-nav=chat]');
   await page.waitForSelector('.composer textarea');
-  await page.selectOption('.composer select[title*="saved role"]', { label: 'Skeptical bench' });
+  await page.selectOption('.composer select[title*="saved role"]', { label: 'Skeptical reviewer' });
   await page.click('.composer button:has-text("Prompts")');
-  await page.click('.menu button:has-text("Case brief")');
-  if ((await page.inputValue('.composer textarea')) !== 'Brief the following case in five lines:') throw new Error('the saved prompt was not inserted');
-  await page.keyboard.type(' Marbury v. Madison');
+  await page.click('.menu button:has-text("Summarise this")');
+  if ((await page.inputValue('.composer textarea')) !== 'Summarise the following in five lines:') throw new Error('the saved prompt was not inserted');
+  await page.keyboard.type(' the history of the transistor');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.view-head .persona-chip:has-text("Skeptical bench")');
+  await page.waitForSelector('.view-head .persona-chip:has-text("Skeptical reviewer")');
   await page.waitForSelector('.msg.assistant:not(.live)');
   const personaRequest = fakeA.requests.at(-1).body.messages[0].content;
-  if (!personaRequest.includes('given you a role, "Skeptical bench"')) throw new Error('the model was not told its persona');
+  if (!personaRequest.includes('given you a role, "Skeptical reviewer"')) throw new Error('the model was not told its persona');
   await shot(page, '13c-persona-chat');
   step('saved prompts drop into the message box; a persona is given to the model for the whole chat');
 
@@ -263,7 +263,7 @@ try {
 
   // --- dark mode ---
   await page.emulateMedia({ colorScheme: 'dark' });
-  const chatId = app.store.listConversations().find((c) => c.kind === 'chat').id;
+  const chatId = app.store.listConversations().find((c) => c.kind === 'chat' && c.title.startsWith('demo:')).id;
   await page.goto(`${base}/#/chat/${chatId}`);
   await page.waitForSelector('.tool .chip.ok');
   await page.evaluate(() => (document.querySelector('.thread').scrollTop = 0));

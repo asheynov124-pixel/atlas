@@ -168,7 +168,7 @@ async function preferences(app, body) {
   await loadModels();
   const s = app.me.settings;
   const picker = modelPicker({ value: s.defaultModel, onChange: (ref) => { forgetModels(); saveSettings(app, { defaultModel: ref }); } });
-  const instructions = h('textarea', { rows: 6, value: s.instructions, placeholder: 'For example: I am a litigator in New Jersey. Prefer plain English, cite the rule or case for every legal proposition, and say when you are unsure a citation is real.' });
+  const instructions = h('textarea', { rows: 6, value: s.instructions, placeholder: 'For example: Be direct and skip the preamble. Prefer plain English, show your working on anything numerical, and say when you are unsure.' });
   const fallback = h('input', { type: 'checkbox', checked: s.claudeFallback, onchange: () => saveSettings(app, { claudeFallback: fallback.checked }) });
   const theme = h('select', { onchange: () => app.setTheme(theme.value) }, [['', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localStorage.getItem('theme') || '') === v }, l)));
   body.append(
@@ -195,9 +195,9 @@ async function preferences(app, body) {
 // ---------------------------------------------------------------- prompts and personas
 
 const STARTER_PERSONAS = [
-  ['Skeptical bench', 'You are a skeptical appellate judge. Test every argument put to you: ask for the standard of review, the weakest link in the reasoning, the best contrary authority and the limiting principle. Be direct, ask one or two pointed questions at a time, and do not accept an evasive answer.'],
-  ['Plain-English editor', 'You are a demanding editor of legal writing. Prefer short sentences, concrete nouns and active verbs. Cut throat-clearing and jargon, keep the author’s voice, and explain each significant change in a line.'],
-  ['Opposing counsel', 'You are experienced opposing counsel. Attack the position put to you on the facts and the law, find what the other side would rather not discuss, and say what you would argue in response. Cite authority only when you are confident it exists.'],
+  ['Skeptical reviewer', 'You are a rigorous, skeptical reviewer. Test every claim put to you: ask for the evidence, find the weakest link in the reasoning, and name the strongest counter-argument. Be direct, raise one or two pointed questions at a time, and do not accept a vague answer.'],
+  ['Plain-English editor', 'You are a demanding editor. Prefer short sentences, concrete nouns and active verbs. Cut throat-clearing and jargon, keep the author’s voice, and explain each significant change in a line.'],
+  ['Senior engineer', 'You are a senior software engineer. Prefer the simplest design that works, point out edge cases and failure modes, and show working code rather than describing it. Say what you would test before shipping.'],
 ];
 
 async function library(app, body) {
@@ -211,7 +211,7 @@ async function library(app, body) {
     await paint();
   };
   const editor = (kind, entry) => {
-    const name = h('input', { type: 'text', value: entry?.name || '', maxlength: 60, placeholder: kind === 'persona' ? 'For example: Skeptical bench' : 'For example: Case brief' });
+    const name = h('input', { type: 'text', value: entry?.name || '', maxlength: 60, placeholder: kind === 'persona' ? 'For example: Skeptical reviewer' : 'For example: Summarise this' });
     const text = h('textarea', { rows: 6, value: entry?.text || '', placeholder: kind === 'persona' ? 'Describe the role in the second person: “You are…”. What should it press on, and how should it speak?' : 'The text to drop into the message box. End it where your own material should begin.' });
     const button = h('button', { class: 'btn primary', type: 'submit' }, entry ? 'Save changes' : kind === 'persona' ? 'Save persona' : 'Save prompt');
     return h(
@@ -272,7 +272,7 @@ async function library(app, body) {
       { class: 'card' },
       h('h3', null, persona ? 'Personas' : 'Saved prompts'),
       h('p', null, persona
-        ? 'A persona is a standing role for a model: a skeptical bench, a plain-English editor, opposing counsel. Choose one when you start a chat, or give one to a speaker at the round table. A conversation keeps the persona it started with, even if you edit it here later.'
+        ? 'A persona is a standing role for a model: a skeptical reviewer, a plain-English editor, a senior engineer. Choose one when you start a chat, or give one to a speaker at the round table. A conversation keeps the persona it started with, even if you edit it here later.'
         : 'Text you use again and again. In any message box, press Prompts to drop one in, then add your material and send.'),
       mine.length ? list : null,
       starters,

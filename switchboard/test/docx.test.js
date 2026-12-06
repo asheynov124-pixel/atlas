@@ -53,7 +53,7 @@ test('Word export: a valid package that keeps the structure of the conversation'
     'Bell \u0007 and <script>alert(1)</script>',
   ].join('\n\n');
   const bytes = buildDocx(
-    { title: 'Moot court', subtitle: 'Round table', sections: [{ label: 'Moderator', markdown: 'Argue it.' }, { label: 'Counsel · model-a', markdown }, { heading: 'Document', markdown: 'Body.' }] },
+    { title: 'Design review', subtitle: 'Round table', sections: [{ label: 'Moderator', markdown: 'Argue it.' }, { label: 'Builder · model-a', markdown }, { heading: 'Document', markdown: 'Body.' }] },
     lexer,
   );
   const files = unzip(bytes);
@@ -61,8 +61,8 @@ test('Word export: a valid package that keeps the structure of the conversation'
   for (const [name, xml] of Object.entries(files)) assertWellFormed(xml, name);
 
   const doc = files['word/document.xml'];
-  assert.match(doc, /<w:pStyle w:val="Title"\/>.*Moot court/);
-  assert.match(doc, /<w:pStyle w:val="Speaker"\/>.*Counsel · model-a/);
+  assert.match(doc, /<w:pStyle w:val="Title"\/>.*Design review/);
+  assert.match(doc, /<w:pStyle w:val="Speaker"\/>.*Builder · model-a/);
   assert.match(doc, /<w:pStyle w:val="Heading3"\/>/, 'a ## heading sits below the document title and part headings');
   assert.match(doc, /<w:b\/><\/w:rPr><w:t xml:space="preserve">bold<\/w:t>/);
   assert.match(doc, /code &lt;x&gt;/);
