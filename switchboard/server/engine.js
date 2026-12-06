@@ -267,8 +267,10 @@ export function publicMessage(m) {
 export function publicConversation(conv) {
   const { alts, ...rest } = conv;
   const versions = {};
+  const showing = new Set(conv.messages.map((m) => m.id));
   for (const [after, slot] of Object.entries(alts || {})) {
-    if (slot.tails.length > 1) versions[after] = { count: slot.tails.length, active: slot.active };
+    // Only points that are part of the thread now showing.
+    if (slot.tails.length > 1 && (after === 'root' || showing.has(after))) versions[after] = { count: slot.tails.length, active: slot.active };
   }
   return { ...rest, messages: conv.messages.map(publicMessage), versions };
 }
