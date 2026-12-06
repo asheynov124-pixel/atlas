@@ -126,12 +126,13 @@ export const CLAIMS: Claim[] = [
     id: "section-1983",
     name: "42 U.S.C. § 1983",
     elements: [
-      { id: "s1983-right", text: "Defendant's conduct deprived plaintiff of a right secured by the Constitution or laws of the United States.", authority: "West v. Atkins, 487 U.S. 42 (1988)", checked: V2 },
-      { id: "s1983-color", text: "The deprivation was committed by a person acting under color of state law.", authority: "West v. Atkins, 487 U.S. 42 (1988)", checked: V2 },
+      { id: "s1983-right", text: "Defendant's conduct deprived plaintiff of a right secured by the Constitution or laws of the United States.", authority: "West v. Atkins, 487 U.S. 42, 48 (1988)", checked: V2 },
+      { id: "s1983-color", text: "The deprivation was committed by a person acting under color of state law.", authority: "West v. Atkins, 487 U.S. 42, 48 (1988)", checked: V2 },
     ],
     defenses: [
       { id: "s1983-qi", text: "The individual defendant is entitled to qualified immunity: the right was not clearly established at the time of the conduct.", authority: "Pearson v. Callahan, 555 U.S. 223 (2009)", checked: V2 },
-      { id: "s1983-monell", text: "The public entity is liable only for its own policy or custom, not for its employees' acts on a respondeat superior theory.", authority: "Monell v. Department of Social Services, 436 U.S. 658 (1978)", checked: V2 },
+      { id: "s1983-monell", text: "The public entity is liable only for its own policy or custom, not for its employees' acts on a respondeat superior theory.", authority: "Monell v. Department of Social Services, 436 U.S. 658, 691, 694 (1978)", checked: V2 },
+      { id: "s1983-sol", text: "The claim was filed more than two years after it accrued: a section 1983 claim arising in New Jersey borrows the two-year personal-injury period.", authority: "Dique v. New Jersey State Police, 603 F.3d 181 (3d Cir. 2010); N.J.S.A. 2A:14-2", checked: V2 },
     ],
   },
   {
@@ -165,6 +166,83 @@ export const CLAIMS: Claim[] = [
     ],
     defenses: [
       { id: "def-sol", text: "The action was filed more than one year after the publication.", authority: "N.J.S.A. 2A:14-3", checked: V2 },
+    ],
+  },
+  {
+    id: "monell",
+    name: "42 U.S.C. § 1983: municipal liability (Monell)",
+    elements: [
+      { id: "mon-violation", text: "An employee or agent of the entity deprived plaintiff of a federal right.", authority: "Monell v. Department of Social Services, 436 U.S. 658, 691, 694 (1978)", checked: V2 },
+      { id: "mon-policy", text: "The injury was inflicted by execution of the entity's policy or custom, whether made by its lawmakers or by those whose edicts or acts may fairly be said to represent official policy; a failure to train counts only where it amounts to deliberate indifference to the rights of the people the employees deal with.", authority: "Monell, 436 U.S. at 694; City of Canton v. Harris, 489 U.S. 378, 388-89 (1989)", checked: V2 },
+      { id: "mon-cause", text: "Through its deliberate conduct the entity was the moving force behind the injury: a direct causal link between the municipal action and the deprivation.", authority: "Board of County Commissioners of Bryan County v. Brown, 520 U.S. 397, 404 (1997)", checked: V2 },
+    ],
+    defenses: [
+      { id: "mon-respondeat", text: "The complaint pleads only that the entity employed the wrongdoer: there is no respondeat superior liability under section 1983.", authority: "Monell v. Department of Social Services, 436 U.S. 658, 691 (1978)", checked: V2 },
+      { id: "s1983-sol", text: "The claim was filed more than two years after it accrued.", authority: "Dique v. New Jersey State Police, 603 F.3d 181 (3d Cir. 2010); N.J.S.A. 2A:14-2", checked: V2 },
+    ],
+  },
+  {
+    id: "fraud",
+    name: "Common-law fraud",
+    elements: [
+      { id: "fr-misrep", text: "Defendant made a material misrepresentation of a presently existing or past fact.", authority: "Gennari v. Weichert Co. Realtors, 148 N.J. 582, 610 (1997)", checked: V2 },
+      { id: "fr-scienter", text: "Defendant knew or believed it was false.", authority: "Gennari v. Weichert Co. Realtors, 148 N.J. 582, 610 (1997)", checked: V2 },
+      { id: "fr-intent", text: "Defendant intended that the other person rely on it.", authority: "Gennari v. Weichert Co. Realtors, 148 N.J. 582, 610 (1997)", checked: V2 },
+      { id: "fr-reliance", text: "The other person reasonably relied on it.", authority: "Gennari v. Weichert Co. Realtors, 148 N.J. 582, 610 (1997)", checked: V2 },
+      { id: "fr-damages", text: "Damages resulted.", authority: "Gennari v. Weichert Co. Realtors, 148 N.J. 582, 610 (1997)", checked: V2 },
+    ],
+    defenses: [
+      { id: "fr-particularity", text: "The complaint does not plead the fraud with particularity: the particulars of the wrong, with dates and items where necessary.", authority: "R. 4:5-8(a); Fed. R. Civ. P. 9(b)", checked: V2 },
+      { id: "biz-sol", text: "The action was filed more than six years after the cause of action accrued.", authority: "N.J.S.A. 2A:14-1(a)", checked: V2 },
+    ],
+  },
+  {
+    id: "tortious-interference",
+    name: "Tortious interference with a contract or prospective economic advantage",
+    elements: [
+      { id: "ti-right", text: "Plaintiff had a protectable right: a prospective economic or contractual relationship giving rise to a reasonable expectation of economic advantage.", authority: "Printing Mart-Morristown v. Sharp Electronics Corp., 116 N.J. 739, 751 (1989)", checked: V2 },
+      { id: "ti-malice", text: "The interference was done intentionally and with malice, meaning without justification or excuse.", authority: "Printing Mart-Morristown v. Sharp Electronics Corp., 116 N.J. 739, 751 (1989)", checked: V2 },
+      { id: "ti-cause", text: "The interference caused the loss of the prospective gain: but for it, there was a reasonable probability plaintiff would have received the anticipated benefit.", authority: "Printing Mart-Morristown v. Sharp Electronics Corp., 116 N.J. 739, 751 (1989)", checked: V2 },
+      { id: "ti-damage", text: "The injury caused damage.", authority: "Printing Mart-Morristown v. Sharp Electronics Corp., 116 N.J. 739, 752 (1989)", checked: V2 },
+    ],
+    defenses: [
+      { id: "biz-sol", text: "The action was filed more than six years after the cause of action accrued.", authority: "N.J.S.A. 2A:14-1(a)", checked: V2 },
+    ],
+  },
+  {
+    id: "unjust-enrichment",
+    name: "Unjust enrichment (quantum meruit)",
+    elements: [
+      { id: "ue-benefit", text: "Defendant received a benefit.", authority: "VRG Corp. v. GKN Realty Corp., 135 N.J. 539, 554 (1994)", checked: V2 },
+      { id: "ue-unjust", text: "Retention of that benefit without payment would be unjust.", authority: "VRG Corp. v. GKN Realty Corp., 135 N.J. 539, 554 (1994)", checked: V2 },
+      { id: "ue-expected", text: "Plaintiff expected remuneration from defendant when it conferred the benefit, and the failure of remuneration enriched defendant beyond its contractual rights.", authority: "VRG Corp. v. GKN Realty Corp., 135 N.J. 539, 554 (1994)", checked: V2 },
+    ],
+    defenses: [
+      { id: "biz-sol", text: "The action was filed more than six years after the cause of action accrued.", authority: "N.J.S.A. 2A:14-1(a)", checked: V2 },
+    ],
+  },
+  {
+    id: "fiduciary-duty",
+    name: "Breach of fiduciary duty",
+    elements: [
+      { id: "fd-relationship", text: "A fiduciary relationship existed: defendant was under a duty to act for, or give advice for the benefit of, plaintiff on matters within the scope of their relationship, and plaintiff placed trust and confidence in defendant's dominant or superior position.", authority: "F.G. v. MacDonell, 150 N.J. 550, 563 (1997); McKelvey v. Pierce, 173 N.J. 26, 57 (2002)", checked: V2 },
+      { id: "fd-breach", text: "Defendant breached a duty the relationship imposed: the duty of loyalty or the duty to exercise reasonable skill and care.", authority: "F.G. v. MacDonell, 150 N.J. 550, 564 (1997)", checked: V2 },
+      { id: "fd-harm", text: "Harm resulted from the breach.", authority: "F.G. v. MacDonell, 150 N.J. 550, 564 (1997)", checked: V2 },
+    ],
+    defenses: [
+      { id: "biz-sol", text: "The action was filed more than six years after the cause of action accrued.", authority: "N.J.S.A. 2A:14-1(a)", checked: V2 },
+    ],
+  },
+  {
+    id: "prerogative-writs",
+    name: "Action in lieu of prerogative writs (R. 4:69): review of municipal action",
+    elements: [
+      { id: "pw-action", text: "A municipal board, body or officer took the action challenged (an approval, denial, resolution or ordinance).", authority: "R. 4:69-1; Price v. Himeji, LLC, 214 N.J. 263, 278 (2013)", checked: V2 },
+      { id: "pw-arbitrary", text: "The action was arbitrary, capricious or unreasonable. The board's decision is presumed valid, the challenger carries the burden, and the court may not substitute its judgment absent a clear abuse of discretion.", authority: "Price v. Himeji, LLC, 214 N.J. 263, 284 (2013)", checked: V2 },
+    ],
+    defenses: [
+      { id: "pw-45days", text: "The complaint was filed more than 45 days after the right to review accrued (for a land-use board, after publication of notice of the decision), and the interest of justice does not manifestly require enlargement.", authority: "R. 4:69-6(a), (b)(3), (c); Hopewell Valley Citizens' Group, Inc. v. Berwind Property Group Development Co., 204 N.J. 569, 571, 577 (2011)", checked: V2 },
+      { id: "pw-exhaust", text: "Plaintiff did not exhaust an available right of review before an administrative agency, and the interest of justice does not manifestly require otherwise.", authority: "R. 4:69-5; Griepenburg v. Township of Ocean, 220 N.J. 239 (2015)", checked: V2 },
     ],
   },
 ];

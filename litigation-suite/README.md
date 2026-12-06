@@ -9,7 +9,7 @@ thrown out before a lawyer sees it.
 
 | Area | Works with no AI and nothing leaving the computer | Adds when a model in the firm's cloud is configured |
 |---|---|---|
-| **Summary judgment** | Verify every record cite in a statement of facts or brief; draft a responding statement shell; check a responding statement; element maps for Title 59, LAD, CEPA, Civil Rights Act, § 1983, negligence, contract, the implied covenant of good faith, Consumer Fraud Act, defamation and Pierce wrongful-discharge claims, every element read against its source | Read each statement against its cited passage (supports / partly / contradicts / silent); draft the statement of facts from the record, element by element, with gaps reported |
+| **Summary judgment** | Verify every record cite in a statement of facts or brief; draft a responding statement shell; check a responding statement; element maps for Title 59, LAD, CEPA, Civil Rights Act, § 1983 and Monell, negligence, contract, the implied covenant, common-law fraud, tortious interference, unjust enrichment, fiduciary duty, actions in lieu of prerogative writs of good faith, Consumer Fraud Act, defamation and Pierce wrongful-discharge claims, every element read against its source | Read each statement against its cited passage (supports / partly / contradicts / silent); draft the statement of facts from the record, element by element, with gaps reported |
 | **Authorities** | Find every case, statute, rule and unpublished opinion; citation-form screen; table of authorities (real page numbers from the filed PDF; Word's own TA/TOA fields from the pane) | With a case-law source: does the case exist, is the name right, is each quotation in the opinion, and how have later courts treated it, shown with the sentence that proves it. The model then weeds out signals aimed at a neighbouring case |
 | **Research and statutes** | **Find me authority** (`find`, and in the Word panel): a question in plain English or a terms-and-connectors search (`pothole /p "palpably unreasonable"`, `notic! & shoulder % bicycle`) against the case-law library on this computer; ranked by relevance, court, publication and age, each result with its passage and a citator flag, and one click to insert the cite. **Annotated statute** (`statute cases "N.J.S.A. 59:4-2" --terms "notice,palpably unreasonable"`): every decision that construes a section, grouped by element. Statute map (subsections, defined terms, cross-references, shall/may, exceptions); amendment comparison; amendment history read from the source note, with a warning when a change postdates the claim | Memo written only from opinions actually retrieved, adverse authority first, every quotation verified, each authority run through the citator; text-first statute reading against the facts |
 | **Brief writing** | Structure, length, facts without record cites, points without authority, label headings, conclusion without relief | Argument drafted only from verified facts and verified authorities; any paragraph citing outside them is struck |
@@ -40,7 +40,7 @@ Without the app: double-click `Litigation Suite.command` in this folder (needs N
 
 ## What has and has not been proven
 
-Tested here (89 automated tests, plus a browser run of the workspace and pane):
+Tested here (90 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;

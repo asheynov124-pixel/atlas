@@ -18,14 +18,14 @@ const COMPLAINT = [
   P(undefined, "SECOND COUNT"),
   P(undefined, "(RETALIATION IN VIOLATION OF THE LAW AGAINST DISCRIMINATION)"),
   P("8", "Plaintiff was terminated from her position as a crossing guard on April 1, 2025."),
-  P(undefined, "COUNT THREE: TORTIOUS INTERFERENCE"),
-  P("9", "Defendant interfered with plaintiff's prospective economic advantage."),
+  P(undefined, "COUNT THREE: CONVERSION"),
+  P("9", "Defendant wrongfully exercised dominion over plaintiff's equipment."),
 ];
 
 test("a complaint splits into counts, with titles that run onto the next line", () => {
   const { common, counts } = splitCounts(COMPLAINT);
   assert.equal(common.filter((p) => p.num).length, 4);
-  assert.deepEqual(counts.map((c) => [c.label, c.title]), [["FIRST COUNT", "(DANGEROUS CONDITION OF PUBLIC PROPERTY)"], ["SECOND COUNT", "(RETALIATION IN VIOLATION OF THE LAW AGAINST DISCRIMINATION)"], ["COUNT THREE", "TORTIOUS INTERFERENCE"]]);
+  assert.deepEqual(counts.map((c) => [c.label, c.title]), [["FIRST COUNT", "(DANGEROUS CONDITION OF PUBLIC PROPERTY)"], ["SECOND COUNT", "(RETALIATION IN VIOLATION OF THE LAW AGAINST DISCRIMINATION)"], ["COUNT THREE", "CONVERSION"]]);
 });
 
 test("claim and defense map: elements point at paragraphs, gaps are named, deadlines run from the loss", async () => {
@@ -129,4 +129,33 @@ test("answer shell: one response per numbered paragraph, the easy ones filled in
   assert.match(text, /By instituting an action under the Conscientious Employee Protection Act \(COUNT ONE\), plaintiff waived/);
   assert.match(text, /more than six years after the cause of action accrued\.\s+\[N\.J\.S\.A\. 2A:14-1/); // the sale-of-goods aside stays out of the pleading
   assert.match(answerText(answerShell(paras, await mapClaims(paras), "dnj")), /Fed\. R\. Civ\. P\. 8\(b\)\(6\)/);
+});
+
+test("business torts, Monell and prerogative writs are mapped, with what is missing named", async () => {
+  const { mapClaims } = await import("../src/claimmap.ts");
+  const P = (num: string | undefined, text: string) => ({ num, text, page: 1 });
+  const m = await mapClaims([
+    P(undefined, "SUPERIOR COURT OF NEW JERSEY"),
+    P("1", "On March 3, 2023, defendant Hale told plaintiff the equipment was new and had never been repaired."),
+    P("2", "Plaintiff paid $90,000 for the equipment."),
+    P(undefined, "COUNT ONE: FRAUD"),
+    P("3", "Defendant's statement was a material misrepresentation, and defendant knew it was false."),
+    P("4", "Plaintiff suffered damages."),
+    P(undefined, "COUNT TWO: TORTIOUS INTERFERENCE WITH PROSPECTIVE ECONOMIC ADVANTAGE"),
+    P("5", "Defendant intentionally and maliciously interfered with plaintiff's contract with Acme, which Acme then cancelled."),
+    P(undefined, "COUNT THREE: UNJUST ENRICHMENT"),
+    P("6", "Defendant received the benefit of plaintiff's payment and it would be unjust for defendant to retain it."),
+    P(undefined, "COUNT FOUR: BREACH OF FIDUCIARY DUTY"),
+    P("7", "As plaintiff's agent, defendant owed plaintiff a fiduciary duty and breached it by self-dealing."),
+    P(undefined, "COUNT FIVE: MUNICIPAL LIABILITY UNDER MONELL"),
+    P("8", "The City employed the officers who violated plaintiff's Fourth Amendment rights."),
+    P(undefined, "COUNT SIX: ACTION IN LIEU OF PREROGATIVE WRITS"),
+    P("9", "The Planning Board's resolution granting the variance was arbitrary, capricious and unreasonable."),
+  ] as never, { filed: "2026-06-01" });
+  assert.deepEqual(m.counts.map((c) => c.claim?.id), ["fraud", "tortious-interference", "unjust-enrichment", "fiduciary-duty", "monell", "prerogative-writs"]);
+  const gaps = (i: number) => m.counts[i].elements.filter((e) => !e.alleged.length).map((e) => e.element.id);
+  assert.ok(gaps(0).includes("fr-reliance"));            // no one is said to have relied on anything
+  assert.ok(gaps(4).includes("mon-policy"));             // employment alone is pleaded: no policy or custom
+  assert.ok(m.timeline.some((t) => /Prerogative writs: 45 days.*2026-04-17/.test(t.message)));
+  assert.ok(m.timeline.some((t) => /business-tort counts: 6 years/.test(t.message)));
 });
