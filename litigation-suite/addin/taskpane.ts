@@ -165,6 +165,16 @@ async function findAuthority() {
     status.textContent = "Searching the library…";
     const data = await post("/api/find", { text: typed || selected, forum: $<HTMLSelectElement>("forum").value, published: checked("published") });
     box.replaceChildren();
+    if (data.report) {
+      // The selection was a citation: show how later courts have treated it.
+      const el = document.createElement("div");
+      el.className = `hit ${data.status === "negative" ? "negative" : data.status === "caution" ? "caution" : ""}`;
+      el.style.whiteSpace = "pre-wrap";
+      el.textContent = data.report as string;
+      box.append(el);
+      status.textContent = `Treatment report from ${data.source}.`;
+      return;
+    }
     for (const h of data.results as Hit[]) {
       const el = document.createElement("div");
       el.className = `hit ${h.treatment?.kind ?? ""}`;

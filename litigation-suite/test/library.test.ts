@@ -49,6 +49,12 @@ test("a library built from the bulk files answers the citator from disk, with no
   assert.match(entry.treatments[0].quote, /no longer applies/); // the majority, not the dissent
   assert.equal(entry.treatments[0].by.name, "State v. Witt");
   assert.equal(entry.citingRead, 2);
+  // The report a lawyer reads: the standing first, then each treating decision with its sentence.
+  const { citatorReport } = await import("../src/citator.ts");
+  const report = citatorReport(entry, lib.name);
+  assert.match(report, /NEGATIVE TREATMENT/);
+  assert.match(report, /NEGATIVE \(1 decision\)\n- State v\. Witt[^\n]*\n    "[^"]*no longer applies/);
+  assert.match(citatorReport(await checkAuthority(collectAuthorities([{ ref: 1, text: "See Smith v. Jones, 999 N.J. 999 (2020)." }])[0], lib), lib.name), /no decision was found at this citation/);
   // A second build reads nothing: every step is kept.
   opened.length = 0;
   await buildLibrary({ dir, snapshot: "2026-09-30", courts: ["nj"], open: (f) => { opened.push(f); return drip(FILES[f]); } });
@@ -128,6 +134,10 @@ test("an annotated section: decisions that construe it, grouped by element, high
     const all = await (await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: "notice complaints" }) })).json();
     assert.ok(all.results.some((r: { cite: string; published: boolean }) => r.cite === "Massi v. Barr (App. Div. Jul 1, 2024)" && !r.published), JSON.stringify(all.results.map((r: { cite: string }) => r.cite)));
     assert.equal((await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: " " }) })).status, 400);
+    // A selected citation gets the treatment report instead of a search.
+    const rep = await (await fetch(`${base}/api/find`, { method: "POST", body: JSON.stringify({ text: "209 N.J. 51" }) })).json();
+    assert.match(rep.report, /Polzo v\. County of Essex, 209 N\.J\. 51/);
+    assert.match(rep.report, /No citing decisions on file|Cited; no treatment/);
   } finally { server.close(); }
 });
 

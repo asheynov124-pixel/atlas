@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } from "./authorities.ts";
 import { checkBrief } from "./brief.ts";
 import { checkDocument, summarize } from "./check.ts";
-import { checkAuthority, checkQuotes, liveSource, type AuthoritySource } from "./citator.ts";
+import { checkAuthority, checkQuotes, citatorReport, liveSource, type AuthoritySource } from "./citator.ts";
 import { libraryDir, libraryMeta, librarySource, type LibrarySource } from "./library.ts";
 import { citeFor } from "./search.ts";
 import { compareWithModel } from "./compare.ts";
@@ -99,6 +99,13 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const lib = opts.source as Partial<LibrarySource> | undefined;
         if (!lib?.find || !lib.searchable) return send(409, { error: "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library." });
         if (!body.text?.trim()) return send(400, { error: "Select the sentence that needs authority, or type what to look for." });
+        // A bare citation is a different question: not "find me a case" but "is this one still good?"
+        const cited = body.text.length < 160 ? collectAuthorities([{ ref: 0, text: /\bv\.?\s/.test(body.text) ? body.text : `See Case v. Case, ${body.text.trim().replace(/[.;,]+$/, "")} (2000).` }]).filter((x) => x.kind === "case") : [];
+        if (cited.length === 1) {
+          const named = /\bv\.?\s/.test(body.text);
+          const e = await checkAuthority(named ? cited[0] : { ...cited[0], name: undefined }, opts.source!);
+          return send(200, { report: citatorReport(e, opts.source!.name, 5), status: e.status, results: [], total: 0, matched: "connectors", source: opts.source!.name });
+        }
         const r = await lib.find(body.text.slice(0, 1200), { limit: Math.min(body.limit ?? 8, 25) * (body.published ? 3 : 1), after: body.since });
         const results = [];
         for (const x of r.results.filter((y) => !body.published || y.published).slice(0, Math.min(body.limit ?? 8, 25))) {

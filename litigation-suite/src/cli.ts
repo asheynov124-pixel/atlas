@@ -10,7 +10,7 @@ import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
 import { amendmentsSince, compareVersions, mapStatute, readStatute, statuteHistory } from "./statute.ts";
 import { assessCase, assessmentText, ladTimeline, tcaTimeline } from "./strategy.ts";
 import { checkDocument, checkResponse, summarize } from "./check.ts";
-import { checkAuthority, checkQuotes, liveSource } from "./citator.ts";
+import { checkAuthority, checkQuotes, citatorReport, liveSource } from "./citator.ts";
 import { compareWithModel } from "./compare.ts";
 import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
 import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
@@ -45,6 +45,7 @@ Authorities
   statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
   statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
   statute history "<source note>" [--since <year>]                     Laws that enacted and amended a section; which postdate the claim
+  citator "<209 N.J. 51>" [--limit n]   Treatment report for one case: negative, caution and following decisions, each with the sentence that shows it
   find "<question or terms>" [--courts nj,njsuperctappdiv] [--since 2010] [--limit n] [--citator]   Ranked authority from the library; plain English or connectors (/5 /s /p & % ! "phrase")
   statute cases "<cite>" [--terms "notice,palpably unreasonable"] [--citator]   Every decision construing a section, by element, highest court first (needs the library)
   statute read <file.txt> --cite "<cite>" --facts "<facts>"            Text-first reading against the facts [AI]
@@ -159,6 +160,15 @@ async function main() {
       console.error(`Building from Free Law Project's ${snapshot} files into ${libraryDir()}. About 63 GB is downloaded and read as it arrives; only the kept decisions are stored. Expect several hours. It can be stopped and run again: finished steps are kept.`);
       const m = await buildLibrary({ snapshot, open: openBulk(snapshot), log: (l) => console.error(l) });
       console.log(`${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links kept, through ${m.snapshot}.`);
+      break;
+    }
+    case "citator": {
+      // One citation in, the full treatment report out: the offline answer to "is this still good law?"
+      const [au] = collectAuthorities([{ ref: 0, text: `See Case v. Case, ${a ?? fail('Give the citation in quotes, e.g. citator "209 N.J. 51"')} (2000).` }]).filter((x) => x.kind === "case");
+      if (!au) fail(`"${a}" was not read as a reporter citation. Write it as volume, reporter, page: 209 N.J. 51.`);
+      const source = await needSource();
+      const e = await checkAuthority({ ...au, name: undefined }, source, { limit: v.limit ? +v.limit : undefined });
+      console.log(json ? JSON.stringify(e, null, 2) : citatorReport(e, source.name));
       break;
     }
     case "find": {

@@ -287,3 +287,25 @@ export const liveSource = (token: string) => courtListener(token, cachingFetch(p
 
 /** Removes the stamp a federal court prints across the top of every filed page, so its filing date is not read as a fact. */
 export const stripCourtStamp = (text: string) => text.replace(/Case \d:\d{2}-[a-z]{2}-\d+(?:-[A-Z]+)*\s+Document\s+[\d-]+\s+Filed\s+\d\d\/\d\d\/\d\d\s+Page\s+\d+\s+of\s+\d+(?:\s+PageID:?\s*\d+)?/g, " ");
+
+/**
+ * The report a lawyer reads before relying on a case: where it stands, who has treated it and how, in the treating
+ * court's own words. Negative first, then caution, then the strongest endorsements; highest court first within each.
+ */
+export function citatorReport(e: CitatorEntry, source: string, max = 8): string {
+  if (!e.found) return `${e.key}: no decision was found at this citation in ${source}. Check the volume, reporter and page.`;
+  const courtRank = (c: string) => (/^N\.J\.$|^(?:SCOTUS|U\.S\.)$/.test(c) ? 0 : /App\. Div\.|Cir/.test(c) ? 1 : 2);
+  const byCase = (kind: TreatmentKind) => {
+    const m = new Map<string, Treatment[]>();
+    for (const t of e.treatments.filter((x) => x.kind === kind)) { const k = `${t.by.name}|${t.by.year}`; (m.get(k) ?? m.set(k, []).get(k)!).push(t); }
+    return [...m.values()].sort((a, b) => courtRank(a[0].by.court) - courtRank(b[0].by.court) || (b[0].by.year ?? 0) - (a[0].by.year ?? 0));
+  };
+  const neg = byCase("negative"), cau = byCase("caution"), pos = byCase("positive");
+  const citing = new Set(e.treatments.map((t) => `${t.by.name}|${t.by.year}`)).size;
+  const head = e.status === "negative" ? "NEGATIVE TREATMENT: read before relying on it" : e.status === "caution" ? "CAUTION: distinguished, limited or questioned" : e.status === "positive" ? "Followed or applied; no negative treatment found" : e.status === "no-citing-cases" ? "No citing decisions on file" : "Cited; no treatment words aimed at it";
+  const show = (label: string, groups: Treatment[][]) => groups.length ? [`${label} (${groups.length} decision${groups.length === 1 ? "" : "s"})`, ...groups.slice(0, max).map((g) => `- ${g[0].by.name}${g[0].by.cite ? `, ${g[0].by.cite}` : ""} (${[g[0].by.court, g[0].by.year].filter(Boolean).join(" ")}): ${g[0].signal}\n    "${g[0].quote.replace(/\s+/g, " ").slice(0, 420)}"${g[0].by.url ? `\n    ${g[0].by.url}` : ""}`), ...(groups.length > max ? [`  …and ${groups.length - max} more.`] : [])].join("\n") : "";
+  return [`${e.name ?? ""}${e.name ? ", " : ""}${e.key}`, head, e.nameMismatch ? `Name check: the decision at this citation is "${e.nameMismatch}".` : "",
+    `${e.citingRead} citing decision${e.citingRead === 1 ? "" : "s"} read from ${source}; ${citing} mention it by name or citation: ${neg.length} negative, ${cau.length} caution, ${pos.length} following or applying it.`,
+    show("NEGATIVE", neg), show("CAUTION", cau), show("FOLLOWED OR APPLIED", pos),
+    "A flag is a sentence that uses treatment words about this case; read it. Silence is not a clean bill: later history outside these courts, and decisions newer than the library, are not seen."].filter(Boolean).join("\n\n");
+}
