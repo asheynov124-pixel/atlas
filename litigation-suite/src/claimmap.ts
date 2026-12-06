@@ -165,7 +165,7 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
   const accrual = opts.accrual ? { date: opts.accrual, para: "given", text: "" } : dates.find((d) => d.event);
   const timeline: Finding[] = [];
   const has = (test: (id: string) => boolean) => mapped.some((m) => m.claim && test(m.claim.id));
-  if (accrual) timeline.push({ para: 0, severity: "info", code: "ACCRUAL_ASSUMED", message: opts.accrual ? `Accrual date given: ${accrual.date}.` : `Accrual assumed to be ${accrual.date}, from ${accrual.para}. Confirm it, or give the date with --accrual.` });
+  if (accrual) timeline.push({ para: 0, severity: "info", code: "ACCRUAL_ASSUMED", message: opts.accrual ? `Accrual date given: ${accrual.date}.` : `Accrual assumed to be ${accrual.date}, from ${accrual.para}. Confirm it before relying on any deadline below.` });
   if (accrual && has((id) => id === "tca-dangerous-condition" || (publicEntity && id === "negligence"))) timeline.push(...tcaTimeline({ accrual: accrual.date, suitFiled: opts.filed }));
   if (accrual && has((id) => id.startsWith("lad-"))) timeline.push(...ladTimeline(accrual.date, opts.filed));
   if (opts.filed) {
