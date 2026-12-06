@@ -45,9 +45,10 @@ jobs:
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier"
           LS_APP_SMOKE=1 "$APP/Contents/MacOS/Litigation Suite" > smoke.log 2>&1 &
-          for i in $(seq 1 60); do grep -q "SMOKE record=A,B,C" smoke.log && break; sleep 2; done
+          for i in $(seq 1 60); do grep -q "SMOKE notebook=" smoke.log && break; sleep 2; done
           grep -E "READY|SMOKE|FATAL" smoke.log
           grep -q "SMOKE record=A,B,C" smoke.log
+          grep -q "SMOKE notebook=Chronology.docx|Exhibit List.docx" smoke.log
       - name: Confirm the installer carries this commit's code
         run: |
           B="release/mac-arm64/Litigation Suite.app/Contents/Resources/app/app/build/main.mjs"

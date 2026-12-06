@@ -208,7 +208,13 @@ else app.whenReady().then(async () => {
     await win.loadURL(`${ORIGIN}/workspace.html`);
     title();
     console.log(`READY ${settings.matter} ${status}`);
-    if (process.env.LS_APP_SMOKE) { const r = await win.webContents.executeJavaScript("fetch('/api/record').then(r=>r.json()).then(d=>d.map(x=>x.label).join(','))"); console.log(`SMOKE record=${r} title=${win.getTitle()}`); app.quit(); }
+    if (process.env.LS_APP_SMOKE) { const r = await win.webContents.executeJavaScript("fetch('/api/record').then(r=>r.json()).then(d=>d.map(x=>x.label).join(','))"); console.log(`SMOKE record=${r} title=${win.getTitle()}`);
+      // The same code the Matter menu runs, in the packaged app: build the notebook and screen a brief.
+      const [{ indexMatter }, { buildNotebook }, { readParas }, { checkAppellateBrief }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts"), import("../src/toa.ts"), import("../src/appeal.ts")]);
+      const nb = await buildNotebook(settings.matter!, await indexMatter(settings.matter!), "nj-state");
+      const brief = checkAppellateBrief(await readParas(join(settings.matter!, "Plaintiff SUMF.docx")));
+      console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length}`);
+      app.quit(); }
   } catch (e) { fatal(e); app.quit(); }
 });
 app.on("window-all-closed", () => app.quit());
