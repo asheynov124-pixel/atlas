@@ -18,6 +18,8 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const MAX_BODY = 3_000_000;
+const NEEDS_BASE_ADDRESS =
+  'This needs the service\'s base address: the web address its API documentation gives, usually ending in /v1 (for example https://api.example.com/v1). If the service is in the Service list, choose it there and the address is filled in for you.';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -222,7 +224,7 @@ export function createApp({ dataDir } = {}) {
     const type = preset.custom ? body.type : preset.type;
     if (!PROVIDER_TYPES.includes(type)) throw new HttpError(400, 'Choose how this service talks (its API style).');
     const baseUrl = cleanBaseUrl(body.baseUrl) || preset.baseUrl;
-    if (!baseUrl && type !== 'anthropic') throw new HttpError(400, 'Enter the service\'s base address.');
+    if (!baseUrl && type !== 'anthropic') throw new HttpError(400, NEEDS_BASE_ADDRESS);
     const apiKey = cleanKey(body.apiKey);
     if (preset.needsKey && !apiKey) throw new HttpError(400, 'This service needs an API key.');
     if (store.config.providers.length >= 40) throw new HttpError(400, 'That is a lot of connections. Remove one first.');
@@ -248,7 +250,7 @@ export function createApp({ dataDir } = {}) {
     if (typeof body.name === 'string' && body.name.trim()) provider.name = body.name.trim().slice(0, 60);
     if (body.baseUrl !== undefined) {
       const baseUrl = cleanBaseUrl(body.baseUrl);
-      if (!baseUrl && provider.type !== 'anthropic') throw new HttpError(400, 'Enter the service\'s base address.');
+      if (!baseUrl && provider.type !== 'anthropic') throw new HttpError(400, NEEDS_BASE_ADDRESS);
       provider.baseUrl = baseUrl;
     }
     if (body.clearKey) provider.apiKey = '';

@@ -122,6 +122,9 @@ test('connections: keys are saved but never sent back to the browser', async (t)
   await login();
 
   const missingKey = await call('POST', '/api/providers', { preset: 'xai' });
+  const missingAddress = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', apiKey: 'sk-secret-1234' });
+  assert.equal(missingAddress.status, 400);
+  assert.match(missingAddress.json.error, /base address.*usually ending in \/v1.*Service list/);
   assert.equal(missingKey.status, 400);
 
   const created = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'My Server', baseUrl: fake.url, apiKey: 'sk-secret-1234' });
