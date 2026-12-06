@@ -84,3 +84,42 @@ export function expertDepoTopics(screen: Finding[], premises: Premise[]): string
   t.push("Alternative causes considered and ruled out, and on what basis", "Every opinion the expert will give at trial; confirm there are no others");
   return t;
 }
+
+/** The standard a motion to bar is argued under, each sentence read in the decision it cites (checked 2026-12-06). */
+export const EXPERT_STANDARD: Record<Forum, string[]> = {
+  "nj-state": [
+    "N.J.R.E. 702 and N.J.R.E. 703 frame the analysis. The net opinion rule is a corollary of N.J.R.E. 703: it forbids the admission into evidence of an expert's conclusions that are not supported by factual evidence or other data. Townsend v. Pierre, 221 N.J. 36 (2015).",
+    "The expert must \"give the why and wherefore that supports the opinion, rather than a mere conclusion.\" Townsend, 221 N.J. 36 (quoting Borough of Saddle River v. 66 E. Allendale, LLC, 216 N.J. 115, 144 (2013)).",
+    "For scientific testimony the court is a gatekeeper of method: New Jersey tests reliability by the soundness of the expert's methodology, not by general acceptance alone. In re Accutane Litigation, 234 N.J. 340 (2018).",
+    "When the evidence ruling decides a summary judgment motion, the court addresses the evidence question first. Townsend, 221 N.J. 36.",
+  ],
+  dnj: [
+    "Fed. R. Evid. 702 imposes three restrictions: qualifications, reliability and fit. Schneider v. Fried, 320 F.3d 396 (3d Cir. 2003); In re Paoli R.R. Yard PCB Litigation, 35 F.3d 717, 741-43 (3d Cir. 1994).",
+    "The district court acts as a gatekeeper, preventing opinion testimony that does not meet those requirements from reaching the jury. Schneider, 320 F.3d 396 (citing Daubert v. Merrell Dow Pharmaceuticals, Inc., 509 U.S. 579 (1993)).",
+    "A report that omits what Fed. R. Civ. P. 26(a)(2)(B) requires may be excluded under Fed. R. Civ. P. 37(c)(1) unless the failure was substantially justified or harmless (rule text as recalled; confirm before filing).",
+  ],
+};
+
+const GROUND: Record<string, string> = {
+  BARE_OPINION: "Opinions stated with no reason beside them",
+  EXPERIENCE_ONLY: "Opinions resting only on the expert's own training and experience",
+  NO_STANDARD: "No objective standard, code or literature",
+  NO_METHOD: "No method described",
+  NO_MATERIALS: "No statement of the facts and data considered",
+  NO_CERTAINTY: "No opinion held to a reasonable degree of certainty or probability",
+  NO_QUALIFICATIONS: "Rule 26(a)(2)(B): qualifications and publications missing",
+  NO_PRIOR_TESTIMONY: "Rule 26(a)(2)(B): prior testimony missing",
+  NO_COMPENSATION: "Rule 26(a)(2)(B): compensation missing",
+};
+
+/** An outline for a motion to bar or limit the expert: the standard, then each ground with the pages that support it. Undefined when the screen found nothing to argue. */
+export function expertMotionOutline(title: string, screen: Finding[], forum: Forum): { heading: string; standard: string[]; grounds: { ground: string; points: string[] }[] } | undefined {
+  const by = new Map<string, string[]>();
+  for (const f of screen) {
+    if (!GROUND[f.code] || (f.severity === "info" && f.code !== "NO_CERTAINTY")) continue;
+    const quote = (f as Finding & { passage?: string }).passage;
+    by.set(f.code, [...(by.get(f.code) ?? []), quote ? `Page ${f.para}: "${quote.replace(/\s+/g, " ").trim().slice(0, 260)}"` : f.message]);
+  }
+  if (!by.size) return undefined;
+  return { heading: `MOTION TO BAR OR LIMIT THE TESTIMONY OF ${title.toUpperCase()}: OUTLINE`, standard: EXPERT_STANDARD[forum], grounds: [...by].map(([code, points]) => ({ ground: GROUND[code], points })) };
+}

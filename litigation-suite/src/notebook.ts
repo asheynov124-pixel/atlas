@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import { digestDeposition, findImpeachment, indexTranscript } from "./depo.ts";
-import { checkPremises, expertDepoTopics, screenExpertReport } from "./experts.ts";
+import { checkPremises, expertDepoTopics, expertMotionOutline, screenExpertReport } from "./experts.ts";
 import type { ModelProvider } from "./model.ts";
 import { readdir } from "node:fs/promises";
 import { mapClaims } from "./claimmap.ts";
@@ -65,6 +65,11 @@ export async function buildNotebook(matterDir: string, record: RecordDoc[], foru
       n += screen.filter((f) => f.severity !== "info").length;
       body.push(p(`Ex. ${d.label}: ${d.title}`, { bold: true }), ...screen.map((f) => p(`${f.severity.toUpperCase()}${f.para ? ` (page ${f.para})` : ""}: ${f.message}`, { indent: 240 })),
         p("Deposition topics", { indent: 240, bold: true }), ...topics.map((t, i) => p(`${i + 1}. ${t}`, { indent: 480 })), p("", { after: 160 }));
+      // The same findings, arranged as the motion: the standard first, then each ground with the pages that carry it.
+      const motion = expertMotionOutline(d.title, screen, forum);
+      if (motion) await put(`Motion to Bar - Ex. ${d.label} ${d.title.replace(/[\/:*?"<>|]+/g, " ").slice(0, 50)} (outline).docx`, await pack([p(motion.heading, { bold: true, after: 200 }), p("THE STANDARD", { bold: true }), ...motion.standard.map((t) => p(t, { indent: 240, after: 140 })),
+        p("GROUNDS", { bold: true }), ...motion.grounds.flatMap((g, i) => [p(`${i + 1}. ${g.ground}`, { bold: true, indent: 240 }), ...g.points.map((t) => p(t, { indent: 480 }))]),
+        p("Each quotation is from the report at the page given. Read the report before filing: a reason may sit on another page.", { after: 0 })]));
     }
     await put("Expert Reports.docx", await pack(body));
     summary.push(`Experts: ${reports.length} report${reports.length === 1 ? "" : "s"} screened; ${n} point${n === 1 ? "" : "s"} to raise.`);

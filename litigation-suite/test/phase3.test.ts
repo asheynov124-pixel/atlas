@@ -7,7 +7,7 @@ import JSZip from "jszip";
 import { makeSample } from "../scripts/make-sample.ts";
 import { checkBrief, draftArgument, shapeOf } from "../src/brief.ts";
 import { claimById } from "../src/elements.ts";
-import { checkPremises, expertDepoTopics, screenExpertReport } from "../src/experts.ts";
+import { checkPremises, expertDepoTopics, expertMotionOutline, screenExpertReport } from "../src/experts.ts";
 import { graph } from "../src/graph.ts";
 import { chargeDocx, limineDocx, spotLimineIssues } from "../src/limine.ts";
 import { fakeProvider } from "../src/model.ts";
@@ -160,4 +160,16 @@ test("SharePoint / OneDrive: lists with paging, downloads new files only, never 
   assert.equal(await readFile(join(dir, "Ex. A - Dep.pdf"), "utf8"), "abc");
   assert.match(seen[0].url, /root:\/Matters\/Rivera:\/children/);
   assert.equal(seen.find((s) => s.url.startsWith("https://dl.example"))!.auth, false);
+});
+
+test("a motion to bar is outlined from the screen: the forum's standard, then each ground with its pages", () => {
+  const bare = [{ n: 3, text: "The slab was bad. It is my opinion that the Township was negligent." }];
+  const nj = expertMotionOutline("Smith Report", screenExpertReport(bare, "nj-state"), "nj-state")!;
+  assert.match(nj.standard.join(" "), /Townsend v\. Pierre, 221 N\.J\. 36/);
+  assert.match(nj.standard.join(" "), /why and wherefore/);
+  assert.ok(nj.grounds.some((g) => /No objective standard/.test(g.ground)));
+  assert.ok(nj.grounds.flatMap((g) => g.points).some((t) => /^Page 3: "/.test(t)), "a flagged passage is quoted with its page");
+  const fed = expertMotionOutline("Smith Report", screenExpertReport(bare, "dnj"), "dnj")!;
+  assert.match(fed.standard.join(" "), /qualifications, reliability and fit.*Schneider v\. Fried, 320 F\.3d 396/);
+  assert.equal(expertMotionOutline("Clean", [], "dnj"), undefined, "nothing to argue, no outline");
 });
