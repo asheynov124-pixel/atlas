@@ -7,7 +7,10 @@ import { Document, Packer, Paragraph, TextRun } from "docx";
 import { digestDeposition, findImpeachment, indexTranscript } from "./depo.ts";
 import { checkPremises, expertDepoTopics, screenExpertReport } from "./experts.ts";
 import type { ModelProvider } from "./model.ts";
-import { limineDocx, spotLimineIssues } from "./limine.ts";
+import { readdir } from "node:fs/promises";
+import { mapClaims } from "./claimmap.ts";
+import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
+import { readParas } from "./toa.ts";
 import { chronology, chronologyDocx, exhibitListDocx } from "./trial.ts";
 import type { Forum, RecordDoc } from "./types.ts";
 
@@ -66,6 +69,15 @@ export async function buildNotebook(matterDir: string, record: RecordDoc[], foru
     await put("Expert Reports.docx", await pack(body));
     summary.push(`Experts: ${reports.length} report${reports.length === 1 ? "" : "s"} screened; ${n} point${n === 1 ? "" : "s"} to raise.`);
   }
+  // Requests to charge and verdict-sheet questions, one set for each claim the complaint pleads, when the complaint is in the folder.
+  const complaint = (await readdir(matterDir)).find((n) => /complaint/i.test(n) && /\.(?:pdf|docx)$/i.test(n) && !/^~\$/.test(n));
+  if (complaint) {
+    try {
+      const claims = [...new Map((await mapClaims(await readParas(join(matterDir, complaint)))).counts.filter((c) => c.claim).map((c) => [c.claim!.id, c.claim!])).values()];
+      for (const c of claims) await put(`Requests to Charge - ${c.name.replace(/\s*\([^)]*\)?/g, "").replace(/[\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70)}.docx`, await chargeDocx(c, party));
+      summary.push(claims.length ? `Requests to charge and verdict-sheet questions: ${claims.length} claim${claims.length === 1 ? "" : "s"} from "${complaint}".` : `"${complaint}" was read, but none of its counts matched an element map, so no requests to charge were drafted.`);
+    } catch (e) { summary.push(`Requests to charge: "${complaint}" could not be read (${String((e as Error).message ?? e).slice(0, 120)}).`); }
+  } else summary.push("Requests to charge: put the complaint in the matter folder (a file with \"complaint\" in its name) and build again.");
   return { dir, files, summary };
 }
 
