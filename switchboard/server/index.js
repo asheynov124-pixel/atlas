@@ -293,6 +293,11 @@ export function createApp({ dataDir } = {}) {
     conversations: store.listConversations().map((m) => ({ ...m, busy: Boolean(runs.activeFor(m.id)) })),
   }));
 
+  route('GET', '/api/search', async (c) => {
+    const q = (c.query.get('q') || '').trim().slice(0, 200);
+    return { query: q, results: q.length < 2 ? [] : await store.searchConversations(q) };
+  });
+
   route('POST', '/api/conversations', async (c) => {
     const body = await c.body();
     return { conversation: publicConversation(engine.createConversation(body.kind, body.settings)) };

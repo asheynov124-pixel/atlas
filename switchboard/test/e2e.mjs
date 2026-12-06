@@ -202,6 +202,18 @@ try {
   if (!stored.doc.text.includes('Owner addition.')) throw new Error('typed text was not saved');
   step('co-write: the model writes and edits the document; undo and autosave work');
 
+  // --- search across every conversation ---
+  await page.fill('.side-search', 'standard review');
+  await page.waitForSelector('.conv-item.hit mark');
+  const hitTitles = await page.$$eval('.conv-item.hit .t', (els) => els.map((e) => e.textContent));
+  if (!hitTitles.some((x) => x.startsWith('demo: what standard'))) throw new Error(`search missed the chat: ${hitTitles.join(' / ')}`);
+  await shot(page, '13b-search');
+  await page.fill('.side-search', 'zzzz-no-such-text');
+  await page.waitForFunction(() => document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
+  await page.fill('.side-search', '');
+  await page.waitForFunction(() => !document.querySelector('.conv-item.hit') && !document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
+  step('search finds a conversation by its text and shows where');
+
   // --- terminal ---
   await page.click('a[data-nav=terminal]');
   await page.waitForSelector('.xterm');

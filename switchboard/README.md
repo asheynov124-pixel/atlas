@@ -128,6 +128,9 @@ would rather see the refusal.
   the page itself, each change is shown as a before-and-after, and Undo steps
   back through them. Your typing saves by itself.
 
+The search box in the sidebar looks through every saved chat, duet and
+co-write document, and shows where the words appear.
+
 Any chat or duet can be exported from its **⋯** menu: as a Word file (headings,
 lists, tables and code keep their formatting), as a PDF through the browser's
 print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
@@ -230,7 +233,7 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 40 tests, no API keys needed
+npm test              # 41 tests, no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```

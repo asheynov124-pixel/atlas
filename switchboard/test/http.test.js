@@ -65,6 +65,7 @@ test('everything but sign-in requires a session', async (t) => {
   for (const [method, url] of [
     ['GET', '/api/providers'],
     ['GET', '/api/conversations'],
+    ['GET', '/api/search?q=anything'],
     ['GET', '/api/settings'],
     ['GET', '/api/audit'],
     ['GET', '/api/terminals'],
@@ -276,4 +277,32 @@ test('settings are validated and survive a restart', async (t) => {
   const reopened = new Store(dir);
   assert.equal(reopened.settings.instructions, 'Cite New Jersey authority.');
   assert.equal(reopened.settings.claudeFallback, false);
+});
+
+test('search finds conversations by title, message text and document text', async (t) => {
+  const { call, login, app } = await start(t);
+  await login();
+  const model = { providerId: 'p_none', id: 'm' };
+  const make = async (kind, title, messages, doc) => {
+    const conv = app.store.createConversation({ kind, title, settings: {}, messages: messages.map((content, i) => ({ id: `m_${i}`, role: i % 2 ? 'assistant' : 'user', content, model })), ...(doc ? { doc: { text: doc, version: 1, history: [] } } : {}) });
+    await app.store.saveConversation(conv);
+    return conv.id;
+  };
+  const lease = await make('chat', 'Lease dispute', ['Is the forum selection clause enforceable?', 'Under New Jersey law, forum selection clauses are presumptively valid.']);
+  const brief = await make('cowrite', 'Reply brief', ['Tighten section two.'], 'The Appellate Division reviews summary judgment de novo.');
+  await make('chat', 'Dinner', ['What should I cook?', 'Risotto.']);
+
+  const find = async (q) => (await call('GET', `/api/search?q=${encodeURIComponent(q)}`)).json.results;
+  const clause = await find('forum CLAUSE');
+  assert.deepEqual(clause.map((r) => r.id), [lease]);
+  assert.match(clause[0].snippet, /forum selection clause/);
+  assert.equal(clause[0].matches, 2);
+  assert.equal(clause[0].title, 'Lease dispute');
+  assert.ok(!('messages' in clause[0]), 'results carry an excerpt, not the conversation');
+
+  assert.deepEqual((await find('de novo')).map((r) => r.id), [brief], 'document text is searched');
+  assert.deepEqual((await find('dinner')).map((r) => r.id).length, 1, 'titles are searched');
+  assert.deepEqual((await find('lease presumptively')).map((r) => r.id), [lease], 'words may be spread across title and messages');
+  assert.deepEqual(await find('estoppel'), []);
+  assert.deepEqual(await find('a'), [], 'one letter is too little to search for');
 });

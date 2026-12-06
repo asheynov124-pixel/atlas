@@ -134,6 +134,38 @@ export class Store {
     return conv;
   }
 
+  // Finds conversations whose title, messages or document contain every word
+  // of the query. Newest first; each result carries a short excerpt.
+  async searchConversations(query, limit = 40) {
+    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!words.length) return [];
+    const has = (text) => {
+      const lower = text.toLowerCase();
+      return words.every((w) => lower.includes(w));
+    };
+    const results = [];
+    for (const meta of this.listConversations()) {
+      let conv;
+      try {
+        conv = await this.getConversation(meta.id);
+      } catch {
+        continue; // an unreadable file is skipped, not fatal
+      }
+      if (!conv) continue;
+      const texts = [];
+      for (const m of conv.messages || []) if (typeof m.content === 'string' && m.content) texts.push(m.content);
+      if (conv.doc?.text) texts.push(conv.doc.text);
+      const hits = texts.filter(has);
+      const inTitle = has(conv.title || '');
+      // Words may also be spread across the title and several messages.
+      if (!hits.length && !inTitle && !has([conv.title || '', ...texts].join('\n'))) continue;
+      const source = hits[0] || texts.find((t) => t.toLowerCase().includes(words[0])) || '';
+      results.push({ ...meta, matches: hits.length, snippet: excerpt(source, words[0]) });
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+
   createConversation(fields) {
     const now = Date.now();
     const conv = { id: newId('c'), title: '', createdAt: now, updatedAt: now, messages: [], ...fields };
@@ -198,6 +230,17 @@ export class Store {
       throw err;
     }
   }
+}
+
+// About 160 characters of text around the first place a word appears.
+function excerpt(text, word) {
+  if (!text) return '';
+  // Markdown marks are noise in a one-line excerpt.
+  const flat = text.replace(/[*_`#>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const at = Math.max(0, flat.toLowerCase().indexOf(word));
+  const start = Math.max(0, at - 60);
+  const end = Math.min(flat.length, at + 100);
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
 }
 
 function metaOf(conv) {
