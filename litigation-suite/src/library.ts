@@ -7,7 +7,6 @@ import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { officialCite, shortNames, type AuthoritySource, type Opinion } from "./citator.ts";
 
@@ -89,13 +88,28 @@ const own = (s: string) => Buffer.from(s, "utf8").toString("utf8");
 const strip = (html: string) => html.replace(/<(?:br|\/p|\/div|\/h\d|\/li|\/blockquote)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "’").replace(/&#8220;|&ldquo;/g, "“").replace(/&#8221;|&rdquo;/g, "”").replace(/&sect;|&#167;/g, "§").replace(/&nbsp;|&#160;/g, " ").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ");
 const textOf = (o: Record<string, string>) => o.plain_text?.trim() ? o.plain_text : strip(o.html_with_citations || o.html || o.html_lawbox || o.html_columbia || o.xml_harvard || o.html_anon_2020 || "");
 
-/** The public bulk file, downloaded and decompressed as it arrives; nothing but the kept opinions is written to disk. */
-export function openBulk(snapshot: string): (file: BulkFile) => Readable {
-  return (file) => {
-    const url = `${BULK}/${file}-${snapshot}.csv.bz2`;
-    const sh = spawn("sh", ["-c", `curl -sSfL --retry 5 --retry-delay 10 "${url}" | $(command -v lbzip2 || command -v pbzip2 || echo bzip2) -dc`], { stdio: ["ignore", "pipe", "inherit"] });
-    sh.on("close", (code) => { if (code) sh.stdout.destroy(new Error(`Downloading ${file} stopped (exit ${code}). Run the build again; finished steps are kept.`)); });
-    return sh.stdout;
+/**
+ * The public bulk file, decompressed as it arrives; nothing but the kept opinions stays on disk. The largest file is
+ * 55 GB and a single connection that long gets dropped, so it is fetched in pieces, each retried on its own, and a
+ * download that still fails stops the build rather than passing for a complete file.
+ */
+export function openBulk(snapshot: string, tmpDir = libraryDir()): (file: BulkFile) => AsyncIterable<Buffer> {
+  return async function* (file) {
+    const url = `${BULK}/${file}-${snapshot}.csv.bz2`, part = join(tmpDir, `download-${file}.part`);
+    await mkdir(tmpDir, { recursive: true });
+    const script = `set -o pipefail
+size=$(curl -sIL "$URL" | tr -d '\\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n}')
+[ -n "$size" ] || { echo "could not read the size of $URL" >&2; exit 8; }
+fetch() { off=0; step=268435456
+  while [ "$off" -lt "$size" ]; do end=$((off+step-1)); n=0
+    until curl -sSfL -r "$off-$end" -o "$PART" "$URL"; do n=$((n+1)); [ "$n" -ge 20 ] && exit 9; sleep 15; done
+    cat "$PART"; off=$((end+1)); done; rm -f "$PART"; }
+fetch | $(command -v lbzip2 || command -v pbzip2 || echo bzip2) -dc`;
+    const sh = spawn("bash", ["-c", script], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, URL: url, PART: part } });
+    const exit = new Promise<number>((ok) => sh.on("close", (code) => ok(code ?? 1)));
+    yield* sh.stdout as AsyncIterable<Buffer>;
+    const code = await exit;
+    if (code) throw new Error(`Downloading ${file} stopped before the end (exit ${code}). Run the build again; finished steps are kept.`);
   };
 }
 
