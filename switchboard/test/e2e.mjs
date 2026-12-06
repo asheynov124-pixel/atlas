@@ -165,19 +165,29 @@ try {
   await page.click('a[data-nav=duet]');
   await page.click('.mode >> nth=1');
   await page.waitForSelector('.speakers');
-  await page.selectOption('.page select >> nth=0', 'redteam');
+  await page.selectOption('.page select >> nth=0', 'panel');
   await page.selectOption('.page select >> nth=1', '1');
+  await page.waitForFunction(() => document.querySelectorAll('.speaker-card').length === 3);
+  // A fourth seat can be added and taken away again before anyone speaks.
+  await page.click('text=Add a participant');
+  await page.waitForFunction(() => document.querySelectorAll('.speaker-card').length === 4);
+  await page.click('.speaker-card.d >> text=Remove');
+  await page.waitForFunction(() => document.querySelectorAll('.speaker-card').length === 3);
   await shot(page, '11-round-table-setup');
   await page.fill('.composer textarea', 'Should we cache results in memory or on disk?');
   await page.click('.composer .btn.primary');
-  await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length === 2 && !document.querySelector('.msg.live'));
+  await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length === 3 && !document.querySelector('.msg.live'));
   const names = await page.$$eval('.msg.assistant .who', (els) => els.map((e) => e.textContent));
-  if (names.join('|') !== 'Builder|Red team') throw new Error(`speakers: ${names}`);
-  await page.fill('.composer textarea', 'Address the standard of review.');
+  if (names.join('|') !== 'Optimist|Skeptic|Synthesizer') throw new Error(`speakers: ${names}`);
+  await page.fill('.composer textarea', 'Now consider what happens after a restart.');
   await page.click('.composer .btn.primary');
-  await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length >= 4 && !document.querySelector('.msg.live'));
+  await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length >= 6 && !document.querySelector('.msg.live'));
+  await page.click('text=Participants');
+  await page.waitForSelector('.speaker-card');
+  if (await page.locator('.speaker-card >> text=Remove').count()) throw new Error('a seat that has spoken offers Remove');
+  await page.click('text=Back to the discussion');
   await shot(page, '12-round-table');
-  step('round table: named speakers alternate; moderator note continues it');
+  step('round table: three named speakers take turns; seats can be added and removed; a note continues it');
 
   // --- duet: co-write ---
   await page.click('a[data-nav=duet]');

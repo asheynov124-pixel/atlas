@@ -72,6 +72,7 @@ export class Thread {
   }
 
   #who(m) {
+    if (m.speaker && m.speakerName) return m.speakerName;
     if (m.speaker && this.speakers?.[m.speaker]) return this.speakers[m.speaker].name;
     return m.model?.label || m.model?.id || 'Model';
   }
@@ -412,7 +413,7 @@ export function toSections(conv, speakers) {
       sections.push({ label: m.speaker === 'mod' ? 'Moderator' : 'You', markdown: m.content });
     } else if (m.role === 'assistant') {
       const model = m.model?.label || m.model?.id || 'Model';
-      const label = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} · ${model}` : `${model}${m.lane ? ` · column ${m.lane.toUpperCase()}` : ''}`;
+      const label = m.speaker && (m.speakerName || speakers?.[m.speaker]) ? `${m.speakerName || speakers[m.speaker].name} · ${model}` : `${model}${m.lane ? ` · column ${m.lane.toUpperCase()}` : ''}`;
       const parts = [];
       if (m.content) parts.push(m.content);
       for (const call of m.toolCalls || []) {
@@ -435,7 +436,7 @@ export function toMarkdown(conv, speakers) {
     if (m.role === 'user') {
       lines.push(`**${m.speaker === 'mod' ? 'Moderator' : 'You'}**`, '', m.content, '');
     } else if (m.role === 'assistant') {
-      const who = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;
+      const who = m.speaker && (m.speakerName || speakers?.[m.speaker]) ? `${m.speakerName || speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;
       lines.push(`**${who}**`, '');
       if (m.content) lines.push(m.content, '');
       for (const call of m.toolCalls || []) {

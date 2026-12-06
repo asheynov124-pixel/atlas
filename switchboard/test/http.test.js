@@ -377,3 +377,25 @@ test('usage: every reply is counted per model, and cost follows the prices enter
   await call('PATCH', '/api/usage/prices', { key: usage.models[0].key, input: null, output: null });
   assert.equal((await call('GET', '/api/usage')).json.models[0].cost, null);
 });
+
+test('round table: a seat that has spoken cannot be removed, one that has not can', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const seat = (name) => ({ name, role: '', model: { providerId: provider.id, id: 'fake-small' } });
+  const conv = (await call('POST', '/api/conversations', { kind: 'debate', settings: { rounds: 1, speakers: { a: seat('One'), b: seat('Two'), c: seat('Three') } } })).json.conversation;
+  assert.deepEqual(Object.keys(conv.settings.speakers), ['a', 'b', 'c']);
+  await call('POST', `/api/conversations/${conv.id}/send`, { text: 'Begin.' });
+  while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+
+  const refused = await call('PATCH', `/api/conversations/${conv.id}`, { settings: { speakers: { c: null } } });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /Three has already spoken/);
+
+  const added = await call('PATCH', `/api/conversations/${conv.id}`, { settings: { speakers: { d: seat('Four') } } });
+  assert.deepEqual(Object.keys(added.json.conversation.settings.speakers), ['a', 'b', 'c', 'd']);
+  const removed = await call('PATCH', `/api/conversations/${conv.id}`, { settings: { speakers: { d: null } } });
+  assert.deepEqual(Object.keys(removed.json.conversation.settings.speakers), ['a', 'b', 'c']);
+});

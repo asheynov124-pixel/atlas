@@ -7,6 +7,8 @@ import { Thread, composer, runSession } from './thread.js';
 import { needsConnection, conversationMenu } from './chat.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
 
+const SEATS = ['a', 'b', 'c', 'd', 'e', 'f'];
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
 const PRESETS = {
@@ -29,6 +31,19 @@ const PRESETS = {
     label: 'Devil’s advocate',
     a: { name: 'Proponent', role: 'Make the strongest case for the proposition and defend it against attack.' },
     b: { name: 'Devil’s advocate', role: 'Attack the proposition as hard as you fairly can. Find the weakest points in the case just made and press on them. Do not concede merely to be agreeable.' },
+  },
+  panel: {
+    label: 'Panel of three',
+    a: { name: 'Optimist', role: 'Make the best realistic case for the idea: what it gets right, what it could become, and the quickest route to finding out.' },
+    b: { name: 'Skeptic', role: 'Say what is most likely to go wrong and what the others are taking on faith. Be specific; an objection that cannot be tested is not useful.' },
+    c: { name: 'Synthesizer', role: 'Weigh what the others have said. Say where each is right, settle what can be settled, name what remains open, and end each turn with the single most useful next step.' },
+  },
+  council: {
+    label: 'Expert council',
+    a: { name: 'Engineer', role: 'Judge the question as an engineer: how it would be built, what breaks, what it costs to run and maintain.' },
+    b: { name: 'Strategist', role: 'Judge the question as a strategist: who it is for, why now, what the alternatives are, and what would make it not worth doing.' },
+    c: { name: 'User advocate', role: 'Speak for the person who has to use the result. Say what would confuse, annoy or fail them, and what they would actually want instead.' },
+    d: { name: 'Chair', role: 'Keep the council honest. Summarise where it stands, call out anyone talking past another, and push toward a decision with reasons.' },
   },
   critique: {
     label: 'Draft and critique',
@@ -58,7 +73,7 @@ export async function duetView(app, id) {
 function landing(app) {
   const el = h('div', { class: 'view' });
   if (!hasModels()) {
-    el.append(needsConnection('put two models to work together'));
+    el.append(needsConnection('put several models to work together'));
     return { el };
   }
   const start = async (kind) => {
@@ -191,14 +206,21 @@ function debateView(app, { conversation: initial, activeRunId }) {
   const started = () => conv.messages.length > 0 || session.busy;
 
   // --- setup form (shown until the first message, and on demand after) ---
+  // Seats are kept in speaking order. A seat that has already spoken cannot
+  // be removed, so the record always says who said what.
+  let seats = SEATS.filter((k) => conv.settings.speakers[k]);
+  const removed = new Set();
   const fields = {};
-  const speakerCard = (who) => {
-    const s = conv.settings.speakers[who];
+  const hasSpoken = (who) => conv.messages.some((m) => m.speaker === who);
+  const makeFields = (who, s) => {
     fields[who] = {
       name: h('input', { type: 'text', value: s.name, maxlength: 40 }),
       role: h('textarea', { rows: 4, value: s.role }),
       picker: modelPicker({ value: s.model }),
     };
+  };
+  for (const who of seats) makeFields(who, conv.settings.speakers[who]);
+  const speakerCard = (who, index) => {
     const saved = personaSelect({
       emptyLabel: 'Use a saved persona…',
       title: 'Fill this speaker’s name and brief from a saved persona',
@@ -210,25 +232,68 @@ function debateView(app, { conversation: initial, activeRunId }) {
         select.value = '';
       },
     });
-    return h('div', { class: `speaker-card ${who}` }, h('label', { class: 'field' }, h('span', null, who === 'a' ? 'Speaks first' : 'Speaks second'), fields[who].name), h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker), h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role), saved);
+    const remove =
+      seats.length > 2 && index > 1 && !hasSpoken(who)
+        ? h('button', { class: 'btn ghost small', type: 'button', title: 'Remove this participant', onclick: () => { seats = seats.filter((k) => k !== who); removed.add(who); delete fields[who]; preset.value = 'custom'; paintSeats(); } }, 'Remove')
+        : null;
+    return h(
+      'div',
+      { class: `speaker-card ${who}` },
+      h('label', { class: 'field' }, h('span', { style: 'display:flex;justify-content:space-between;align-items:center;min-height:1.7rem' }, `Speaks ${ORDINAL[index]}`, remove), fields[who].name),
+      h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker),
+      h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role),
+      saved,
+    );
+  };
+  const addSeat = (s) => {
+    const who = SEATS.find((k) => !seats.includes(k) && !hasSpoken(k));
+    if (!who) return null;
+    removed.delete(who);
+    seats = SEATS.filter((k) => seats.includes(k) || k === who);
+    const n = seats.indexOf(who);
+    makeFields(who, { name: `Voice ${n + 1}`, role: PRESETS.open.b.role, model: defaultModel(n) || defaultModel(0), ...s });
+    return who;
+  };
+  const seatsEl = h('div', { class: 'speakers' });
+  const addButton = h('button', { class: 'btn small', type: 'button', onclick: () => { if (addSeat()) { preset.value = 'custom'; paintSeats(); } } }, icon('plus'), 'Add a participant');
+  const lede = h('p', { class: 'lede' });
+  const paintSeats = () => {
+    seatsEl.replaceChildren(...seats.map(speakerCard));
+    seatsEl.classList.toggle('many', seats.length > 2);
+    addButton.hidden = seats.length >= SEATS.length || !SEATS.some((k) => !seats.includes(k) && !hasSpoken(k));
+    lede.textContent = `${seats.length === 2 ? 'Two' : seats.length} models take turns while you moderate. Give each a name and a brief, then put a question to them below. You can step in with a note between rounds. Up to six can sit at the table.`;
   };
   const preset = h('select', null, Object.entries(PRESETS).map(([key, p]) => h('option', { value: key, selected: conv.settings.preset === key }, p.label)), h('option', { value: 'custom', selected: !PRESETS[conv.settings.preset] }, 'Custom'));
   preset.addEventListener('change', () => {
     const p = PRESETS[preset.value];
     if (!p) return;
-    for (const who of ['a', 'b']) {
+    // A format with more seats than the table adds them; one with fewer
+    // leaves the extra seats as they are.
+    for (const who of SEATS) {
+      if (!p[who]) continue;
+      if (!fields[who] && seats.length < SEATS.length && !hasSpoken(who)) {
+        removed.delete(who);
+        seats = SEATS.filter((k) => seats.includes(k) || k === who);
+        makeFields(who, { ...p[who], model: defaultModel(seats.indexOf(who)) || defaultModel(0) });
+      }
+      if (!fields[who]) continue;
       fields[who].name.value = p[who].name;
       fields[who].role.value = p[who].role;
     }
+    paintSeats();
   });
   const rounds = h('select', { title: 'One round is one turn each' }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: (conv.settings.rounds || 2) === n }, `${n} ${n === 1 ? 'round' : 'rounds'}`)));
   const collect = () => ({
     preset: preset.value,
     rounds: Number(rounds.value),
-    speakers: Object.fromEntries(['a', 'b'].map((who) => [who, { name: fields[who].name.value, role: fields[who].role.value, model: fields[who].picker.get() }])),
+    speakers: {
+      ...Object.fromEntries([...removed].map((who) => [who, null])),
+      ...Object.fromEntries(seats.map((who) => [who, { name: fields[who].name.value, role: fields[who].role.value, model: fields[who].picker.get() }])),
+    },
   });
   const saveSetup = async () => {
     ({ conversation: conv } = await patch(`/api/conversations/${id}`, { settings: collect() }));
+    removed.clear();
     thread.speakers = conv.settings.speakers;
   };
   const setup = h(
@@ -238,11 +303,13 @@ function debateView(app, { conversation: initial, activeRunId }) {
       'div',
       { class: 'page-inner' },
       h('h1', null, 'Set the table'),
-      h('p', { class: 'lede' }, 'Two models take turns while you moderate. Give each a name and a brief, then put a question to them below. You can step in with a note between rounds.'),
+      lede,
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Format'), preset), h('label', { class: 'field' }, h('span', null, 'Length'), rounds)),
-      h('div', { class: 'speakers' }, speakerCard('a'), speakerCard('b')),
+      seatsEl,
+      h('div', { style: 'margin-top:0.9rem' }, addButton),
     ),
   );
+  paintSeats();
 
   const session = runSession({
     convId: id,
@@ -264,7 +331,15 @@ function debateView(app, { conversation: initial, activeRunId }) {
   }
 
   const roundsInline = h('select', { class: 'btn small', title: 'How many rounds to run next' }, [1, 2, 3, 4, 5].map((n) => h('option', { value: n, selected: (conv.settings.rounds || 2) === n }, `${n} ${n === 1 ? 'round' : 'rounds'}`)));
-  const editTable = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { showSetup = !showSetup; paint(); } }, 'Participants');
+  const editTable = h('button', { class: 'btn ghost small', type: 'button', onclick: async () => {
+    showSetup = !showSetup;
+    if (showSetup) {
+      // Refresh first, so seats that have spoken since are known.
+      await reload().catch(() => {});
+      paintSeats();
+    }
+    paint();
+  } }, 'Participants');
   let showSetup = false;
   const box = composer({
     placeholder: 'Put a question to them…',
@@ -289,7 +364,7 @@ function debateView(app, { conversation: initial, activeRunId }) {
     editTable.hidden = !begun || session.busy;
     editTable.textContent = showSetup ? 'Back to the discussion' : 'Participants';
     box.setLabel(begun ? 'Continue' : 'Start');
-    box.area.placeholder = begun ? 'Add a note for both (optional), then Continue…' : 'Put a question to them…';
+    box.area.placeholder = begun ? 'Add a note for the table (optional), then Continue…' : 'Put a question to them…';
   };
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet', conv.settings.speakers) }, icon('more'));

@@ -18,6 +18,9 @@ export class HttpError extends Error {
 }
 
 export const KINDS = ['chat', 'compare', 'debate', 'cowrite'];
+// Seats at the round table, in speaking order.
+export const SEATS = ['a', 'b', 'c', 'd', 'e', 'f'];
+export const seatsOf = (conv) => SEATS.filter((k) => conv.settings.speakers?.[k]);
 
 // ---------------------------------------------------------------- tools
 
@@ -100,11 +103,14 @@ function cowriteSystem(conv) {
 
 function debateSystem(conv, who) {
   const me = conv.settings.speakers[who];
-  const other = conv.settings.speakers[who === 'a' ? 'b' : 'a'];
+  const others = seatsOf(conv).filter((k) => k !== who).map((k) => conv.settings.speakers[k].name);
   const background = (conv.instructions || '').trim();
+  const quoted = others.map((n) => `"${n}"`);
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+  const count = ['two', 'three', 'four', 'five', 'six'][others.length - 1] || String(others.length + 1);
   return (
-    `You are taking part in a structured exchange between two AI models, moderated by a person.\n\nYour name in this exchange is "${me.name}". The other participant is "${other.name}".\n\nYour brief: ${me.role.trim() || 'Discuss the topic on its merits.'}\n\n` +
-    `Messages from the other participant arrive prefixed with [${other.name}]: and the moderator's with [Moderator]:. Write only your own contribution, with no name prefix. Engage with what was just said: concede good points, press on weak ones, and move the exchange forward instead of repeating yourself. Keep each turn to a few focused paragraphs unless your brief calls for more.` +
+    `You are taking part in a structured exchange between ${count} AI models, moderated by a person.\n\nYour name in this exchange is "${me.name}". ${others.length === 1 ? `The other participant is ${list}` : `The other participants are ${list}`}.\n\nYour brief: ${me.role.trim() || 'Discuss the topic on its merits.'}\n\n` +
+    `Messages from ${others.length === 1 ? 'the other participant' : 'the others'} arrive prefixed with their name in square brackets, for example [${others[0]}]:, and the moderator's with [Moderator]:. Write only your own contribution, with no name prefix. Engage with what was just said: concede good points, press on weak ones, and move the exchange forward instead of repeating yourself. Keep each turn to a few focused paragraphs unless your brief calls for more.` +
     (background ? `\n\nBackground from the moderator:\n${background}` : '')
   );
 }
@@ -157,7 +163,7 @@ function debateHistory(conv, who) {
     if (m.role === 'user') pushUser(`[Moderator]: ${m.content}`);
     else if (m.role === 'assistant' && m.content) {
       if (m.speaker === who) out.push({ role: 'assistant', content: m.content, toolCalls: [], raw: m.raw || null });
-      else pushUser(`[${speakers[m.speaker]?.name || 'Other'}]: ${m.content}`);
+      else pushUser(`[${m.speakerName || speakers[m.speaker]?.name || 'Former participant'}]: ${m.content}`);
     }
   }
   if (out[out.length - 1]?.role !== 'user') pushUser('[Moderator]: Please continue.');
@@ -183,7 +189,7 @@ function cleanModelRef(ref) {
 }
 
 function cleanSpeaker(s, fallbackName) {
-  if (!s || typeof s !== 'object') throw new HttpError(400, 'Both participants need a model.');
+  if (!s || typeof s !== 'object') throw new HttpError(400, 'Every participant needs a model.');
   return {
     name: String(s.name || fallbackName).replace(/[\[\]\n]/g, '').trim().slice(0, 40) || fallbackName,
     role: String(s.role || '').slice(0, 4000),
@@ -209,11 +215,27 @@ export function cleanSettings(kind, input, previous = {}) {
     };
   } else if (kind === 'debate') {
     const sp = src.speakers || {};
-    s.speakers = {
-      a: sp.a !== undefined || !s.speakers?.a ? cleanSpeaker(sp.a, 'First voice') : s.speakers.a,
-      b: sp.b !== undefined || !s.speakers?.b ? cleanSpeaker(sp.b, 'Second voice') : s.speakers.b,
-    };
-    if (s.speakers.a.name === s.speakers.b.name) s.speakers.b.name = `${s.speakers.b.name} (2)`;
+    // A seat sent as null is removed; one left out keeps what it had. The
+    // first two seats always exist.
+    const before = s.speakers || {};
+    const next = {};
+    for (const [i, key] of SEATS.entries()) {
+      const fallback = ['First voice', 'Second voice'][i] || `Voice ${i + 1}`;
+      if (sp[key] === null && i > 1) continue;
+      if (sp[key] !== undefined && sp[key] !== null) next[key] = cleanSpeaker(sp[key], fallback);
+      else if (before[key]) next[key] = before[key];
+      else if (i < 2) next[key] = cleanSpeaker(sp[key], fallback);
+    }
+    const taken = new Set();
+    for (const key of SEATS) {
+      const seat = next[key];
+      if (!seat) continue;
+      let name = seat.name;
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${seat.name.slice(0, 36)} (${n})`;
+      if (name !== seat.name) next[key] = { ...seat, name };
+      taken.add(name.toLowerCase());
+    }
+    s.speakers = next;
     if (src.rounds !== undefined || s.rounds === undefined) s.rounds = Math.min(10, Math.max(1, Math.round(Number(src.rounds)) || 2));
     if (src.preset !== undefined) s.preset = String(src.preset).slice(0, 40);
   }
@@ -327,23 +349,27 @@ export class Engine {
 
     if (conv.kind === 'debate') {
       const hasTopic = conv.messages.some((m) => m.role === 'user');
-      if (!text && !hasTopic) throw new HttpError(400, 'Give the two models a topic or question to start from.');
-      const targets = { a: await this.#resolve(conv.settings.speakers.a.model), b: await this.#resolve(conv.settings.speakers.b.model) };
+      if (!text && !hasTopic) throw new HttpError(400, 'Give the models a topic or question to start from.');
+      const seats = seatsOf(conv);
+      const targets = {};
+      for (const key of seats) targets[key] = await this.#resolve(conv.settings.speakers[key].model);
       const rounds = Math.min(10, Math.max(1, Math.round(Number(body?.rounds)) || conv.settings.rounds || 2));
       return this.#launch(conv, async (run) => {
         if (text) this.#addUserMessage(conv, run, text, { speaker: 'mod' });
         const lastSpoke = [...conv.messages].reverse().find((m) => m.role === 'assistant' && m.content)?.speaker;
         // A moderator note addresses the room, so the usual order resumes.
-        let who = lastSpoke === 'a' ? 'b' : 'a';
-        for (let turn = 0; turn < rounds * 2 && !run.signal.aborted; turn++) {
+        // If the last speaker has since left the table, start from the top.
+        const after = (key) => seats[(seats.indexOf(key) + 1) % seats.length];
+        let who = after(lastSpoke);
+        for (let turn = 0; turn < rounds * seats.length && !run.signal.aborted; turn++) {
           const msg = await this.#streamTurn(conv, run, targets[who], {
             system: debateSystem(conv, who),
             source: conv.messages.filter((m) => m.speaker === who),
             history: debateHistory(conv, who),
-            extra: { speaker: who },
+            extra: { speaker: who, speakerName: conv.settings.speakers[who].name },
           });
           if (!msg || msg.error || msg.stop === 'stopped' || !msg.content) break;
-          who = who === 'a' ? 'b' : 'a';
+          who = after(who);
         }
       });
     }

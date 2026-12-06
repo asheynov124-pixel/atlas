@@ -120,10 +120,11 @@ would rather see the refusal.
 - **Side by side.** One question, two models, two columns. Each model sees only
   its own earlier answers. "Continue alone" carries one column into a normal
   chat.
-- **Round table.** Two models take turns while you moderate. Formats include
-  build and red-team, interviewer and expert, devil's
-  advocate, and draft-and-critique; or write your own briefs. Add a note
-  between rounds to steer them.
+- **Round table.** Two to six models take turns while you moderate. Formats
+  include build and red-team, interviewer and expert, devil's advocate,
+  draft-and-critique, a panel of three and a four-seat expert council; or
+  write your own briefs. Add a note between rounds to steer them. A seat can
+  join part-way through; one that has spoken stays on the record.
 - **Co-write.** A document on the left, a model on the right. The model edits
   the page itself, each change is shown as a before-and-after, and Undo steps
   back through them. Your typing saves by itself.

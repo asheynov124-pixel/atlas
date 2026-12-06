@@ -314,7 +314,13 @@ export function createApp({ dataDir } = {}) {
     if (typeof body.title === 'string') conv.title = body.title.trim().slice(0, 120);
     if (body.settings !== undefined) {
       if (runs.activeFor(conv.id)) throw new HttpError(409, 'Wait for the current reply to finish before changing this.');
-      conv.settings = cleanSettings(conv.kind, body.settings, conv.settings);
+      const next = cleanSettings(conv.kind, body.settings, conv.settings);
+      if (conv.kind === 'debate') {
+        // The record must keep saying who said what.
+        const gone = Object.keys(conv.settings.speakers).find((k) => !next.speakers[k] && conv.messages.some((m) => m.speaker === k));
+        if (gone) throw new HttpError(400, `${conv.settings.speakers[gone].name} has already spoken, so that seat cannot be removed. Start a new round table to change who is at it.`);
+      }
+      conv.settings = next;
     }
     await store.saveConversation(conv, { touch: false });
     return { conversation: publicConversation(conv) };

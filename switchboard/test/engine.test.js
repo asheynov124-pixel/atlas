@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
-import { buildHistory } from '../server/engine.js';
+import { buildHistory, cleanSettings } from '../server/engine.js';
 import { forgetModels } from '../server/providers.js';
 import { startFakeChat, startFakeAnthropic, startFakeResponses, tempDir, waitFor } from './helpers.js';
 
@@ -224,6 +224,45 @@ test('two AIs talk: speakers alternate, and each sees the other as a named voice
   const judgeAgain = claude.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
   assert.equal(judgeAgain[1].role, 'assistant');
   assert.equal(judgeAgain[1].content[0].type, 'thinking');
+});
+
+test('round table of three: seats speak in order, each sees the others by name, and a seat can join later', async (t) => {
+  const chat = await startFakeChat({ name: 'A' });
+  const claude = await startFakeAnthropic();
+  const { app, model } = await setup(t, { chat: { fake: chat, type: 'chat' }, claude: { fake: claude, type: 'anthropic' } });
+  const conv = app.engine.createConversation('debate', {
+    rounds: 1,
+    speakers: {
+      a: { name: 'Optimist', role: 'Make the case.', model: model('chat', 'fake-small') },
+      b: { name: 'Skeptic', role: 'Find the holes.', model: model('chat', 'fake-large') },
+      c: { name: 'Synthesizer', role: 'Weigh both.', model: model('claude', 'claude-test-1') },
+    },
+  });
+  await sendAndWait(app, conv, { text: 'Should we ship it?' });
+  assert.deepEqual(conv.messages.map((m) => m.speaker), ['mod', 'a', 'b', 'c']);
+  assert.deepEqual(conv.messages.slice(1).map((m) => m.speakerName), ['Optimist', 'Skeptic', 'Synthesizer']);
+
+  const toThird = claude.requests.filter((r) => r.method === 'POST').at(-1).body;
+  assert.match(toThird.system, /between three AI models/);
+  assert.match(toThird.system, /Your name in this exchange is "Synthesizer"\. The other participants are "Optimist" and "Skeptic"/);
+  assert.equal(toThird.messages.length, 1);
+  assert.match(toThird.messages[0].content, /^\[Moderator\]: Should we ship it\?\n\n\[Optimist\]: .*\n\n\[Skeptic\]: /s);
+
+  // Two rounds of three is six turns, picking up after the last speaker.
+  await sendAndWait(app, conv, { rounds: 2 });
+  assert.deepEqual(conv.messages.map((m) => m.speaker), ['mod', 'a', 'b', 'c', 'a', 'b', 'c', 'a', 'b', 'c']);
+
+  // A fourth seat joins; names are kept distinct. The third seat spoke last,
+  // so the newcomer is next and the order carries on from there.
+  conv.settings = cleanSettings('debate', { speakers: { d: { name: 'skeptic', role: '', model: model('chat', 'fake-small') } } }, conv.settings);
+  assert.deepEqual(Object.keys(conv.settings.speakers), ['a', 'b', 'c', 'd']);
+  assert.equal(conv.settings.speakers.d.name, 'skeptic (2)');
+  await sendAndWait(app, conv, { text: 'Welcome the newcomer.', rounds: 1 });
+  assert.deepEqual(conv.messages.slice(-4).map((m) => m.speaker), ['d', 'a', 'b', 'c']);
+
+  // A seat sent as null leaves; the first two cannot.
+  const fewer = cleanSettings('debate', { speakers: { a: null, c: null } }, conv.settings);
+  assert.deepEqual(Object.keys(fewer.speakers), ['a', 'b', 'd']);
 });
 
 test('two AIs talk: a topic is required to begin', async (t) => {

@@ -12,6 +12,10 @@
   --accent-ink: #ffffff;
   --accent-soft: #e3e9f1;
   --brass: #8f6524;
+  --seat-c: #2f6f5e;
+  --seat-d: #8a3b52;
+  --seat-e: #5b4a8a;
+  --seat-f: #5f6b2a;
   --brass-soft: #f3ead8;
   --danger: #a3312a;
   --danger-soft: #f7e4e1;
@@ -40,6 +44,10 @@
     --accent-ink: #0f1826;
     --accent-soft: #232c3a;
     --brass: #d3ad66;
+    --seat-c: #7fc7b2;
+    --seat-d: #e39ab0;
+    --seat-e: #b3a4e6;
+    --seat-f: #c2cf7a;
     --brass-soft: #2e2a20;
     --danger: #e8938b;
     --danger-soft: #3a2422;
@@ -220,6 +228,18 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, button:focus-visi
 .msg.speaker-b .msg-head .who { color: var(--brass); }
 .msg.speaker-a { border-left: 3px solid var(--accent); padding-left: 0.9rem; }
 .msg.speaker-b { border-left: 3px solid var(--brass); padding-left: 0.9rem; }
+.msg.speaker-c { border-left: 3px solid var(--seat-c); padding-left: 0.9rem; }
+.msg.speaker-c .msg-head .who { color: var(--seat-c); }
+.speaker-card.c { border-top-color: var(--seat-c); }
+.msg.speaker-d { border-left: 3px solid var(--seat-d); padding-left: 0.9rem; }
+.msg.speaker-d .msg-head .who { color: var(--seat-d); }
+.speaker-card.d { border-top-color: var(--seat-d); }
+.msg.speaker-e { border-left: 3px solid var(--seat-e); padding-left: 0.9rem; }
+.msg.speaker-e .msg-head .who { color: var(--seat-e); }
+.speaker-card.e { border-top-color: var(--seat-e); }
+.msg.speaker-f { border-left: 3px solid var(--seat-f); padding-left: 0.9rem; }
+.msg.speaker-f .msg-head .who { color: var(--seat-f); }
+.speaker-card.f { border-top-color: var(--seat-f); }
 .msg-foot { display: flex; gap: 0.3rem; align-items: center; margin-top: 0.35rem; opacity: 0; transition: opacity 0.12s; color: var(--muted); font-size: 0.76rem; }
 .msg.assistant:hover .msg-foot, .msg-foot:focus-within { opacity: 1; }
 .msg-error { color: var(--danger); background: var(--danger-soft); padding: 0.55rem 0.8rem; border-radius: 8px; font-size: 0.9rem; margin-top: 0.4rem; overflow-wrap: anywhere; }
@@ -345,6 +365,7 @@ select.btn.small { padding-right: 1.6rem; }
 .speakers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
 .speaker-card { border: 1px solid var(--line); border-radius: 10px; padding: 0.9rem; background: var(--raised); border-top: 3px solid var(--accent); }
 .speaker-card.b { border-top-color: var(--brass); }
+.speakers.many { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .cowrite { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 .docpane { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--raised); }
 .docbar { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.8rem; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
