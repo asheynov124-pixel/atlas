@@ -173,3 +173,29 @@ test("a motion to bar is outlined from the screen: the forum's standard, then ea
   assert.match(fed.standard.join(" "), /qualifications, reliability and fit.*Schneider v\. Fried, 320 F\.3d 396/);
   assert.equal(expertMotionOutline("Clean", [], "dnj"), undefined, "nothing to argue, no outline");
 });
+
+test("a drafted section says only what its sources say: invented cites and quotes are thrown out, gaps are marked", async () => {
+  const { draftSection, recordFacts, vet } = await import("../src/draft.ts");
+  const record = [{ label: "B", title: "Okafor Cert", aliases: ["Okafor Cert."], file: "b.txt", kind: "document", pages: [{ n: 1, text: "The Township received no complaint about the Maple Avenue sidewalk before the fall. The inspection on October 12, 2022 recorded no defect on the sidewalk.", lines: [] }] }] as never;
+  const facts = recordFacts("The Township had no actual or constructive notice of the sidewalk condition", record);
+  assert.ok(facts.length >= 1 && facts[0].cite === "Ex. B at 1" && /sidewalk/.test(facts[0].text));
+  const A = [{ id: "A1", kind: "authority" as const, cite: "Polzo v. County of Essex, 209 N.J. 51 (2012)", text: "A public entity is deemed to have constructive notice of a dangerous condition only if the condition had existed for such a period of time and was of such an obvious nature that the public entity should have discovered it." }];
+  const sources = new Map([...A, ...facts].map((x) => [x.id, x]));
+  assert.match((vet({ text: "Constructive notice requires a condition that had existed long enough to be discovered", source: "A1" }, sources) as { ok: string }).ok, /discovered\. See Polzo v\. County of Essex, 209 N\.J\. 51 \(2012\)\.$/);
+  assert.match((vet({ text: "The Township received no complaint before the fall.", source: facts[0].id }, sources) as { ok: string }).ok, /before the fall \(Ex\. B at 1\)\.$/);
+  assert.ok("dropped" in vet({ text: "Notice is \"presumed whenever a defect exists for a week.\"", source: "A1" }, sources), "a quotation the source does not contain");
+  assert.ok("dropped" in vet({ text: "See also Smith v. Jones, 123 N.J. 456, which holds the same.", source: "A1" }, sources), "a citation of the model's own");
+  assert.ok("dropped" in vet({ text: "The log shows nothing.", source: "F9" }, sources), "a source that was never provided");
+  assert.ok("unsupported" in vet({ text: "The Township therefore had no notice" }, sources));
+  const model = { name: "stub", json: async () => ({ paragraphs: [{ sentences: [
+    { text: "A public entity has constructive notice only if the condition \"had existed for such a period of time and was of such an obvious nature\" that it should have been found.", source: "A1" },
+    { text: "The Township received no complaint before the fall.", source: facts[0].id },
+    { text: "As held in Doe v. Roe, 1 N.J. 1, notice is never presumed.", source: "A1" },
+    { text: "Plaintiff therefore cannot show notice." }] }] }) } as never;
+  const d = await draftSection("THE TOWNSHIP HAD NO NOTICE", "nj-state", "the defendant Township", A, facts, model);
+  assert.equal(d.paragraphs.length, 1);
+  assert.match(d.paragraphs[0], /obvious nature" that it should have been found\. Polzo v\. County of Essex, 209 N\.J\. 51 \(2012\)\. The Township received no complaint before the fall \(Ex\. B at 1\)\. Plaintiff therefore cannot show notice\. \[SUPPORT NEEDED\]$/);
+  assert.equal(d.dropped.length, 1); assert.equal(d.unsupported.length, 1); assert.equal(d.ai, "stub");
+  const plain = await draftSection("THE TOWNSHIP HAD NO NOTICE", "nj-state", "x", A, facts);
+  assert.equal(plain.ai, null); assert.match(plain.paragraphs[0], /^"A public entity is deemed.*" Polzo v\. County of Essex, 209 N\.J\. 51 \(2012\)\.$/);
+});

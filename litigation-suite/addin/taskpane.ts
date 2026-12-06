@@ -197,8 +197,35 @@ async function findAuthority() {
   }
 }
 
+/** Draft an argument section under the selected point heading and put it in the document after the selection. */
+async function draftSection() {
+  const status = $("draft-status"), notes = $("draft-notes");
+  $<HTMLButtonElement>("draft").disabled = true;
+  try {
+    const typed = $<HTMLInputElement>("heading").value.trim();
+    const selected = typed ? "" : await Word.run(async (ctx) => { const s = ctx.document.getSelection(); s.load("text"); await ctx.sync(); return s.text.trim(); });
+    if (!typed && !selected) { status.textContent = "Select the point heading to draft under, or type it."; return; }
+    status.textContent = "Reading the library and the record…";
+    const d = await post("/api/draft", { heading: typed || selected, forum: $<HTMLSelectElement>("forum").value, side: $<HTMLInputElement>("side").value.replace(/^writing for:\s*/i, ""), ai: checked("draft-ai") }) as { paragraphs: string[]; authorities: unknown[]; facts: unknown[]; unsupported: string[]; dropped: { text: string; why: string }[]; ai: string | null; library: boolean };
+    notes.replaceChildren();
+    if (!d.paragraphs.length) { status.textContent = d.library ? "Nothing in the library or the record matched that heading. Try the heading's key terms." : "No case-law library on this computer and nothing in the record matched. In the Litigation Suite app, choose Library > Build the Case-Law Library."; return; }
+    await Word.run(async (ctx) => {
+      let at: Word.Paragraph = ctx.document.getSelection().paragraphs.getLast();
+      for (const text of d.paragraphs) at = at.insertParagraph(text, "After");
+      await ctx.sync();
+    });
+    for (const x of d.dropped) { const el = document.createElement("div"); el.className = "hit caution"; el.textContent = `Left out: "${x.text}" Because ${x.why}.`; notes.append(el); }
+    status.textContent = `${d.ai ? "Drafted" : "Set out the sources"}: ${d.paragraphs.length} paragraph${d.paragraphs.length === 1 ? "" : "s"} from ${d.authorities.length} authorit${d.authorities.length === 1 ? "y" : "ies"} and ${d.facts.length} record passage${d.facts.length === 1 ? "" : "s"}.${d.unsupported.length ? ` ${d.unsupported.length} sentence${d.unsupported.length === 1 ? " is" : "s are"} marked [SUPPORT NEEDED].` : ""}${d.dropped.length ? ` ${d.dropped.length} left out; see below.` : ""} Read every case, check each quotation against the reporter (library text can carry scanning errors) and add pin cites before filing.`;
+  } catch (e) {
+    status.textContent = `Could not draft: ${(e as Error).message}`;
+  } finally {
+    $<HTMLButtonElement>("draft").disabled = false;
+  }
+}
+
 Office.onReady(async () => {
   $("find").addEventListener("click", () => void findAuthority());
+  $("draft").addEventListener("click", () => void draftSection());
   $("terms").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") void findAuthority(); });
   $("run").addEventListener("click", () => void run());
   $("comment").addEventListener("click", () => void addComments());
@@ -210,6 +237,7 @@ Office.onReady(async () => {
     const caps = await (await fetch("/api/capabilities")).json();
     needSignIn = !!caps.signIn;
     if (!caps.find) { $<HTMLButtonElement>("find").disabled = true; $("find-status").textContent = "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library."; }
+    $<HTMLInputElement>("draft-ai").disabled = !caps.ai; $<HTMLInputElement>("draft-ai").checked = !!caps.ai; $("draft-ai-label").textContent = caps.ai ? `Write prose (${caps.ai})` : "Sources only: no model is configured, so the draft is the quotations themselves";
     $<HTMLInputElement>("ai").disabled = !caps.ai; $("ai-label").textContent = caps.ai ? `Read each statement against its passage (${caps.ai})` : "AI reading is off: no model is configured in the firm's cloud";
     $<HTMLInputElement>("citator").disabled = !caps.citator; $("citator-label").textContent = caps.citator ? `Check existence, quotations and later treatment (${caps.citator})` : "Citator is off: no case-law source is configured";
   } catch { /* the service will report the problem when a check is run */ }

@@ -120,6 +120,27 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const marks = units.flatMap((u) => findAuthorities(u.text).filter((a) => !a.short && a.kind !== "unpublished" && !seen.has(a.key) && seen.add(a.key)).map((a) => ({ para: u.ref, text: u.text.slice(a.start, a.end), long: a.display, category: a.kind === "case" ? 1 : a.kind === "statute" ? 2 : a.kind === "rule" ? 4 : 6 })));
         return send(200, { summary: summarize(findings), findings, table: tableOfAuthorities(auths, "Paragraph"), marks, citator: body.citator && opts.source ? opts.source.name : null });
       }
+      // Draft an argument section under the selected point heading, from checked authorities and the record only.
+      if (req.method === "POST" && url.pathname === "/api/draft") {
+        const body = (await readBody()) as { heading: string; forum?: Forum; side?: string; ai?: boolean };
+        if (!body.heading?.trim()) return send(400, { error: "Select the point heading to draft under, or type it." });
+        const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
+        const { draftSection, recordFacts } = await import("./draft.ts");
+        const lib = opts.source as Partial<LibrarySource> | undefined, authorities = [];
+        if (lib?.find && lib.searchable) {
+          const r = await lib.find(body.heading.slice(0, 1200), { limit: 18 });
+          for (const x of r.results.filter((y) => y.published).slice(0, 6)) {
+            const d = x.decision, m = d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
+            if (!m) continue;
+            const e = await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!);
+            if (e.status === "negative") continue; // a case later courts have rejected does not go in a draft
+            authorities.push({ id: `A${authorities.length + 1}`, kind: "authority" as const, cite: citeFor(d, x.date), text: x.passage, note: e.status === "caution" ? `Caution: ${e.treatments[0]?.signal ?? "questioned"} by ${e.treatments[0]?.by.name ?? "a later decision"}. Read before relying on it.` : undefined });
+          }
+        }
+        const facts = recordFacts(body.heading, await load());
+        const section = await draftSection(body.heading, forum, body.side?.trim() || "the moving party", authorities, facts, body.ai ? opts.model : undefined);
+        return send(200, { ...section, library: !!(lib?.find && lib.searchable) });
+      }
       if (req.method === "POST" && url.pathname === "/api/find") {
         // "Find me authority": the sentence selected in the brief, or the lawyer's own terms, against the library on this computer.
         const body = (await readBody()) as { text: string; forum?: Forum; limit?: number; since?: number; published?: boolean };
