@@ -6,6 +6,61 @@ import { streamModel, friendlyError, listModels, modelInfo } from './providers.j
 
 const MAX_TOOL_ROUNDS = 15;
 const MAX_TEXT = 400_000;
+
+// ---------------------------------------------------------------- attachments
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const TEXT_EXTENSIONS = /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|toml|ini|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|sql|r|lua|pl|tex|log|conf|cfg|diff|patch|srt|vtt)$/i;
+const MAX_FILES = 8;
+const MAX_IMAGE = 5_000_000; // the tightest limit among the services
+const MAX_PDF = 20_000_000;
+const MAX_TEXT_FILE = 500_000;
+const MAX_FILES_TOTAL = 22_000_000;
+
+const megabytes = (n) => `${Math.round(n / 100_000) / 10} MB`;
+
+// Checks what the browser sent and returns [{ name, type, kind, buffer }].
+// The type is decided from the file's own first bytes, not from what the
+// browser claimed.
+export function cleanAttachments(input) {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) throw new HttpError(400, 'Attachments were not sent in a form this app understands.');
+  if (input.length > MAX_FILES) throw new HttpError(400, `Attach at most ${MAX_FILES} files to one message.`);
+  let total = 0;
+  return input.map((item) => {
+    const name = String(item?.name || 'file').replace(/[\u0000-\u001f\\/<>"]/g, ' ').trim().slice(0, 120) || 'file';
+    if (typeof item?.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) throw new HttpError(400, `"${name}" did not arrive intact. Try attaching it again.`);
+    const buffer = Buffer.from(item.data, 'base64');
+    if (!buffer.length) throw new HttpError(400, `"${name}" is empty.`);
+    total += buffer.length;
+    if (total > MAX_FILES_TOTAL) throw new HttpError(413, `Those files add up to more than ${megabytes(MAX_FILES_TOTAL)}, the most one message can carry.`);
+    const head = buffer.subarray(0, 12);
+    const magic = (bytes, at = 0) => bytes.every((b, i) => head[at + i] === b);
+    let type = null;
+    if (magic([0x89, 0x50, 0x4e, 0x47])) type = 'image/png';
+    else if (magic([0xff, 0xd8, 0xff])) type = 'image/jpeg';
+    else if (magic([0x47, 0x49, 0x46, 0x38])) type = 'image/gif';
+    else if (magic([0x52, 0x49, 0x46, 0x46]) && magic([0x57, 0x45, 0x42, 0x50], 8)) type = 'image/webp';
+    else if (magic([0x25, 0x50, 0x44, 0x46])) type = 'application/pdf';
+    if (IMAGE_TYPES.includes(type)) {
+      if (buffer.length > MAX_IMAGE) throw new HttpError(413, `"${name}" is ${megabytes(buffer.length)}; images can be up to ${megabytes(MAX_IMAGE)}.`);
+      return { name, type, kind: 'image', buffer };
+    }
+    if (type === 'application/pdf') {
+      if (buffer.length > MAX_PDF) throw new HttpError(413, `"${name}" is ${megabytes(buffer.length)}; PDFs can be up to ${megabytes(MAX_PDF)}.`);
+      return { name, type, kind: 'pdf', buffer };
+    }
+    // Anything else must be readable text: a known extension, a text type
+    // from the browser, or no extension at all, and no zero bytes.
+    const binary = buffer.subarray(0, 8000).includes(0);
+    const plausible = TEXT_EXTENSIONS.test(name) || /^text\//.test(String(item.type || '')) || !/\.[a-z0-9]{1,6}$/i.test(name);
+    if (binary || !plausible) {
+      throw new HttpError(400, `"${name}" is not a kind of file this app can pass to a model. Images (PNG, JPEG, GIF, WebP), PDFs and text or code files work.`);
+    }
+    if (buffer.length > MAX_TEXT_FILE) throw new HttpError(413, `"${name}" is ${megabytes(buffer.length)} of text; the limit is ${megabytes(MAX_TEXT_FILE)}. Attach the part you need.`);
+    return { name, type: 'text/plain', kind: 'text', buffer };
+  });
+}
 const MAX_DOC = 600_000;
 const DOC_HISTORY = 40;
 const LIVE_OUTPUT_CAP = 200_000;
@@ -125,7 +180,7 @@ export function buildHistory(messages) {
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === 'user') {
-      out.push({ role: 'user', content: m.sent || m.content });
+      out.push({ role: 'user', content: m.sent || m.content, ...(m.attachments?.length ? { attachments: m.attachments } : {}) });
     } else if (m.role === 'assistant') {
       const calls = m.toolCalls || [];
       if (!m.content && !calls.length) continue;
@@ -286,6 +341,7 @@ export class Engine {
       messages,
     });
     await this.store.saveConversation(fork);
+    if (messages.some((m) => m.attachments?.length)) await this.store.copyFiles(conv.id, fork.id);
     return fork;
   }
 
@@ -302,12 +358,18 @@ export class Engine {
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
+    const files = cleanAttachments(body?.attachments);
+    if (files.length && conv.kind === 'debate') throw new HttpError(400, 'Files cannot be attached at the round table. Put the text in your note, or use a chat.');
+    // Saved before the run starts, so a reply never refers to a file that is not on disk.
+    const attachments = [];
+    for (const f of files) attachments.push({ id: await this.store.saveFile(conv.id, f.buffer), name: f.name, type: f.type, kind: f.kind, size: f.buffer.length });
+    const withFiles = attachments.length ? { attachments } : {};
 
     if (conv.kind === 'chat') {
-      if (!text) throw new HttpError(400, 'Type a message first.');
+      if (!text && !attachments.length) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
       return this.#launch(conv, (run) => {
-        this.#addUserMessage(conv, run, text);
+        this.#addUserMessage(conv, run, text, withFiles);
         return this.#toolLoop(conv, run, target, {
           system: () => chatSystem(conv, this.#terminalOn(conv)),
           tools: () => (this.#terminalOn(conv) ? [TERMINAL_TOOL] : []),
@@ -327,16 +389,16 @@ export class Engine {
             : `[The shared document is empty.]\n\n${text}`;
           conv.docSeen = conv.doc.version;
         }
-        this.#addUserMessage(conv, run, text, sent ? { sent } : {});
+        this.#addUserMessage(conv, run, text, { ...(sent ? { sent } : {}), ...withFiles });
         return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv), tools: () => DOC_TOOLS, effort: conv.settings.effort });
       });
     }
 
     if (conv.kind === 'compare') {
-      if (!text) throw new HttpError(400, 'Type a message first.');
+      if (!text && !attachments.length) throw new HttpError(400, 'Type a message first.');
       const lanes = { a: await this.#resolve(conv.settings.lanes.a.model), b: await this.#resolve(conv.settings.lanes.b.model) };
       return this.#launch(conv, async (run) => {
-        this.#addUserMessage(conv, run, text);
+        this.#addUserMessage(conv, run, text, withFiles);
         const system = chatSystem(conv, false);
         await Promise.all(
           ['a', 'b'].map((lane) => {
@@ -404,12 +466,35 @@ export class Engine {
     conv.messages.push(message);
     run.emit('user_message', { message: publicMessage(message) });
     if (!conv.title) {
-      const line = text.split('\n').find((l) => l.trim()) || text;
+      const line = text.split('\n').find((l) => l.trim()) || text || extra.attachments?.[0]?.name || '';
       conv.title = line.trim().length > 60 ? `${line.trim().slice(0, 57)}...` : line.trim();
       run.emit('title', { title: conv.title });
     }
     this.store.saveConversation(conv);
     return message;
+  }
+
+  // Loads the bytes of attached files for the messages about to be sent.
+  // Text files become text; images and PDFs travel as base64.
+  async #withFiles(conv, history) {
+    if (!history.some((m) => m.attachments)) return history;
+    const out = [];
+    for (const m of history) {
+      if (!m.attachments) {
+        out.push(m);
+        continue;
+      }
+      const files = [];
+      for (const a of m.attachments) {
+        const buffer = await this.store.readFile(conv.id, a.id);
+        if (!buffer) files.push({ kind: 'text', name: a.name, text: '[This file is no longer stored and could not be included.]' });
+        else if (a.kind === 'text') files.push({ kind: 'text', name: a.name, text: buffer.toString('utf8') });
+        else files.push({ kind: a.kind, name: a.name, type: a.type, data: buffer.toString('base64') });
+      }
+      const { attachments, ...rest } = m;
+      out.push({ ...rest, files });
+    }
+    return out;
   }
 
   // One model reply, streamed to the browser and then stored.
@@ -431,7 +516,9 @@ export class Engine {
     };
 
     try {
-      const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, signal: run.signal, settings: this.store.settings });
+      const messages = await this.#withFiles(conv, history);
+      const sentFiles = messages.some((m) => m.files?.some((f) => f.kind !== 'text'));
+      const stream = streamModel({ provider: target.provider, model: target.model, system, messages, tools, effort, signal: run.signal, settings: this.store.settings });
       for await (const ev of stream) {
         if (ev.type === 'text') {
           msg.content += ev.text;
@@ -445,6 +532,7 @@ export class Engine {
           // The provider would not accept its own earlier turns back, so
           // from here on they are sent as plain text.
           for (const m of source || []) if (m.raw) m.raw = null;
+          if (sentFiles && ev.withoutFiles) addNotice('This service rejected the request, so it was sent again without the attached images and PDFs. The model you chose may not accept files.');
         } else if (ev.type === 'done') {
           const d = ev.message;
           msg.content = d.text;

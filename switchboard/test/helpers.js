@@ -65,6 +65,12 @@ const words = (text) => text.match(/\S+\s*/g) || [];
 //   - after a tool result it reports what came back
 //   - otherwise it echoes
 
+// The text of a message whose content may be a string or a list of parts.
+export function textOf(content) {
+  if (!Array.isArray(content)) return content;
+  return content.filter((part) => part.type === 'text' || part.type === 'input_text').map((part) => part.text).join('\n');
+}
+
 export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fake' }) {
   if (lastToolResult !== null) return { text: `[${name}] Tool said: ${lastToolResult}` };
   const run = /run:\s*(.+)/.exec(lastUser || '');
@@ -112,7 +118,7 @@ export function startFakeChat({ name = 'fake', models = ['fake-small', 'fake-lar
       const rejection = reject?.(body);
       if (rejection) return sendError(res, rejection.status || 400, rejection.message);
       const last = body.messages[body.messages.length - 1];
-      const lastUser = [...body.messages].reverse().find((m) => m.role === 'user')?.content;
+      const lastUser = textOf([...body.messages].reverse().find((m) => m.role === 'user')?.content);
       const reply = scriptedReply({
         lastUser,
         lastToolResult: last.role === 'tool' ? last.content : null,
@@ -155,7 +161,7 @@ export function startFakeResponses({ name = 'resp', models = ['grok-test', 'grok
     }
     if (req.method === 'POST' && req.url.endsWith('/responses')) {
       const last = body.input[body.input.length - 1];
-      const lastUser = [...body.input].reverse().find((m) => m.role === 'user')?.content;
+      const lastUser = textOf([...body.input].reverse().find((m) => m.role === 'user')?.content);
       const reply = scriptedReply({
         lastUser,
         lastToolResult: last.type === 'function_call_output' ? last.output : null,

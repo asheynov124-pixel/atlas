@@ -287,11 +287,39 @@ function sanitizeFallbackBlocks(blocks) {
   return { blocks: kept, firstLive: kept.findIndex((b) => b.type === 'fallback' && b === blocks[last]) + 1 };
 }
 
-export function toAnthropicMessages(messages, { plain = false } = {}) {
+// ---------------------------------------------------------------- attached files
+
+// Splits a user message into its text (with any attached text files folded
+// in) and its images and PDFs. With `drop`, those are replaced by a line
+// saying they were left out.
+function userParts(m, drop = false) {
+  const texts = [];
+  const binary = [];
+  for (const f of m.files || []) {
+    if (f.kind === 'text') texts.push(`<file name="${f.name}">\n${f.text}\n</file>`);
+    else if (drop) texts.push(`[An attached ${f.kind === 'pdf' ? 'PDF' : 'image'}, "${f.name}", could not be sent to this model.]`);
+    else binary.push(f);
+  }
+  if (m.content) texts.push(m.content);
+  return { text: texts.join('\n\n'), binary };
+}
+
+const dataUrl = (f) => `data:${f.type};base64,${f.data}`;
+
+export function toAnthropicMessages(messages, { plain = false, dropFiles = false } = {}) {
   const out = [];
   for (const m of messages) {
     if (m.role === 'user') {
-      if (m.content) out.push({ role: 'user', content: m.content });
+      const { text, binary } = userParts(m, dropFiles);
+      if (binary.length) {
+        const content = binary.map((f) =>
+          f.kind === 'pdf'
+            ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data }, title: f.name }
+            : { type: 'image', source: { type: 'base64', media_type: f.type, data: f.data } },
+        );
+        if (text) content.push({ type: 'text', text });
+        out.push({ role: 'user', content });
+      } else if (text) out.push({ role: 'user', content: text });
     } else if (m.role === 'assistant') {
       let blocks;
       if (!plain && m.raw?.kind === 'anthropic' && Array.isArray(m.raw.blocks) && m.raw.blocks.length) {
@@ -330,7 +358,8 @@ async function* streamAnthropic(req, compat) {
   const params = {
     model,
     max_tokens: Math.min(64000, info?.maxOutput || (compat ? 8192 : 64000)),
-    messages: toAnthropicMessages(messages, { plain: compat }),
+    // Claude itself accepts files; a look-alike service behind a base address may not.
+    messages: toAnthropicMessages(messages, { plain: compat, dropFiles: compat && Boolean(provider.baseUrl) }),
   };
   if (system) params.system = system;
   if (tools?.length) {
@@ -405,7 +434,16 @@ export function toChatMessages(messages, system, provider, compat) {
   if (system) out.push({ role: 'system', content: system });
   for (const m of messages) {
     if (m.role === 'user') {
-      if (m.content) out.push({ role: 'user', content: m.content });
+      const { text, binary } = userParts(m, compat);
+      if (binary.length) {
+        out.push({
+          role: 'user',
+          content: [
+            ...(text ? [{ type: 'text', text }] : []),
+            ...binary.map((f) => (f.kind === 'pdf' ? { type: 'file', file: { filename: f.name, file_data: dataUrl(f) } } : { type: 'image_url', image_url: { url: dataUrl(f) } })),
+          ],
+        });
+      } else if (text) out.push({ role: 'user', content: text });
     } else if (m.role === 'assistant') {
       const calls = m.toolCalls || [];
       if (!m.content && !calls.length) continue;
@@ -516,14 +554,23 @@ async function* streamChat(req, compat) {
 
 // ---------------------------------------------------------------- Responses API
 
-export function toResponsesInput(messages, system) {
+export function toResponsesInput(messages, system, compat = false) {
   const input = [];
   // Sent as a message rather than `instructions`, which not every provider
   // of this API accepts.
   if (system) input.push({ role: 'system', content: system });
   for (const m of messages) {
     if (m.role === 'user') {
-      if (m.content) input.push({ role: 'user', content: m.content });
+      const { text, binary } = userParts(m, compat);
+      if (binary.length) {
+        input.push({
+          role: 'user',
+          content: [
+            ...(text ? [{ type: 'input_text', text }] : []),
+            ...binary.map((f) => (f.kind === 'pdf' ? { type: 'input_file', filename: f.name, file_data: dataUrl(f) } : { type: 'input_image', image_url: dataUrl(f) })),
+          ],
+        });
+      } else if (text) input.push({ role: 'user', content: text });
     } else if (m.role === 'assistant') {
       if (m.content) input.push({ role: 'assistant', content: m.content });
       for (const call of m.toolCalls || []) {
@@ -540,7 +587,7 @@ async function* streamResponses(req, compat) {
   const { provider, model, system, messages, tools, signal } = req;
   // store:false keeps the conversation off the provider's servers; the full
   // history is sent with every request instead.
-  const body = { model, input: toResponsesInput(messages, system), stream: true, store: false };
+  const body = { model, input: toResponsesInput(messages, system, compat), stream: true, store: false };
   if (tools?.length) {
     body.tools = tools.map((t) => ({
       type: 'function',
@@ -656,7 +703,7 @@ export async function* streamModel(req) {
     console.warn(`[providers] ${req.provider.name}/${req.model} rejected the request (${err.message}); retrying in compatibility form`);
     // Tells the caller that provider-specific history (signed thinking
     // blocks and the like) no longer replays and can be dropped.
-    yield { type: 'compat' };
+    yield { type: 'compat', withoutFiles: !(req.provider.type === 'anthropic' && !req.provider.baseUrl) };
     yield* adapter(req, true);
   }
 }

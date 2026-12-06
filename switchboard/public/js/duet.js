@@ -174,7 +174,7 @@ function compareView(app, { conversation: initial, activeRunId }) {
       if (data.activeRunId) session.follow(data.activeRunId);
     }
   }
-  const box = composer({ placeholder: 'Ask both models…', left: [promptsButton(() => box)], onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
+  const box = composer({ placeholder: 'Ask both models…', left: [promptsButton(() => box)], attach: true, onSend: (text, attachments) => session.send({ text, attachments }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet') }, icon('more'));
   el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, menu)), tabs, lanes, box.el);
 
@@ -493,11 +493,12 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
   const box = composer({
     placeholder: 'Tell the model what to write or change…',
     left: [picker, promptsButton(() => box)],
-    onSend: async (text) => {
+    attach: true,
+    onSend: async (text, attachments) => {
       // The model must see what is on the page, so save first.
       saveSoon.cancel();
       await save();
-      await session.send({ text });
+      await session.send({ text, attachments });
     },
     onStop: () => session.stop(),
   });

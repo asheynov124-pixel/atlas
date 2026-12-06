@@ -465,6 +465,20 @@ select.btn.small { padding-right: 1.6rem; }
 .lib-form { display: grid; gap: 0.2rem; }
 .persona-chip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- attached files ---------- */
+.attach-tray { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.15rem 0 0.45rem; }
+.file-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.3rem 0.55rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); font-size: 0.82rem; text-decoration: none; }
+.file-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.file-chip .size { color: var(--muted); font-size: 0.74rem; white-space: nowrap; }
+.file-chip img { width: 28px; height: 28px; object-fit: cover; border-radius: 5px; }
+.file-chip .x { border: 0; background: transparent; color: var(--muted); font-size: 1.05rem; line-height: 1; padding: 0 0.1rem; cursor: pointer; }
+.file-chip .x:hover { color: var(--danger); }
+a.file-chip:hover { border-color: var(--accent); }
+.composer-inner.dropping { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.msg.user .attached { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; align-items: flex-end; margin-bottom: 0.35rem; }
+.attached .thumb { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.attached .thumb img { display: block; min-width: 44px; min-height: 44px; max-width: 220px; max-height: 180px; object-fit: cover; }
+
 .usage-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.8rem; margin: 1rem 0 0.6rem; }
 .usage-totals div { display: grid; gap: 0.1rem; }
 .usage-totals b { font-family: var(--serif, Georgia, serif); font-size: 1.5rem; font-weight: 700; }

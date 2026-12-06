@@ -249,6 +249,30 @@ try {
   await page.waitForFunction(() => !document.querySelector('.conv-item.hit') && !document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
   step('search finds a conversation by its text and shows where');
 
+  // --- attachments ---
+  await page.goto(`${base}/#/chat`);
+  await page.waitForSelector('.composer textarea');
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNkYPhfz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
+  await page.setInputFiles('.composer input[type=file]', [
+    { name: 'swatch.png', mimeType: 'image/png', buffer: dot },
+    { name: 'figures.csv', mimeType: 'text/csv', buffer: Buffer.from('quarter,sales\nQ1,120\nQ2,135\n') },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('.file-chip.pending').length === 2);
+  await page.click('.file-chip.pending >> nth=1 >> .x');
+  await page.waitForFunction(() => document.querySelectorAll('.file-chip.pending').length === 1);
+  await page.setInputFiles('.composer input[type=file]', [{ name: 'figures.csv', mimeType: 'text/csv', buffer: Buffer.from('quarter,sales\nQ1,120\nQ2,135\n') }]);
+  await page.waitForFunction(() => document.querySelectorAll('.file-chip.pending').length === 2);
+  await shot(page, '13c-attach-tray');
+  await page.fill('.composer textarea', 'What do these show?');
+  await page.click('.composer .btn.primary');
+  await page.waitForSelector('.msg.assistant:not(.live)');
+  await page.waitForFunction(() => { const img = document.querySelector('.attached .thumb img'); return img && img.complete && img.naturalWidth > 0; });
+  if ((await page.locator('.attached a.file-chip').count()) !== 1) throw new Error('the text file is not shown on the message');
+  const echoed = await page.locator('.msg.assistant .prose').last().textContent();
+  if (!echoed.includes('Q2,135')) throw new Error('the text file did not reach the model');
+  await shot(page, '13d-attached');
+  step('attachments: files are picked, removed, sent, shown on the message and passed to the model');
+
   // --- terminal ---
   await page.click('a[data-nav=terminal]');
   await page.waitForSelector('.xterm');

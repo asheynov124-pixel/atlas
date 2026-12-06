@@ -7,7 +7,7 @@ import { createApp } from '../server/index.js';
 import { hashPassword, verifyPassword } from '../server/auth.js';
 import { Store } from '../server/store.js';
 import { forgetModels } from '../server/providers.js';
-import { startFakeChat, tempDir, waitFor } from './helpers.js';
+import { startFakeChat, startFakeResponses, startFakeAnthropic, tempDir, waitFor } from './helpers.js';
 
 async function start(t) {
   const dir = tempDir();
@@ -398,4 +398,119 @@ test('round table: a seat that has spoken cannot be removed, one that has not ca
   assert.deepEqual(Object.keys(added.json.conversation.settings.speakers), ['a', 'b', 'c', 'd']);
   const removed = await call('PATCH', `/api/conversations/${conv.id}`, { settings: { speakers: { d: null } } });
   assert.deepEqual(Object.keys(removed.json.conversation.settings.speakers), ['a', 'b', 'c']);
+});
+
+// The smallest files that pass for each type: only the first bytes are checked.
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('not really pixels')]).toString('base64');
+const PDF = Buffer.from('%PDF-1.4\n% a stand-in document\n').toString('base64');
+const b64 = (text) => Buffer.from(text).toString('base64');
+
+test('attachments: images and PDFs reach each API style in its own form; text files are folded into the message', async (t) => {
+  const chat = await startFakeChat();
+  const responses = await startFakeResponses();
+  const claude = await startFakeAnthropic();
+  t.after(() => Promise.all([chat.close(), responses.close(), claude.close()]));
+  const { call, login, app } = await start(t);
+  await login();
+  const add = async (type, fake, extra = {}) => (await call('POST', '/api/providers', { preset: 'custom', type, name: type, baseUrl: fake.url, ...extra })).json.provider;
+  const providers = { chat: await add('chat', chat), responses: await add('responses', responses), anthropic: await add('anthropic', claude, { apiKey: 'sk-test' }) };
+  const attachments = [
+    { name: 'chart.png', type: 'image/png', data: PNG },
+    { name: 'report.pdf', type: 'application/pdf', data: PDF },
+    { name: 'notes.md', type: 'text/markdown', data: b64('# Notes\nRemember the milk.') },
+  ];
+  const sendTo = async (provider, model) => {
+    const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: model } } })).json.conversation;
+    const sent = await call('POST', `/api/conversations/${conv.id}/send`, { text: 'What is in these?', attachments });
+    assert.equal(sent.status, 200, JSON.stringify(sent.json));
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+    return app.store.getConversation(conv.id);
+  };
+  const expectedText = '<file name="notes.md">\n# Notes\nRemember the milk.\n</file>\n\nWhat is in these?';
+
+  // Chat completions: text part, image_url part, file part.
+  const viaChat = await sendTo(providers.chat, 'fake-small');
+  const chatUser = chat.requests.filter((r) => r.method === 'POST').at(-1).body.messages.find((m) => m.role === 'user');
+  assert.deepEqual(chatUser.content.map((p) => p.type), ['text', 'image_url', 'file']);
+  assert.equal(chatUser.content[0].text, expectedText);
+  assert.equal(chatUser.content[1].image_url.url, `data:image/png;base64,${PNG}`);
+  assert.deepEqual(chatUser.content[2].file, { filename: 'report.pdf', file_data: `data:application/pdf;base64,${PDF}` });
+
+  // What is stored is small: names and sizes, never the bytes.
+  const stored = viaChat.messages[0];
+  assert.deepEqual(stored.attachments.map((a) => [a.name, a.kind]), [['chart.png', 'image'], ['report.pdf', 'pdf'], ['notes.md', 'text']]);
+  assert.ok(!JSON.stringify(viaChat).includes(PNG));
+  assert.equal(viaChat.messages.at(-1).error, undefined);
+
+  // Responses API: input_text, input_image, input_file.
+  await sendTo(providers.responses, 'grok-test');
+  const respUser = responses.requests.filter((r) => r.method === 'POST').at(-1).body.input.find((m) => m.role === 'user');
+  assert.deepEqual(respUser.content.map((p) => p.type), ['input_text', 'input_image', 'input_file']);
+  assert.equal(respUser.content[1].image_url, `data:image/png;base64,${PNG}`);
+  assert.equal(respUser.content[2].filename, 'report.pdf');
+
+  // Claude: image and document blocks first, then the text.
+  await sendTo(providers.anthropic, 'claude-test-1');
+  const claudeUser = claude.requests.filter((r) => r.method === 'POST').at(-1).body.messages[0];
+  assert.deepEqual(claudeUser.content.map((b) => b.type), ['image', 'document', 'text']);
+  assert.deepEqual(claudeUser.content[0].source, { type: 'base64', media_type: 'image/png', data: PNG });
+  assert.equal(claudeUser.content[1].source.media_type, 'application/pdf');
+  assert.equal(claudeUser.content[2].text, expectedText);
+
+  // The picture is served back as a picture; the PDF only as a download.
+  const [image, pdf] = stored.attachments;
+  const got = await call('GET', `/api/conversations/${viaChat.id}/files/${image.id}`);
+  assert.equal(got.headers.get('content-type'), 'image/png');
+  assert.match(got.headers.get('content-security-policy'), /sandbox/);
+  const gotPdf = await call('GET', `/api/conversations/${viaChat.id}/files/${pdf.id}`);
+  assert.equal(gotPdf.headers.get('content-type'), 'application/octet-stream');
+  assert.match(gotPdf.headers.get('content-disposition'), /^attachment/);
+  assert.equal((await call('GET', `/api/conversations/${viaChat.id}/files/f_nothere`)).status, 404);
+
+  // Deleting the conversation deletes its files.
+  await call('DELETE', `/api/conversations/${viaChat.id}`);
+  assert.equal(await app.store.readFile(viaChat.id, image.id), null);
+});
+
+test('attachments: a service that refuses files gets the message again without them, and the reply says so', async (t) => {
+  const picky = await startFakeChat({ reject: (body) => (body.messages.some((m) => Array.isArray(m.content)) ? { status: 400, message: 'image input is not supported' } : null) });
+  t.after(picky.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Picky', baseUrl: picky.url })).json.provider;
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: 'fake-small' } } })).json.conversation;
+  await call('POST', `/api/conversations/${conv.id}/send`, { text: 'Describe it.', attachments: [{ name: 'photo.png', type: 'image/png', data: PNG }] });
+  while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  const reply = (await app.store.getConversation(conv.id)).messages.at(-1);
+  assert.equal(reply.error, undefined);
+  assert.match(reply.notice, /sent again without the attached images and PDFs/);
+  const second = picky.requests.filter((r) => r.method === 'POST').at(-1).body.messages.find((m) => m.role === 'user');
+  assert.equal(second.content, '[An attached image, "photo.png", could not be sent to this model.]\n\nDescribe it.');
+});
+
+test('attachments: files that are not images, PDFs or text are refused, as are too many or too large', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const model = { providerId: provider.id, id: 'fake-small' };
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model } })).json.conversation;
+  const send = (attachments, id = conv.id) => call('POST', `/api/conversations/${id}/send`, { text: 'x', attachments });
+
+  const program = await send([{ name: 'setup.exe', type: 'application/octet-stream', data: Buffer.from([0x4d, 0x5a, 0, 0, 1, 2, 3]).toString('base64') }]);
+  assert.equal(program.status, 400);
+  assert.match(program.json.error, /not a kind of file/);
+  // A program renamed to look like text is still refused: its bytes give it away.
+  assert.equal((await send([{ name: 'notes.txt', type: 'text/plain', data: Buffer.from([0x4d, 0x5a, 0, 0, 1]).toString('base64') }])).status, 400);
+  assert.equal((await send([{ name: 'a.txt', data: 'not base64 !!' }])).status, 400);
+  assert.equal((await send(Array.from({ length: 9 }, (_, i) => ({ name: `${i}.txt`, data: b64('hi') })))).status, 400);
+  assert.equal((await send([{ name: 'big.txt', data: b64('x'.repeat(500_001)) }])).status, 413);
+
+  // A message can be files alone; the first file names the conversation.
+  const only = await call('POST', `/api/conversations/${conv.id}/send`, { text: '', attachments: [{ name: 'data.csv', data: b64('a,b\n1,2') }] });
+  assert.equal(only.status, 200);
+
+  const table = (await call('POST', '/api/conversations', { kind: 'debate', settings: { speakers: { a: { name: 'A', model }, b: { name: 'B', model } } } })).json.conversation;
+  assert.equal((await send([{ name: 'a.txt', data: b64('hi') }], table.id)).status, 400);
 });

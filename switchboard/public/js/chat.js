@@ -48,9 +48,10 @@ function newChat(app) {
     placeholder: 'Ask anything…',
     left: [picker, persona, termToggle, promptsButton(() => box)],
     note: 'Models can be confidently wrong. Check anything that matters before you rely on it.',
-    onSend: async (text) => {
+    attach: true,
+    onSend: async (text, attachments) => {
       const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal }, ...(personaId ? { personaId } : {}) });
-      await post(`/api/conversations/${conversation.id}/send`, { text });
+      await post(`/api/conversations/${conversation.id}/send`, { text, attachments });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
     },
@@ -143,7 +144,8 @@ async function existingChat(app, id) {
   const box = composer({
     placeholder: 'Reply…',
     left: [picker, effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
-    onSend: (text) => session.send({ text }),
+    attach: true,
+    onSend: (text, attachments) => session.send({ text, attachments }),
     onStop: () => session.stop(),
   });
 

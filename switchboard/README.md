@@ -137,6 +137,16 @@ lists, tables and code keep their formatting), as a PDF through the browser's
 print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
 be exported on its own.
 
+**Attach files** with the paperclip, by pasting, or by dragging them onto the
+message box: images (PNG, JPEG, GIF, WebP), PDFs, and text or code files, up to
+eight per message. Images and PDFs go to the model in each service's own
+format; text files are folded into the message, so they work with every model.
+Large photos are scaled down first. If a model turns out not to accept files,
+the message is sent again without them and the reply says so. Files are stored
+beside the conversation and deleted with it. They are sent again with each
+later message in that conversation, which is how these services work, so a big
+PDF costs tokens on every turn.
+
 **Prompts and personas** (Settings > Prompts & personas) keep text you reuse.
 A saved prompt drops into the message box from the Prompts button; a persona
 gives a model a standing role for a whole chat, a co-write, or one seat at the

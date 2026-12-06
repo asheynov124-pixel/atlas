@@ -1,6 +1,6 @@
 // A conversation transcript: renders stored messages, follows a reply as it
 // streams in, and shows the cards for actions a model asks to take.
-import { h, renderMarkdown, copyText, duration, autosize, isCoarse, fail } from './util.js';
+import { h, renderMarkdown, copyText, duration, autosize, isCoarse, fail, icon, fileSize } from './util.js';
 import { post, followRun } from './api.js';
 
 const SHOWN_OUTPUT_LIMIT = 120_000;
@@ -65,10 +65,25 @@ export class Thread {
     if (this.lane && m.lane && m.lane !== this.lane) return;
     if (m.role === 'user') {
       const mod = m.speaker === 'mod';
-      this.#place(m.id, h('div', { class: `msg ${mod ? 'mod' : 'user'}` }, mod ? h('div', { class: 'who' }, 'Moderator') : null, h('div', { class: 'bubble' }, m.content)));
+      this.#place(m.id, h('div', { class: `msg ${mod ? 'mod' : 'user'}` }, mod ? h('div', { class: 'who' }, 'Moderator') : null, this.#attachments(m), m.content ? h('div', { class: 'bubble' }, m.content) : null));
     } else if (m.role === 'assistant') {
       this.#place(m.id, this.#assistant(m));
     }
+  }
+
+  // Files sent with a message: pictures as thumbnails, the rest as chips.
+  #attachments(m) {
+    if (!m.attachments?.length) return null;
+    const url = (a) => `/api/conversations/${this.convId}/files/${a.id}`;
+    return h(
+      'div',
+      { class: 'attached' },
+      m.attachments.map((a) =>
+        a.kind === 'image' && this.convId
+          ? h('a', { class: 'thumb', href: url(a), target: '_blank', rel: 'noopener', title: a.name }, h('img', { src: url(a), alt: a.name, loading: 'lazy' }))
+          : h(this.convId ? 'a' : 'span', { class: 'file-chip', ...(this.convId ? { href: url(a), download: a.name } : {}), title: `${a.name} · ${fileSize(a.size)}` }, icon('file'), h('span', { class: 'name' }, a.name), h('span', { class: 'size' }, fileSize(a.size))),
+      ),
+    );
   }
 
   #who(m) {
@@ -350,23 +365,94 @@ function docCard(call) {
 // ---------------------------------------------------------------- composer
 
 // The message box. `onSend(text)` may throw to keep the text in the box.
-export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = false, sendLabel = 'Send', note = '' }) {
+// Reads a file the owner picked into the form the server takes. A picture
+// too big for the model services is scaled down first.
+const MAX_IMAGE_BYTES = 4_500_000;
+async function readAttachment(file) {
+  let blob = file;
+  let name = file.name || 'pasted image';
+  if (/^image\/(png|jpeg|webp)$/.test(file.type) && file.size > MAX_IMAGE_BYTES) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+    const canvas = h('canvas', { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+    name = name.replace(/\.(png|webp|jpe?g)$/i, '') + '.jpg';
+  }
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error(`"${name}" could not be read.`));
+    reader.readAsDataURL(blob);
+  });
+  return { name, type: blob.type || file.type || '', size: blob.size, data: url.slice(url.indexOf(',') + 1), preview: /^image\//.test(blob.type) ? url : null };
+}
+
+// `attach: true` adds a paperclip, and takes pasted and dropped files;
+// onSend then receives (text, files).
+export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = false, sendLabel = 'Send', note = '', attach = false }) {
   const area = h('textarea', { rows: 1, placeholder, 'aria-label': placeholder });
   const fit = autosize(area);
   const send = h('button', { class: 'btn primary', type: 'button' }, sendLabel);
   let busy = false;
 
+  let pending = [];
+  const tray = h('div', { class: 'attach-tray', hidden: true });
+  const paintTray = () => {
+    tray.hidden = !pending.length;
+    tray.replaceChildren(
+      ...pending.map((f) =>
+        h(
+          'span',
+          { class: 'file-chip pending', title: `${f.name} · ${fileSize(f.size)}` },
+          f.preview ? h('img', { src: f.preview, alt: '' }) : icon('file'),
+          h('span', { class: 'name' }, f.name),
+          h('span', { class: 'size' }, fileSize(f.size)),
+          h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${f.name}`, onclick: () => { pending = pending.filter((p) => p !== f); paintTray(); } }, '×'),
+        ),
+      ),
+    );
+  };
+  const addFiles = async (list) => {
+    for (const file of [...list]) {
+      if (pending.length >= 8) {
+        fail(new Error('A message can carry at most 8 files.'));
+        break;
+      }
+      try {
+        pending.push(await readAttachment(file));
+      } catch (err) {
+        fail(err);
+      }
+    }
+    paintTray();
+  };
+  const picker = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles(picker.files).then(() => (picker.value = '')); } });
+  const clip = attach ? h('button', { class: 'btn ghost small icon', type: 'button', title: 'Attach images, PDFs or text files', 'aria-label': 'Attach files', onclick: () => picker.click() }, icon('clip')) : null;
+  if (attach) {
+    area.addEventListener('paste', (e) => {
+      if (!e.clipboardData?.files?.length) return;
+      e.preventDefault();
+      addFiles(e.clipboardData.files);
+    });
+  }
+
   const submit = async () => {
     if (busy) return onStop?.();
     const text = area.value.trim();
-    if (!text && !allowEmpty) return area.focus();
+    if (!text && !allowEmpty && !pending.length) return area.focus();
     const kept = area.value;
+    const keptFiles = pending;
     area.value = '';
+    pending = [];
+    paintTray();
     fit();
     try {
-      await onSend(text);
+      await onSend(text, keptFiles.map(({ name, type, data }) => ({ name, type, data })));
     } catch (err) {
       area.value = kept;
+      pending = keptFiles;
+      paintTray();
       fit();
       fail(err);
     }
@@ -381,7 +467,19 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     }
   });
 
-  const el = h('div', { class: 'composer' }, h('div', { class: 'composer-inner' }, area, h('div', { class: 'bar' }, left, h('span', { class: 'grow' }), send)), note ? h('div', { class: 'note' }, note) : null);
+  const inner = h('div', { class: 'composer-inner' }, tray, area, h('div', { class: 'bar' }, clip, left, h('span', { class: 'grow' }), send), picker);
+  if (attach) {
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+    inner.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); inner.classList.add('dropping'); } });
+    inner.addEventListener('dragleave', () => inner.classList.remove('dropping'));
+    inner.addEventListener('drop', (e) => {
+      inner.classList.remove('dropping');
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      addFiles(e.dataTransfer.files);
+    });
+  }
+  const el = h('div', { class: 'composer' }, inner, note ? h('div', { class: 'note' }, note) : null);
   return {
     el,
     area,
@@ -410,7 +508,8 @@ export function toSections(conv, speakers) {
   const sections = [];
   for (const m of conv.messages) {
     if (m.role === 'user') {
-      sections.push({ label: m.speaker === 'mod' ? 'Moderator' : 'You', markdown: m.content });
+      const files = m.attachments?.length ? `*Attached: ${m.attachments.map((a) => a.name).join(', ')}*\n\n` : '';
+      sections.push({ label: m.speaker === 'mod' ? 'Moderator' : 'You', markdown: files + m.content });
     } else if (m.role === 'assistant') {
       const model = m.model?.label || m.model?.id || 'Model';
       const label = m.speaker && (m.speakerName || speakers?.[m.speaker]) ? `${m.speakerName || speakers[m.speaker].name} · ${model}` : `${model}${m.lane ? ` · column ${m.lane.toUpperCase()}` : ''}`;
@@ -456,6 +555,7 @@ export function toMarkdown(conv, speakers) {
 // transcript(s). `onEvent` also receives { type: 'finished' } when a run ends
 // normally and { type: 'lost' } when the stream ended any other way.
 export function runSession({ convId, threads, onEvent, onBusy }) {
+  for (const t of threads) t.convId = convId;
   let stream = null;
   let runId = null;
   let sawDone = false;

@@ -18,6 +18,8 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const MAX_BODY = 3_000_000;
+// A message with files: 22 MB of files grows by a third as base64.
+const MAX_BODY_WITH_FILES = 32_000_000;
 const NEEDS_BASE_ADDRESS =
   'This needs the service\'s base address: the web address its API documentation gives, usually ending in /v1 (for example https://api.example.com/v1). If the service is in the Service list, choose it there and the address is filled in for you.';
 
@@ -72,13 +74,13 @@ export function createApp({ dataDir } = {}) {
     res.end(body);
   }
 
-  async function readJson(req) {
+  async function readJson(req, limit = MAX_BODY) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Requests must be sent as JSON.');
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY) throw new HttpError(413, 'That request is too large.');
+      if (size > limit) throw new HttpError(413, limit === MAX_BODY ? 'That request is too large.' : 'Those attachments are too large to send in one message. Send fewer or smaller files.');
       chunks.push(chunk);
     }
     if (!size) return {};
@@ -335,8 +337,26 @@ export function createApp({ dataDir } = {}) {
 
   route('POST', '/api/conversations/:id/send', async (c) => {
     const conv = await conversationOr404(c.params.id);
-    const run = await engine.send(conv, await c.body());
+    const run = await engine.send(conv, await c.body(MAX_BODY_WITH_FILES));
     return { runId: run.id };
+  });
+
+  // A file attached to a message. Only images are shown in the page; anything
+  // else is handed over as a download and never run or rendered here.
+  route('GET', '/api/conversations/:id/files/:file', async (c) => {
+    const conv = await conversationOr404(c.params.id);
+    const meta = conv.messages.flatMap((m) => m.attachments || []).find((a) => a.id === c.params.file);
+    const buffer = meta && (await store.readFile(conv.id, meta.id));
+    if (!buffer) throw new HttpError(404, 'That file is no longer stored.');
+    const image = meta.kind === 'image';
+    c.res.writeHead(200, {
+      'Content-Type': image ? meta.type : 'application/octet-stream',
+      'Content-Length': buffer.length,
+      'Content-Disposition': `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, max-age=86400',
+    });
+    c.res.end(buffer);
   });
 
   route('POST', '/api/conversations/:id/fork', async (c) => {
@@ -582,7 +602,7 @@ export function createApp({ dataDir } = {}) {
       const session = auth.sessionFromRequest(req);
       if (!r.open && !session) return sendJson(res, 401, { error: 'Please sign in.' });
       let parsed;
-      const ctx = { req, res, session, params: match.groups || {}, query: url.searchParams, body: async () => (parsed ??= await readJson(req)) };
+      const ctx = { req, res, session, params: match.groups || {}, query: url.searchParams, body: async (limit) => (parsed ??= await readJson(req, limit)) };
       for (const value of Object.values(ctx.params)) {
         if (!isId(value)) return sendJson(res, 404, { error: 'Not found.' });
       }

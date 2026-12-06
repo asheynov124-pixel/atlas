@@ -190,7 +190,37 @@ export class Store {
     this.convCache.delete(id);
     await (this.queues.get(this.#convPath(id)) || Promise.resolve()).catch(() => {});
     await fsp.rm(this.#convPath(id), { force: true });
+    await fsp.rm(path.join(this.dir, 'files', id), { recursive: true, force: true });
     return true;
+  }
+
+  // ---- files attached to messages: files/<conversation id>/<file id> ----
+
+  async saveFile(convId, buffer) {
+    const id = newId('f');
+    const dir = path.join(this.dir, 'files', convId);
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fsp.writeFile(path.join(dir, id), buffer, { mode: 0o600 });
+    return id;
+  }
+
+  // Returns null when the file is gone, so an old conversation still opens.
+  async readFile(convId, fileId) {
+    if (!isId(convId) || !isId(fileId)) return null;
+    try {
+      return await fsp.readFile(path.join(this.dir, 'files', convId, fileId));
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  async copyFiles(fromConvId, toConvId) {
+    try {
+      await fsp.cp(path.join(this.dir, 'files', fromConvId), path.join(this.dir, 'files', toConvId), { recursive: true });
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
   }
 
   // Conversations with a run in flight must stay in memory.
