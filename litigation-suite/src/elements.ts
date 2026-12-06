@@ -6,6 +6,8 @@ export interface Element { id: string; text: string; authority: string; checked?
 export interface Claim { id: string; name: string; elements: Element[]; defenses: Element[] }
 
 const V = "2026-12-04";
+// Compared with the words of the cited opinion on this date: the element sentence was read in the decision itself.
+const V2 = "2026-12-06";
 
 export const CLAIMS: Claim[] = [
   {
@@ -73,10 +75,10 @@ export const CLAIMS: Claim[] = [
     id: "cepa",
     name: "Conscientious Employee Protection Act (N.J.S.A. 34:19-3)",
     elements: [
-      { id: "cepa-belief", text: "Plaintiff reasonably believed the employer's conduct violated a law, a rule or regulation, or a clear mandate of public policy.", authority: "from memory: Dzwonar v. McDevitt, 177 N.J. 451 (2003)" },
-      { id: "cepa-activity", text: "Plaintiff performed a whistle-blowing activity described in N.J.S.A. 34:19-3(a), (b) or (c).", authority: "from memory: Dzwonar v. McDevitt, 177 N.J. 451 (2003)" },
-      { id: "cepa-adverse", text: "An adverse employment action was taken against plaintiff.", authority: "from memory: Dzwonar v. McDevitt, 177 N.J. 451 (2003)" },
-      { id: "cepa-causal", text: "A causal connection exists between the whistle-blowing activity and the adverse employment action.", authority: "from memory: Dzwonar v. McDevitt, 177 N.J. 451 (2003)" },
+      { id: "cepa-belief", text: "Plaintiff reasonably believed the employer's conduct violated a law, a rule or regulation, or a clear mandate of public policy.", authority: "Dzwonar v. McDevitt, 177 N.J. 451 (2003)", checked: V2 },
+      { id: "cepa-activity", text: "Plaintiff performed a whistle-blowing activity described in N.J.S.A. 34:19-3.", authority: "Dzwonar v. McDevitt, 177 N.J. 451 (2003)", checked: V2 },
+      { id: "cepa-adverse", text: "An adverse employment action was taken against plaintiff.", authority: "Dzwonar v. McDevitt, 177 N.J. 451 (2003)", checked: V2 },
+      { id: "cepa-causal", text: "A causal connection exists between the whistle-blowing activity and the adverse employment action.", authority: "Dzwonar v. McDevitt, 177 N.J. 451 (2003)", checked: V2 },
     ],
     defenses: [
       { id: "cepa-sol", text: "The action was filed more than one year after the retaliatory act.", authority: "from memory: N.J.S.A. 34:19-5" },
@@ -87,10 +89,10 @@ export const CLAIMS: Claim[] = [
     id: "negligence",
     name: "Negligence",
     elements: [
-      { id: "neg-duty", text: "Defendant owed plaintiff a duty of care.", authority: "from memory: Townsend v. Pierre, 221 N.J. 36 (2015)" },
-      { id: "neg-breach", text: "Defendant breached that duty.", authority: "from memory: Townsend v. Pierre, 221 N.J. 36 (2015)" },
-      { id: "neg-cause", text: "The breach proximately caused the injury.", authority: "from memory: Townsend v. Pierre, 221 N.J. 36 (2015)" },
-      { id: "neg-damages", text: "Plaintiff suffered actual damages.", authority: "from memory: Townsend v. Pierre, 221 N.J. 36 (2015)" },
+      { id: "neg-duty", text: "Defendant owed plaintiff a duty of care.", authority: "Townsend v. Pierre, 221 N.J. 36 (2015)", checked: V2 },
+      { id: "neg-breach", text: "Defendant breached that duty.", authority: "Townsend v. Pierre, 221 N.J. 36 (2015)", checked: V2 },
+      { id: "neg-cause", text: "The breach proximately caused the injury.", authority: "Townsend v. Pierre, 221 N.J. 36 (2015)", checked: V2 },
+      { id: "neg-damages", text: "Plaintiff suffered actual damages.", authority: "Townsend v. Pierre, 221 N.J. 36 (2015)", checked: V2 },
     ],
     defenses: [
       { id: "neg-comparative", text: "Plaintiff's own negligence was greater than the defendant's, which bars recovery, or reduces it in proportion.", authority: "from memory: N.J.S.A. 2A:15-5.1" },
@@ -101,10 +103,10 @@ export const CLAIMS: Claim[] = [
     id: "breach-of-contract",
     name: "Breach of contract",
     elements: [
-      { id: "con-contract", text: "The parties entered into a contract containing certain terms.", authority: "from memory: Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)" },
-      { id: "con-performed", text: "Plaintiff did what the contract required plaintiff to do.", authority: "from memory: Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)" },
-      { id: "con-breach", text: "Defendant did not do what the contract required defendant to do.", authority: "from memory: Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)" },
-      { id: "con-loss", text: "Defendant's breach caused a loss to plaintiff.", authority: "from memory: Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)" },
+      { id: "con-contract", text: "The parties entered into a contract containing certain terms.", authority: "Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)", checked: V2 },
+      { id: "con-performed", text: "Plaintiff did what the contract required plaintiff to do.", authority: "Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)", checked: V2 },
+      { id: "con-breach", text: "Defendant did not do what the contract required defendant to do.", authority: "Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)", checked: V2 },
+      { id: "con-loss", text: "Defendant's breach caused a loss to plaintiff.", authority: "Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)", checked: V2 },
     ],
     defenses: [
       { id: "con-sol", text: "The action was filed more than six years after the breach.", authority: "from memory: N.J.S.A. 2A:14-1" },
@@ -114,9 +116,9 @@ export const CLAIMS: Claim[] = [
     id: "cfa",
     name: "Consumer Fraud Act (N.J.S.A. 56:8-2, 56:8-19)",
     elements: [
-      { id: "cfa-unlawful", text: "Defendant engaged in unlawful conduct: an affirmative act, a knowing omission, or a violation of a regulation under the Act.", authority: "from memory: Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009); Cox v. Sears Roebuck & Co., 138 N.J. 2 (1994)" },
-      { id: "cfa-loss", text: "Plaintiff suffered an ascertainable loss of money or property.", authority: "from memory: Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009)" },
-      { id: "cfa-causal", text: "There is a causal relationship between the unlawful conduct and the ascertainable loss.", authority: "from memory: Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009)" },
+      { id: "cfa-unlawful", text: "Defendant engaged in unlawful conduct.", authority: "Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009)", checked: V2 },
+      { id: "cfa-loss", text: "Plaintiff suffered an ascertainable loss of money or property.", authority: "Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009)", checked: V2 },
+      { id: "cfa-causal", text: "There is a causal relationship between the unlawful conduct and the ascertainable loss.", authority: "Bosland v. Warnock Dodge, Inc., 197 N.J. 543 (2009)", checked: V2 },
     ],
     defenses: [],
   },
@@ -124,12 +126,12 @@ export const CLAIMS: Claim[] = [
     id: "section-1983",
     name: "42 U.S.C. § 1983",
     elements: [
-      { id: "s1983-right", text: "Defendant's conduct deprived plaintiff of a right secured by the Constitution or laws of the United States.", authority: "from memory: West v. Atkins, 487 U.S. 42 (1988)" },
-      { id: "s1983-color", text: "The deprivation was committed by a person acting under color of state law.", authority: "from memory: West v. Atkins, 487 U.S. 42 (1988)" },
+      { id: "s1983-right", text: "Defendant's conduct deprived plaintiff of a right secured by the Constitution or laws of the United States.", authority: "West v. Atkins, 487 U.S. 42 (1988)", checked: V2 },
+      { id: "s1983-color", text: "The deprivation was committed by a person acting under color of state law.", authority: "West v. Atkins, 487 U.S. 42 (1988)", checked: V2 },
     ],
     defenses: [
-      { id: "s1983-qi", text: "The individual defendant is entitled to qualified immunity: the right was not clearly established at the time of the conduct.", authority: "from memory: Pearson v. Callahan, 555 U.S. 223 (2009)" },
-      { id: "s1983-monell", text: "The public entity is liable only for its own policy or custom, not for its employees' acts on a respondeat superior theory.", authority: "from memory: Monell v. Department of Social Services, 436 U.S. 658 (1978)" },
+      { id: "s1983-qi", text: "The individual defendant is entitled to qualified immunity: the right was not clearly established at the time of the conduct.", authority: "Pearson v. Callahan, 555 U.S. 223 (2009)", checked: V2 },
+      { id: "s1983-monell", text: "The public entity is liable only for its own policy or custom, not for its employees' acts on a respondeat superior theory.", authority: "Monell v. Department of Social Services, 436 U.S. 658 (1978)", checked: V2 },
     ],
   },
 ];
