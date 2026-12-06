@@ -178,7 +178,13 @@ test("federal employment and property torts map to their own elements, not to th
     P("6", "Defendant's discharge is a public nuisance."),
     P(undefined, "COUNT VI: PRIVATE NUISANCE"),
     P("7", "The odor interfered with plaintiff's use and enjoyment of her land."),
+    P(undefined, "COUNT VII: TRESPASS"),
+    P("8", "Heating oil from defendant's tank migrated onto plaintiff's land."),
+    P(undefined, "COUNT VIII: TRESPASS TO CHATTELS"),
+    P("9", "Defendant used plaintiff's servers without permission."),
   ] as never);
-  assert.deepEqual(m.counts.map((c) => c.claim?.id), ["title-vii", "ada", "adea", "fmla-interference", undefined, "nuisance"]);
+  assert.deepEqual(m.counts.map((c) => c.claim?.id), ["title-vii", "ada", "adea", "fmla-interference", undefined, "nuisance", "trespass", undefined]);
+  assert.ok(m.counts[6].elements.find((e) => e.element.id === "tr-entry")!.alleged.length, "the migration is the entry");
+  assert.ok(!m.counts[6].elements.find((e) => e.element.id === "tr-fault")!.alleged.length, "nothing pleaded on intent or negligence");
   assert.ok(m.counts[2].elements.filter((e) => !e.alleged.length).map((e) => e.element.id).includes("adea-replaced"));
 });

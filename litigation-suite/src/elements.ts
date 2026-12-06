@@ -345,6 +345,16 @@ export const CLAIMS: Claim[] = [
     ],
   },
   {
+    id: "trespass",
+    name: "Trespass to land",
+    elements: [
+      { id: "tr-entry", text: "Defendant, or a thing defendant set in motion, entered land in plaintiff's possession, or stayed there after the right to be there ended.", authority: "Ross v. Lowitz, 222 N.J. 494 (2015)", checked: V2 },
+      { id: "tr-fault", text: "The entry was intentional (liability follows without proof of harm), or it was reckless, negligent or the result of an abnormally dangerous activity and caused harm; an unintended, non-negligent entry is not a trespass.", authority: "Ross v. Lowitz, 222 N.J. 494 (2015) (following Restatement (Second) of Torts § 166)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
+  {
     id: "abnormally-dangerous",
     name: "Strict liability: abnormally dangerous activity",
     elements: [
