@@ -249,6 +249,18 @@ try {
   await shot(page, '14-terminal');
   step('terminal tab runs commands in a live shell');
 
+  // --- usage and cost ---
+  await page.goto(`${base}/#/settings/usage`);
+  await page.waitForSelector('table.usage tbody tr');
+  const firstRow = page.locator('table.usage tbody tr').first();
+  await firstRow.locator('input').nth(0).fill('3');
+  await firstRow.locator('input').nth(1).fill('15');
+  await firstRow.locator('input').nth(1).dispatchEvent('change');
+  await page.waitForFunction(() => /^\$\d/.test(document.querySelector('table.usage tbody tr td:last-child')?.textContent || ''));
+  if (!(await page.locator('.usage-chart .bar').count())) throw new Error('usage chart is empty');
+  await shot(page, '14b-usage');
+  step('usage: replies are counted per model, and a price turns tokens into a cost');
+
   // --- settings ---
   for (const tab of ['preferences', 'terminal', 'security', 'activity']) {
     await page.goto(`${base}/#/settings/${tab}`);

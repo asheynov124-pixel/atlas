@@ -441,6 +441,69 @@ export function createApp({ dataDir } = {}) {
     return { ok: true };
   });
 
+  // ---------------------------------------------------------------- usage and cost
+
+  // Totals per model over the last N days, plus a day-by-day series. Cost is
+  // worked out from prices the owner entered; models with no price show none.
+  route('GET', '/api/usage', async (c) => {
+    const days = Math.min(365, Math.max(1, Math.round(Number(c.query.get('days'))) || 30));
+    const since = Date.now() - days * 86_400_000;
+    const entries = await store.readUsage(since);
+    const models = new Map();
+    const byDay = new Map();
+    const cost = (key, input, output) => {
+      const price = store.config.prices[key];
+      return price ? (input * price.input + output * price.output) / 1_000_000 : null;
+    };
+    for (const e of entries) {
+      const key = `${e.providerId}/${e.model}`;
+      const row = models.get(key) || { key, providerId: e.providerId, provider: e.provider, model: e.model, replies: 0, input: 0, output: 0 };
+      row.replies += 1;
+      row.input += e.input || 0;
+      row.output += e.output || 0;
+      row.provider = e.provider;
+      models.set(key, row);
+      const day = new Date(e.at).toISOString().slice(0, 10);
+      const d = byDay.get(day) || { day, input: 0, output: 0, cost: 0 };
+      d.input += e.input || 0;
+      d.output += e.output || 0;
+      d.cost += cost(key, e.input || 0, e.output || 0) || 0;
+      byDay.set(day, d);
+    }
+    const rows = [...models.values()]
+      .map((r) => ({ ...r, price: store.config.prices[r.key] || null, cost: cost(r.key, r.input, r.output) }))
+      .sort((a, b) => b.input + b.output - (a.input + a.output));
+    return {
+      days,
+      models: rows,
+      byDay: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
+      totals: {
+        replies: rows.reduce((n, r) => n + r.replies, 0),
+        input: rows.reduce((n, r) => n + r.input, 0),
+        output: rows.reduce((n, r) => n + r.output, 0),
+        cost: rows.reduce((n, r) => n + (r.cost || 0), 0),
+        unpriced: rows.filter((r) => r.cost === null).length,
+      },
+    };
+  });
+
+  // Sets or clears the price of one model, in dollars per million tokens.
+  route('PATCH', '/api/usage/prices', async (c) => {
+    const body = await c.body();
+    const key = String(body.key || '');
+    if (!key.includes('/') || key.length > 300) throw new HttpError(400, 'Say which model the price is for.');
+    if (body.input === null && body.output === null) {
+      delete store.config.prices[key];
+    } else {
+      const input = Number(body.input);
+      const output = Number(body.output);
+      if (![input, output].every((n) => Number.isFinite(n) && n >= 0 && n < 100_000)) throw new HttpError(400, 'Enter each price as a number of dollars per million tokens.');
+      store.config.prices[key] = { input, output };
+    }
+    await store.saveConfig();
+    return { ok: true };
+  });
+
   route('GET', '/api/audit', async () => ({ entries: await store.readAudit(300) }));
 
   // ---------------------------------------------------------------- terminal

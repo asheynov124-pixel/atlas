@@ -8,6 +8,7 @@ const TABS = [
   ['connections', 'Connections'],
   ['preferences', 'Preferences'],
   ['library', 'Prompts & personas'],
+  ['usage', 'Usage & cost'],
   ['terminal', 'Terminal'],
   ['security', 'Security'],
   ['activity', 'Activity'],
@@ -31,7 +32,7 @@ export async function settingsView(app, tab) {
       ),
     ),
   );
-  const sections = { connections, preferences, library, terminal, security, activity };
+  const sections = { connections, preferences, library, usage, terminal, security, activity };
   try {
     await sections[current](app, body);
   } catch (err) {
@@ -280,6 +281,61 @@ async function library(app, body) {
       editor(kind, null),
     );
   }
+  await paint();
+}
+
+// ---------------------------------------------------------------- usage and cost
+
+const count = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
+const money = (n) => (n >= 100 ? `$${n.toFixed(0)}` : n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(4)}`);
+
+async function usage(app, body) {
+  let days = 30;
+  const paint = async () => {
+    const data = await get(`/api/usage?days=${days}`);
+    const range = h('select', { style: 'width:auto', onchange: () => { days = Number(range.value); paint().catch(fail); } }, [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last 12 months']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)));
+    const t = data.totals;
+    const peak = Math.max(1, ...data.byDay.map((d) => d.input + d.output));
+    const chart = data.byDay.length
+      ? h('div', { class: 'usage-chart', role: 'img', 'aria-label': 'Tokens used per day' }, data.byDay.map((d) => h('div', { class: 'bar', title: `${d.day}: ${count(d.input)} in, ${count(d.output)} out${d.cost ? `, ${money(d.cost)}` : ''}` }, h('span', { style: `height:${Math.max(2, Math.round(((d.input + d.output) / peak) * 100))}%` }))))
+      : null;
+    const priceRow = (r) => {
+      const input = h('input', { type: 'number', min: 0, step: 'any', value: r.price?.input ?? '', placeholder: 'in', 'aria-label': `Price per million input tokens for ${r.model}` });
+      const output = h('input', { type: 'number', min: 0, step: 'any', value: r.price?.output ?? '', placeholder: 'out', 'aria-label': `Price per million output tokens for ${r.model}` });
+      const save = async () => {
+        const blank = input.value === '' && output.value === '';
+        // Wait until both boxes are filled before saving a price.
+        if (!blank && (input.value === '' || output.value === '')) return;
+        try {
+          await patch('/api/usage/prices', { key: r.key, input: blank ? null : Number(input.value), output: blank ? null : Number(output.value) });
+          await paint();
+        } catch (err) {
+          fail(err);
+        }
+      };
+      input.addEventListener('change', save);
+      output.addEventListener('change', save);
+      return h('tr', null, h('td', null, h('b', null, r.model), h('div', { class: 'muted' }, r.provider)), h('td', { class: 'num' }, r.replies.toLocaleString()), h('td', { class: 'num' }, count(r.input)), h('td', { class: 'num' }, count(r.output)), h('td', { class: 'price' }, input, output), h('td', { class: 'num' }, r.cost === null ? '—' : money(r.cost)));
+    };
+    body.replaceChildren(
+      h(
+        'div',
+        { class: 'card' },
+        h('div', { class: 'row', style: 'justify-content:space-between;align-items:center' }, h('h3', { style: 'margin:0' }, 'Usage'), range),
+        h('div', { class: 'usage-totals' }, h('div', null, h('b', null, t.replies.toLocaleString()), h('span', null, t.replies === 1 ? 'reply' : 'replies')), h('div', null, h('b', null, count(t.input)), h('span', null, 'tokens in')), h('div', null, h('b', null, count(t.output)), h('span', null, 'tokens out')), h('div', null, h('b', null, t.cost || !t.unpriced ? money(t.cost) : '—'), h('span', null, t.unpriced && t.cost ? `estimated cost (${t.unpriced} unpriced)` : 'estimated cost'))),
+        chart,
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        h('h3', null, 'By model'),
+        h('p', null, 'Token counts are what each service reported. To see cost, enter what you pay per million tokens (input, then output) from that service’s price list; the estimate uses the prices as they are now, for the whole period.'),
+        data.models.length
+          ? h('div', { class: 'table-wrap' }, h('table', { class: 'usage' }, h('thead', null, h('tr', null, ['Model', 'Replies', 'In', 'Out', '$ per million (in / out)', 'Cost'].map((x, i) => h('th', { class: i && i !== 4 ? 'num' : '' }, x)))), h('tbody', null, data.models.map(priceRow))))
+          : h('p', { class: 'muted' }, 'Nothing recorded in this period yet. Usage is counted from the first reply after this feature was installed.'),
+      ),
+    );
+  };
   await paint();
 }
 

@@ -448,6 +448,16 @@ export class Engine {
       return null;
     }
     if (!msg.thinking) delete msg.thinking;
+    if (msg.usage && (Number.isFinite(msg.usage.input) || Number.isFinite(msg.usage.output))) {
+      this.store.appendUsage({
+        providerId: target.provider.id,
+        provider: target.provider.name,
+        model: msg.servedBy || target.model,
+        kind: conv.kind,
+        input: msg.usage.input || 0,
+        output: msg.usage.output || 0,
+      });
+    }
     conv.messages.push(msg);
     run.emit('message_end', { message: publicMessage(msg) });
     await this.store.saveConversation(conv);

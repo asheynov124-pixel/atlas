@@ -49,6 +49,8 @@ export class Store {
     this.config.sessions ||= {};
     // Saved prompts and personas: [{ id, kind: 'prompt' | 'persona', name, text }]
     this.config.library ||= [];
+    // What the owner pays per million tokens, keyed "connection id/model id": { input, output }
+    this.config.prices ||= {};
     this.config.settings = mergeSettings(DEFAULT_SETTINGS, this.config.settings);
     this.#loadMeta();
   }
@@ -202,6 +204,36 @@ export class Store {
 
   #convPath(id) {
     return path.join(this.dir, 'conversations', `${id}.json`);
+  }
+
+  // ---- usage log (append-only): one line per model reply ----
+
+  appendUsage(entry) {
+    const line = JSON.stringify({ at: Date.now(), ...entry }) + '\n';
+    return fsp.appendFile(path.join(this.dir, 'usage.jsonl'), line, { mode: 0o600 }).catch((err) => {
+      console.error(`[usage] could not write: ${err.message}`);
+    });
+  }
+
+  async readUsage(since = 0) {
+    let text;
+    try {
+      text = await fsp.readFile(path.join(this.dir, 'usage.jsonl'), 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return [];
+      throw err;
+    }
+    const out = [];
+    for (const line of text.split('\n')) {
+      if (!line) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry.at >= since) out.push(entry);
+      } catch {
+        // A torn last line (power cut mid-write) is skipped.
+      }
+    }
+    return out;
   }
 
   // ---- audit log (append-only) ----

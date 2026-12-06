@@ -444,6 +444,22 @@ select.btn.small { padding-right: 1.6rem; }
 .lib-form { display: grid; gap: 0.2rem; }
 .persona-chip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.usage-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.8rem; margin: 1rem 0 0.6rem; }
+.usage-totals div { display: grid; gap: 0.1rem; }
+.usage-totals b { font-family: var(--serif, Georgia, serif); font-size: 1.5rem; font-weight: 700; }
+.usage-totals span { color: var(--muted); font-size: 0.82rem; }
+.usage-chart { display: flex; align-items: flex-end; gap: 2px; height: 84px; margin-top: 0.8rem; padding-top: 4px; border-bottom: 1px solid var(--line); }
+.usage-chart .bar { flex: 1; min-width: 2px; max-width: 28px; height: 100%; display: flex; align-items: flex-end; }
+.usage-chart .bar span { display: block; width: 100%; background: var(--accent); border-radius: 2px 2px 0 0; opacity: 0.85; }
+.usage-chart .bar:hover span { opacity: 1; }
+.table-wrap { overflow-x: auto; }
+table.usage { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table.usage th { text-align: left; font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding: 0.4rem 0.6rem 0.4rem 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.usage td { padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+table.usage .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.usage .price { white-space: nowrap; }
+table.usage .price input { width: 4.6rem; padding: 0.25rem 0.4rem; font: inherit; font-size: 0.86rem; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--ink); margin-right: 0.3rem; }
+
 /* Printing: only the prepared sheet goes to paper (or to "Save as PDF"). */
 .print-sheet { display: none; }
 @media print {

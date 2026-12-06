@@ -66,6 +66,8 @@ test('everything but sign-in requires a session', async (t) => {
     ['GET', '/api/providers'],
     ['GET', '/api/conversations'],
     ['GET', '/api/search?q=anything'],
+    ['GET', '/api/usage'],
+    ['GET', '/api/library'],
     ['GET', '/api/settings'],
     ['GET', '/api/audit'],
     ['GET', '/api/terminals'],
@@ -339,4 +341,39 @@ test('saved prompts and personas: stored, validated, and a persona is copied int
   await app.store.flush();
   const restarted = new Store(app.store.dir);
   assert.equal(restarted.config.library[0].name, 'Case brief');
+});
+
+test('usage: every reply is counted per model, and cost follows the prices entered', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: 'fake-small' } } })).json.conversation;
+  for (const text of ['one', 'two']) {
+    await call('POST', `/api/conversations/${conv.id}/send`, { text });
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  }
+  const stored = (await app.store.getConversation(conv.id)).messages.filter((m) => m.role === 'assistant');
+  const expectIn = stored.reduce((n, m) => n + m.usage.input, 0);
+  const expectOut = stored.reduce((n, m) => n + m.usage.output, 0);
+  assert.ok(expectIn > 0 && expectOut > 0, 'the stand-in server reports token counts');
+
+  let usage = (await call('GET', '/api/usage?days=7')).json;
+  assert.equal(usage.models.length, 1);
+  assert.deepEqual([usage.models[0].model, usage.models[0].provider, usage.models[0].replies, usage.models[0].input, usage.models[0].output], ['fake-small', 'Fake', 2, expectIn, expectOut]);
+  assert.equal(usage.models[0].cost, null, 'no price entered yet');
+  assert.equal(usage.totals.unpriced, 1);
+  assert.equal(usage.byDay.length, 1);
+
+  assert.equal((await call('PATCH', '/api/usage/prices', { key: usage.models[0].key, input: -1, output: 2 })).status, 400);
+  assert.equal((await call('PATCH', '/api/usage/prices', { key: usage.models[0].key, input: 3, output: 15 })).status, 200);
+  usage = (await call('GET', '/api/usage')).json;
+  const expected = (expectIn * 3 + expectOut * 15) / 1_000_000;
+  assert.ok(Math.abs(usage.models[0].cost - expected) < 1e-12);
+  assert.ok(Math.abs(usage.totals.cost - expected) < 1e-12);
+  assert.equal(usage.totals.unpriced, 0);
+
+  await call('PATCH', '/api/usage/prices', { key: usage.models[0].key, input: null, output: null });
+  assert.equal((await call('GET', '/api/usage')).json.models[0].cost, null);
 });

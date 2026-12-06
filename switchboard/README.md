@@ -136,6 +136,16 @@ lists, tables and code keep their formatting), as a PDF through the browser's
 print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
 be exported on its own.
 
+**Prompts and personas** (Settings > Prompts & personas) keep text you reuse.
+A saved prompt drops into the message box from the Prompts button; a persona
+gives a model a standing role for a whole chat, a co-write, or one seat at the
+round table.
+
+**Usage and cost** (Settings > Usage & cost) counts replies and tokens per
+model, as each service reported them. Enter what you pay per million tokens and
+it estimates the bill. Counting starts with the first reply after this feature
+is installed.
+
 A caution that belongs on the tin: two models agreeing is not proof. They share
 training data and failure modes. Check anything important against the source.
 
@@ -233,7 +243,7 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 41 tests, no API keys needed
+npm test              # no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```
