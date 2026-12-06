@@ -31,7 +31,9 @@ export const authoritiesOf = async (file: string) => { const { units, refLabel }
  */
 const HEADING_LINE = /^[A-Z][A-Z .,'’&-]{8,}$/;
 /** A complaint's count headings ("COUNT IX", "FIRST COUNT", "(VIOLATION OF THE FAMILY AND MEDICAL LEAVE ACT)") and its demand for judgment. */
-const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b.{0,140}$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/;
+const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b(?![^.]{0,90}\b(?:of the|alleges?|asserts?|fails?|is|are|was|should|must)\b)[^.]{0,90}$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/i;
+/** New Jersey's e-filing stamp, printed across every page of a filed pleading: "HNT-L-000214-26 05/06/2026 2:34:31 PM Pg 29 of 65 Trans ID: LCV20261219665". */
+const ECOURTS_STAMP = /\b[A-Z]{3}-[A-Z]{1,3}-\d{6}-\d{2}\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M\s+Pg \d+ of \d+\s+Trans ID:\s*\S+/g;
 const DEMAND_LINE = /^WHEREFORE\b/;
 /** Lines that open a new unit in a brief or in discovery responses: "POINT II", "INTERROGATORY NO. 4", "RESPONSE:", "DOCUMENT REQUEST 18". */
 const MARKER_LINE = /^(?:POINT\s+[IVXLC\d]+\b|(?:(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)(?:\s+TO)?\s+)?(?:DOCUMENT\s+)?(?:INTERROGATORY|REQUEST|DEMAND)(?:\s+FOR\s+[A-Z]+)?\s*(?:NO\.?|NUMBER|#)?\s*\d+\b|(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)\s*:)/i;
@@ -42,7 +44,7 @@ export async function readParas(file: string): Promise<Para[]> {
   // A scanned filing is pictures of pages. Saying so beats reporting that it has no counts, cites or paragraphs.
   if (pages.length && pages.flat().join("").replace(/Case \d:\d{2}-cv-\S+|Document \d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|PageID:? ?\d+|\s/g, "").length < 40 * pages.length)
     throw new Error(`${basename(file)} is a scan: its ${pages.length} pages are images with no text to read. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
-  const lines = pages.flat().map((l) => l.trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
+  const lines = pages.flat().map((l) => l.replace(ECOURTS_STAMP, " ").replace(/\s+/g, " ").trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
   const numAt = lines.map((t) => +(t.match(/^(\d{1,4})\.\s+\S/)?.[1] ?? NaN));
   const paras: string[] = [];
   let last = 0, afterHeading = false;

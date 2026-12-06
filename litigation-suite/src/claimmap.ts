@@ -54,7 +54,7 @@ const CLAIM_CUES: Record<string, [RegExp, number][]> = {
 };
 
 // Theories a heading names that the suite has no element map for. Saying so beats forcing the count into the nearest map.
-const OTHER = /good faith and fair dealing|family and medical leave|\bFMLA\b|public policy|\bPierce\b|company polic|domestic violence|SAFE Act|defamation|libel|slander|emotional distress|tortious interference|unjust enrichment|quantum meruit|conversion|fiduciary|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|Title VII|Americans with Disabilities|\bADA\b|\bADEA\b|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|fictitious|John Doe/i;
+const OTHER = /good faith and fair dealing|family and medical leave|\bFMLA\b|public policy|\bPierce\b|company polic|domestic violence|SAFE Act|defamation|libel|slander|emotional distress|tortious interference|unjust enrichment|quantum meruit|conversion|fiduciary|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|Title VII|Americans with Disabilities|\bADA\b|\bADEA\b|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|nuisance|trespass|strict(?:ly)? liab|absolute liability|abnormally dangerous|products? liability|failure to warn|defective design|wrongful death|survival(?: act| action)?|medical monitoring|spill act|civil conspiracy|aiding and abetting/i;
 
 // Where a complaint alleges an element, and what to ask for to prove or defeat it. The words are the ones pleaders use.
 const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
@@ -156,7 +156,9 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
       const alleged = [...own, ...(e && incorporates ? allege(common, e.cue, true) : [])];
       elements.push({ element, alleged: alleged.slice(0, 4), conclusory: alleged.length > 0 && alleged.every((a) => CONCLUSORY.test(a.text) || a.text.length < 60), ask: e?.ask ?? [], lead: await opts.lead?.(element, claim) });
     }
-    const defenses = claim.defenses.map((element) => { const e = ELEMENT[element.id]; return { element, facts: e && !/-sol$/.test(element.id) ? [...allege(count.paras, e.cue, false), ...allege(common, e.cue, true)].slice(0, 3) : [], ask: e?.ask ?? [] }; });
+    // A negligence count against a public entity meets the Tort Claims Act's defenses whatever the count is called.
+    const tca = claim.id === "negligence" && publicEntity ? CLAIMS.find((c) => c.id === "tca-dangerous-condition")!.defenses : [];
+    const defenses = [...claim.defenses, ...tca].map((element) => { const e = ELEMENT[element.id]; return { element, facts: e && !/-sol$/.test(element.id) ? [...allege(count.paras, e.cue, false), ...allege(common, e.cue, true)].slice(0, 3) : [], ask: e?.ask ?? [] }; });
     mapped.push({ count, claim, also: scores.filter((s) => !chosen.includes(s) && s.score >= best.score * 0.6).map((s) => s.claim), why: `Matched on ${(CLAIM_CUES[claim.id] ?? []).filter(([re]) => re.test(count.title) || re.test(body)).map(([re]) => (`${count.title}\n${body}`.match(re)?.[0] ?? "").trim()).filter(Boolean).slice(0, 3).map((w) => `"${w}"`).join(", ")}.`, elements, defenses });
     }
   }
@@ -180,6 +182,7 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
 
 export function claimMapText(m: ClaimMap): string {
   const out: string[] = [`CLAIM AND DEFENSE MAP: ${m.counts.length} count${m.counts.length === 1 ? "" : "s"}; ${m.common} paragraphs of common facts.`];
+  if (!m.counts.length) out.push("No count headings were found (FIRST COUNT, COUNT I, FIRST CAUSE OF ACTION). If this is a notice of removal or a brief, give the complaint itself, which is usually its Exhibit A.");
   const gaps = m.counts.flatMap((c) => c.elements.filter((e) => !e.alleged.length).map((e) => `${c.count.label}: ${e.element.text}`));
   if (gaps.length) out.push(`PLEADING GAPS (no paragraph alleges the element; consider R. 4:6-2(e) or Rule 12(b)(6))\n${gaps.map((g) => `- ${g}`).join("\n")}`);
   for (const c of m.counts) {
@@ -195,7 +198,11 @@ export function claimMapText(m: ClaimMap): string {
     out.push(lines.join("\n"));
   }
   if (m.timeline.length) out.push(`DEADLINES FROM THE DATES PLEADED (confirm the accrual date)\n${m.timeline.map((f) => `- ${f.message}`).join("\n")}`);
-  if (m.dates.length) out.push(`DATES IN THE COMPLAINT\n${[...new Map(m.dates.map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30).map((d) => `- ${d.date}  ${d.para}: ${d.text}`).join("\n")}`);
+  if (m.dates.length) {
+    const uniq = [...new Map(m.dates.map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date));
+    const events = uniq.filter((d) => d.event);
+    out.push(`DATES PLEADED BESIDE AN INJURY OR ADVERSE ACT (${events.length} of ${uniq.length} dates in the complaint)\n${events.slice(0, 30).map((d) => `- ${d.date}  ${d.para}: ${d.text}`).join("\n") || "- None."}`);
+  }
   out.push("A paragraph is matched to an element by the words pleaders use; read each one. A gap means no such words appear, not that the count must fail.");
   return out.join("\n\n");
 }
