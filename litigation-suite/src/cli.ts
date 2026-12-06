@@ -56,6 +56,7 @@ Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
   lad-timeline --accrual <date of last act> [--suit <date>]
   notebook --matter <dir> [--party "Defendant Township"] [--ai --side "the defendant Township"]                Case notebook from the record: chronology, exhibit list, in limine issues, deposition index, expert screens
+  depo-prep --matter <dir> --witness "Dana Rivera"                     Deposition preparation: exhibits that name the witness, foundation, passages to confront, elements to cover
   appeal-timeline --served yyyy-mm-dd [--filed yyyy-mm-dd]             Appeal from a state agency's final decision: the 45 days, the outside date, the standard
   appeal-check <appellate-brief.docx>                                   Appellate Division brief: point headings say where the ruling is, required parts, standard of review
   map <complaint.pdf|docx> [-o map.docx] [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
@@ -107,7 +108,7 @@ async function needSource() {
 
 async function main() {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" }, terms: { type: "string" }, limit: { type: "string" },
-    matter: { type: "string" }, courts: { type: "string" }, filed: { type: "string" }, served: { type: "string" }, accrual: { type: "string" }, leading: { type: "boolean" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    matter: { type: "string" }, courts: { type: "string" }, filed: { type: "string" }, served: { type: "string" }, witness: { type: "string" }, accrual: { type: "string" }, leading: { type: "boolean" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
     kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
   } });
@@ -263,6 +264,7 @@ async function main() {
     }
     case "tca-timeline": print(tcaTimeline({ accrual: v.accrual ?? fail("--accrual is required."), noticeServed: v.notice, noticeReceived: v.received, suitFiled: v.suit, lateNoticeMotion: v["late-motion"] }), json, () => ""); break;
     case "notebook": { const { buildNotebook } = await import("./notebook.ts"); const nb = await buildNotebook(v.matter ?? fail("--matter is required."), await matter(), forum, v.party ?? "Defendant"); console.log(`Case notebook written to ${nb.dir}\n${nb.summary.map((x) => `- ${x}`).join("\n")}\nFiles: ${nb.files.join(", ")}`); if (v.ai) { const { buildAiNotebook } = await import("./notebook.ts"); const ai = await buildAiNotebook(v.matter!, await matter(), forum, await needModel(), v.side ?? fail("--side is required with --ai, e.g. \"the defendant Township\"."), (l) => console.error(l)); console.log(`${ai.summary.map((x) => `- ${x}`).join("\n")}\nFiles: ${ai.files.join(", ")}`); } break; }
+    case "depo-prep": { const { prepareWitness } = await import("./depoprep.ts"); const w = await prepareWitness(v.matter ?? fail("--matter is required."), v.witness ?? fail("--witness is required: the name of the person to be deposed."), await matter(), forum); console.log(json ? JSON.stringify(w, null, 2) : `${w.exhibits.length} exhibit(s) name ${w.witness}; ${w.said.length} passage(s) from other testimony; ${w.topics.length} element(s) to cover.\nSaved: ${w.file}`); break; }
     case "appeal-timeline": print(agencyAppealTimeline({ served: v.served ?? fail("--served is required: the date the agency's decision was served."), filed: v.filed }), json, () => ""); break;
     case "appeal-check": print(checkAppellateBrief(await readParas(a ?? fail())), json, () => ""); break;
     case "lad-timeline": print(ladTimeline(v.accrual ?? fail("--accrual is required."), v.suit), json, () => ""); break;

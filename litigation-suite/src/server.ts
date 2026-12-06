@@ -82,6 +82,14 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const depositions = record.filter((d) => d.kind === "transcript").map((d) => ({ label: d.label, title: d.title, ...indexTranscript(d) }));
         return send(200, { depositions, limine: spotLimineIssues(record) });
       }
+      // Deposition preparation for one witness: the exhibits that name the witness, what others said, and the elements to cover.
+      if (req.method === "GET" && url.pathname === "/api/depo-prep") {
+        const witness = (url.searchParams.get("witness") ?? "").trim();
+        if (witness.length < 2) return send(400, { error: "Give the witness's name." });
+        const record = await load(), forum: Forum = url.searchParams.get("forum") === "dnj" ? "dnj" : "nj-state";
+        const { prepareWitness } = await import("./depoprep.ts");
+        return send(200, await prepareWitness(matterDir, witness, record, forum));
+      }
       if (req.method === "GET" && url.pathname === "/api/appeal-timeline") {
         const served = url.searchParams.get("served") ?? "", filed = url.searchParams.get("filed") || undefined;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(served) || (filed && !/^\d{4}-\d{2}-\d{2}$/.test(filed))) return send(400, { error: "Give the date the decision was served." });

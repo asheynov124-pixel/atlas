@@ -219,6 +219,9 @@ function datesIn(text: string): { date: string; at: number }[] {
   });
 }
 
+/** The words that mark an element in a pleading or a record, for callers that sort record passages by element. */
+export const elementCue = (id: string): RegExp | undefined => ELEMENT[id]?.cue;
+
 export interface MapOptions { filed?: string; accrual?: string; lead?: (element: Element, claim: Claim) => Promise<MappedElement["lead"] | undefined> }
 
 /** Build the map from the complaint's paragraphs. `lead` (optional) supplies the leading authority for an element from the library. */

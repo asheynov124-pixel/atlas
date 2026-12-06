@@ -37,3 +37,27 @@ test("AI notebook: digests, conflicts and expert premises are written, and an in
     assert.doesNotMatch(xml, /I never saw the slab/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("deposition prep: exhibits that name the witness, the witness's own statement, other testimony, and elements from the complaint", async () => {
+  const { witnessPrep, witnessPrepDocx } = await import("../src/depoprep.ts");
+  const { mapClaims } = await import("../src/claimmap.ts");
+  const doc = (label: string, title: string, kind: "transcript" | "document", text: string) => ({ label, title, aliases: [title], file: `${title}.pdf`, kind, pages: [{ n: 1, text, lines: [] }] }) as never;
+  const record = [
+    doc("A", "Rivera Dep", "transcript", "Q. Who inspected the sidewalk? A. Mr. Okafor inspected the sidewalk in March and told me the slab was raised."),
+    doc("B", "Okafor Cert", "document", "CERTIFICATION OF DANIEL OKAFOR 1. I am the Township's superintendent of public works and have held that position since 2015. 2. The Township received no complaint about the sidewalk before the fall."),
+    doc("C", "Incident Report", "document", "Reported by D. Okafor: the raised slab was a dangerous condition and the department had notice of it from a resident's call in January."),
+    doc("D", "Okafor Dep", "transcript", "Q. State your name. A. Daniel Okafor."),
+  ];
+  const P = (num: string | undefined, text: string) => ({ num, text });
+  const map = await mapClaims([P("1", "Plaintiff fell on a raised sidewalk slab owned by the Township on March 3, 2025."), P(undefined, "COUNT ONE"), P(undefined, "DANGEROUS CONDITION OF PUBLIC PROPERTY, N.J.S.A. 59:4-2"), P("2", "The raised slab was a dangerous condition of public property."), P("3", "The Township had actual or constructive notice of the condition.")]);
+  const w = witnessPrep("Daniel Okafor", record, "nj-state", map);
+  assert.match(w.own ?? "", /Ex\. D/, "the witness's own transcript is set aside");
+  assert.deepEqual(w.exhibits.map((x) => [x.label, x.own]), [["B", true], ["C", false]]);
+  assert.ok(w.exhibits[0].passages.every((q) => !/^CERTIFICATION OF/.test(q.text)) && w.exhibits[0].passages.some((q) => /received no complaint/.test(q.text)), "a caption is not a passage; the sworn statements are");
+  assert.match(w.exhibits[1].foundation.join(" "), /N\.J\.R\.E\. 901/); assert.match(w.exhibits[1].foundation.join(" "), /803\(c\)\(6\)/);
+  assert.match(w.said[0].cite + w.said[0].text, /Rivera Dep 1.*Okafor inspected/);
+  assert.ok(w.topics.some((t) => /notice/i.test(t.element) && t.passages.some((q) => q.cite === "Ex. C at 1")), "the incident report ties the witness to notice");
+  assert.match(witnessPrep("Okafor", record, "dnj").exhibits[1].foundation.join(" "), /Fed\. R\. Evid\. 803\(6\)/);
+  assert.ok((await witnessPrepDocx(w)).length > 2000);
+  assert.throws(() => witnessPrep(" ", record, "nj-state"));
+});

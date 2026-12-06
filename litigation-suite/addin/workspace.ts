@@ -62,6 +62,19 @@ async function trial() {
   $("limine").replaceChildren(...(t.limine.length ? t.limine.map((x) => { const d = el("div", "hit"); d.append(el("b", "", `${x.issue} (${x.rule})  [${x.cite}]`), document.createTextNode(`${x.text} ${x.note}`)); const m = x.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }) : [el("div", "", "Nothing in the record tripped the issue spotter.")]));
 }
 
+async function prep() {
+  const witness = ($("witness") as HTMLInputElement).value.trim();
+  if (!witness) return;
+  $("prep-out").replaceChildren(el("div", "", "Reading the record…"));
+  try {
+    const w = await api<{ witness: string; file: string; own?: string; complaint?: string; exhibits: { label: string; title: string; pages: number[]; passages: { page: number; text: string }[] }[]; said: { cite: string; text: string }[]; topics: { claim: string; element: string; passages: { cite: string; text: string }[] }[] }>(`/api/depo-prep?witness=${encodeURIComponent(witness)}`);
+    const rows: HTMLElement[] = [el("b", "", `Saved in the matter folder as "${w.file}". ${w.exhibits.length} exhibit${w.exhibits.length === 1 ? " names" : "s name"} ${w.witness}; ${w.topics.length} element${w.topics.length === 1 ? "" : "s"} to cover${w.complaint ? "" : " (no complaint in the folder, so no elements)"}.`)];
+    for (const x of w.exhibits) for (const q of x.passages) { const d = el("div", "hit"); d.append(el("b", "", `Ex. ${x.label} at ${q.page}`), document.createTextNode(q.text)); d.addEventListener("click", () => void open(x.label, q.page)); rows.push(d); }
+    for (const s of w.said) { const d = el("div", "hit"); d.append(el("b", "", s.cite), document.createTextNode(s.text)); rows.push(d); }
+    $("prep-out").replaceChildren(...rows);
+  } catch (e) { $("prep-out").replaceChildren(el("div", "", String((e as Error).message ?? e))); }
+}
+
 async function appeal() {
   const served = ($("served") as HTMLInputElement).value, filed = ($("filed") as HTMLInputElement).value;
   if (!served) { $("appeal-out").textContent = "Enter the date the decision was served."; return; }
@@ -102,6 +115,8 @@ void (async () => {
   $("q").addEventListener("input", search);
   $("save").addEventListener("click", () => void save());
   $("appeal").addEventListener("click", () => void appeal());
+  $("prep").addEventListener("click", () => void prep());
+  $("witness").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") void prep(); });
   for (const t of ["search", "mark", "chron", "trial"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
   if (list[0]) await open(list[0].label);
 })();
