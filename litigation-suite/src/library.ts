@@ -84,6 +84,8 @@ async function* records(stream: AsyncIterable<Buffer | string>): AsyncGenerator<
   }
 }
 
+// A value cut out of a download buffer keeps that whole buffer alive; anything kept across rows is copied out first.
+const own = (s: string) => Buffer.from(s, "utf8").toString("utf8");
 const strip = (html: string) => html.replace(/<(?:br|\/p|\/div|\/h\d|\/li|\/blockquote)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "’").replace(/&#8220;|&ldquo;/g, "“").replace(/&#8221;|&rdquo;/g, "”").replace(/&sect;|&#167;/g, "§").replace(/&nbsp;|&#160;/g, " ").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ");
 const textOf = (o: Record<string, string>) => o.plain_text?.trim() ? o.plain_text : strip(o.html_with_citations || o.html || o.html_lawbox || o.html_columbia || o.xml_harvard || o.html_anon_2020 || "");
 
@@ -125,12 +127,12 @@ export async function buildLibrary(opts: { dir?: string; snapshot: string; court
     await writeFile(`${file}.tmp`, JSON.stringify(v)); await rename(`${file}.tmp`, file);
     return v;
   };
-  const courtNames = await step("courts", async () => { const m: Record<string, string> = {}; for await (const r of records(opts.open("courts"))) if (courts.has(r.id)) m[r.id] = r.citation_string || r.short_name || r.id; return m; });
-  const dockets = new Map<number, string>(await step("dockets", async () => { const out: [number, string][] = []; let n = 0; for await (const r of records(opts.open("dockets"))) { if (++n % 2e6 === 0) log(`dockets: ${n / 1e6}M read, ${out.length} kept`); if (courts.has(r.court_id)) out.push([+r.id, r.court_id]); } return out; }));
-  const clusters = new Map<number, ClusterRow>((await step("clusters", async () => { const out: ClusterRow[] = []; for await (const r of records(opts.open("opinion-clusters"))) { const court = dockets.get(+r.docket_id); if (court && r.blocked !== "t") out.push({ id: +r.id, name: r.case_name || r.case_name_short || r.case_name_full || "Unnamed", date: r.date_filed, court, cites: [], ops: [] }); } return out; })).map((c) => [c.id, c]));
+  const courtNames = await step("courts", async () => { const m: Record<string, string> = {}; for await (const r of records(opts.open("courts"))) if (courts.has(r.id)) m[own(r.id)] = own(r.citation_string || r.short_name || r.id); return m; });
+  const dockets = new Map<number, string>(await step("dockets", async () => { const out: [number, string][] = []; let n = 0; for await (const r of records(opts.open("dockets"))) { if (++n % 2e6 === 0) log(`dockets: ${n / 1e6}M read, ${out.length} kept`); if (courts.has(r.court_id)) out.push([+r.id, own(r.court_id)]); } return out; }));
+  const clusters = new Map<number, ClusterRow>((await step("clusters", async () => { const out: ClusterRow[] = []; for await (const r of records(opts.open("opinion-clusters"))) { const court = dockets.get(+r.docket_id); if (court && r.blocked !== "t") out.push({ id: +r.id, name: own(r.case_name || r.case_name_short || r.case_name_full || "Unnamed"), date: own(r.date_filed), court, cites: [], ops: [] }); } return out; })).map((c) => [c.id, c]));
   dockets.clear();
   log(`${clusters.size} decisions from ${[...courts].join(", ")}`);
-  for (const [id, cites] of await step("citations", async () => { const m = new Map<number, string[]>(); for await (const r of records(opts.open("citations"))) { const c = +r.cluster_id; if (clusters.has(c)) (m.get(c) ?? m.set(c, []).get(c)!).push(`${r.volume} ${r.reporter} ${r.page}`); } return [...m]; })) clusters.get(id)!.cites = cites;
+  for (const [id, cites] of await step("citations", async () => { const m = new Map<number, string[]>(); for await (const r of records(opts.open("citations"))) { const c = +r.cluster_id; if (clusters.has(c)) (m.get(c) ?? m.set(c, []).get(c)!).push(own(`${r.volume} ${r.reporter} ${r.page}`)); } return [...m]; })) clusters.get(id)!.cites = cites;
   // Opinion texts go into one file; each decision remembers where its opinions sit in it.
   const opToCluster = new Map<number, number>(await step("opinions", async () => {
     const out: [number, number][] = [], spans: [number, number, number][] = [];
