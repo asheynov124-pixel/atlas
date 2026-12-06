@@ -4,8 +4,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Document, Packer, Paragraph, TextRun } from "docx";
-import { indexTranscript } from "./depo.ts";
-import { expertDepoTopics, screenExpertReport } from "./experts.ts";
+import { digestDeposition, findImpeachment, indexTranscript } from "./depo.ts";
+import { checkPremises, expertDepoTopics, screenExpertReport } from "./experts.ts";
+import type { ModelProvider } from "./model.ts";
 import { limineDocx, spotLimineIssues } from "./limine.ts";
 import { chronology, chronologyDocx, exhibitListDocx } from "./trial.ts";
 import type { Forum, RecordDoc } from "./types.ts";
@@ -65,5 +66,50 @@ export async function buildNotebook(matterDir: string, record: RecordDoc[], foru
     await put("Expert Reports.docx", await pack(body));
     summary.push(`Experts: ${reports.length} report${reports.length === 1 ? "" : "s"} screened; ${n} point${n === 1 ? "" : "s"} to raise.`);
   }
+  return { dir, files, summary };
+}
+
+const isReport = (d: RecordDoc) => d.kind === "document" && EXPERT.test(d.title) && d.pages.length >= 2;
+
+/**
+ * The part of the notebook that needs a reader: a digest of each deposition, testimony that conflicts with a document,
+ * and each expert's assumptions tested against the record. Every quotation is checked against the exhibit before it is
+ * kept, so what is written here can be found where it says. `side` is the client, e.g. "the defendant Township".
+ */
+export async function buildAiNotebook(matterDir: string, record: RecordDoc[], forum: Forum, model: ModelProvider, side: string, log: (s: string) => void = () => {}): Promise<Notebook> {
+  const dir = join(matterDir, "Notebook");
+  await mkdir(dir, { recursive: true });
+  const files: string[] = [], summary: string[] = [];
+  const depos = record.filter((d) => d.kind === "transcript"), reports = record.filter(isReport);
+  if (depos.length) {
+    const body: Paragraph[] = [p(`DEPOSITION DIGESTS AND IMPEACHMENT (read by ${model.name}; every quotation checked against the transcript)`, { bold: true, after: 200 })];
+    let topicsN = 0, conflictsN = 0;
+    for (const d of depos) {
+      log(`Reading Ex. ${d.label}: ${d.title}`);
+      const topics = await digestDeposition(d, model, side), conflicts = await findImpeachment(d, record, model);
+      topicsN += topics.length; conflictsN += conflicts.length;
+      body.push(p(`Ex. ${d.label}: ${d.title}`, { bold: true }),
+        ...topics.flatMap((t) => [p(`${t.cite}  [${t.helps === "us" ? "helps" : t.helps === "them" ? "hurts" : "neutral"}]  ${t.title}`, { indent: 240, bold: true }), p(t.summary, { indent: 480 }), ...(t.quote ? [p(`"${t.quote}"`, { indent: 480 })] : [])]),
+        p(`Testimony that conflicts with a document (${conflicts.length})`, { indent: 240, bold: true }),
+        ...conflicts.flatMap((c) => [p(`${c.testimony.cite}: "${c.testimony.quote}"`, { indent: 480 }), p(`against ${c.other.cite}: "${c.other.quote}"`, { indent: 480 }), p(c.why, { indent: 480, after: 160 })]), p("", { after: 160 }));
+    }
+    await writeFile(join(dir, "Deposition Digests (AI).docx"), await pack(body)); files.push("Deposition Digests (AI).docx");
+    summary.push(`Depositions: ${topicsN} topic${topicsN === 1 ? "" : "s"} digested; ${conflictsN} conflict${conflictsN === 1 ? "" : "s"} between testimony and a document.`);
+  }
+  if (reports.length) {
+    const body: Paragraph[] = [p(`EXPERT PREMISES TESTED AGAINST THE RECORD (read by ${model.name})`, { bold: true, after: 200 })];
+    let bad = 0;
+    for (const d of reports) {
+      log(`Reading Ex. ${d.label}: ${d.title}`);
+      const prem = await checkPremises(d, record, model);
+      bad += prem.filter((x) => x.status !== "supported").length;
+      body.push(p(`Ex. ${d.label}: ${d.title}`, { bold: true }),
+        ...prem.flatMap((x) => [p(`${x.status.toUpperCase()}  ${x.reportCite}: "${x.assumed}"`, { indent: 240 }), ...(x.recordCite ? [p(`${x.recordCite}: "${x.record}"`, { indent: 480 })] : []), p(x.why, { indent: 480, after: 140 })]),
+        p("Deposition topics", { indent: 240, bold: true }), ...expertDepoTopics(screenExpertReport(d.pages, forum), prem).map((t, i) => p(`${i + 1}. ${t}`, { indent: 480 })), p("", { after: 160 }));
+    }
+    await writeFile(join(dir, "Expert Premises (AI).docx"), await pack(body)); files.push("Expert Premises (AI).docx");
+    summary.push(`Experts: ${bad} assumption${bad === 1 ? "" : "s"} the record contradicts or does not contain.`);
+  }
+  if (!files.length) summary.push("No transcripts or expert reports were found in the matter folder.");
   return { dir, files, summary };
 }

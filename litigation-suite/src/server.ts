@@ -1,6 +1,6 @@
 // Local service for the Word task pane. It listens on this computer only and reads one matter folder,
 // fixed at start-up, so documents never leave the machine.
-import { checkAppellateBrief } from "./appeal.ts";
+import { agencyAppealTimeline, checkAppellateBrief } from "./appeal.ts";
 import { indexTranscript } from "./depo.ts";
 import { spotLimineIssues } from "./limine.ts";
 import { readFile } from "node:fs/promises";
@@ -81,6 +81,11 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const record = await load();
         const depositions = record.filter((d) => d.kind === "transcript").map((d) => ({ label: d.label, title: d.title, ...indexTranscript(d) }));
         return send(200, { depositions, limine: spotLimineIssues(record) });
+      }
+      if (req.method === "GET" && url.pathname === "/api/appeal-timeline") {
+        const served = url.searchParams.get("served") ?? "", filed = url.searchParams.get("filed") || undefined;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(served) || (filed && !/^\d{4}-\d{2}-\d{2}$/.test(filed))) return send(400, { error: "Give the date the decision was served." });
+        return send(200, agencyAppealTimeline({ served, filed }));
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
         return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify });

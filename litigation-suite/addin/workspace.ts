@@ -62,6 +62,13 @@ async function trial() {
   $("limine").replaceChildren(...(t.limine.length ? t.limine.map((x) => { const d = el("div", "hit"); d.append(el("b", "", `${x.issue} (${x.rule})  [${x.cite}]`), document.createTextNode(`${x.text} ${x.note}`)); const m = x.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }) : [el("div", "", "Nothing in the record tripped the issue spotter.")]));
 }
 
+async function appeal() {
+  const served = ($("served") as HTMLInputElement).value, filed = ($("filed") as HTMLInputElement).value;
+  if (!served) { $("appeal-out").textContent = "Enter the date the decision was served."; return; }
+  const f = await api<{ severity: string; message: string }[]>(`/api/appeal-timeline?served=${served}${filed ? `&filed=${filed}` : ""}`);
+  $("appeal-out").replaceChildren(...f.map((x) => { const d = el("div", "hit"); d.append(el("b", "", x.severity === "error" ? "Late: " : x.severity === "warn" ? "Deadline: " : ""), document.createTextNode(x.message)); return d; }));
+}
+
 async function chron() {
   const ev = await api<{ date: string; text: string; cite: string }[]>("/api/chronology");
   $("chron").replaceChildren(...ev.map((e) => { const d = el("div", "hit"); d.append(el("b", "", `${e.date}  [${e.cite}]`), document.createTextNode(e.text)); const m = e.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }));
@@ -94,6 +101,7 @@ void (async () => {
   $("astext").addEventListener("change", show);
   $("q").addEventListener("input", search);
   $("save").addEventListener("click", () => void save());
+  $("appeal").addEventListener("click", () => void appeal());
   for (const t of ["search", "mark", "chron", "trial"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
   if (list[0]) await open(list[0].label);
 })();

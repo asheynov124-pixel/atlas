@@ -18,3 +18,22 @@ test("case notebook: working papers are written from the record, and only the on
     assert.match(nb.summary.join(" "), /1 instruction not to answer/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("AI notebook: digests, conflicts and expert premises are written, and an invented quotation is dropped", async () => {
+  const { buildAiNotebook } = await import("../src/notebook.ts");
+  const { fakeProvider } = await import("../src/model.ts");
+  const JSZip = (await import("jszip")).default;
+  const { readFile } = await import("node:fs/promises");
+  const dir = await mkdtemp(join(tmpdir(), "nbai-"));
+  const depo: RecordDoc = { label: "A", title: "Okafor Dep", aliases: [], file: "a.pdf", kind: "transcript", pages: [{ n: 60, text: "A. Nobody repaired it until June.", lines: { 1: "Q. What happened next?", 2: "A. Nobody repaired it until June." } }] };
+  const model = fakeProvider((req) => /topics|digest/i.test(req.system) && !/cross-examination/i.test(req.system)
+    ? { topics: [{ title: "Repair", startPage: 60, startLine: 1, endPage: 60, endLine: 2, summary: "Repaired in June.", quote: "Nobody repaired it until June.", helps: "us" }, { title: "Invented", startPage: 60, startLine: 1, endPage: 60, endLine: 2, summary: "x", quote: "I never saw the slab.", helps: "them" }] }
+    : { conflicts: [], premises: [] });
+  try {
+    const nb = await buildAiNotebook(dir, [depo], "nj-state", model, "the defendant Township");
+    assert.deepEqual(nb.files, ["Deposition Digests (AI).docx"]);
+    const xml = (await (await JSZip.loadAsync(await readFile(join(nb.dir, nb.files[0])))).file("word/document.xml")!.async("string")).replace(/<[^>]+>/g, " ");
+    assert.match(xml, /Nobody repaired it until June/);
+    assert.doesNotMatch(xml, /I never saw the slab/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

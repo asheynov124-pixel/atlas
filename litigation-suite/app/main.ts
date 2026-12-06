@@ -142,6 +142,23 @@ async function caseNotebook() {
   } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The notebook could not be built.", detail: String((e as Error).message ?? e) }); }
 }
 
+/** Digests, impeachment and expert premises: the part of the notebook a model reads. Says where the documents go before it sends them. */
+async function aiNotebook() {
+  const key = open(settings.claudeKey);
+  if (!key) { dialog.showMessageBox(win!, { message: "AI reading is off.", detail: "This step has a model read each transcript and expert report. Save a Claude API key in File > Settings to try it on the practice matter or on public filings. Client documents should wait for a model in the firm's own cloud." }); return; }
+  const go = await dialog.showMessageBox(win!, { type: "warning", buttons: ["Cancel", "Send and Read"], defaultId: 0, cancelId: 0, message: "Send this matter's transcripts and expert reports to Anthropic?", detail: `Matter folder: ${settings.matter}\n\nThe personal API key is for the practice matter and public filings. It is not a firm-controlled cloud; do not use it on client documents.` });
+  if (go.response !== 1) return;
+  try {
+    const [{ indexMatter }, { buildAiNotebook }, { providerFromEnv }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts"), import("../src/model.ts")]);
+    const model = (await providerFromEnv({ LS_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: key }))!;
+    win?.setProgressBar(2);
+    const nb = await buildAiNotebook(settings.matter!, await indexMatter(settings.matter!), "nj-state", model, "the defendant");
+    win?.setProgressBar(-1);
+    const r = await dialog.showMessageBox(win!, { buttons: ["Show the Notebook", "Close"], defaultId: 0, message: `AI notebook: ${nb.files.length} document${nb.files.length === 1 ? "" : "s"}.`, detail: `${nb.summary.join("\n")}\n\nEvery quotation was checked against the exhibit before it was kept. Read by ${model.name}.` });
+    if (r.response === 0) await shell.openPath(nb.dir);
+  } catch (e) { win?.setProgressBar(-1); dialog.showMessageBox(win!, { type: "warning", message: "The AI notebook could not be built.", detail: String((e as Error).message ?? e) }); }
+}
+
 /** An Appellate Division brief, screened for the point-heading rule and the parts the clerk looks for. */
 async function appellateBrief() {
   const pick = await dialog.showOpenDialog(win!, { title: "Choose the appellate brief", properties: ["openFile"], filters: [{ name: "Brief", extensions: ["docx"] }], defaultPath: settings.matter });
@@ -172,6 +189,7 @@ function menu() {
     ] },
     { label: "Matter", submenu: [
       { label: "Build the Case Notebook", accelerator: "CmdOrCtrl+B", click: () => void caseNotebook() },
+      { label: "Add Digests, Impeachment and Expert Premises (AI)…", click: () => void aiNotebook() },
       { label: "Check an Appellate Brief…", click: () => void appellateBrief() },
     ] },
     { label: "Library", submenu: [
