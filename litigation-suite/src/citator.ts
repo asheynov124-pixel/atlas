@@ -18,6 +18,8 @@ export interface AuthoritySource {
   lookup(volume: number, reporter: string, page: number): Promise<Opinion[]>;
   /** Later opinions that cite this one, newest first, with their text. */
   citing(op: Opinion, limit: number): Promise<Opinion[]>;
+  /** How many citing decisions to read when the caller sets no limit; a source with no request limits can afford more. */
+  defaultLimit?: number;
 }
 
 export type TreatmentKind = "negative" | "caution" | "positive" | "cited";
@@ -84,7 +86,7 @@ export function shortNames(name?: string): string[] {
 }
 const lastName = (name?: string) => shortNames(name)[0];
 const ANAPHOR = /\b(?:it|them|they|th(?:is|at|e) (?:famous |familiar |oft-quoted )?(?:observation|phrase|language|passage|formulation|standard|test|rule)|that (?:case|decision|holding|rule|precedent)|those (?:cases|decisions)|th(?:e|ese) (?:decisions?|cases?|precedents?)|to do so|both)\b/i;
-const NEGATED = /\b(?:not|never|nor|cannot|without|rather than|instead of|declin\w+ to|refus\w+ to|no (?:reason|basis|need|occasion|justification) (?:to|for)|lacks? (?:the )?(?:authority|power) to|(?:authority|power|free|whether|asks?|asking|asked|urg\w+|invit\w+|seeks?|sought|request\w*)(?: (?:us|this court|the court|that we))? to)[\s"“]+(?:[\w'’]+[\s"“]+){0,5}$/i;
+const NEGATED = /\b(?:not|never|nor|much less|cannot|without|rather than|instead of|declin\w+ to|refus\w+ to|no (?:reason|basis|need|occasion|justification) (?:to|for)|no (?:[\w'’-]+ ){1,4}?(?:has|have|had|did|does|could|can|would|will)|lacks? (?:the )?(?:authority|power) to|(?:authority|power|free|whether|asks?|asking|asked|urg\w+|invit\w+|seeks?|sought|request\w*)(?: (?:us|this court|the court|that we))? to)[\s"“]+(?:[\w'’]+[\s"“]+){0,5}$/i;
 const SEPARATE_VOICE = /\bI (?:would|will|do|am|cannot|can|dissent|concur|write|decline|believe|agree|disagree|respectfully|join|think|see|find)\b|\bmy (?:view|colleagues|dissent|response|opinion|judgment)\b|\bLet me be\b|\b(?:advanced|offered|given) by the majority\b|\bthe majority(?:['’]s)? (?:opinion|holds|overturns?|overrules?|today|concludes?|reasons?|decision|abandons?|jettisons?)\b/;
 const OTHER_CASE = /\b[A-Z][A-Za-z'’-]{2,}(?:[’']s)?\b/g;
 
@@ -110,7 +112,7 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
       const side = aim === "after" ? after : aim === "before" ? before : `${before} ${after}`;
       if (has(side) || (carried && ANAPHOR.test(aim === "either" ? s : side)) || (aim === "either" && has(s))) {
         // "I would not overturn X" is a refusal, and a dissent's "the majority overturns X" is not the court speaking.
-        if (kind === "negative" && NEGATED.test(before)) return { kind: "cited", signal: `declined: not "${signal}"` };
+        if ((kind === "negative" || kind === "caution") && NEGATED.test(before)) return { kind: "cited", signal: `declined: not "${signal}"` };
         if ((kind === "negative" || kind === "caution") && SEPARATE_VOICE.test(s)) return { kind: "cited", signal: `"${signal}" in a separate opinion` };
         return { kind, signal };
       }
@@ -166,7 +168,7 @@ export async function checkAuthority(a: Authority, source: AuthoritySource, opts
   const op = hits[0];
   const want = lastName(a.name)?.toLowerCase();
   const nameMismatch = want && !hits.some((h) => h.name.toLowerCase().includes(want)) ? op.name : undefined;
-  const citing = await source.citing(op, opts.limit ?? 40);
+  const citing = await source.citing(op, opts.limit ?? source.defaultLimit ?? 40);
   let treatments = citing.flatMap((c) => treatmentsIn(c, { volume: a.volume!, reporter: a.reporter!, page: a.page!, name: op.name }));
   if (opts.model) treatments = await reviewWithModel(opts.model, `${op.name}, ${a.key}`, treatments);
   treatments.sort((x, y) => RANK[x.kind] - RANK[y.kind] || (y.by.year ?? 0) - (x.by.year ?? 0));

@@ -23,22 +23,32 @@ export async function annotateSection(lib: LibrarySource, cite: string, opts: { 
   const needle = sectionNeedle(cite), limit = opts.limit ?? 15;
   // "59:4-2" must not match "59:4-20" or "59:4-2.1".
   const exact = new RegExp(`(?<![\\d:])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d]|\\.\\d|-\\d)`);
+  // One decision is often stored in several copies; a sentence counts once.
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const distinct = (list: string[]) => { const seen = new Set<string>(); return list.filter((t) => { const k = norm(t).slice(0, 160); return !seen.has(k) && !!seen.add(k); }); };
+  // A block quotation of the statute ends "[N.J.S.A. 59:4-2.]": that is the Legislature talking, not the court.
+  const recital = (t: string) => /\[\s*(?:N\.J\.S\.A|\d+ U\.S\.C)[^\]]{0,40}\]/.test(t);
+  const clip = (t: string) => (t.length > 420 ? t.slice(0, 420) + "…" : t);
   const hits = (await lib.mentions(needle)).map((h) => {
-    const about = sentences(h.decision.text).filter((s) => exact.test(s));
-    return { ...h, about };
+    const all = sentences(h.decision.text);
+    const at = all.map((t, i) => (exact.test(t) ? i : -1)).filter((i) => i >= 0);
+    return { ...h, all, at, about: distinct(at.map((i) => all[i])) };
   }).filter((h) => h.about.length);
-  const order = (a: (typeof hits)[number], b: (typeof hits)[number]) => rank(a.court) - rank(b.court) || Math.min(b.about.length, 6) - Math.min(a.about.length, 6) || b.date.localeCompare(a.date);
-  const note = (h: (typeof hits)[number], pick: (s: string) => boolean): Annotation => ({
-    name: h.decision.name, cite: h.decision.cite, court: h.court, year: h.decision.year, url: h.decision.url, mentions: h.about.length,
-    passages: [...h.about.filter(pick), ...h.about.filter((s) => !pick(s))].slice(0, 2).map((s) => (s.length > 420 ? s.slice(0, 420) + "…" : s)),
-  });
+  type Hit = (typeof hits)[number];
+  const byCourt = (a: Hit, b: Hit) => rank(a.court) - rank(b.court);
+  const base = (h: Hit) => ({ name: h.decision.name, cite: h.decision.cite, court: h.court, year: h.decision.year, url: h.decision.url, mentions: h.about.length });
   const groups = (opts.terms ?? []).map((term) => {
     const re = new RegExp(`\\b${term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}`, "i");
-    // The term has to sit in the sentence that cites the section, or the one beside it: that is a court applying the element.
-    const near = (h: (typeof hits)[number]) => { const all = sentences(h.decision.text); return all.some((s, i) => exact.test(s) && (re.test(s) || re.test(all[i + 1] ?? "") || re.test(all[i - 1] ?? ""))); };
-    return { term: term.trim(), cases: hits.filter(near).sort(order).slice(0, limit).map((h) => note(h, (s) => re.test(s))) };
+    // The term has to sit in the sentence that cites the section, or the one beside it: that is a court applying the
+    // element. The passage shown is that sentence, with its neighbor when the term is there.
+    const on = (h: Hit) => distinct(h.at.flatMap((i) => (re.test(h.all[i]) ? [h.all[i]] : re.test(h.all[i + 1] ?? "") ? [`${h.all[i]} ${h.all[i + 1]}`] : re.test(h.all[i - 1] ?? "") ? [`${h.all[i - 1]} ${h.all[i]}`] : [])));
+    const scored = hits.map((h) => ({ h, on: on(h) })).filter((x) => x.on.length);
+    scored.sort((a, b) => byCourt(a.h, b.h) || Math.min(b.on.length, 6) - Math.min(a.on.length, 6) || b.h.date.localeCompare(a.h.date));
+    return { term: term.trim(), cases: scored.slice(0, limit).map(({ h, on }): Annotation => ({ ...base(h), passages: [...on.filter((t) => !recital(t)), ...on.filter(recital)].slice(0, 2).map(clip) })) };
   });
-  return { section: cite, needle, decisions: hits.length, groups, leading: hits.filter((h) => h.about.length >= 3).sort(order).slice(0, limit).map((h) => note(h, () => true)) };
+  const leading = hits.filter((h) => h.about.length >= 3).sort((a, b) => byCourt(a, b) || Math.min(b.about.length, 6) - Math.min(a.about.length, 6) || b.date.localeCompare(a.date)).slice(0, limit)
+    .map((h): Annotation => ({ ...base(h), passages: [...h.about.filter((t) => !recital(t)), ...h.about.filter(recital)].slice(0, 2).map(clip) }));
+  return { section: cite, needle, decisions: hits.length, groups, leading };
 }
 
 export function annotationText(a: AnnotatedSection, flags: Map<string, string> = new Map()): string {

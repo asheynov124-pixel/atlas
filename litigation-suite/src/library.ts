@@ -143,7 +143,9 @@ export async function buildLibrary(opts: { dir?: string; snapshot: string; court
   };
   const courtNames = await step("courts", async () => { const m: Record<string, string> = {}; for await (const r of records(opts.open("courts"))) if (courts.has(r.id)) m[own(r.id)] = own(r.citation_string || r.short_name || r.id); return m; });
   const dockets = new Map<number, string>(await step("dockets", async () => { const out: [number, string][] = []; let n = 0; for await (const r of records(opts.open("dockets"))) { if (++n % 2e6 === 0) log(`dockets: ${n / 1e6}M read, ${out.length} kept`); if (courts.has(r.court_id)) out.push([+r.id, own(r.court_id)]); } return out; }));
-  const clusters = new Map<number, ClusterRow>((await step("clusters", async () => { const out: ClusterRow[] = []; for await (const r of records(opts.open("opinion-clusters"))) { const court = dockets.get(+r.docket_id); if (court && r.blocked !== "t") out.push({ id: +r.id, name: own(r.case_name || r.case_name_short || r.case_name_full || "Unnamed"), date: own(r.date_filed), court, cites: [], ops: [] }); } return out; })).map((c) => [c.id, c]));
+  // Decisions marked "blocked" are kept: the mark only asks search engines not to index them, and they include about
+  // half of the unpublished Appellate Division opinions.
+  const clusters = new Map<number, ClusterRow>((await step("clusters", async () => { const out: ClusterRow[] = []; for await (const r of records(opts.open("opinion-clusters"))) { const court = dockets.get(+r.docket_id); if (court) out.push({ id: +r.id, name: own(r.case_name || r.case_name_short || r.case_name_full || "Unnamed"), date: own(r.date_filed), court, cites: [], ops: [] }); } return out; })).map((c) => [c.id, c]));
   dockets.clear();
   log(`${clusters.size} decisions from ${[...courts].join(", ")}`);
   for (const [id, cites] of await step("citations", async () => { const m = new Map<number, string[]>(); for await (const r of records(opts.open("citations"))) { const c = +r.cluster_id; if (clusters.has(c)) (m.get(c) ?? m.set(c, []).get(c)!).push(own(`${r.volume} ${r.reporter} ${r.page}`)); } return [...m]; })) clusters.get(id)!.cites = cites;
@@ -225,6 +227,7 @@ export async function librarySource(dir = libraryDir(), fallback?: AuthoritySour
       if (ids.length) return Promise.all(ids.map((id) => opinion(byId.get(id)!, `${volume} ${reporter} ${page}`)));
       return fallback ? fallback.lookup(volume, reporter, page) : [];
     },
+    defaultLimit: 300,
     async citing(op, limit) {
       const c = byId.get(+op.id);
       if (!c) return fallback ? fallback.citing(op, limit) : [];

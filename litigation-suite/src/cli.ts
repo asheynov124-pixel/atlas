@@ -212,7 +212,8 @@ async function main() {
         if (v.citator) for (const c of new Map([...note.leading, ...note.groups.flatMap((g) => g.cases)].filter((c) => c.cite).map((c) => [c.cite!, c])).values()) {
           const m = c.cite!.match(/^(\d+)\s+(.+?)\s+(\d+)$/); if (!m) continue;
           const e = await checkAuthority({ kind: "case", key: c.cite!, display: c.cite!, name: c.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, lib);
-          if (e.status === "negative") flags.set(c.cite!, `NEGATIVE TREATMENT by ${e.treatments[0].by.name}`); else if (e.status === "caution") flags.set(c.cite!, `treated with caution by ${e.treatments[0].by.name}`);
+          const t = e.treatments[0], who = t && `${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})`;
+          if (e.status === "negative") flags.set(c.cite!, `NEGATIVE: ${t.signal} — ${who}`); else if (e.status === "caution") flags.set(c.cite!, `${t.signal} in ${who}`);
         }
         console.log(json ? JSON.stringify(note, null, 2) : annotationText(note, flags)); break;
       }

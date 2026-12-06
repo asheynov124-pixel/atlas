@@ -154,3 +154,13 @@ test("a county or city party does not lend its name to the case", async () => {
   assert.deepEqual(shortNames("Velez v. City of Jersey City"), ["Velez"]);
   assert.deepEqual(shortNames("State v. Pena-Flores"), ["Pena-Flores"]);
 });
+
+test("citator: 'no case has abrogated' and 'much less distinguish' are not treatment", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const target = { volume: 142, reporter: "N.J.", page: 520, name: "Brill v. Guardian Life Insurance Co. of America" };
+  const by = { id: "1", name: "Later v. Case", court: "N.J. Super. Ct. App. Div.", year: 2003, url: "u" };
+  const a = treatmentsIn({ ...by, text: "See Brill, 142 N.J. 520, 540, and no State case has abrogated Brill." }, target);
+  assert.ok(a.length && a.every((t: any) => t.kind === "cited"), JSON.stringify(a));
+  const b = treatmentsIn({ ...by, text: "Plaintiff's brief did not even cite Brill, much less attempt to distinguish Brill." }, target);
+  assert.ok(b.every((t: any) => t.kind === "cited"), JSON.stringify(b));
+});
