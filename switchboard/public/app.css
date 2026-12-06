@@ -426,3 +426,22 @@ select.btn.small { padding-right: 1.6rem; }
 }
 @media (pointer: coarse) { .keybar { display: flex; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Printing: only the prepared sheet goes to paper (or to "Save as PDF"). */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 2cm; }
+  html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
+  #app, .toasts, .menu, .popover, .dialog-backdrop { display: none !important; }
+  .print-sheet { display: block; font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.5; color: #000; }
+  .print-sheet h1 { font-size: 20pt; margin: 0 0 0.2rem; }
+  .print-sheet .print-meta { color: #555; font-size: 9.5pt; margin: 0 0 1.4rem; }
+  .print-sheet .print-part { font-size: 15pt; margin: 1.6rem 0 0.4rem; }
+  .print-sheet .print-who { font: 700 8.5pt/1.2 Arial, Helvetica, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: #555; border-top: 0.5pt solid #bbb; padding-top: 0.5rem; margin: 1.1rem 0 0.3rem; break-after: avoid; }
+  .print-sheet .md pre { white-space: pre-wrap; word-break: break-word; border: 0.5pt solid #ccc; background: #f6f6f6 !important; color: #000 !important; padding: 0.5rem; font-size: 9pt; }
+  .print-sheet .md code { color: #000 !important; background: none; }
+  .print-sheet .md table { border-collapse: collapse; }
+  .print-sheet .md th, .print-sheet .md td { border: 0.5pt solid #999; padding: 0.2rem 0.5rem; }
+  .print-sheet .md a { color: #000; text-decoration: underline; }
+  .print-sheet .md blockquote { border-left: 2pt solid #999; margin-left: 0; padding-left: 0.8rem; color: #333; }
+}

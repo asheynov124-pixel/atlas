@@ -403,6 +403,32 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
 }
 
 // Turns a stored conversation into Markdown for export.
+// A conversation as labelled sections: who spoke, and what they said in
+// Markdown. Word export and the print view are built from this.
+export function toSections(conv, speakers) {
+  const sections = [];
+  for (const m of conv.messages) {
+    if (m.role === 'user') {
+      sections.push({ label: m.speaker === 'mod' ? 'Moderator' : 'You', markdown: m.content });
+    } else if (m.role === 'assistant') {
+      const model = m.model?.label || m.model?.id || 'Model';
+      const label = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} · ${model}` : `${model}${m.lane ? ` · column ${m.lane.toUpperCase()}` : ''}`;
+      const parts = [];
+      if (m.content) parts.push(m.content);
+      for (const call of m.toolCalls || []) {
+        if (call.name === 'run_terminal_command') parts.push(`Proposed command:\n\n\`\`\`sh\n${String(call.input?.command ?? '')}\n\`\`\``);
+      }
+      if (m.error) parts.push(`> Error: ${m.error}`);
+      if (parts.length) sections.push({ label, markdown: parts.join('\n\n') });
+    } else if (m.role === 'tool') {
+      for (const r of m.results || []) {
+        if (r.name === 'run_terminal_command') sections.push({ label: 'Command result', markdown: `\`\`\`\n${r.output}\n\`\`\`` });
+      }
+    }
+  }
+  return sections;
+}
+
 export function toMarkdown(conv, speakers) {
   const lines = [`# ${conv.title || 'Conversation'}`, ''];
   for (const m of conv.messages) {

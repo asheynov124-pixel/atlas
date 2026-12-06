@@ -105,7 +105,8 @@ export async function copyText(text, button) {
 }
 
 export function download(filename, text, type = 'text/markdown') {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  // Text gets a charset; binary files (a Word document) are passed through as they are.
+  const url = URL.createObjectURL(new Blob([text], { type: typeof text === 'string' ? `${type};charset=utf-8` : type }));
   const a = h('a', { href: url, download: filename });
   document.body.append(a);
   a.click();

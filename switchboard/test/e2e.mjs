@@ -88,6 +88,27 @@ try {
   if (!title.startsWith('demo: what standard')) throw new Error(`unexpected title: ${title}`);
   step('chat streams a Markdown reply and titles the conversation');
 
+  // --- export: Word file and print view ---
+  await page.click('.view-head .tools button');
+  const [docx] = await Promise.all([page.waitForEvent('download'), page.click('.menu button:has-text("Export as Word")')]);
+  const docxPath = path.join(shots, 'export-chat.docx');
+  await docx.saveAs(docxPath);
+  const docxBytes = fs.readFileSync(docxPath);
+  if (docxBytes.subarray(0, 2).toString() !== 'PK' || !docx.suggestedFilename().endsWith('.docx')) throw new Error('the Word export is not a .docx file');
+  if (!docxBytes.includes('standard of review')) throw new Error('the Word export does not contain the conversation');
+  // The print dialog cannot be driven here, so stand in for it and print the prepared sheet to PDF.
+  await page.evaluate(() => { window.print = () => {}; });
+  await page.click('.view-head .tools button');
+  await page.click('.menu button:has-text("Print or save as PDF")');
+  await page.waitForSelector('.print-sheet .md table', { state: 'attached' });
+  await page.emulateMedia({ media: 'print' });
+  if (await page.isVisible('#app')) throw new Error('the app chrome would be printed');
+  await page.pdf({ path: path.join(shots, 'export-chat.pdf'), format: 'Letter' });
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  if (await page.$('.print-sheet')) throw new Error('the print sheet was left behind');
+  step('export: Word file downloads, and the print view holds only the conversation');
+
   // --- model picker ---
   await page.click('.composer .picker-btn');
   await page.waitForSelector('.popover .opt');

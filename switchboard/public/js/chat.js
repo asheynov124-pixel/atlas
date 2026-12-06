@@ -1,8 +1,9 @@
 // The Chat screen: one model, streaming replies, optional terminal access.
 import { get, post, patch, del } from './api.js';
-import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon } from './util.js';
+import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon, renderMarkdown } from './util.js';
 import { loadModels, modelPicker, defaultModel, modelInfo, hasModels, hasConnections } from './models.js';
-import { Thread, composer, runSession, toMarkdown } from './thread.js';
+import { Thread, composer, runSession, toMarkdown, toSections } from './thread.js';
+import { buildDocx } from './docx.js';
 
 const STARTERS = [
   ['Pressure-test an argument', 'Here is my argument. Give me the three strongest responses an adversary would make, and how I should answer each:\n\n'],
@@ -171,13 +172,27 @@ export function conversationMenu(app, anchor, conv, titleEl, home, speakers) {
       },
     },
     {
+      label: 'Export as Word',
+      run: () => exportWord(conv, speakers, false),
+    },
+    conv.kind === 'cowrite'
+      ? {
+          label: 'Export the document only, as Word',
+          run: () => exportWord(conv, speakers, true),
+        }
+      : null,
+    {
+      label: 'Print or save as PDF',
+      run: () => printConversation(conv, speakers),
+    },
+    {
       label: 'Export as Markdown',
       run: async () => {
         try {
           const fresh = (await get(`/api/conversations/${conv.id}`)).conversation;
           let text = toMarkdown(fresh, speakers);
           if (fresh.doc?.text) text += `\n\n---\n\n# Document\n\n${fresh.doc.text}\n`;
-          download(`${(fresh.title || 'conversation').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'conversation'}.md`, text);
+          download(`${fileName(fresh)}.md`, text);
         } catch (err) {
           fail(err);
         }
@@ -198,4 +213,63 @@ export function conversationMenu(app, anchor, conv, titleEl, home, speakers) {
       },
     },
   ]);
+}
+
+const KIND_NAMES = { chat: 'Chat', compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
+
+function fileName(conv) {
+  return (conv.title || 'conversation').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'conversation';
+}
+
+function exportedOn() {
+  return new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+// The whole conversation (and, for co-write, its document) as a Word file.
+async function exportWord(conv, speakers, documentOnly) {
+  try {
+    const fresh = (await get(`/api/conversations/${conv.id}`)).conversation;
+    const lexer = (text) => window.marked.lexer(text, { gfm: true, breaks: true });
+    let sections;
+    if (documentOnly) {
+      if (!fresh.doc?.text) throw new Error('The document is empty, so there is nothing to export yet.');
+      sections = [{ markdown: fresh.doc.text }];
+    } else {
+      sections = toSections(fresh, speakers);
+      if (fresh.doc?.text) sections = [{ heading: 'Document', markdown: fresh.doc.text }, { heading: 'Conversation' }, ...sections];
+    }
+    const bytes = buildDocx(
+      { title: fresh.title || 'Conversation', subtitle: documentOnly ? `Exported from Switchboard on ${exportedOn()}` : `${KIND_NAMES[fresh.kind] || 'Conversation'} · exported from Switchboard on ${exportedOn()}`, sections },
+      lexer,
+    );
+    download(`${fileName(fresh)}.docx`, bytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  } catch (err) {
+    fail(err);
+  }
+}
+
+// Lays the conversation out on a clean page and opens the browser's print
+// dialog, where "Save as PDF" is one of the destinations.
+async function printConversation(conv, speakers) {
+  try {
+    const fresh = (await get(`/api/conversations/${conv.id}`)).conversation;
+    document.querySelector('.print-sheet')?.remove();
+    const sheet = h('div', { class: 'print-sheet' }, h('h1', null, fresh.title || 'Conversation'), h('p', { class: 'print-meta' }, `${KIND_NAMES[fresh.kind] || 'Conversation'} · printed from Switchboard on ${exportedOn()}`));
+    const add = (section) => {
+      if (section.heading) sheet.append(h('h2', { class: 'print-part' }, section.heading));
+      if (section.label) sheet.append(h('div', { class: 'print-who' }, section.label));
+      if (section.markdown) sheet.append(renderMarkdown(h('div', { class: 'md' }), section.markdown, { copyButtons: false }));
+    };
+    if (fresh.doc?.text) [{ heading: 'Document', markdown: fresh.doc.text }, { heading: 'Conversation' }].forEach(add);
+    toSections(fresh, speakers).forEach(add);
+    document.body.append(sheet);
+    const done = () => {
+      sheet.remove();
+      window.removeEventListener('afterprint', done);
+    };
+    window.addEventListener('afterprint', done);
+    window.print();
+  } catch (err) {
+    fail(err);
+  }
 }
