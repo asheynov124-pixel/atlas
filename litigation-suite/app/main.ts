@@ -110,6 +110,21 @@ async function libraryStatus() {
     detail: libraryJob ? libraryLine || "Starting…" : m ? `${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links, through ${m.snapshot}.\n${libraryDir()}` : "Choose Library > Build the Case-Law Library. Until then, the citator uses CourtListener when a token is saved in Settings, and Find me authority is off." });
 }
 
+/** New matter, day one: pick the complaint, get the claim and defense map as a Word document in the matter folder. */
+async function mapComplaint() {
+  const pick = await dialog.showOpenDialog(win!, { title: "Choose the complaint", properties: ["openFile"], filters: [{ name: "Complaint", extensions: ["pdf", "docx"] }], defaultPath: settings.matter });
+  if (pick.canceled || !pick.filePaths[0]) return;
+  try {
+    const [{ readParas }, { mapClaims, claimMapDocx }] = await Promise.all([import("../src/toa.ts"), import("../src/claimmap.ts")]);
+    const m = await mapClaims(await readParas(pick.filePaths[0]));
+    const out = join(settings.matter!, "Claim and Defense Map.docx");
+    await writeFile(out, await claimMapDocx(m));
+    const gaps = m.counts.reduce((n, c) => n + c.elements.filter((e) => !e.alleged.length).length, 0);
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.` });
+    if (r.response === 0) await shell.openPath(out);
+  } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The complaint could not be mapped.", detail: String((e as Error).message ?? e) }); }
+}
+
 function menu() {
   const word = async () => {
     const ok = await registerWord();
@@ -123,6 +138,7 @@ function menu() {
       { label: "Open Matter Folder…", accelerator: "CmdOrCtrl+O", click: chooseMatter },
       { label: "Use the Practice Matter", click: async () => { settings.matter = practiceMatter(); await save(); await restart(); } },
       { label: "Show Matter Folder", click: () => shell.openPath(settings.matter!) },
+      { type: "separator" }, { label: "Map a Complaint…", accelerator: "CmdOrCtrl+M", click: () => void mapComplaint() },
       { type: "separator" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: openSettings },
       { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" },
     ] },

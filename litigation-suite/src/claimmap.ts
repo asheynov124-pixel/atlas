@@ -3,6 +3,7 @@
 // which defenses are open, and what to ask for in discovery. Everything shown points at a numbered paragraph of the
 // complaint or a named authority; an element with no paragraph behind it is a pleading gap, flagged for a
 // R. 4:6-2(e) or Rule 12(b)(6) look.
+import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { CLAIMS, type Claim, type Element } from "./elements.ts";
 import { ladTimeline, tcaTimeline } from "./strategy.ts";
 import type { Finding } from "./types.ts";
@@ -197,4 +198,29 @@ export function claimMapText(m: ClaimMap): string {
   if (m.dates.length) out.push(`DATES IN THE COMPLAINT\n${[...new Map(m.dates.map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30).map((d) => `- ${d.date}  ${d.para}: ${d.text}`).join("\n")}`);
   out.push("A paragraph is matched to an element by the words pleaders use; read each one. A gap means no such words appear, not that the count must fail.");
   return out.join("\n\n");
+}
+
+/** The map as a Word document: one table per count, a row per element and defense, ready to mark up. */
+export async function claimMapDocx(m: ClaimMap, title = "CLAIM AND DEFENSE MAP"): Promise<Buffer> {
+  const p = (text: string, o: { bold?: boolean; italics?: boolean; after?: number } = {}) => new Paragraph({ children: [new TextRun({ text, bold: o.bold, italics: o.italics })], spacing: { after: o.after ?? 80 } });
+  const cell = (paras: Paragraph[], width: number) => new TableCell({ width: { size: width, type: WidthType.PERCENTAGE }, children: paras.length ? paras : [p("")] });
+  const row = (cells: Paragraph[][]) => new TableRow({ children: cells.map((c, i) => cell(c, [30, 40, 30][i])) });
+  const auth = (e: Element) => p(`${e.authority}${e.checked ? "" : " [unverified]"}`, { italics: true });
+  const body: (Paragraph | Table)[] = [p(title, { bold: true, after: 200 })];
+  const gaps = m.counts.flatMap((c) => c.elements.filter((e) => !e.alleged.length).map((e) => `${c.count.label}: ${e.element.text}`));
+  if (gaps.length) body.push(p("Pleading gaps: no paragraph alleges the element", { bold: true }), ...gaps.map((g) => p(`•  ${g}`)), p("", { after: 160 }));
+  if (m.timeline.length) body.push(p("Deadlines from the dates pleaded (confirm the accrual date)", { bold: true }), ...m.timeline.map((f) => p(`•  ${f.message}`)), p("", { after: 160 }));
+  for (const c of m.counts) {
+    body.push(p(`${c.count.label.toUpperCase()}${c.count.title ? `: ${c.count.title}` : ""}`, { bold: true }), p(c.claim ? `Read as: ${c.claim.name}. ${c.why}${c.also.length ? ` Could also be: ${c.also.map((a) => a.name).join("; ")}.` : ""}` : c.why, { after: 120 }));
+    if (!c.claim) continue;
+    body.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [
+      row([[p("Element or defense", { bold: true })], [p("Where the complaint says so", { bold: true })], [p("Proof to get", { bold: true })]]),
+      ...c.elements.map((e) => row([[p(e.element.text), auth(e.element), ...(e.lead ? [p(`Leading case: ${e.lead.cite}${e.lead.flag ? ` (${e.lead.flag})` : ""}`)] : [])],
+        e.alleged.length ? [...e.alleged.map((a) => p(`${a.para}${a.common ? " (facts)" : ""}: ${a.text}`)), ...(e.conclusory ? [p("Only a conclusion is pleaded; no fact supports it.", { bold: true })] : [])] : [p("NOT ALLEGED. No paragraph of this count or the incorporated facts speaks to it.", { bold: true })],
+        e.ask.map((a) => p(`•  ${a}`))])),
+      ...c.defenses.map((d) => row([[p(`Defense: ${d.element.text}`), auth(d.element)], d.facts.map((a) => p(`${a.para}${a.common ? " (facts)" : ""}: ${a.text}`)), d.ask.map((a) => p(`•  ${a}`))])),
+    ] }), p("", { after: 200 }));
+  }
+  body.push(p("A paragraph is matched to an element by the words pleaders use; read each one. A gap means no such words appear, not that the count must fail. Entries marked unverified have not been compared with a primary source.", { italics: true }));
+  return Packer.toBuffer(new Document({ sections: [{ children: body }] }));
 }

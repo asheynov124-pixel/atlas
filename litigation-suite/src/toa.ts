@@ -1,4 +1,4 @@
-import { extname } from "node:path";
+import { basename, extname } from "node:path";
 import type { Para } from "./types.ts";
 import { Document, LeaderType, Packer, Paragraph, TabStopType, TextRun } from "docx";
 import { collectAuthorities, tableOfAuthorities, type Authority, type Unit } from "./authorities.ts";
@@ -38,7 +38,11 @@ const MARKER_LINE = /^(?:POINT\s+[IVXLC\d]+\b|(?:(?:RESPONSE|ANSWER|OBJECTIONS?(
 
 export async function readParas(file: string): Promise<Para[]> {
   if (extname(file).toLowerCase() !== ".pdf") return readDocx(file);
-  const lines = (await pdfLines(file)).flat().map((l) => l.trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
+  const pages = await pdfLines(file);
+  // A scanned filing is pictures of pages. Saying so beats reporting that it has no counts, cites or paragraphs.
+  if (pages.length && pages.flat().join("").replace(/Case \d:\d{2}-cv-\S+|Document \d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|PageID:? ?\d+|\s/g, "").length < 40 * pages.length)
+    throw new Error(`${basename(file)} is a scan: its ${pages.length} pages are images with no text to read. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
+  const lines = pages.flat().map((l) => l.trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
   const numAt = lines.map((t) => +(t.match(/^(\d{1,4})\.\s+\S/)?.[1] ?? NaN));
   const paras: string[] = [];
   let last = 0, afterHeading = false;

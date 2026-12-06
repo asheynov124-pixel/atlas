@@ -20,7 +20,7 @@ import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
 import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
 import { annotateSection, annotationText } from "./annotate.ts";
-import { claimMapText, mapClaims } from "./claimmap.ts";
+import { claimMapDocx, claimMapText, mapClaims } from "./claimmap.ts";
 import { citeFor } from "./search.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
@@ -51,7 +51,7 @@ Authorities
 Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
   lad-timeline --accrual <date of last act> [--suit <date>]
-  map <complaint.pdf|docx> [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
+  map <complaint.pdf|docx> [-o map.docx] [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
   assess --matter <dir> --claim <id> --side "<whose case>" --posture "<where the case stands>"   Candid case assessment [AI]
 Discovery
   expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
@@ -259,7 +259,7 @@ async function main() {
         const t = e && (e.status === "negative" || e.status === "caution") ? e.treatments[0] : undefined;
         return { cite: citeFor(r.decision, r.date), passage: r.passage, url: r.decision.url, flag: t ? `${e!.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})` : undefined };
       }) || undefined });
-      console.log(json ? JSON.stringify(m, null, 2) : claimMapText(m));
+      if (v.out) await save(await claimMapDocx(m)); else console.log(json ? JSON.stringify(m, null, 2) : claimMapText(m));
       break;
     }
     case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }
