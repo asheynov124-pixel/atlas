@@ -21,6 +21,7 @@ import { indexMatter } from "./record.ts";
 import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
 import { annotateSection, annotationText } from "./annotate.ts";
 import { claimMapDocx, claimMapText, mapClaims } from "./claimmap.ts";
+import { firstSet, firstSetDocx, firstSetText, forumOf } from "./firstset.ts";
 import { citeFor } from "./search.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
@@ -58,6 +59,7 @@ Discovery
   expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
   sync "<drive location>" --matter <dir>                               Copy a SharePoint / OneDrive matter folder down (signs in with the firm's Microsoft 365)
   deadline --event <yyyy-mm-dd> [--ids rogs,rfp,rfa,msj-file,msj-opp,msj-reply] [--holidays d1,d2]
+  requests <complaint.pdf|docx> [-o first-set.docx]                    First set drafted from the complaint: contention interrogatories and document requests keyed to its paragraphs, weakest elements first, and a deposition outline
   responses <responses.docx> --kind rogs|rfp [-o <letter.docx>]        Screen written responses; draft the deficiency letter
   privlog <log.csv> [--attorneys a,b] [--inside domain1,domain2]       Screen a privilege log
   bates <file.pdf>... --prefix <TWP> [--start 1] [--legend TEXT] -o <dir>
@@ -270,6 +272,13 @@ async function main() {
         return { cite: citeFor(r.decision, r.date), passage: r.passage, url: r.decision.url, flag: t ? `${e!.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})` : undefined };
       }) || undefined });
       if (v.out) await save(await claimMapDocx(m)); else console.log(json ? JSON.stringify(m, null, 2) : claimMapText(m));
+      break;
+    }
+    case "requests": {
+      // The first set of discovery from the complaint: contention interrogatories, document requests and a deposition outline.
+      const paras = await readParas(a ?? fail("Give the complaint: requests <complaint.pdf|docx>"));
+      const s = firstSet(await mapClaims(paras, { filed: v.filed, accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras));
+      if (v.out) await save(await firstSetDocx(s)); else console.log(json ? JSON.stringify(s, null, 2) : firstSetText(s));
       break;
     }
     case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }

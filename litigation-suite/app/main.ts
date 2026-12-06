@@ -115,12 +115,16 @@ async function mapComplaint() {
   const pick = await dialog.showOpenDialog(win!, { title: "Choose the complaint", properties: ["openFile"], filters: [{ name: "Complaint", extensions: ["pdf", "docx"] }], defaultPath: settings.matter });
   if (pick.canceled || !pick.filePaths[0]) return;
   try {
-    const [{ readParas }, { mapClaims, claimMapDocx }] = await Promise.all([import("../src/toa.ts"), import("../src/claimmap.ts")]);
-    const m = await mapClaims(await readParas(pick.filePaths[0]));
+    const [{ readParas }, { mapClaims, claimMapDocx }, { firstSet, firstSetDocx, forumOf }] = await Promise.all([import("../src/toa.ts"), import("../src/claimmap.ts"), import("../src/firstset.ts")]);
+    const paras = await readParas(pick.filePaths[0]);
+    const m = await mapClaims(paras);
     const out = join(settings.matter!, "Claim and Defense Map.docx");
     await writeFile(out, await claimMapDocx(m));
+    // The same reading drafts the first discovery: questions keyed to the paragraphs, weakest elements first.
+    const first = firstSet(m, forumOf(paras));
+    if (first.interrogatories.length) await writeFile(join(settings.matter!, "First Set of Discovery (draft).docx"), await firstSetDocx(first));
     const gaps = m.counts.reduce((n, c) => n + c.elements.filter((e) => !e.alleged.length).length, 0);
-    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.` });
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.${first.interrogatories.length ? `\n\nAlso drafted: "First Set of Discovery (draft).docx", with ${first.interrogatories.length} interrogatories, ${first.requests.length} document requests and a deposition outline, each keyed to the complaint's paragraphs.` : ""}` });
     if (r.response === 0) await shell.openPath(out);
   } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The complaint could not be mapped.", detail: String((e as Error).message ?? e) }); }
 }

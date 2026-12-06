@@ -72,3 +72,28 @@ test("a scanned complaint's misread count headings are repaired", async () => {
   const { counts } = splitCounts([P("1", "Plaintiff worked for the County."), P(undefined, "COUNT"), P(undefined, "Sexual Harassment"), P("2", "Defendant harassed plaintiff."), P(undefined, "COUNT II"), P(undefined, "Retaliation"), P("3", "Defendant retaliated.")]);
   assert.deepEqual(counts.map((c) => [c.label, c.title]), [["COUNT I", "Sexual Harassment"], ["COUNT II", "Retaliation"]]);
 });
+
+test("first set of discovery: questions point at paragraphs, unpleaded elements come first, the forum's limit is marked", async () => {
+  const { firstSet, firstSetText, forumOf } = await import("../src/firstset.ts");
+  const m = await mapClaims(COMPLAINT, { filed: "2026-02-02" });
+  const s = firstSet(m, "nj-state");
+  // A Tort Claims Act count makes this a personal injury case: ten supplemental questions, each without subparts.
+  assert.equal(s.limit?.count, 10);
+  assert.match(s.limit!.rule, /R\. 4:17-1\(b\)\(1\)/);
+  assert.ok(s.interrogatories.length > 2);
+  assert.equal(s.interrogatories[0].rank, 1);
+  assert.match(s.interrogatories[0].text, /state every fact on which you rely to establish the following element/);
+  for (const q of s.interrogatories) assert.doesNotMatch(q.text, /identify each person/); // no subparts where the rule counts them
+  assert.ok(s.interrogatories.some((q) => /paragraph \d+ of the Complaint that "/.test(q.text)));
+  assert.ok(s.requests.some((q) => /All documents that refer or relate to the allegations in paragraphs? [\d, and]+ of the Complaint\./.test(q.text)));
+  assert.ok(s.requests.some((q) => /March 3, 2025/.test(q.text)));
+  assert.ok(s.outline.length >= 1 && s.outline[0].points.some((p) => /^DEFENSE:/.test(p)));
+  assert.match(firstSetText(s), /DEPOSITION OUTLINE: PLAINTIFF/);
+  // Federal court: 25, counting discrete subparts.
+  assert.equal(firstSet(m, "dnj").limit?.count, 25);
+  assert.equal(forumOf([{ text: "UNITED STATES DISTRICT COURT" }, { text: "DISTRICT OF NEW JERSEY" }]), "dnj");
+  assert.equal(forumOf([{ text: "SUPERIOR COURT OF NEW JERSEY LAW DIVISION: ESSEX COUNTY" }]), "nj-state");
+  // A paragraph that only recites the statute is not a fact to ask about.
+  const recital = await mapClaims([P("1", "Plaintiff worked for the County."), P(undefined, "COUNT ONE"), P(undefined, "RETALIATION UNDER THE LAW AGAINST DISCRIMINATION"), P("2", "The NJLAD provides that it is unlawful to take reprisals against any person who has opposed practices forbidden by the act, N.J.S.A. 10:5-12(d)."), P("3", "Plaintiff complained to human resources about discrimination and the County then fired her in retaliation.")]);
+  assert.ok(!firstSet(recital).interrogatories.some((q) => /paragraph 2 of the Complaint/.test(q.text)));
+});
