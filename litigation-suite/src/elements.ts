@@ -134,6 +134,39 @@ export const CLAIMS: Claim[] = [
       { id: "s1983-monell", text: "The public entity is liable only for its own policy or custom, not for its employees' acts on a respondeat superior theory.", authority: "Monell v. Department of Social Services, 436 U.S. 658 (1978)", checked: V2 },
     ],
   },
+  {
+    id: "good-faith",
+    name: "Breach of the implied covenant of good faith and fair dealing",
+    elements: [
+      { id: "gf-contract", text: "The parties made a bargain: a contract whose benefit plaintiff claims.", authority: "Brunswick Hills Racquet Club, Inc. v. Route 18 Shopping Center Associates, 182 N.J. 210 (2005)", checked: V2 },
+      { id: "gf-conduct", text: "Defendant engaged in conduct that denied plaintiff the benefit of the bargain originally intended by the parties.", authority: "Brunswick Hills Racquet Club, Inc. v. Route 18 Shopping Center Associates, 182 N.J. 210 (2005)", checked: V2 },
+      { id: "gf-motive", text: "Defendant acted with bad motive or intention.", authority: "Brunswick Hills Racquet Club, Inc. v. Route 18 Shopping Center Associates, 182 N.J. 210 (2005) (citing Wilson v. Amerada Hess Corp., 168 N.J. 236, 251 (2001))", checked: V2 },
+    ],
+    defenses: [],
+  },
+  {
+    id: "pierce",
+    name: "Wrongful discharge contrary to public policy (Pierce)",
+    elements: [
+      { id: "pierce-discharge", text: "Plaintiff, an employee, was discharged.", authority: "Pierce v. Ortho Pharmaceutical Corp., 84 N.J. 58, 72 (1980)", checked: V2 },
+      { id: "pierce-policy", text: "Plaintiff identifies a specific expression of a clear mandate of public policy, found in legislation, in administrative rules, regulations or decisions, in judicial decisions or, in certain instances, in a professional code of ethics.", authority: "Pierce v. Ortho Pharmaceutical Corp., 84 N.J. 58, 72 (1980)", checked: V2 },
+      { id: "pierce-contrary", text: "The discharge was contrary to that mandate.", authority: "Pierce v. Ortho Pharmaceutical Corp., 84 N.J. 58, 72 (1980)", checked: V2 },
+    ],
+    defenses: [],
+  },
+  {
+    id: "defamation",
+    name: "Defamation (libel or slander)",
+    elements: [
+      { id: "def-statement", text: "Defendant asserted a false and defamatory statement concerning plaintiff.", authority: "DeAngelis v. Hill, 180 N.J. 1, 12-13 (2004)", checked: V2 },
+      { id: "def-publication", text: "The statement was published, without privilege, to a third party.", authority: "DeAngelis v. Hill, 180 N.J. 1, 12-13 (2004)", checked: V2 },
+      { id: "def-fault", text: "The publisher was at fault, at least negligent (a public official must show knowing or reckless falsity).", authority: "DeAngelis v. Hill, 180 N.J. 1, 12-13 (2004)", checked: V2 },
+      { id: "def-damages", text: "Plaintiff was damaged.", authority: "DeAngelis v. Hill, 180 N.J. 1, 12-13 (2004)", checked: V2 },
+    ],
+    defenses: [
+      { id: "def-sol", text: "The action was filed more than one year after the publication.", authority: "N.J.S.A. 2A:14-3", checked: V2 },
+    ],
+  },
 ];
 
 export const claimById = (id: string) => CLAIMS.find((c) => c.id === id);

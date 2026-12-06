@@ -10,7 +10,7 @@ export type AnswerKind = "repeat" | "law" | "decide" | "heading";
 export interface AnswerLine { kind: AnswerKind; num?: string; text: string; cue?: string; compound?: boolean }
 export interface AnswerShell { lines: AnswerLine[]; defenses: { text: string; authority?: string; facts: string[] }[]; notes: string[]; counts: { repeat: number; law: number; decide: number; compound: number } }
 
-const INCORPORATES = /\b(?:repeats?|re-?alleges?|incorporates?)\b[^.]{0,80}\b(?:as if|herein|above|foregoing|preceding|previous|hereof)/i;
+const INCORPORATES = /\b(?:repeats?|re-?alleges?|incorporates?)\b[^.]{0,200}\b(?:as if|herein|above|foregoing|preceding|previous|hereof)/i;
 const LAW = /^(?:the\s+)?(?:NJLAD|LAD|CEPA|NJCRA|TCA|New Jersey(?:'s)? (?:Law Against|Civil Rights|Conscientious|Tort Claims|enacted|Legislature)|N\.J\.S\.A|\d+ U\.\s?S\.\s?C|Title VII|Section 1983|Under (?:the |\d+ U)|Pursuant to)\b.{0,200}?\b(?:provides?|states?|prohibits?|makes? it|et seq|enacted|declares?|requires?)\b|^(?:This Court has|Venue|Jurisdiction)\b/i;
 const DEMAND = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR)/i;
 const lower = (s: string) => s.replace(/\s*\([^)]*\)/g, "").replace(/\.$/, "").replace(/^(?:The|An?|Plaintiff|Defendant|Bringing|Filing)\b/, (w) => w.toLowerCase());
