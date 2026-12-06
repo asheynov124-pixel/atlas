@@ -396,6 +396,23 @@ export function createApp({ dataDir } = {}) {
     return { runId: run.id };
   });
 
+  route('POST', '/api/conversations/:id/retry', async (c) => {
+    const conv = await conversationOr404(c.params.id);
+    const run = await engine.retry(conv, await c.body());
+    return { runId: run.id, conversation: publicConversation(conv) };
+  });
+
+  route('POST', '/api/conversations/:id/edit', async (c) => {
+    const conv = await conversationOr404(c.params.id);
+    const run = await engine.editMessage(conv, await c.body());
+    return { runId: run.id, conversation: publicConversation(conv) };
+  });
+
+  route('POST', '/api/conversations/:id/version', async (c) => {
+    const conv = await conversationOr404(c.params.id);
+    return { conversation: publicConversation(await engine.switchVersion(conv, await c.body())) };
+  });
+
   // A file attached to a message. Only images are shown in the page; anything
   // else is handed over as a download and never run or rendered here.
   route('GET', '/api/conversations/:id/files/:file', async (c) => {

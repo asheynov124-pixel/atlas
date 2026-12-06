@@ -261,9 +261,19 @@ export function publicMessage(m) {
   return rest;
 }
 
+// The browser gets the thread being shown, plus how many versions exist at
+// each point where the conversation was retried or edited. The other
+// versions themselves stay on the server until one is switched to.
 export function publicConversation(conv) {
-  return { ...conv, messages: conv.messages.map(publicMessage) };
+  const { alts, ...rest } = conv;
+  const versions = {};
+  for (const [after, slot] of Object.entries(alts || {})) {
+    if (slot.tails.length > 1) versions[after] = { count: slot.tails.length, active: slot.active };
+  }
+  return { ...rest, messages: conv.messages.map(publicMessage), versions };
 }
+
+const MAX_VERSIONS = 12;
 
 // ---------------------------------------------------------------- validation
 
@@ -404,11 +414,7 @@ export class Engine {
       const target = await this.#resolve(conv.settings.model);
       return this.#launch(conv, (run) => {
         this.#addUserMessage(conv, run, text, withFiles);
-        return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), this.#webOn(conv)),
-          tools: () => [...(this.#webOn(conv) ? WEB_TOOLS : []), ...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : [])],
-          effort: conv.settings.effort,
-        });
+        return this.#chatLoop(conv, run, target);
       });
     }
 
@@ -471,6 +477,83 @@ export class Engine {
     }
 
     throw new HttpError(400, 'Unknown conversation type.');
+  }
+
+  #chatLoop(conv, run, target) {
+    return this.#toolLoop(conv, run, target, {
+      system: () => chatSystem(conv, this.#terminalOn(conv), this.#webOn(conv)),
+      tools: () => [...(this.#webOn(conv) ? WEB_TOOLS : []), ...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : [])],
+      effort: conv.settings.effort,
+    });
+  }
+
+  // ---- versions: retrying a reply, editing a message ----
+  // Everything from `index` on is set aside as a version, kept under the id
+  // of the message before it, and the thread continues from there afresh.
+
+  #setAside(conv, index) {
+    if (index >= conv.messages.length) return;
+    const after = index > 0 ? conv.messages[index - 1].id : 'root';
+    conv.alts ||= {};
+    const slot = (conv.alts[after] ||= { tails: [null], active: 0 });
+    slot.tails[slot.active] = conv.messages.splice(index);
+    slot.tails.push(null);
+    slot.active = slot.tails.length - 1;
+    while (slot.tails.length > MAX_VERSIONS) {
+      slot.tails.shift();
+      slot.active -= 1;
+    }
+  }
+
+  #chatOnly(conv) {
+    if (conv.kind !== 'chat') throw new HttpError(400, 'Retrying and editing work in a chat.');
+    if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
+  }
+
+  // Asks again for a reply to the last message, optionally from another model.
+  async retry(conv, body) {
+    this.#chatOnly(conv);
+    const last = conv.messages.findLastIndex((m) => m.role === 'user');
+    if (last < 0) throw new HttpError(400, 'There is nothing to retry yet.');
+    if (body?.model !== undefined) conv.settings = cleanSettings('chat', { model: body.model }, conv.settings);
+    const target = await this.#resolve(conv.settings.model);
+    this.#setAside(conv, last + 1);
+    return this.#launch(conv, (run) => this.#chatLoop(conv, run, target));
+  }
+
+  // Replaces one of the owner's messages and answers it again. What came
+  // after the old wording is kept as a version.
+  async editMessage(conv, body) {
+    this.#chatOnly(conv);
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (!text) throw new HttpError(400, 'Type a message first.');
+    if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
+    const index = conv.messages.findIndex((m) => m.id === body?.messageId && m.role === 'user');
+    if (index < 0) throw new HttpError(404, 'That message is no longer part of this conversation.');
+    const target = await this.#resolve(conv.settings.model);
+    const attachments = conv.messages[index].attachments;
+    this.#setAside(conv, index);
+    return this.#launch(conv, (run) => {
+      this.#addUserMessage(conv, run, text, attachments?.length ? { attachments } : {});
+      return this.#chatLoop(conv, run, target);
+    });
+  }
+
+  // Brings back another version at a point where the conversation forked.
+  async switchVersion(conv, body) {
+    this.#chatOnly(conv);
+    const slot = conv.alts?.[body?.after];
+    const want = Number(body?.index);
+    if (!slot || !Number.isInteger(want) || want < 0 || want >= slot.tails.length) throw new HttpError(404, 'That version no longer exists.');
+    const index = body.after === 'root' ? 0 : conv.messages.findIndex((m) => m.id === body.after) + 1;
+    if (body.after !== 'root' && index === 0) throw new HttpError(404, 'That version belongs to a part of the conversation that is not showing.');
+    if (want === slot.active) return conv;
+    slot.tails[slot.active] = conv.messages.splice(index);
+    conv.messages.push(...slot.tails[want]);
+    slot.tails[want] = null;
+    slot.active = want;
+    await this.store.saveConversation(conv);
+    return conv;
   }
 
   // On unless switched off for this conversation or for the whole app. A

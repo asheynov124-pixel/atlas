@@ -24,6 +24,15 @@ export class Thread {
     this.inner.replaceChildren();
     this.items.clear();
     this.cards.clear();
+    // The last reply can be retried; the id before each message says whether
+    // other versions exist at that point.
+    this.lastReplyId = messages.findLast((m) => m.role === 'assistant')?.id;
+    this.before = new Map();
+    let previous = 'root';
+    for (const m of messages) {
+      this.before.set(m.id, previous);
+      previous = m.id;
+    }
     for (const m of messages) this.#add(m);
     if (!running) for (const card of this.cards.values()) card.settleIfOpen();
     this.#placeholder();
@@ -65,10 +74,44 @@ export class Thread {
     if (this.lane && m.lane && m.lane !== this.lane) return;
     if (m.role === 'user') {
       const mod = m.speaker === 'mod';
-      this.#place(m.id, h('div', { class: `msg ${mod ? 'mod' : 'user'}` }, mod ? h('div', { class: 'who' }, 'Moderator') : null, this.#attachments(m), m.content ? h('div', { class: 'bubble' }, m.content) : null));
+      this.#place(m.id, h('div', { class: `msg ${mod ? 'mod' : 'user'}` }, mod ? h('div', { class: 'who' }, 'Moderator') : null, this.#attachments(m), m.content ? h('div', { class: 'bubble' }, m.content) : null, this.#userActions(m)));
     } else if (m.role === 'assistant') {
       this.#place(m.id, this.#assistant(m));
     }
+  }
+
+  // "2 of 3" with arrows, where this point in the conversation has versions.
+  #versionSwitch(m) {
+    const after = this.before?.get(m.id);
+    const v = after && this.versions?.[after];
+    if (!v || !this.actions?.switchVersion) return null;
+    const go = (index) => this.actions.switchVersion(after, index);
+    return h(
+      'span',
+      { class: 'versions', title: 'Other versions of the conversation from this point' },
+      h('button', { type: 'button', class: 'btn ghost small', disabled: v.active === 0, 'aria-label': 'Earlier version', onclick: () => go(v.active - 1) }, '‹'),
+      h('span', null, `${v.active + 1} of ${v.count}`),
+      h('button', { type: 'button', class: 'btn ghost small', disabled: v.active === v.count - 1, 'aria-label': 'Later version', onclick: () => go(v.active + 1) }, '›'),
+    );
+  }
+
+  // Edit under one of the owner's messages, in a chat that allows it.
+  #userActions(m) {
+    if (!this.actions?.edit || m.speaker) return null;
+    const row = h('div', { class: 'msg-actions' });
+    const start = () => {
+      const area = h('textarea', { rows: Math.min(10, Math.max(2, m.content.split('\n').length)), value: m.content, 'aria-label': 'Edit your message' });
+      const editor = h(
+        'div',
+        { class: 'msg-edit' },
+        area,
+        h('div', { class: 'row' }, h('button', { class: 'btn primary small', type: 'button', onclick: () => area.value.trim() && this.actions.edit(m.id, area.value.trim()) }, 'Send again'), h('button', { class: 'btn small', type: 'button', onclick: () => editor.replaceWith(row) }, 'Cancel'), h('span', { class: 'muted' }, 'What followed the old wording is kept as a version.')),
+      );
+      row.replaceWith(editor);
+      area.focus();
+    };
+    row.append(this.#versionSwitch(m) || '', h('button', { class: 'btn ghost small', type: 'button', onclick: start }, 'Edit'));
+    return row;
   }
 
   // Files sent with a message: pictures as thumbnails, the rest as chips.
@@ -118,6 +161,11 @@ export class Thread {
       const usage = m.usage && (m.usage.input || m.usage.output) ? `${(m.usage.input ?? 0).toLocaleString()} in · ${(m.usage.output ?? 0).toLocaleString()} out` : '';
       el.append(h('div', { class: 'msg-foot' }, h('button', { class: 'btn ghost small', type: 'button', onclick: (e) => copyText(m.content, e.currentTarget) }, 'Copy'), usage ? h('span', { title: 'Tokens used by this reply' }, usage) : null));
     }
+    // Retry sits under the newest reply; the version arrows under the first
+    // reply after a point that was retried.
+    const retry = this.actions?.retry && m.id === this.lastReplyId ? h('button', { class: 'btn ghost small', type: 'button', title: 'Ask again. To hear from a different model, choose it below first.', onclick: () => this.actions.retry() }, 'Retry') : null;
+    const switcher = this.#versionSwitch(m);
+    if (retry || switcher) el.append(h('div', { class: 'msg-actions' }, switcher, retry));
     return el;
   }
 

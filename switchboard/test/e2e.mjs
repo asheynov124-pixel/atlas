@@ -250,6 +250,27 @@ try {
   await page.waitForFunction(() => !document.querySelector('.conv-item.hit') && !document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
   step('search finds a conversation by its text and shows where');
 
+  // --- retry, edit, versions ---
+  await page.goto(`${base}/#/chat`);
+  await page.waitForSelector('.composer textarea');
+  await page.fill('.composer textarea', 'Name a colour.');
+  await page.click('.composer .btn.primary');
+  await page.waitForSelector('.msg.assistant:not(.live) .msg-actions >> text=Retry');
+  await page.click('.msg-actions >> text=Retry');
+  await page.waitForSelector('.versions >> text=2 of 2');
+  await page.click('.versions [aria-label="Earlier version"]');
+  await page.waitForSelector('.versions >> text=1 of 2');
+  await page.hover('.msg.user');
+  await page.click('.msg.user .msg-actions >> text=Edit');
+  await page.fill('.msg-edit textarea', 'Name a shape instead.');
+  await page.click('.msg-edit >> text=Send again');
+  await page.waitForFunction(() => { const reply = [...document.querySelectorAll('.msg.assistant:not(.live) .prose')].at(-1); return reply && reply.textContent.includes('Name a shape instead.'); });
+  await page.waitForSelector('.msg.user .versions >> text=2 of 2');
+  await shot(page, '13b-versions');
+  await page.click('.msg.user .versions [aria-label="Earlier version"]');
+  await page.waitForFunction(() => document.querySelector('.msg.user .bubble')?.textContent === 'Name a colour.');
+  step('retry and edit: each makes a new version, and the arrows bring the old one back');
+
   // --- web search ---
   app.store.config.web = { engine: 'duckduckgo', apiKey: '', endpoint: `${fakeWeb.url}/ddg` };
   await app.store.updateSettings({ web: { allowLocal: true } });

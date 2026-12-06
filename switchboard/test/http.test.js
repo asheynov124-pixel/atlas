@@ -533,3 +533,64 @@ test('a connection to Meta can switch between its two API styles; other connecti
   assert.equal(other.otherStyle, null);
   assert.equal((await call('PATCH', `/api/providers/${other.id}`, { type: 'responses' })).status, 400);
 });
+
+test('retry, edit and versions: each keeps what it replaced, and any version can be brought back', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const model = (id) => ({ providerId: provider.id, id });
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: model('fake-small'), web: false } })).json.conversation;
+  const settle = async () => {
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+    return (await call('GET', `/api/conversations/${conv.id}`)).json.conversation;
+  };
+  const texts = (c) => c.messages.map((m) => m.content);
+
+  await call('POST', `/api/conversations/${conv.id}/send`, { text: 'first question' });
+  await settle();
+  await call('POST', `/api/conversations/${conv.id}/send`, { text: 'second question' });
+  let now = await settle();
+  assert.equal(now.messages.length, 4);
+  assert.deepEqual(now.versions, {});
+  const [q1, a1, q2] = now.messages;
+
+  // Retry with another model: a second version of the last reply.
+  const retried = await call('POST', `/api/conversations/${conv.id}/retry`, { model: model('fake-large') });
+  assert.equal(retried.status, 200);
+  assert.equal(retried.json.conversation.messages.length, 3, 'the old reply is set aside at once');
+  now = await settle();
+  assert.match(now.messages[3].content, /fake-large\] You said: second question/);
+  assert.deepEqual(now.versions, { [q2.id]: { count: 2, active: 1 } });
+  assert.equal(now.settings.model.id, 'fake-large');
+  assert.equal(now.alts, undefined, 'the other versions stay on the server');
+  // The model was asked the same thing, without its own first attempt in view.
+  const asked = fake.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
+  assert.deepEqual(asked.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
+
+  // Back to the first version, and forward again.
+  let swapped = (await call('POST', `/api/conversations/${conv.id}/version`, { after: q2.id, index: 0 })).json.conversation;
+  assert.match(swapped.messages[3].content, /fake-small\] You said: second question/);
+  assert.equal(swapped.versions[q2.id].active, 0);
+  swapped = (await call('POST', `/api/conversations/${conv.id}/version`, { after: q2.id, index: 1 })).json.conversation;
+  assert.match(swapped.messages[3].content, /fake-large/);
+  assert.equal((await call('POST', `/api/conversations/${conv.id}/version`, { after: q2.id, index: 5 })).status, 404);
+
+  // Edit the first message: everything from it on becomes a version.
+  const edited = await call('POST', `/api/conversations/${conv.id}/edit`, { messageId: q1.id, text: 'a better first question' });
+  assert.equal(edited.status, 200);
+  now = await settle();
+  assert.deepEqual(texts(now).map((x) => x.replace(/^\[[^\]]+\] /, '')), ['a better first question', 'You said: a better first question']);
+  assert.deepEqual(now.versions, { root: { count: 2, active: 1 } }, 'the later fork is not showing, so it is not offered');
+
+  // The original conversation, with its own fork, is all still there.
+  const back = (await call('POST', `/api/conversations/${conv.id}/version`, { after: 'root', index: 0 })).json.conversation;
+  assert.deepEqual([back.messages[0].content, back.messages[1].id, back.messages.length], ['first question', a1.id, 4]);
+  assert.deepEqual(back.versions, { root: { count: 2, active: 0 }, [q2.id]: { count: 2, active: 1 } });
+
+  assert.equal((await call('POST', `/api/conversations/${conv.id}/edit`, { messageId: a1.id, text: 'x' })).status, 404, 'only your own messages can be edited');
+  assert.equal((await call('POST', `/api/conversations/${conv.id}/edit`, { messageId: q1.id, text: '  ' })).status, 400);
+  const duet = (await call('POST', '/api/conversations', { kind: 'compare', settings: { lanes: { a: { model: model('fake-small') }, b: { model: model('fake-large') } } } })).json.conversation;
+  assert.equal((await call('POST', `/api/conversations/${duet.id}/retry`, {})).status, 400);
+});

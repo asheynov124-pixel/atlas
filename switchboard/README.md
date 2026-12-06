@@ -137,6 +137,12 @@ lists, tables and code keep their formatting), as a PDF through the browser's
 print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
 be exported on its own.
 
+**Retry and edit.** Under the newest reply in a chat, Retry asks again; choose
+another model first to hear a second opinion on the same message. Edit, under
+any of your own messages, lets you reword it and send it again. Nothing is
+lost either way: what was replaced is kept as a version, and the arrows
+("2 of 3") bring it back.
+
 **Web search.** With a conversation's Web switch on (it is by default), the
 model can search the web and read pages on its own, and each reply shows what
 it searched for and which pages it read. Both tools only read, so they do not

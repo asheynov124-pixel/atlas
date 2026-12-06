@@ -465,6 +465,17 @@ select.btn.small { padding-right: 1.6rem; }
 .lib-form { display: grid; gap: 0.2rem; }
 .persona-chip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- retry, edit, versions ---------- */
+.msg-actions { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.25rem; color: var(--muted); font-size: 0.78rem; }
+.msg.user .msg-actions { justify-content: flex-end; opacity: 0; transition: opacity 0.12s; }
+.msg.user:hover .msg-actions, .msg.user .msg-actions:focus-within, .msg.user .msg-actions:has(.versions) { opacity: 1; }
+@media (pointer: coarse) { .msg.user .msg-actions { opacity: 1; } }
+.thread.busy .msg-actions { display: none; }
+.versions { display: inline-flex; align-items: center; gap: 0.15rem; font-variant-numeric: tabular-nums; }
+.versions .btn { padding: 0 0.4rem; min-height: 1.5rem; }
+.msg-edit { display: grid; gap: 0.4rem; margin-top: 0.3rem; }
+.msg-edit textarea { width: 100%; min-width: min(70vw, 420px); }
+
 /* ---------- web cards ---------- */
 .tool.web .web-subject { font-weight: 600; overflow-wrap: anywhere; }
 .tool.web .web-detail { margin-top: 0.3rem; font-size: 0.88rem; overflow-wrap: anywhere; }

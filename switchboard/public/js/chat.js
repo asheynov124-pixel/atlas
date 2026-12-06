@@ -106,6 +106,21 @@ async function existingChat(app, id) {
 
   const title = h('h2', null, conv.title || 'New chat');
   const thread = new Thread();
+  // Retry, edit and version switching all hand back the conversation as it
+  // now stands; a retry or an edit also starts a reply to follow.
+  const show = (data) => {
+    conv = data.conversation;
+    thread.versions = conv.versions;
+    thread.setMessages(conv.messages, { running: Boolean(data.runId) });
+    if (data.runId) session.follow(data.runId);
+  };
+  const act = (path, body) => post(`/api/conversations/${id}/${path}`, body).then(show).catch(fail);
+  thread.versions = conv.versions;
+  thread.actions = {
+    retry: () => act('retry', {}),
+    edit: (messageId, text) => act('edit', { messageId, text }),
+    switchVersion: (after, index) => act('version', { after, index }),
+  };
   const effort = h('select', { class: 'btn small', title: 'How hard the model should think', onchange: () => save({ effort: effort.value || null }) });
   const paintEffort = () => {
     const levels = modelInfo(conv.settings.model)?.effort || [];
@@ -127,7 +142,10 @@ async function existingChat(app, id) {
   const session = runSession({
     convId: id,
     threads: [thread],
-    onBusy: (busy) => box.setBusy(busy),
+    onBusy: (busy) => {
+      box.setBusy(busy);
+      thread.el.classList.toggle('busy', busy);
+    },
     onEvent: async (ev) => {
       if (ev.type === 'title') {
         conv.title = ev.data.title;
@@ -137,10 +155,10 @@ async function existingChat(app, id) {
         // Reconcile with what the server stored.
         try {
           ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
-          if (ev.type === 'lost') {
-            thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
-            if (activeRunId) session.follow(activeRunId);
-          }
+          thread.versions = conv.versions;
+          // Redrawn from what was stored, so Retry and the version arrows sit on the right messages.
+          thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
+          if (ev.type === 'lost' && activeRunId) session.follow(activeRunId);
         } catch (err) {
           fail(err);
         }
