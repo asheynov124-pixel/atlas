@@ -1,7 +1,7 @@
 // Connections and settings.
 import { get, post, patch, del } from './api.js';
 import { h, fail, toast, confirmBox, dialog, when, duration } from './util.js';
-import { loadModels, forgetModels, modelPicker, describe } from './models.js';
+import { loadModels, forgetModels, modelPicker, describe, modelInfo, defaultModel, EFFORT_NAMES } from './models.js';
 import { loadLibrary } from './library.js';
 
 // A box for an API key. It is a plain text box with the characters hidden,
@@ -14,6 +14,7 @@ function keyInput(placeholder) {
 
 const TABS = [
   ['connections', 'Connections'],
+  ['models', 'Models'],
   ['preferences', 'Preferences'],
   ['library', 'Prompts & personas'],
   ['web', 'Web'],
@@ -41,7 +42,7 @@ export async function settingsView(app, tab) {
       ),
     ),
   );
-  const sections = { connections, preferences, library, web, usage, terminal, security, activity };
+  const sections = { connections, models, preferences, library, web, usage, terminal, security, activity };
   try {
     await sections[current](app, body);
   } catch (err) {
@@ -189,15 +190,69 @@ async function saveSettings(app, change, quiet = false) {
   }
 }
 
+// ---------------------------------------------------------------- models
+
+const WORK = [
+  ['chat', 'Chat', 'Ordinary one-to-one conversations.'],
+  ['compare', 'Side by side', 'Two models answer the same message. This sets the left-hand one.'],
+  ['debate', 'Round table', 'Several models take turns. This sets the lead seat; recipes cast the rest.'],
+  ['cowrite', 'Co-write', 'A model edits a document with you.'],
+  ['helper', 'Helpers (subagents)', 'Work done for you behind the scenes: today, writing up what a Duet session came to. Background workers added later will use this too.'],
+];
+
+async function models(app, body) {
+  await loadModels();
+  const s = app.me.settings;
+  const refresh = async (change) => {
+    await saveSettings(app, change, true);
+    forgetModels();
+    await loadModels();
+    body.replaceChildren();
+    await models(app, body);
+  };
+  const overall = modelPicker({ value: s.defaultModel, emptyLabel: 'First model listed', onChange: (ref) => refresh({ defaultModel: ref }) });
+  const rows = WORK.map(([key, name, about]) => {
+    const d = s.defaults?.[key] || {};
+    // Levels are offered for whichever model this kind of work will really start with.
+    const effective = d.model || defaultModel(0);
+    const levels = modelInfo(effective)?.effort || [];
+    const picker = modelPicker({ value: d.model || null, emptyLabel: 'Same as the default', onChange: (ref) => refresh({ defaults: { [key]: { model: ref } } }) });
+    const level = h(
+      'select',
+      { 'aria-label': `Thinking level for ${name}`, disabled: !levels.length, onchange: () => refresh({ defaults: { [key]: { effort: level.value || null } } }) },
+      h('option', { value: '' }, levels.length ? 'Auto' : 'Not adjustable'),
+      levels.map((l) => h('option', { value: l, selected: d.effort === l }, EFFORT_NAMES[l])),
+    );
+    const stale = d.effort && !levels.includes(d.effort);
+    return h(
+      'div',
+      { class: 'work-row' },
+      h('div', { class: 'work-name' }, h('strong', null, name), h('small', null, about)),
+      h('div', { class: 'work-pick' }, picker, d.model ? h('button', { class: 'btn ghost small', type: 'button', title: 'Go back to the default model', onclick: () => refresh({ defaults: { [key]: { model: null } } }) }, 'Reset') : null),
+      h('div', { class: 'work-level' }, level, stale ? h('small', { class: 'hint' }, `${EFFORT_NAMES[d.effort]} is saved, but this model does not offer it, so it is ignored.`) : null),
+    );
+  });
+  body.append(
+    h('div', { class: 'card' }, h('h3', null, 'Default model'), h('p', null, 'Where everything starts unless a type of work below says otherwise. You can still switch inside any conversation.'), overall),
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'By type of work'),
+      h('p', null, 'Give each kind of work its own starting model and thinking level. Thinking levels appear for models that offer them (today, Claude models); the two highest, Extra high and Max, are slower and cost more, and the chat shows a live panel while they work.'),
+      h('div', { class: 'work-head' }, h('span', null, 'Work'), h('span', null, 'Model'), h('span', null, 'Thinking')),
+      rows,
+      h('small', { class: 'hint' }, 'These apply to conversations started from now on. Ones already under way keep what they have.'),
+    ),
+  );
+}
+
 async function preferences(app, body) {
   await loadModels();
   const s = app.me.settings;
-  const picker = modelPicker({ value: s.defaultModel, onChange: (ref) => { forgetModels(); saveSettings(app, { defaultModel: ref }); } });
   const instructions = h('textarea', { rows: 6, value: s.instructions, placeholder: 'For example: Be direct and skip the preamble. Prefer plain English, show your working on anything numerical, and say when you are unsure.' });
   const fallback = h('input', { type: 'checkbox', checked: s.claudeFallback, onchange: () => saveSettings(app, { claudeFallback: fallback.checked }) });
   const theme = h('select', { onchange: () => app.setTheme(theme.value) }, [['', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localStorage.getItem('theme') || '') === v }, l)));
   body.append(
-    h('div', { class: 'card' }, h('h3', null, 'Default model'), h('p', null, 'New chats and duets start with this model. You can switch in any conversation.'), picker, s.defaultModel ? null : h('small', { class: 'hint' }, `Currently the first model listed (${describe(null).name === 'Choose a model' ? 'none chosen' : ''}).`)),
     h(
       'div',
       { class: 'card' },

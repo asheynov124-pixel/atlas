@@ -2,7 +2,7 @@
 // each seat, and a record of every session with what came of it.
 import { get, post, patch } from './api.js';
 import { h, fail, toast, when } from './util.js';
-import { modelPicker, allModels } from './models.js';
+import { modelPicker, allModels, kindModel } from './models.js';
 import { pendingChip } from './channels.js';
 
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
@@ -245,6 +245,9 @@ function settingsFor(recipe, picks) {
 // The page for one recipe: who sits where and why, and the opening message.
 function launcher(app, recipe, back) {
   const suggested = cast(recipe.seats);
+  // The owner's own choice for this kind of work takes the lead seat.
+  const own = kindModel(recipe.kind);
+  if (own) suggested[0] = own;
   const pickers = recipe.seats.map((seat, i) => modelPicker({ value: suggested[i] }));
   const area = h('textarea', { rows: Math.min(12, recipe.prompt.split('\n').length + 3), value: recipe.prompt, 'aria-label': 'Opening message' });
   const go = h('button', { class: 'btn primary', type: 'button' }, 'Start session');

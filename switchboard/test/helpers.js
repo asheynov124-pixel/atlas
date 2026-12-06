@@ -325,7 +325,7 @@ export function startFakeMeta({ models = ['muse-spark-1.3'], refuseResponses = f
 
 // ---------------------------------------------------------------- Anthropic Messages API
 
-export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbackTo } = {}) {
+export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbackTo, efforts = ['low', 'high'] } = {}) {
   let counter = 0;
   return listen(async (req, res, body) => {
     const pathname = req.url.split('?')[0];
@@ -338,7 +338,7 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
             type: 'model',
             display_name: `Display ${id}`,
             max_tokens: 32000,
-            capabilities: { thinking: { types: { adaptive: { supported: true } } }, effort: { low: { supported: true }, high: { supported: true }, max: { supported: false } } },
+            capabilities: { thinking: { types: { adaptive: { supported: true } } }, effort: Object.fromEntries(['low', 'medium', 'high', 'xhigh', 'max'].map((level) => [level, { supported: efforts.includes(level) }])) },
           })),
           has_more: false,
           first_id: models[0],

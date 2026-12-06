@@ -1,7 +1,7 @@
 // The Chat screen: one model, streaming replies, optional terminal access.
 import { get, post, patch, del } from './api.js';
 import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon, renderMarkdown } from './util.js';
-import { loadModels, modelPicker, defaultModel, modelInfo, hasModels, hasConnections } from './models.js';
+import { loadModels, modelPicker, defaultModel, defaultEffort, effortControl, hasModels, hasConnections } from './models.js';
 import { Thread, composer, runSession, toMarkdown, toSections } from './thread.js';
 import { buildDocx } from './docx.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
@@ -42,26 +42,28 @@ function newChat(app) {
     el.append(needsConnection('start chatting'));
     return { el };
   }
-  let model = defaultModel();
+  let model = defaultModel(0, 'chat');
   let terminal = false;
   let web = true;
   let personaId = null;
   const persona = personaSelect({ onChange: (p) => (personaId = p?.id || null) });
-  const picker = modelPicker({ value: model, onChange: (ref) => (model = ref), small: true });
+  const effort = effortControl({ model, value: defaultEffort('chat'), onChange: (level) => (box.el.dataset.effort = level || '') });
+  const picker = modelPicker({ value: model, onChange: (ref) => { model = ref; effort.set(ref); box.el.dataset.effort = effort.get() || ''; }, small: true });
   const termToggle = terminalToggle(app, false, (on) => (terminal = on));
   const netToggle = webToggle(app, true, (on) => (web = on));
   const box = composer({
     placeholder: 'Ask anything…',
-    left: [picker, persona, netToggle, termToggle, promptsButton(() => box)],
+    left: [picker, effort, persona, netToggle, termToggle, promptsButton(() => box)],
     attach: true,
     onSend: async (text, attachments) => {
-      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web }, ...(personaId ? { personaId } : {}), ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
+      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web, effort: effort.get() }, ...(personaId ? { personaId } : {}), ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
       app.pendingChannel = null;
       await post(`/api/conversations/${conversation.id}/send`, { text, attachments });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
     },
   });
+  box.el.dataset.effort = effort.get() || '';
   const switches = { web: netToggle, terminal: termToggle };
   const starters = STARTERS.filter((s) => !s.needs || switches[s.needs]).map((s) =>
     s.href
@@ -145,11 +147,10 @@ async function existingChat(app, id) {
     edit: (messageId, text) => act('edit', { messageId, text }),
     switchVersion: (after, index) => act('version', { after, index }),
   };
-  const effort = h('select', { class: 'btn small', title: 'How hard the model should think', onchange: () => save({ effort: effort.value || null }) });
+  const effort = effortControl({ model: conv.settings.model, value: conv.settings.effort || null, onChange: (level) => save({ effort: level }) });
   const paintEffort = () => {
-    const levels = modelInfo(conv.settings.model)?.effort || [];
-    effort.hidden = !levels.length;
-    fill(effort, h('option', { value: '' }, 'Effort'), levels.map((l) => h('option', { value: l, selected: conv.settings.effort === l }, `Effort: ${l}`)));
+    effort.set(conv.settings.model, conv.settings.effort || null);
+    if (box) box.el.dataset.effort = effort.get() || '';
   };
   const save = async (settings) => {
     try {
@@ -161,7 +162,7 @@ async function existingChat(app, id) {
     paintEffort();
   };
   const picker = modelPicker({ value: conv.settings.model, onChange: (ref) => save({ model: ref }), small: true });
-  paintEffort();
+  let box = null;
 
   const session = runSession({
     convId: id,
@@ -180,6 +181,7 @@ async function existingChat(app, id) {
         try {
           ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
           thread.versions = conv.versions;
+          await thread.idle();
           // Redrawn from what was stored, so Retry and the version arrows sit on the right messages.
           thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
           if (ev.type === 'lost' && activeRunId) session.follow(activeRunId);
@@ -191,13 +193,14 @@ async function existingChat(app, id) {
     },
   });
 
-  const box = composer({
+  box = composer({
     placeholder: 'Reply…',
-    left: [picker, webToggle(app, Boolean(conv.settings.web), (on) => save({ web: on })), terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box), effort],
+    left: [picker, effort, webToggle(app, Boolean(conv.settings.web), (on) => save({ web: on })), terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
     attach: true,
     onSend: (text, attachments) => session.send({ text, attachments }),
     onStop: () => session.stop(),
   });
+  paintEffort();
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
   const personaChip = conv.persona ? h('span', { class: 'chip persona-chip', title: `This chat's model was given the role “${conv.persona.name}”:\n\n${conv.persona.text}` }, conv.persona.name) : null;

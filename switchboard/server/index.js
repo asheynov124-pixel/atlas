@@ -333,6 +333,7 @@ export function createApp({ dataDir } = {}) {
     const provider = providerOr404(c.params.id);
     store.config.providers = store.config.providers.filter((p) => p !== provider);
     if (store.settings.defaultModel?.providerId === provider.id) store.config.settings.defaultModel = null;
+    for (const d of Object.values(store.config.settings?.defaults || {})) if (d?.model?.providerId === provider.id) d.model = null;
     await store.saveConfig();
     forgetModels(provider.id);
     store.appendAudit({ kind: 'connection_removed', name: provider.name });
@@ -352,7 +353,7 @@ export function createApp({ dataDir } = {}) {
         return { provider: { id: p.id, name: p.name, type: p.type, preset: p.preset }, models: result.models, error: result.error };
       }),
     );
-    return { groups, defaultModel: store.settings.defaultModel };
+    return { groups, defaultModel: store.settings.defaultModel, defaults: store.settings.defaults };
   });
 
   // ---------------------------------------------------------------- conversations
@@ -500,7 +501,27 @@ export function createApp({ dataDir } = {}) {
     return item;
   };
 
-  route('GET', '/api/made', () => ({ items: made.all }));
+  route('GET', '/api/made', async () => ({ items: await made.listed() }));
+
+  // A made web page or drawing, shown live inside a locked frame on the Make
+  // page. The sandbox gives it an origin of its own, so it cannot read this
+  // app's cookies or pages, and the policy lets it load nothing from the
+  // network: it can only run what is written inside the file itself.
+  route('GET', '/api/made/:id/raw', async (c) => {
+    const item = madeOr404(c.params.id);
+    if (item.ext !== 'html' && item.ext !== 'svg') throw new HttpError(400, 'Only web pages and drawings have a live preview.');
+    const text = await made.read(item);
+    if (text === null) throw new HttpError(404, 'That file is no longer stored.');
+    const body = Buffer.from(text, 'utf8');
+    c.res.removeHeader('X-Frame-Options');
+    c.res.writeHead(200, {
+      'Content-Type': item.ext === 'svg' ? 'image/svg+xml; charset=utf-8' : 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+      'Cache-Control': 'no-store',
+    });
+    c.res.end(body);
+  });
 
   // The text of a made file, for showing on the page. It is sent as data and
   // drawn as text there; the download below is what hands over the file.
@@ -830,12 +851,35 @@ export function createApp({ dataDir } = {}) {
       socket.destroy();
     };
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname !== '/ws/term') return refuse('404 Not Found');
+    if (url.pathname !== '/ws/term' && url.pathname !== '/ws/run') return refuse('404 Not Found');
     // Browsers do not apply the same-site cookie rule to WebSockets the way
     // they do to fetch, so the Origin check here is what stops another site
-    // from opening a terminal.
+    // from opening a terminal or reading a reply.
     if (!sameOrigin(req, { required: true })) return refuse('403 Forbidden');
     if (!auth.sessionFromRequest(req)) return refuse('401 Unauthorized');
+    if (url.pathname === '/ws/run') {
+      // A reply's events over a socket. Some hosting proxies hold back a
+      // plain event stream until it ends, which makes a reply land all at
+      // once; they pass socket frames through as they are written.
+      const run = runs.get(url.searchParams.get('id'));
+      if (!run) return refuse('404 Not Found');
+      const after = Number(url.searchParams.get('after')) || 0;
+      return wss.handleUpgrade(req, socket, head, (ws) => {
+        let unsubscribe = () => {};
+        const beat = setInterval(() => ws.readyState === ws.OPEN && ws.ping(), 20_000);
+        const end = () => {
+          clearInterval(beat);
+          unsubscribe();
+        };
+        ws.on('close', end);
+        ws.on('error', end);
+        unsubscribe = run.subscribe((event) => {
+          if (ws.readyState !== ws.OPEN) return;
+          ws.send(JSON.stringify(event));
+          if (event.type === 'done') setImmediate(() => ws.close(1000));
+        }, after);
+      });
+    }
     const session = terminal.get(url.searchParams.get('id'));
     if (!session) return refuse('404 Not Found');
     return wss.handleUpgrade(req, socket, head, (ws) => terminal.attach(ws, session));

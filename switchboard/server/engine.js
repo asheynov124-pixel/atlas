@@ -161,7 +161,7 @@ const MAKE_TOOL = {
 };
 
 const MAKE_PROMPT =
-  '\n\nWhen the owner asks for a finished piece of work that stands on its own (a report, a plan, a data table, a script, a page), deliver it with the make_file tool so it lands on their Make page, then say in a line or two what you made. Ordinary answers stay in the conversation.';
+  '\n\nWhen the owner asks for a finished piece of work that stands on its own (a report, a plan, a data table, a script, a page), deliver it with the make_file tool so it lands on their Make page, then say in a line or two what you made. A web page (.html) or drawing (.svg) is previewed offline, so make it one self-contained file: styles and scripts written inline, no outside files, fonts or network requests. Ordinary answers stay in the conversation.';
 
 const DOC_TOOLS = [
   {
@@ -337,12 +337,16 @@ function cleanSpeaker(s, fallbackName) {
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
+function modelSupports(target, effort) {
+  return Boolean(modelInfo(target.provider, target.model)?.effort?.includes(effort));
+}
+
 export function cleanSettings(kind, input, previous = {}) {
   const s = { ...previous };
   const src = input && typeof input === 'object' ? input : {};
+  if (src.effort !== undefined) s.effort = EFFORTS.includes(src.effort) ? src.effort : null;
   if (kind === 'chat' || kind === 'cowrite') {
     if (src.model !== undefined || !s.model) s.model = cleanModelRef(src.model);
-    if (src.effort !== undefined) s.effort = EFFORTS.includes(src.effort) ? src.effort : null;
     if (kind === 'chat' && src.terminal !== undefined) s.terminal = Boolean(src.terminal);
     if (kind === 'chat' && s.terminal === undefined) s.terminal = false;
     if (src.web !== undefined) s.web = Boolean(src.web);
@@ -396,7 +400,13 @@ export class Engine {
 
   createConversation(kind, settings, { personaId, recipe, channelId } = {}) {
     if (!KINDS.includes(kind)) throw new HttpError(400, 'Unknown conversation type.');
-    const fields = { kind, settings: cleanSettings(kind, settings), instructions: this.store.settings.instructions || '' };
+    // What the owner set as the starting point for this kind of work fills
+    // in whatever the request left out.
+    const preset = this.store.settings.defaults?.[kind] || {};
+    const given = settings && typeof settings === 'object' ? { ...settings } : {};
+    if (given.effort === undefined && preset.effort) given.effort = preset.effort;
+    if ((kind === 'chat' || kind === 'cowrite') && !given.model && preset.model) given.model = preset.model;
+    const fields = { kind, settings: cleanSettings(kind, given), instructions: this.store.settings.instructions || '' };
     if (typeof recipe === 'string' && recipe.trim() && kind !== 'chat') fields.recipe = recipe.trim().slice(0, 60);
     if (channelId) {
       if (!this.channels?.get(channelId)) throw new HttpError(400, 'That channel no longer exists.');
@@ -502,7 +512,8 @@ export class Engine {
     const spoken = conv.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content);
     if (!spoken.some((m) => m.role === 'assistant')) throw new HttpError(400, 'There is nothing to sum up yet. Run the session first.');
     const s = conv.settings;
-    const ref = model || (conv.kind === 'debate' ? Object.values(s.speakers).filter(Boolean).at(-1).model : conv.kind === 'compare' ? s.lanes.a.model : s.model);
+    const helper = this.store.settings.defaults?.helper || {};
+    const ref = model || helper.model || (conv.kind === 'debate' ? Object.values(s.speakers).filter(Boolean).at(-1).model : conv.kind === 'compare' ? s.lanes.a.model : s.model);
     const target = await this.#resolve(ref);
     const who = (m) => (m.role === 'user' ? 'Owner' : conv.kind === 'debate' ? s.speakers[m.speaker]?.name || 'Model' : conv.kind === 'compare' ? `Model ${String(m.lane || '').toUpperCase()} (${m.model?.label || ''})` : 'Model');
     // Long sessions are cut from the middle: the question and the ending matter most.
@@ -519,7 +530,7 @@ export class Engine {
     let text = '';
     let usage = null;
     try {
-      for await (const ev of streamModel({ provider: target.provider, model: target.model, system, messages: [{ role: 'user', content: ask }], tools: [], signal: abort.signal, settings: this.store.settings })) {
+      for await (const ev of streamModel({ provider: target.provider, model: target.model, system, messages: [{ role: 'user', content: ask }], tools: [], effort: helper.effort || undefined, signal: abort.signal, settings: this.store.settings })) {
         if (ev.type === 'text') text += ev.text;
         else if (ev.type === 'done') {
           text = ev.message.text || text;
@@ -614,7 +625,7 @@ export class Engine {
         await Promise.all(
           ['a', 'b'].map((lane) => {
             const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
-            return this.#streamTurn(conv, run, lanes[lane], { system, source, history: buildHistory(source), extra: { lane } });
+            return this.#streamTurn(conv, run, lanes[lane], { system, source, history: buildHistory(source), effort: conv.settings.effort, extra: { lane } });
           }),
         );
       });
@@ -639,6 +650,7 @@ export class Engine {
             system: debateSystem(conv, who) + this.#channelNotes(conv, false) + this.#recall(conv),
             source: conv.messages.filter((m) => m.speaker === who),
             history: debateHistory(conv, who),
+            effort: conv.settings.effort,
             extra: { speaker: who, speakerName: conv.settings.speakers[who].name },
           });
           if (!msg || msg.error || msg.stop === 'stopped' || !msg.content) break;
@@ -837,6 +849,8 @@ export class Engine {
       at: Date.now(),
       ...extra,
     };
+    // Kept on the reply so the page can show how hard the model was asked to think.
+    if (effort && modelSupports(target, effort)) msg.effort = effort;
     const tag = { messageId: msg.id, ...extra };
     // A copy: the log is replayed to a browser that reconnects, and by then
     // the stored message holds provider-internal data the browser must not get.

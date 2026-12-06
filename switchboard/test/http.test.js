@@ -727,3 +727,109 @@ test('channels: conversations are filed in them, follow their instructions, and 
   assert.equal((await call('DELETE', `/api/made/${items[0].id}`)).status, 200);
   assert.equal((await call('GET', '/api/made')).json.items.length, 0);
 });
+
+test('a reply can be followed over a socket: same events, same resume, same door checks', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { app, call, login, base, cookie } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl: fake.url })).json.provider;
+  t.after(() => forgetModels(provider.id));
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: 'fake-small' }, web: false } })).json.conversation;
+  const { runId } = (await call('POST', `/api/conversations/${conv.id}/send`, { text: 'hello there' })).json;
+  const url = (after = 0) => `${base.replace('http', 'ws')}/ws/run?id=${runId}&after=${after}`;
+  const follow = (after, headers) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(url(after), { headers });
+      const events = [];
+      ws.on('message', (raw) => events.push(JSON.parse(raw.toString())));
+      ws.on('close', () => resolve({ events }));
+      ws.on('unexpected-response', (_req, res) => resolve({ status: res.statusCode }));
+      ws.on('error', () => {});
+    });
+  assert.equal((await follow(0, { origin: base })).status, 401, 'no cookie');
+  assert.equal((await follow(0, { cookie: cookie(), origin: 'https://evil.example' })).status, 403, 'foreign origin');
+
+  const { events } = await follow(0, { cookie: cookie(), origin: base });
+  assert.deepEqual(events.map((e) => e.id), events.map((_, i) => i + 1), 'numbered with no gaps');
+  assert.equal(events[0].type, 'user_message');
+  assert.ok(events.filter((e) => e.type === 'delta').length > 1, 'text arrives in pieces');
+  assert.equal(events.at(-1).type, 'done');
+  while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+
+  // Rejoining part-way replays only what came after.
+  const tail = await follow(3, { cookie: cookie(), origin: base });
+  assert.equal(tail.events[0].id, 4);
+  assert.equal(tail.events.at(-1).type, 'done');
+  assert.equal((await new Promise((resolve) => {
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/run?id=r_nope`, { headers: { cookie: cookie(), origin: base } });
+    ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+    ws.on('error', () => {});
+  })), 404);
+});
+
+test('defaults by type of work: each kind starts with its own model and thinking level, and helpers have theirs', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { app, call, login } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  t.after(() => forgetModels(provider.id));
+  const small = { providerId: provider.id, id: 'fake-small' };
+  const large = { providerId: provider.id, id: 'fake-large' };
+
+  const saved = await call('PATCH', '/api/settings', { defaults: { chat: { model: large, effort: 'high' }, helper: { model: small }, bogus: { model: small }, cowrite: { effort: 'enormous' } } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.json.defaults.chat.model.id, saved.json.defaults.chat.effort], ['fake-large', 'high']);
+  assert.equal(saved.json.defaults.bogus, undefined, 'unknown kinds of work are dropped');
+  assert.equal(saved.json.defaults.cowrite.effort, null, 'unknown levels are dropped');
+  // One field can change without touching its neighbour.
+  assert.equal((await call('PATCH', '/api/settings', { defaults: { chat: { effort: 'max' } } })).json.defaults.chat.model.id, 'fake-large');
+  assert.equal((await call('GET', '/api/models')).json.defaults.chat.effort, 'max');
+
+  // A chat started without saying which model gets the chat default; one that says keeps its own.
+  const plain = (await call('POST', '/api/conversations', { kind: 'chat', settings: {} })).json.conversation;
+  assert.deepEqual([plain.settings.model.id, plain.settings.effort], ['fake-large', 'max']);
+  const chosen = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: small, effort: null } })).json.conversation;
+  assert.deepEqual([chosen.settings.model.id, chosen.settings.effort], ['fake-small', null]);
+
+  // The helper model writes the record of a Duet session.
+  const duet = (await call('POST', '/api/conversations', { kind: 'compare', settings: { lanes: { a: { model: large }, b: { model: large } } } })).json.conversation;
+  await call('POST', `/api/conversations/${duet.id}/send`, { text: 'hello' });
+  while (app.runs.activeFor(duet.id)) await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await call('POST', `/api/conversations/${duet.id}/outcome`, {})).status, 200);
+  assert.equal(fake.requests.at(-1).body.model, 'fake-small');
+
+  // Removing the connection clears choices that pointed at it.
+  await call('DELETE', `/api/providers/${provider.id}`);
+  assert.equal((await call('GET', '/api/settings')).json.defaults?.chat.model ?? (await call('GET', '/api/me')).json.settings.defaults.chat.model, null);
+});
+
+test('a made web page is served for preview sealed in a sandbox with no network; other files are not served raw', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { app, call, login } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl: fake.url })).json.provider;
+  t.after(() => forgetModels(provider.id));
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: 'fake-small' }, web: false } })).json.conversation;
+  const run = async (text) => {
+    await call('POST', `/api/conversations/${conv.id}/send`, { text });
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  };
+  await run('make: page.html | <h1>Hi</h1><script>document.title=1</script>');
+  await run('make: notes.md | # Notes');
+  const items = (await call('GET', '/api/made')).json.items;
+  const page = items.find((i) => i.ext === 'html');
+  assert.match(page.preview, /<h1>Hi/);
+  const raw = await call('GET', `/api/made/${page.id}/raw`);
+  assert.equal(raw.status, 200);
+  assert.match(raw.headers.get('content-type'), /text\/html/);
+  const csp = raw.headers.get('content-security-policy');
+  assert.match(csp, /sandbox allow-scripts;/);
+  assert.doesNotMatch(csp, /allow-same-origin/);
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'self'/);
+  assert.equal(raw.headers.get('x-frame-options'), null);
+  assert.equal((await call('GET', `/api/made/${items.find((i) => i.ext === 'md').id}/raw`)).status, 400);
+});

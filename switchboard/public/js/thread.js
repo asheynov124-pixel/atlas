@@ -14,13 +14,28 @@ export class Thread {
     this.stick = true;
     this.placeholder = placeholder;
     this.inner = h('div', { class: 'thread-inner' });
-    this.el = h('div', { class: 'thread' }, this.inner);
+    // Shown once the reader has scrolled up, to get back to the newest message.
+    const latest = h('button', { class: 'to-latest', type: 'button', title: 'Jump to the latest', 'aria-label': 'Jump to the latest', onclick: () => { this.stick = true; this.el.scrollTo({ top: this.el.scrollHeight, behavior: 'smooth' }); } }, '↓');
+    const latestWrap = h('div', { class: 'to-latest-wrap', hidden: true }, latest);
+    this.el = h('div', { class: 'thread' }, this.inner, latestWrap);
     this.el.addEventListener('scroll', () => {
       this.stick = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 80;
+      latestWrap.hidden = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 400;
+    }, { passive: true });
+  }
+
+  // Resolves once replies that have ended are fully typed out (or shortly
+  // after, if the page cannot paint), so a redraw does not cut them short.
+  idle(maxMs = 2500) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const check = () => (!this.typing || Date.now() - started > maxMs ? resolve() : setTimeout(check, 40));
+      check();
     });
   }
 
   setMessages(messages, { running = false } = {}) {
+    this.typing = 0;
     this.inner.replaceChildren();
     this.items.clear();
     this.cards.clear();
@@ -62,7 +77,8 @@ export class Thread {
     const existing = this.items.get(id);
     if (existing) existing.el.replaceWith(el);
     else this.inner.append(el);
-    this.items.set(id, { el, ...extra });
+    extra.el = el;
+    this.items.set(id, extra);
     this.#placeholder();
   }
 
@@ -141,6 +157,7 @@ export class Thread {
       { class: 'msg-head' },
       h('span', { class: 'who' }, this.#who(m)),
       m.speaker ? h('span', null, m.model?.label || m.model?.id) : m.model?.provider ? h('span', null, m.model.provider) : null,
+      m.effort === 'max' || m.effort === 'xhigh' ? h('span', { class: `chip tier tier-${m.effort}`, title: 'How hard the model was asked to think' }, m.effort === 'max' ? 'Max' : 'Extra high') : null,
       m.servedBy ? h('span', { class: 'chip warn', title: 'The selected model declined, so another Claude model answered.' }, `answered by ${m.servedBy}`) : null,
     );
   }
@@ -169,37 +186,88 @@ export class Thread {
     return el;
   }
 
-  // A reply while it is still arriving.
+  // A reply while it is still arriving. Text is typed out a little behind
+  // what has been received: fast enough to keep up with any model, steady
+  // enough that a burst from the network does not land as a slab.
   #live(m) {
+    const tier = m.effort === 'max' || m.effort === 'xhigh' ? m.effort : '';
+    const deep = tier ? deepBanner(tier) : null;
     const waiting = h('div', { class: 'waiting', 'aria-label': 'Waiting for the model' }, h('i'), h('i'), h('i'));
     const thinkingBody = h('div', { class: 'body' });
     const thinking = h('details', { class: 'thinking', hidden: true }, h('summary', null, 'Thinking…'), thinkingBody);
     const prose = h('div', { class: 'prose caret', hidden: true });
     const notices = h('div');
-    const el = h('article', { class: `msg assistant live ${m.speaker ? `speaker-${m.speaker}` : ''}` }, this.#head(m), thinking, waiting, prose, notices);
-    const state = { el, text: '', thinking: '', dirty: false, live: true };
-    state.paint = () => {
-      state.dirty = false;
-      if (!el.isConnected) return;
-      if (state.thinking) {
+    const el = h('article', { class: `msg assistant live ${tier ? `deep-${tier}` : ''} ${m.speaker ? `speaker-${m.speaker}` : ''}` }, this.#head(m), deep?.el, thinking, deep ? null : waiting, prose, notices);
+    let text = '';
+    let thought = '';
+    let thoughtShown = 0;
+    let shown = 0;
+    let frame = 0;
+    let last = 0;
+    let after = null;
+    const tick = (now) => {
+      frame = 0;
+      if (!el.isConnected) {
+        deep?.stop();
+        after?.();
+        after = null;
+        return;
+      }
+      if (thought.length !== thoughtShown) {
+        thoughtShown = thought.length;
         thinking.hidden = false;
-        thinkingBody.textContent = state.thinking;
+        thinkingBody.textContent = thought;
+        deep?.think(thought);
       }
-      if (state.text) {
-        waiting.remove();
-        prose.hidden = false;
-        renderMarkdown(prose, state.text, { copyButtons: false });
+      const backlog = text.length - shown;
+      if (backlog > 0 && (now - last >= 28 || after)) {
+        // A tenth of what is waiting each step: a trickle types at reading
+        // speed, a flood catches up within a few steps.
+        let step = REDUCED ? backlog : Math.max(2, Math.ceil(backlog / (after ? 5 : 10)));
+        // Never split a character that takes two code units.
+        const code = text.charCodeAt(shown + step - 1);
+        if (code >= 0xd800 && code <= 0xdbff) step += 1;
+        if (!shown) {
+          waiting.remove();
+          prose.hidden = false;
+          deep?.answer();
+        }
+        shown = Math.min(text.length, shown + step);
+        renderMarkdown(prose, text.slice(0, shown), { copyButtons: false });
+        last = now;
+        this.#scroll();
       }
-      this.#scroll();
+      if (shown < text.length) frame = requestAnimationFrame(tick);
+      else if (after) {
+        const done = after;
+        after = null;
+        done();
+      }
     };
-    state.touch = () => {
-      if (!state.dirty) {
-        state.dirty = true;
-        requestAnimationFrame(state.paint);
-      }
+    const touch = () => {
+      if (!frame) frame = requestAnimationFrame(tick);
     };
-    state.notice = (text) => notices.append(h('div', { class: 'msg-notice' }, text));
-    return state;
+    return {
+      el,
+      live: true,
+      addText(t) {
+        text += t;
+        touch();
+      },
+      addThinking(t) {
+        thought += t;
+        touch();
+      },
+      notice: (t) => notices.append(h('div', { class: 'msg-notice' }, t)),
+      // Runs `done` once everything received has been typed out.
+      settle(done) {
+        deep?.stop();
+        if (shown >= text.length || !el.isConnected || document.hidden) return done();
+        after = done;
+        touch();
+        return undefined;
+      },
+    };
   }
 
   // Applies one event from a run. Safe to replay: everything is keyed by id.
@@ -217,23 +285,32 @@ export class Thread {
         break;
       }
       case 'delta':
-        if (item?.live) {
-          item.text += data.text;
-          item.touch();
-        }
+        if (item?.live) item.addText(data.text);
         return;
       case 'thinking':
-        if (item?.live) {
-          item.thinking += data.text;
-          item.touch();
-        }
+        if (item?.live) item.addThinking(data.text);
         return;
       case 'notice':
         if (item?.live) item.notice(data.text);
         break;
-      case 'message_end':
-        this.#place(data.message.id, this.#assistant(data.message));
+      case 'message_end': {
+        // Built now, so its command cards exist for the events that follow;
+        // shown once the typing has caught up.
+        const final = this.#assistant(data.message);
+        if (item?.live) {
+          this.typing = (this.typing || 0) + 1;
+          item.settle(() => {
+            this.typing -= 1;
+            if (this.items.get(data.message.id) === item) {
+              this.#place(data.message.id, final);
+              this.#scroll();
+            }
+          });
+          return;
+        }
+        this.#place(data.message.id, final);
         break;
+      }
       case 'message_drop':
         item?.el.remove();
         this.items.delete(data.messageId);
@@ -259,6 +336,62 @@ export class Thread {
     }
     this.#scroll();
   }
+}
+
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The panel shown while a model works at one of the two highest thinking
+// levels: a live clock, the line it is reasoning about right now, and
+// motion that says the machine is busy. Max gets the full aurora; extra
+// high a quieter, single-colour version.
+function deepBanner(tier) {
+  const started = Date.now();
+  const clock = h('span', { class: 'deep-clock' }, '0:00');
+  const label = h('span', { class: 'deep-label' }, tier === 'max' ? 'Max thinking' : 'Extra-high thinking');
+  const line = h('div', { class: 'deep-line' }, tier === 'max' ? 'Taking the long way round: every angle, checked twice.' : 'Working through it carefully.');
+  const bars = h('span', { class: 'deep-bars', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i'));
+  const orb = h('span', { class: 'deep-orb', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
+  const el = h('div', { class: `deep tier-${tier}`, role: 'status' }, h('div', { class: 'deep-top' }, orb, label, bars, clock), line);
+  const elapsed = () => {
+    const sec = Math.floor((Date.now() - started) / 1000);
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  };
+  let timer = setInterval(() => {
+    if (!el.isConnected) return stop();
+    clock.textContent = elapsed();
+    return undefined;
+  }, 1000);
+  let lastSwap = 0;
+  let current = '';
+  function stop() {
+    clearInterval(timer);
+    timer = null;
+  }
+  return {
+    el,
+    stop,
+    // The sentence the model is on, changed at most once a second so it can be read.
+    think(all) {
+      const now = Date.now();
+      if (now - lastSwap < 1000) return;
+      const tail = all.slice(-400).split(/\n+/).map((x) => x.trim()).filter(Boolean).pop() || '';
+      const snippet = tail.replace(/[*_`#>]/g, '').slice(-110);
+      if (!snippet || snippet === current) return;
+      current = snippet;
+      lastSwap = now;
+      line.classList.remove('swap');
+      void line.offsetWidth;
+      line.textContent = snippet.length < tail.length ? `…${snippet}` : snippet;
+      line.classList.add('swap');
+    },
+    // The answer has started: fold down to a one-line summary.
+    answer() {
+      if (el.classList.contains('answering')) return;
+      el.classList.add('answering');
+      label.textContent = `Thought for ${elapsed()}`;
+      stop();
+    },
+  };
 }
 
 // ---------------------------------------------------------------- cards
@@ -627,7 +760,7 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     setText(text) {
       area.value = text;
       fit();
-      area.focus();
+      if (!isCoarse) area.focus();
     },
     focus: () => !isCoarse && area.focus(),
   };

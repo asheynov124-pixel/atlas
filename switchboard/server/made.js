@@ -48,6 +48,7 @@ export class Made {
       ext,
       description: String(description || '').replace(/\s+/g, ' ').trim().slice(0, 240),
       chars: text.length,
+      preview: text.slice(0, 700),
       convId: conv?.id || null,
       convKind: conv?.kind || null,
       channelId: conv?.channelId || null,
@@ -57,6 +58,19 @@ export class Made {
     this.all.unshift(item);
     await this.store.saveConfig();
     return item;
+  }
+
+  // The opening of each file, for the thumbnails on the Make page. Files
+  // made before thumbnails existed get theirs the first time they are listed.
+  async listed() {
+    let changed = false;
+    for (const item of this.all) {
+      if (typeof item.preview === 'string') continue;
+      item.preview = ((await this.read(item)) || '').slice(0, 700);
+      changed = true;
+    }
+    if (changed) await this.store.saveConfig();
+    return this.all;
   }
 
   get(id) {

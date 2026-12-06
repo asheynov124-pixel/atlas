@@ -20,10 +20,22 @@ export function dataDir() {
   return process.env.SWITCHBOARD_DATA || path.join(os.homedir(), '.switchboard');
 }
 
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 const DEFAULT_SETTINGS = {
   instructions: '',
   defaultModel: null,
   claudeFallback: true,
+  // The model and thinking level each kind of work starts with. A blank
+  // model falls back to defaultModel; a blank effort leaves it to the model.
+  // "helper" covers behind-the-scenes jobs done on the owner's behalf.
+  defaults: {
+    chat: { model: null, effort: null },
+    compare: { model: null, effort: null },
+    debate: { model: null, effort: null },
+    cowrite: { model: null, effort: null },
+    helper: { model: null, effort: null },
+  },
   web: {
     enabled: true,
     allowLocal: false,
@@ -361,6 +373,15 @@ function mergeSettings(base, patch) {
       if (value && typeof value === 'object') {
         for (const [k, v] of Object.entries(value)) {
           if (k in DEFAULT_SETTINGS[key] && typeof v === 'boolean') out[key][k] = v;
+        }
+      }
+    } else if (key === 'defaults') {
+      if (value && typeof value === 'object') {
+        for (const [work, v] of Object.entries(value)) {
+          if (!(work in DEFAULT_SETTINGS.defaults) || !v || typeof v !== 'object') continue;
+          out.defaults[work] ||= { model: null, effort: null };
+          if ('model' in v) out.defaults[work].model = v.model && typeof v.model === 'object' && v.model.providerId && v.model.id ? { providerId: String(v.model.providerId), id: String(v.model.id), label: String(v.model.label || v.model.id).slice(0, 120) } : null;
+          if ('effort' in v) out.defaults[work].effort = EFFORT_LEVELS.includes(v.effort) ? v.effort : null;
         }
       }
     } else if (key === 'defaultModel') {

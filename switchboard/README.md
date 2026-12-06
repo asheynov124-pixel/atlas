@@ -209,11 +209,22 @@ briefed on that channel's earlier outcomes only.
 
 ## Make
 
-Ask a model in Chat for something that stands on its own, such as a report, a
-plan, a table of data or a script, and it is delivered as a file to the Make
-page instead of scrolling away in the conversation. Open a file there to read
-it (Markdown and tables are shown formatted), copy it or download it. Only
-text files are kept. Documents from co-write sessions are listed there too.
+The Make page is where finished work lands as files instead of scrolling away in a chat.
+
+- **Ask from the page.** Describe what you want, pick a kind (report, table, web page, dashboard, plan, script, diagram) and press Make it. A tile shows the job as it runs: what the model is searching, reading and writing, with a clock. When the file is delivered it drops onto the shelf marked New. Any chat can also deliver files: ask for a report or a table and the model hands it over.
+- **The shelf.** Each file type has a colour and a thumbnail of what is inside. Filter by type or search by name.
+- **Opening a file.** Documents are shown formatted. Tables sort when you press a heading and narrow as you type. JSON opens as a tree that folds. Web pages and drawings run live in a preview, with Full screen to give them the whole tab.
+- **The live preview is sealed.** A page a model wrote runs in a sandbox with an origin of its own and no network access: it cannot read this app's cookies or pages, and cannot load or send anything. It can only run what is written inside the file.
+
+## Models and thinking levels
+
+**Settings > Models** sets where each kind of work starts: one overall default model, then a model and a thinking level for Chat, Side by side, Round table, Co-write and Helpers. Helpers are jobs done for you behind the scenes; today that is the write-up of what a Duet session came to. Anything left blank falls back to the overall default. These apply to conversations started afterwards.
+
+Thinking levels (Low to Max) are offered for models that report them, which today means Claude models. In a chat, the level sits next to the model picker. The two highest levels are slower and cost more, so the app makes them visible: the message box wears the level before you send, and while the model works a live panel shows a clock and the line it is reasoning about. Extra high is a calm single colour; Max is the full show.
+
+## How replies arrive
+
+Replies are sent to the browser over a WebSocket as the model produces them, and typed out at a steady pace a little behind what has been received. (Some hosting services hold back an ordinary event stream until it ends, which makes a reply land all at once; they pass WebSocket frames straight through. The event stream is still there as a fallback.) A dropped connection resumes where it left off.
 
 ## The terminal, and commands from models
 

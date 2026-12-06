@@ -1,6 +1,6 @@
 // Start-up, sign-in, the sidebar, and moving between screens.
 import { get, post } from './api.js';
-import { h, clear, fill, fail, icon, debounce } from './util.js';
+import { h, clear, fill, fail, icon, debounce, watchViewport, swipeDrawer } from './util.js';
 import { forgetModels } from './models.js';
 import { chatView } from './chat.js';
 import { duetView, KIND_LABEL } from './duet.js';
@@ -10,6 +10,7 @@ import { channelView, loadChannels, channels, createChannel } from './channels.j
 import { makeView } from './make.js';
 
 const root = document.getElementById('app');
+watchViewport();
 let view = null;
 let viewToken = 0;
 let conversations = [];
@@ -160,6 +161,7 @@ function showShell() {
     ),
   );
   ui = { shell, list, channelList, sectionTitle, newButton, main, nav };
+  swipeDrawer(shell, shell.querySelector('.sidebar'));
   clear(root).append(shell);
   if (!location.hash || location.hash === '#') location.hash = '#/chat';
   app.refreshList();

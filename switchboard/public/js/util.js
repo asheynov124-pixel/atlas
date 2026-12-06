@@ -172,15 +172,105 @@ export function openMenu(anchor, items) {
 }
 
 export function place(floating, anchor, align = 'left') {
+  // On a phone these are sheets pinned to the bottom edge (see the
+  // stylesheet); a dimmed backdrop goes behind them and the keyboard is put
+  // away so it cannot sit on top of the choices.
+  if (window.matchMedia('(max-width: 860px)').matches) {
+    document.activeElement?.blur?.();
+    const scrim = h('div', { class: 'sheet-scrim' });
+    floating.before(scrim);
+    const watch = new MutationObserver(() => {
+      if (!floating.isConnected) {
+        scrim.remove();
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true });
+    return;
+  }
+  // The visible area: smaller than the window while an on-screen keyboard is up.
+  const vv = window.visualViewport;
+  const viewW = vv?.width || window.innerWidth;
+  const viewH = vv?.height || window.innerHeight;
   const r = anchor.getBoundingClientRect();
   const w = floating.offsetWidth;
   const hgt = floating.offsetHeight;
   let left = align === 'right' ? r.right - w : r.left;
-  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  left = Math.max(8, Math.min(left, viewW - w - 8));
   let top = r.bottom + 6;
-  if (top + hgt > window.innerHeight - 8) top = Math.max(8, r.top - hgt - 6);
+  if (top + hgt > viewH - 8) top = Math.max(8, r.top - hgt - 6);
   floating.style.left = `${left}px`;
   floating.style.top = `${top}px`;
+}
+
+// Keeps the page exactly as tall as what can be seen, so when a phone's
+// keyboard opens the message box rides up with it instead of hiding under it.
+export function watchViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const apply = () => {
+    root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    // iOS scrolls the whole page to reveal a focused field; put it back.
+    if (vv.offsetTop > 0 && window.scrollY) window.scrollTo(0, 0);
+  };
+  vv.addEventListener('resize', apply);
+  vv.addEventListener('scroll', apply);
+  apply();
+}
+
+// A swipe in from the left edge opens the drawer; a swipe left closes it.
+// The drawer follows the finger and settles on release.
+export function swipeDrawer(shell, drawer) {
+  let startX = 0;
+  let startY = 0;
+  let mode = null; // 'open' | 'close' once the gesture is clearly sideways
+  let tracking = false;
+  let width = 0;
+  const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+  shell.addEventListener('touchstart', (e) => {
+    if (!narrow() || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const open = shell.classList.contains('drawer');
+    if (!open && t.clientX > 28) return;
+    // Sideways scrollers (the tool row, tables, code) keep their own swipes.
+    if (!open && e.target.closest?.('.bar-tools, pre, table, .tabs')) return;
+    tracking = true;
+    mode = null;
+    startX = t.clientX;
+    startY = t.clientY;
+    width = drawer.offsetWidth;
+  }, { passive: true });
+  shell.addEventListener('touchmove', (e) => {
+    if (!tracking) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (!mode) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) > Math.abs(dx)) { tracking = false; return; }
+      const open = shell.classList.contains('drawer');
+      if ((open && dx > 0) || (!open && dx < 0)) { tracking = false; return; }
+      mode = open ? 'close' : 'open';
+      shell.classList.add('dragging');
+    }
+    const x = mode === 'open' ? Math.min(0, -width + dx) : Math.max(-width, Math.min(0, dx));
+    drawer.style.transform = `translateX(${x}px)`;
+  }, { passive: true });
+  const end = (e) => {
+    if (!tracking) return;
+    tracking = false;
+    if (!mode) return;
+    const dx = (e.changedTouches?.[0]?.clientX ?? startX) - startX;
+    shell.classList.remove('dragging');
+    drawer.style.transform = '';
+    const far = Math.abs(dx) > Math.min(90, width / 3);
+    if (mode === 'open') shell.classList.toggle('drawer', far);
+    else shell.classList.toggle('drawer', !far);
+    mode = null;
+  };
+  shell.addEventListener('touchend', end);
+  shell.addEventListener('touchcancel', end);
 }
 
 // ---------------------------------------------------------------- misc

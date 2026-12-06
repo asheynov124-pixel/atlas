@@ -78,8 +78,8 @@ function landing(app) {
     return { el };
   }
   const start = async (kind) => {
-    const a = defaultModel(0);
-    const b = defaultModel(1);
+    const a = defaultModel(0, kind);
+    const b = defaultModel(1, kind);
     const settings =
       kind === 'compare'
         ? { lanes: { a: { model: a }, b: { model: b } } }
