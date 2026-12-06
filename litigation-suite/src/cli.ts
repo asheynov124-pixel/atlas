@@ -19,6 +19,7 @@ import { providerFromEnv, type ModelProvider } from "./model.ts";
 import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
 import { buildLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
+import { annotateSection, annotationText } from "./annotate.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
@@ -42,6 +43,7 @@ Authorities
   statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
   statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
   statute history "<source note>" [--since <year>]                     Laws that enacted and amended a section; which postdate the claim
+  statute cases "<cite>" [--terms "notice,palpably unreasonable"] [--citator]   Every decision construing a section, by element, highest court first (needs the library)
   statute read <file.txt> --cite "<cite>" --facts "<facts>"            Text-first reading against the facts [AI]
 Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
@@ -91,7 +93,7 @@ async function needSource() {
 }
 
 async function main() {
-  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" },
+  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" }, terms: { type: "string" }, limit: { type: "string" },
     matter: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
     kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
@@ -201,6 +203,19 @@ async function main() {
     case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
     case "brief-check": { const f = checkBrief(await readParas(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
     case "statute": {
+      if (a === "cases") {
+        if (!(await libraryMeta())) fail("statute cases reads the case-law library on this computer. Run: library build");
+        const lib = await librarySource(libraryDir());
+        const note = await annotateSection(lib, b ?? fail('Give the section in quotes, e.g. "N.J.S.A. 59:4-2".'), { terms: v.terms?.split(","), limit: v.limit ? +v.limit : undefined });
+        // Each decision shown is run through the citator, which is free of limits when it reads from the library.
+        const flags = new Map<string, string>();
+        if (v.citator) for (const c of new Map([...note.leading, ...note.groups.flatMap((g) => g.cases)].filter((c) => c.cite).map((c) => [c.cite!, c])).values()) {
+          const m = c.cite!.match(/^(\d+)\s+(.+?)\s+(\d+)$/); if (!m) continue;
+          const e = await checkAuthority({ kind: "case", key: c.cite!, display: c.cite!, name: c.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, lib);
+          if (e.status === "negative") flags.set(c.cite!, `NEGATIVE TREATMENT by ${e.treatments[0].by.name}`); else if (e.status === "caution") flags.set(c.cite!, `treated with caution by ${e.treatments[0].by.name}`);
+        }
+        console.log(json ? JSON.stringify(note, null, 2) : annotationText(note, flags)); break;
+      }
       if (a === "history") { const all = statuteHistory(b ?? fail('Give the source note in quotes, e.g. "L.1972, c.45; amended 2025, c.29".')); for (const e of all) console.log(`${e.kind.padEnd(8)} L.${e.year}, c.${e.chapter}${e.section ? `, s.${e.section}` : ""}${e.effective ? ` (eff. ${e.effective})` : ""}`); if (v.since) { const late = amendmentsSince(b!, +v.since); console.log(late.length ? `\n${late.length} change(s) in or after ${v.since}: confirm which version governs a claim that arose then.` : `\nNo change in or after ${v.since}.`); } break; }
       const text = await readFile(b ?? fail("Give the statute text as a .txt file."), "utf8");
       if (a === "map") { const m = mapStatute(text); console.log(json ? JSON.stringify(m, null, 2) : [`Subsections: ${m.subsections.map((x) => x.path || "(opening)").join(", ")}`, `Defined terms: ${m.definitions.map((d) => `"${d.term}" (${d.path || "opening"})`).join("; ") || "none"}`, `Cross-references: ${m.crossRefs.join("; ") || "none"}`, `Commands: ${m.mandatory.map((x) => `${x.word} (${x.path || "opening"})`).join(", ") || "none"}`, `Exceptions:\n${m.exceptions.map((x) => `  ${x.path || "(opening)"}: ${x.text}`).join("\n") || "  none"}`].join("\n")); }

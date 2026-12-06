@@ -26,7 +26,7 @@ export async function* csvRows(stream: AsyncIterable<Buffer | string>): AsyncGen
   const dec = new StringDecoder("utf8");
   let buf = "", need = 0;
   const take = function* (final: boolean): Generator<string[]> {
-    let pos = 0;
+    let pos = 0, bs = -1;
     for (;;) {
       const row: string[] = [];
       let p = pos, done = false;
@@ -34,8 +34,10 @@ export async function* csvRows(stream: AsyncIterable<Buffer | string>): AsyncGen
         if (buf[p] === '"') {
           let out = "", q = p + 1, closed = false;
           for (;;) {
-            let i = q;
-            while (i < buf.length && buf[i] !== '"' && buf[i] !== "\\") { const a = buf.indexOf('"', i), b = buf.indexOf("\\", i); i = a < 0 ? (b < 0 ? buf.length : b) : b < 0 ? a : Math.min(a, b); }
+            // The next backslash is remembered: looking for one from every field would rescan the whole buffer each time.
+            if (bs < q) { bs = buf.indexOf("\\", q); if (bs < 0) bs = Infinity; }
+            const a = buf.indexOf('"', q);
+            const i = Math.min(a < 0 ? buf.length : a, bs);
             if (i >= buf.length) break;
             if (buf[i] === "\\") { if (i + 1 >= buf.length) break; out += buf.slice(q, i) + buf[i + 1]; q = i + 2; continue; }
             out += buf.slice(q, i); p = i + 1; closed = true; break;
@@ -172,13 +174,15 @@ export async function libraryMeta(dir = libraryDir()): Promise<LibraryMeta | und
   return existsSync(join(dir, "meta.json")) ? JSON.parse(await readFile(join(dir, "meta.json"), "utf8")) : undefined;
 }
 
+export type LibrarySource = AuthoritySource & { search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>; mentions(needle: string): Promise<{ decision: Opinion; court: string; date: string; count: number }[]>; meta: LibraryMeta };
+
 const HARSH = /\b(?:overrul|overturn|abrogat|supersed|disapprov|repudiat|no longer|declin\w+ to follow|abandon)/i;
 
 /**
  * The library as a case-law source. Lookups and citing opinions are answered from disk. A citation the library does
  * not hold (a court outside it, or a decision newer than its snapshot) goes to `fallback` when one is given.
  */
-export async function librarySource(dir = libraryDir(), fallback?: AuthoritySource & { search?: (q: string, o: { courts?: string[]; limit?: number }) => Promise<Opinion[]> }): Promise<AuthoritySource & { search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>; meta: LibraryMeta }> {
+export async function librarySource(dir = libraryDir(), fallback?: AuthoritySource & { search?: (q: string, o: { courts?: string[]; limit?: number }) => Promise<Opinion[]> }): Promise<LibrarySource> {
   const meta = await libraryMeta(dir);
   if (!meta) throw new Error("No case-law library on this computer yet. Run: library build");
   const byId = new Map<number, ClusterRow>(), byCite = new Map<string, number[]>();
@@ -221,6 +225,26 @@ export async function librarySource(dir = libraryDir(), fallback?: AuthoritySour
         else if (recent.length < limit) recent.push(o);
       }
       return [...harsh, ...recent].slice(0, limit);
+    },
+    /** Every decision whose text contains `needle`, with how many times. One pass over the text file; no index needed. */
+    async mentions(needle: string): Promise<{ decision: Opinion; court: string; date: string; count: number }[]> {
+      const spans = [...byId.values()].flatMap((c) => c.ops.map(([off, len]) => ({ off, end: off + len, c }))).sort((a, b) => a.off - b.off);
+      const counts = new Map<ClusterRow, number>();
+      const nb = Buffer.from(needle, "utf8"), size = 32 << 20, chunk = Buffer.alloc(size + nb.length);
+      let at = 0, i = 0;
+      for (;;) {
+        const { bytesRead } = await fh.read(chunk, 0, chunk.length, at);
+        if (!bytesRead) break;
+        for (let p = chunk.indexOf(nb); p >= 0 && p < bytesRead; p = chunk.indexOf(nb, p + 1)) {
+          if (p >= size && bytesRead === chunk.length) break; // belongs to the next read
+          const abs = at + p;
+          while (i < spans.length && spans[i].end <= abs) i++;
+          if (i < spans.length && spans[i].off <= abs) counts.set(spans[i].c, (counts.get(spans[i].c) ?? 0) + 1);
+        }
+        if (bytesRead < chunk.length) break;
+        at += size;
+      }
+      return Promise.all([...counts].map(async ([c, count]) => ({ decision: await opinion(c), court: c.court, date: c.date, count })));
     },
     async search(q, o) {
       if (fallback?.search) return fallback.search(q, o);

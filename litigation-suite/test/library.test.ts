@@ -69,3 +69,29 @@ test("the newest snapshot is the latest month-end the service has", async () => 
   const f = (async (url: string) => new Response(null, { status: have.has(String(url).match(/courts-(.+)\.csv/)![1]) ? 200 : 404 })) as typeof fetch;
   assert.equal(await latestSnapshot(f, new Date("2026-12-06T00:00:00Z")), "2026-09-30");
 });
+
+test("an annotated section: decisions that construe it, grouped by element, highest court first", async () => {
+  const { annotateSection, annotationText, sectionNeedle } = await import("../src/annotate.ts");
+  assert.equal(sectionNeedle("N.J.S.A. 59:4-2"), "59:4-2");
+  assert.equal(sectionNeedle("42 U.S.C. § 1983"), "§ 1983");
+  const files = { ...FILES,
+    courts: csv(["id", "citation_string", "short_name"], [["nj", "N.J.", ""], ["njsuperctappdiv", "N.J. Super. Ct. App. Div.", ""]]),
+    dockets: csv(["id", "court_id"], [["10", "nj"], ["11", "njsuperctappdiv"], ["12", "njsuperctappdiv"]]),
+    "opinion-clusters": csv(["id", "case_name", "case_name_short", "case_name_full", "date_filed", "blocked", "docket_id"], [["100", "Polzo v. County of Essex", "", "", "2012-01-18", "f", "10"], ["101", "Massi v. Barr", "", "", "2024-07-01", "f", "11"], ["102", "Other v. Town", "", "", "2020-01-01", "f", "12"]]),
+    citations: csv(["id", "volume", "reporter", "page", "type", "cluster_id"], [["1", "209", "N.J.", "51", "2", "100"]]),
+    opinions: csv(["id", "plain_text", "html_with_citations", "html", "html_lawbox", "html_columbia", "xml_harvard", "html_anon_2020", "cluster_id"], [
+      ["1", "Under N.J.S.A. 59:4-2 the plaintiff must show constructive notice of the pothole. N.J.S.A. 59:4-2 also requires palpably unreasonable conduct. We apply N.J.S.A. 59:4-2 here.", "", "", "", "", "", "", "100"],
+      ["2", "Prior complaints may establish notice under N.J.S.A. 59:4-2. See N.J.S.A. 59:4-2. The panel reads N.J.S.A. 59:4-2 broadly.", "", "", "", "", "", "", "101"],
+      ["3", "This case concerns N.J.S.A. 59:4-20 and N.J.S.A. 59:4-2.1 only.", "", "", "", "", "", "", "102"]]),
+    "citation-map": csv(["id", "depth", "cited_opinion_id", "citing_opinion_id"], []),
+  };
+  const dir = await mkdtemp(join(tmpdir(), "ls-lib-"));
+  await buildLibrary({ dir, snapshot: "2026-09-30", courts: ["nj", "njsuperctappdiv"], open: (f) => drip(files[f], 50) });
+  const a = await annotateSection(await librarySource(dir), "N.J.S.A. 59:4-2", { terms: ["notice", "palpably unreasonable"] });
+  assert.equal(a.decisions, 2); // 59:4-20 and 59:4-2.1 are other sections
+  assert.deepEqual(a.leading.map((c) => c.name), ["Polzo v. County of Essex", "Massi v. Barr"]);
+  assert.deepEqual(a.groups[0].cases.map((c) => c.name), ["Polzo v. County of Essex", "Massi v. Barr"]);
+  assert.deepEqual(a.groups[1].cases.map((c) => c.name), ["Polzo v. County of Essex"]);
+  assert.match(a.groups[1].cases[0].passages[0], /palpably unreasonable/);
+  assert.match(annotationText(a), /209 N\.J\. 51/);
+});
