@@ -1,0 +1,232 @@
+// Small JSON-file store. One process owns the data directory, so an in-memory
+// copy plus atomic, serialized writes is enough.
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const ID_RE = /^[a-z0-9_]{6,40}$/;
+
+export function newId(prefix) {
+  return `${prefix}_${crypto.randomBytes(9).toString('hex')}`;
+}
+
+export function isId(value) {
+  return typeof value === 'string' && ID_RE.test(value);
+}
+
+export function dataDir() {
+  return process.env.SWITCHBOARD_DATA || path.join(os.homedir(), '.switchboard');
+}
+
+const DEFAULT_SETTINGS = {
+  instructions: '',
+  defaultModel: null,
+  claudeFallback: true,
+  terminal: {
+    aiEnabled: true,
+    cwd: '',
+    shell: '',
+    timeoutSec: 120,
+  },
+};
+
+export class Store {
+  constructor(dir = dataDir()) {
+    this.dir = dir;
+    this.queues = new Map();
+    this.convCache = new Map();
+    this.meta = new Map();
+    fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Not fatal: some filesystems (network mounts) refuse chmod.
+    }
+    this.config = this.#readSync('config.json', {});
+    this.config.providers ||= [];
+    this.config.sessions ||= {};
+    this.config.settings = mergeSettings(DEFAULT_SETTINGS, this.config.settings);
+    this.#loadMeta();
+  }
+
+  #readSync(rel, fallback) {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, rel), 'utf8'));
+    } catch (err) {
+      if (err.code === 'ENOENT') return fallback;
+      throw new Error(`Could not read ${rel}: ${err.message}`);
+    }
+  }
+
+  #loadMeta() {
+    const dir = path.join(this.dir, 'conversations');
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const conv = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+        if (isId(conv.id)) this.meta.set(conv.id, metaOf(conv));
+      } catch (err) {
+        console.error(`[store] skipping unreadable conversation ${name}: ${err.message}`);
+      }
+    }
+  }
+
+  // Writes to one file are chained so a slow write can never be overtaken by
+  // a later one and leave stale data on disk.
+  write(rel, data) {
+    const file = path.join(this.dir, rel);
+    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 1);
+    const prev = this.queues.get(file) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        await fsp.writeFile(tmp, text, { mode: 0o600 });
+        await fsp.rename(tmp, file);
+      });
+    this.queues.set(file, next);
+    // Callers that await get the failure; callers that save in passing must
+    // not bring the process down, so it is also logged here.
+    next
+      .catch((err) => console.error(`[store] could not write ${rel}: ${err.message}`))
+      .finally(() => {
+        if (this.queues.get(file) === next) this.queues.delete(file);
+      });
+    return next;
+  }
+
+  // Resolves once every write already under way has reached the disk.
+  flush() {
+    return Promise.allSettled([...this.queues.values()]);
+  }
+
+  saveConfig() {
+    return this.write('config.json', this.config);
+  }
+
+  get settings() {
+    return this.config.settings;
+  }
+
+  updateSettings(patch) {
+    this.config.settings = mergeSettings(this.config.settings, patch);
+    return this.saveConfig();
+  }
+
+  // ---- conversations ----
+
+  listConversations() {
+    return [...this.meta.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async getConversation(id) {
+    if (!isId(id) || !this.meta.has(id)) return null;
+    if (this.convCache.has(id)) return this.convCache.get(id);
+    const conv = JSON.parse(await fsp.readFile(this.#convPath(id), 'utf8'));
+    this.convCache.set(id, conv);
+    if (this.convCache.size > 200) {
+      // Drop the oldest cached entry; it is re-read from disk on next use.
+      const oldest = this.convCache.keys().next().value;
+      if (oldest !== id && !this.pinned?.has(oldest)) this.convCache.delete(oldest);
+    }
+    return conv;
+  }
+
+  createConversation(fields) {
+    const now = Date.now();
+    const conv = { id: newId('c'), title: '', createdAt: now, updatedAt: now, messages: [], ...fields };
+    this.convCache.set(conv.id, conv);
+    this.meta.set(conv.id, metaOf(conv));
+    return conv;
+  }
+
+  saveConversation(conv, { touch = true } = {}) {
+    if (touch) conv.updatedAt = Date.now();
+    this.meta.set(conv.id, metaOf(conv));
+    return this.write(path.join('conversations', `${conv.id}.json`), conv);
+  }
+
+  async deleteConversation(id) {
+    if (!isId(id) || !this.meta.has(id)) return false;
+    this.meta.delete(id);
+    this.convCache.delete(id);
+    await (this.queues.get(this.#convPath(id)) || Promise.resolve()).catch(() => {});
+    await fsp.rm(this.#convPath(id), { force: true });
+    return true;
+  }
+
+  // Conversations with a run in flight must stay in memory.
+  pin(id) {
+    (this.pinned ||= new Set()).add(id);
+  }
+
+  unpin(id) {
+    this.pinned?.delete(id);
+  }
+
+  #convPath(id) {
+    return path.join(this.dir, 'conversations', `${id}.json`);
+  }
+
+  // ---- audit log (append-only) ----
+
+  appendAudit(entry) {
+    const line = JSON.stringify({ at: Date.now(), ...entry }) + '\n';
+    return fsp.appendFile(path.join(this.dir, 'audit.jsonl'), line, { mode: 0o600 }).catch((err) => {
+      console.error(`[audit] could not write: ${err.message}`);
+    });
+  }
+
+  async readAudit(limit = 200) {
+    try {
+      const text = await fsp.readFile(path.join(this.dir, 'audit.jsonl'), 'utf8');
+      const lines = text.split('\n').filter(Boolean).slice(-limit);
+      return lines
+        .map((l) => {
+          try {
+            return JSON.parse(l);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .reverse();
+    } catch (err) {
+      if (err.code === 'ENOENT') return [];
+      throw err;
+    }
+  }
+}
+
+function metaOf(conv) {
+  return {
+    id: conv.id,
+    kind: conv.kind,
+    title: conv.title || '',
+    createdAt: conv.createdAt,
+    updatedAt: conv.updatedAt,
+  };
+}
+
+function mergeSettings(base, patch) {
+  const out = structuredClone(base);
+  if (!patch || typeof patch !== 'object') return out;
+  for (const [key, value] of Object.entries(patch)) {
+    if (!(key in DEFAULT_SETTINGS)) continue;
+    if (key === 'terminal') {
+      if (value && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+          if (k in DEFAULT_SETTINGS.terminal && typeof v === typeof DEFAULT_SETTINGS.terminal[k]) out.terminal[k] = v;
+        }
+        out.terminal.timeoutSec = Math.min(3600, Math.max(5, Math.round(out.terminal.timeoutSec) || 120));
+      }
+    } else if (key === 'defaultModel') {
+      out.defaultModel = value && typeof value === 'object' ? { providerId: String(value.providerId), id: String(value.id) } : null;
+    } else if (typeof value === typeof DEFAULT_SETTINGS[key]) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
