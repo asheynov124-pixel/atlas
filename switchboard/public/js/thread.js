@@ -110,7 +110,7 @@ export class Thread {
     if (m.error) el.append(h('div', { class: 'msg-error' }, m.error));
     else if (m.stop === 'stopped') el.append(h('div', { class: 'msg-notice' }, 'You stopped this reply.'));
     for (const call of m.toolCalls || []) {
-      const card = call.name === 'run_terminal_command' ? commandCard(call) : docCard(call);
+      const card = call.name === 'run_terminal_command' ? commandCard(call) : call.name === 'web_search' || call.name === 'read_page' ? webCard(call) : docCard(call);
       this.cards.set(call.id, card);
       el.append(card.el);
     }
@@ -326,6 +326,47 @@ function commandCard(call) {
     },
   };
   return card;
+}
+
+// A search or a page read. These run without asking, so the card is the
+// record of what the model looked at.
+function webCard(call) {
+  const search = call.name === 'web_search';
+  const chip = h('span', { class: 'chip' }, search ? 'Searching…' : 'Reading…');
+  const subject = search ? String(call.input?.query ?? '') : String(call.input?.url ?? '');
+  const detail = h('div', { class: 'web-detail' });
+  const el = h('div', { class: 'tool web' }, h('div', { class: 'tool-head' }, h('span', null, search ? 'Web search' : 'Read a page'), chip), h('div', { class: 'tool-body' }, h('div', { class: 'web-subject' }, subject), detail));
+  const hostOf = (url) => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      return url;
+    }
+  };
+  // Only web addresses become links; anything else is shown as text.
+  const link = (url, text) => (/^https?:\/\//i.test(url) ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, text) : h('span', null, text));
+  return {
+    el,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput() {},
+    setResult(r) {
+      if (r.isError) {
+        chip.textContent = 'Failed';
+        chip.className = 'chip bad';
+        detail.replaceChildren(h('span', { class: 'muted' }, r.output));
+      } else if (search) {
+        const results = r.meta?.results || [];
+        chip.textContent = `${results.length} ${results.length === 1 ? 'result' : 'results'}`;
+        chip.className = 'chip ok';
+        detail.replaceChildren(h('ol', { class: 'web-results' }, results.map((x) => h('li', null, link(x.url, x.title || x.url), h('span', { class: 'muted' }, ` ${hostOf(x.url)}`)))));
+      } else {
+        chip.textContent = r.meta?.cut ? 'Read (first part)' : 'Read';
+        chip.className = 'chip ok';
+        detail.replaceChildren(link(r.meta?.url || subject, r.meta?.title || hostOf(r.meta?.url || subject)), h('span', { class: 'muted' }, ` ${hostOf(r.meta?.url || subject)} · ${(r.meta?.chars || 0).toLocaleString()} characters`));
+      }
+    },
+  };
 }
 
 // An edit a model made to the shared document.

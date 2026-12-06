@@ -24,6 +24,10 @@ const DEFAULT_SETTINGS = {
   instructions: '',
   defaultModel: null,
   claudeFallback: true,
+  web: {
+    enabled: true,
+    allowLocal: false,
+  },
   terminal: {
     aiEnabled: true,
     cwd: '',
@@ -49,6 +53,8 @@ export class Store {
     this.config.sessions ||= {};
     // Saved prompts and personas: [{ id, kind: 'prompt' | 'persona', name, text }]
     this.config.library ||= [];
+    // Which search service models use. The key stays here, out of the settings the browser reads.
+    this.config.web ||= { engine: 'duckduckgo', apiKey: '', endpoint: '' };
     // What the owner pays per million tokens, keyed "connection id/model id": { input, output }
     this.config.prices ||= {};
     this.config.settings = mergeSettings(DEFAULT_SETTINGS, this.config.settings);
@@ -328,6 +334,12 @@ function mergeSettings(base, patch) {
           if (k in DEFAULT_SETTINGS.terminal && typeof v === typeof DEFAULT_SETTINGS.terminal[k]) out.terminal[k] = v;
         }
         out.terminal.timeoutSec = Math.min(3600, Math.max(5, Math.round(out.terminal.timeoutSec) || 120));
+      }
+    } else if (key === 'web') {
+      if (value && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+          if (k in DEFAULT_SETTINGS.web && typeof v === 'boolean') out.web[k] = v;
+        }
       }
     } else if (key === 'defaultModel') {
       out.defaultModel = value && typeof value === 'object' ? { providerId: String(value.providerId), id: String(value.id) } : null;

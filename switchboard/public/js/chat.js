@@ -40,17 +40,18 @@ function newChat(app) {
   }
   let model = defaultModel();
   let terminal = false;
+  let web = true;
   let personaId = null;
   const persona = personaSelect({ onChange: (p) => (personaId = p?.id || null) });
   const picker = modelPicker({ value: model, onChange: (ref) => (model = ref), small: true });
   const termToggle = terminalToggle(app, false, (on) => (terminal = on));
   const box = composer({
     placeholder: 'Ask anything…',
-    left: [picker, persona, termToggle, promptsButton(() => box)],
+    left: [picker, persona, webToggle(app, true, (on) => (web = on)), termToggle, promptsButton(() => box)],
     note: 'Models can be confidently wrong. Check anything that matters before you rely on it.',
     attach: true,
     onSend: async (text, attachments) => {
-      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal }, ...(personaId ? { personaId } : {}) });
+      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web }, ...(personaId ? { personaId } : {}) });
       await post(`/api/conversations/${conversation.id}/send`, { text, attachments });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
@@ -79,6 +80,13 @@ export function terminalToggle(app, initial, onChange) {
   if (!app.me.settings.terminal.aiEnabled) return null;
   const input = h('input', { type: 'checkbox', checked: initial, onchange: () => onChange(input.checked) });
   return h('label', { class: 'switch', title: 'Let this model propose terminal commands. Each one waits for your approval before it runs.' }, input, h('span', { class: 'muted' }, 'Terminal'));
+}
+
+// A switch that lets the model search the web and read pages in this conversation.
+export function webToggle(app, initial, onChange) {
+  if (!app.me.settings.web?.enabled) return null;
+  const input = h('input', { type: 'checkbox', checked: initial, onchange: () => onChange(input.checked) });
+  return h('label', { class: 'switch', title: 'Let this model search the web and read pages. It does this on its own, without asking; what it looked at is shown in the reply.' }, input, h('span', { class: 'muted' }, 'Web'));
 }
 
 async function existingChat(app, id) {
@@ -143,7 +151,7 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [picker, effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
+    left: [picker, effort, webToggle(app, Boolean(conv.settings.web), (on) => save({ web: on })), terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
     attach: true,
     onSend: (text, attachments) => session.send({ text, attachments }),
     onStop: () => session.stop(),

@@ -465,6 +465,11 @@ select.btn.small { padding-right: 1.6rem; }
 .lib-form { display: grid; gap: 0.2rem; }
 .persona-chip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---------- web cards ---------- */
+.tool.web .web-subject { font-weight: 600; overflow-wrap: anywhere; }
+.tool.web .web-detail { margin-top: 0.3rem; font-size: 0.88rem; overflow-wrap: anywhere; }
+.tool.web .web-results { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.15rem; }
+
 /* ---------- attached files ---------- */
 .attach-tray { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.15rem 0 0.45rem; }
 .file-chip { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.3rem 0.55rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); font-size: 0.82rem; text-decoration: none; }

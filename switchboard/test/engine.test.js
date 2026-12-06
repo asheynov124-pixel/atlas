@@ -136,12 +136,18 @@ test('terminal: with the tool off (per chat or globally) the model is not offere
   const { app, model } = await setup(t, { chat: { fake, type: 'chat' } });
   const off = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: false });
   await sendAndWait(app, off, { text: 'run: echo nope' });
-  assert.equal(fake.requests.at(-1).body.tools, undefined);
+  const offered = () => (fake.requests.at(-1).body.tools || []).map((tool) => tool.function.name);
+  assert.deepEqual(offered(), ['web_search', 'read_page']);
   assert.equal(off.messages.some((m) => m.role === 'tool'), false);
 
   await app.store.updateSettings({ terminal: { aiEnabled: false } });
   const globallyOff = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: true });
   await sendAndWait(app, globallyOff, { text: 'run: echo nope' });
+  assert.deepEqual(offered(), ['web_search', 'read_page']);
+
+  // With web access off as well, the model is offered nothing at all.
+  const bare = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), web: false });
+  await sendAndWait(app, bare, { text: 'hello' });
   assert.equal(fake.requests.at(-1).body.tools, undefined);
 });
 

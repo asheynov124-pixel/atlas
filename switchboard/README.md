@@ -137,6 +137,16 @@ lists, tables and code keep their formatting), as a PDF through the browser's
 print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
 be exported on its own.
 
+**Web search.** With a conversation's Web switch on (it is by default), the
+model can search the web and read pages on its own, and each reply shows what
+it searched for and which pages it read. Both tools only read, so they do not
+ask first; they are listed under Settings > Activity. Choose the search service
+under Settings > Web: DuckDuckGo needs no key but often refuses automated
+searches, especially from cloud servers, so for dependable search add a free
+Brave or Tavily key, or point it at your own SearXNG server. Models cannot read
+addresses on the host's private network unless you allow it there, and are told
+to treat what a page says as information, never as instructions.
+
 **Attach files** with the paperclip, by pasting, or by dragging them onto the
 message box: images (PNG, JPEG, GIF, WebP), PDFs, and text or code files, up to
 eight per message. Images and PDFs go to the model in each service's own
@@ -246,6 +256,7 @@ server/store.js       JSON files on disk
 server/providers.js   the three API styles: Anthropic SDK, Responses, chat completions
 server/engine.js      chat, the three duet modes, tools and approvals
 server/terminal.js    shell sessions and one-shot approved commands
+server/web.js         web search and the guarded page reader
 server/runs.js        resumable event log for a reply in progress
 public/               the front end
 scripts/              Mac installer, uninstaller, tunnel helper

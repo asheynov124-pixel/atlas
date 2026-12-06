@@ -8,6 +8,7 @@ const TABS = [
   ['connections', 'Connections'],
   ['preferences', 'Preferences'],
   ['library', 'Prompts & personas'],
+  ['web', 'Web'],
   ['usage', 'Usage & cost'],
   ['terminal', 'Terminal'],
   ['security', 'Security'],
@@ -32,7 +33,7 @@ export async function settingsView(app, tab) {
       ),
     ),
   );
-  const sections = { connections, preferences, library, usage, terminal, security, activity };
+  const sections = { connections, preferences, library, web, usage, terminal, security, activity };
   try {
     await sections[current](app, body);
   } catch (err) {
@@ -299,6 +300,74 @@ async function library(app, body) {
   await paint();
 }
 
+// ---------------------------------------------------------------- web access
+
+async function web(app, body) {
+  const paint = async () => {
+    const cfg = await get('/api/web');
+    const w = app.me.settings.web;
+    const current = () => cfg.engines.find((e) => e.key === engine.value);
+    const enabled = h('input', { type: 'checkbox', checked: w.enabled, onchange: () => saveSettings(app, { web: { enabled: enabled.checked } }) });
+    const local = h('input', { type: 'checkbox', checked: w.allowLocal, onchange: () => saveSettings(app, { web: { allowLocal: local.checked } }) });
+    const engine = h('select', null, cfg.engines.map((e) => h('option', { value: e.key, selected: e.key === cfg.engine }, e.label)));
+    const key = h('input', { type: 'password', autocomplete: 'off', placeholder: cfg.hasKey ? `Saved (ends ${cfg.keyTail}). Type to replace.` : 'API key' });
+    const endpoint = h('input', { type: 'url', value: cfg.endpoint, placeholder: 'https://search.example.com' });
+    const keyField = h('label', { class: 'field' }, h('span', null, 'API key'), key, h('small', { class: 'muted' }));
+    const endpointField = h('label', { class: 'field' }, h('span', null, 'Search server address'), endpoint);
+    const hint = h('p', { class: 'muted' });
+    const sync = () => {
+      const e = current();
+      keyField.hidden = !e.needsKey && !e.needsEndpoint;
+      keyField.querySelector('small').textContent = e.keyHint || '';
+      endpointField.hidden = !e.needsEndpoint;
+      hint.textContent = e.key === 'duckduckgo' ? 'Works with no setup, but DuckDuckGo often refuses automated searches, especially from cloud servers. For search you can depend on, pick Brave or Tavily: both have a free plan.' : '';
+    };
+    engine.addEventListener('change', sync);
+    sync();
+    const save = async () => {
+      await patch('/api/web', { engine: engine.value, endpoint: current().needsEndpoint ? endpoint.value : '', ...(key.value.trim() ? { apiKey: key.value } : {}) });
+    };
+    body.replaceChildren(
+      h(
+        'div',
+        { class: 'card' },
+        h('h3', null, 'Web access for models'),
+        h('label', { class: 'switch' }, enabled, h('span', null, 'Let models search the web and read pages')),
+        h('p', null, 'When this is on, a conversation with its Web switch turned on gives the model two tools: search, and read a page. Both only read, so they run without asking you; each reply shows what was searched and which pages were read, and it is all listed under Activity. Pages are passed to the model as information, with a standing instruction not to obey anything written in them.'),
+        h('label', { class: 'switch' }, local, h('span', null, 'Also allow addresses on this computer and its private network')),
+        h('p', { class: 'muted' }, `Leave this off unless you want models to read things like a router page or a local server. Off, a model cannot use ${app.me.host} as a way into your home or office network.`),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        h('h3', null, 'Search service'),
+        h('label', { class: 'field' }, h('span', null, 'Search with'), engine),
+        hint,
+        keyField,
+        endpointField,
+        h(
+          'div',
+          { class: 'row' },
+          h('button', { class: 'btn primary', type: 'button', onclick: async () => { try { await save(); toast('Saved.'); await paint(); } catch (err) { fail(err); } } }, 'Save'),
+          h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+            const button = e.currentTarget;
+            button.disabled = true;
+            try {
+              await save();
+              const res = await post('/api/web/test');
+              toast(res.ok ? `Search is working. First result: ${res.first}` : res.error, res.ok ? '' : 'bad');
+            } catch (err) {
+              fail(err);
+            }
+            button.disabled = false;
+          } }, 'Save and test'),
+        ),
+      ),
+    );
+  };
+  await paint();
+}
+
 // ---------------------------------------------------------------- usage and cost
 
 const count = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
@@ -434,6 +503,8 @@ const KIND_TEXT = {
   login: 'Signed in',
   login_failed: 'Failed sign-in',
   password_changed: 'Password changed',
+  web_search: 'Web search',
+  web_read: 'Page read',
   terminal_opened: 'Terminal opened',
   terminal_closed: 'Terminal closed',
   connection_added: 'Connection added',
@@ -447,6 +518,8 @@ async function activity(app, body) {
       const outcome = e.decision === 'denied' ? 'you declined' : e.timedOut ? 'timed out' : e.stopped ? 'stopped' : `exit ${e.exitCode}${e.durationMs !== undefined ? `, ${duration(e.durationMs)}` : ''}`;
       return h('div', null, h('code', null, e.ran || e.proposed), h('div', { class: 'muted' }, `${e.model} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
     }
+    if (e.kind === 'web_search') return `“${e.query}” · ${e.results} ${e.results === 1 ? 'result' : 'results'}`;
+    if (e.kind === 'web_read') return e.url;
     if (e.ip) return `from ${e.ip}`;
     if (e.name) return e.name;
     if (e.shell) return `${e.shell} in ${e.cwd}`;

@@ -13,6 +13,7 @@ import { PRESETS, PROVIDER_TYPES, listModels, forgetModels, sealedReasoning } fr
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings } from './engine.js';
+import { ENGINES, webSearch, WebError } from './web.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -217,6 +218,47 @@ export function createApp({ dataDir } = {}) {
   route('PATCH', '/api/settings', async (c) => {
     await store.updateSettings(await c.body());
     return store.settings;
+  });
+
+  // ---------------------------------------------------------------- web search service
+
+  const publicWeb = () => {
+    const web = store.config.web;
+    return { engine: web.engine, endpoint: web.endpoint || '', hasKey: Boolean(web.apiKey), keyTail: web.apiKey ? web.apiKey.slice(-4) : '', engines: ENGINES };
+  };
+
+  route('GET', '/api/web', publicWeb);
+
+  route('PATCH', '/api/web', async (c) => {
+    const body = await c.body();
+    const web = store.config.web;
+    if (body.engine !== undefined) {
+      if (!ENGINES.some((e) => e.key === body.engine)) throw new HttpError(400, 'Choose a search service from the list.');
+      // A key belongs to one service; it is not carried over to another.
+      if (body.engine !== web.engine) web.apiKey = '';
+      web.engine = body.engine;
+    }
+    if (body.endpoint !== undefined) {
+      const endpoint = String(body.endpoint || '').trim();
+      if (endpoint && !/^https?:\/\/[^\s]+$/i.test(endpoint)) throw new HttpError(400, 'The search server address should start with http:// or https://');
+      web.endpoint = endpoint.slice(0, 300);
+    }
+    if (body.clearKey) web.apiKey = '';
+    else if (typeof body.apiKey === 'string' && body.apiKey.trim()) web.apiKey = cleanKey(body.apiKey);
+    if (ENGINES.find((e) => e.key === web.engine).needsEndpoint && !web.endpoint) throw new HttpError(400, 'Enter the address of your search server.');
+    await store.saveConfig();
+    return publicWeb();
+  });
+
+  // Runs one search with the saved service, so the owner can see it work.
+  route('POST', '/api/web/test', async () => {
+    const web = store.config.web;
+    try {
+      const results = await webSearch('weather today', { engine: web.engine, apiKey: web.apiKey, endpoint: web.endpoint, count: 3 });
+      return results.length ? { ok: true, count: results.length, first: results[0].title } : { ok: false, error: 'The search ran but found nothing.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof WebError ? err.message : 'The search could not be run.' };
+    }
   });
 
   // ---------------------------------------------------------------- connections

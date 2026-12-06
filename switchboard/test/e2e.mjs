@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
-import { startFakeChat, startFakeResponses, startFakeAnthropic, tempDir } from './helpers.js';
+import { startFakeChat, startFakeResponses, startFakeAnthropic, startFakeWeb, tempDir } from './helpers.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -16,6 +16,7 @@ const dir = tempDir();
 const fakeA = await startFakeChat({ name: 'atlas', models: ['atlas-large', 'atlas-small'] });
 const fakeB = await startFakeResponses({ name: 'grok', models: ['grok-test'] });
 const fakeC = await startFakeAnthropic({ models: ['claude-test-1'] });
+const fakeWeb = await startFakeWeb();
 const app = createApp({ dataDir: dir });
 await app.store.updateSettings({ terminal: { cwd: dir, shell: '/bin/bash' } });
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
@@ -120,7 +121,7 @@ try {
   step('model picker searches and switches model mid-conversation');
 
   // --- terminal approval ---
-  await page.click('.composer .switch');
+  await page.click('.composer .switch >> text=Terminal');
   await page.fill('.composer textarea', 'run: echo "approved by a human" && uname -s');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.tool.awaiting');
@@ -249,6 +250,27 @@ try {
   await page.waitForFunction(() => !document.querySelector('.conv-item.hit') && !document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
   step('search finds a conversation by its text and shows where');
 
+  // --- web search ---
+  app.store.config.web = { engine: 'duckduckgo', apiKey: '', endpoint: `${fakeWeb.url}/ddg` };
+  await app.store.updateSettings({ web: { allowLocal: true } });
+  await page.goto(`${base}/#/chat`);
+  await page.waitForSelector('.composer textarea');
+  if (!(await page.locator('.composer .switch >> text=Web').count())) throw new Error('no Web switch on a new chat');
+  await page.fill('.composer textarea', 'search: tide times');
+  await page.click('.composer .btn.primary');
+  await page.waitForSelector('.tool.web .chip.ok');
+  await page.waitForFunction(() => document.querySelectorAll('.tool.web .web-results li a').length === 2);
+  await page.fill('.composer textarea', `read: ${fakeWeb.url}/article`);
+  await page.click('.composer .btn.primary');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tool.web .web-detail')].some((d) => d.textContent.includes('The Tide Table')));
+  await page.waitForFunction(() => !document.querySelector('.msg.live'));
+  await shot(page, '13e-web');
+  await app.store.updateSettings({ web: { allowLocal: false } });
+  await page.goto(`${base}/#/settings/web`);
+  await page.waitForSelector('.card select');
+  await shot(page, '13f-web-settings');
+  step('web: a model searches and reads a page on its own; the reply shows what it looked at');
+
   // --- attachments ---
   await page.goto(`${base}/#/chat`);
   await page.waitForSelector('.composer textarea');
@@ -359,7 +381,7 @@ try {
 } finally {
   await browser.close();
   await app.close();
-  await Promise.all([fakeA.close(), fakeB.close(), fakeC.close()]);
+  await Promise.all([fakeA.close(), fakeB.close(), fakeC.close(), fakeWeb.close()]);
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(`\nScreenshots: ${shots}`);
   process.exit(exitCode);
