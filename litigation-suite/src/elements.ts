@@ -245,6 +245,115 @@ export const CLAIMS: Claim[] = [
       { id: "pw-exhaust", text: "Plaintiff did not exhaust an available right of review before an administrative agency, and the interest of justice does not manifestly require otherwise.", authority: "R. 4:69-5; Griepenburg v. Township of Ocean, 220 N.J. 239 (2015)", checked: V2 },
     ],
   },
+  {
+    id: "title-vii",
+    name: "Title VII: discrimination (42 U.S.C. § 2000e-2(a))",
+    elements: [
+      { id: "t7-class", text: "Plaintiff is a member of a protected class.", authority: "Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "t7-qualified", text: "Plaintiff was qualified for the position sought or held.", authority: "Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "t7-adverse", text: "Plaintiff suffered an adverse employment action.", authority: "Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "t7-inference", text: "The action occurred under circumstances that could give rise to an inference of intentional discrimination.", authority: "Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+    ],
+    defenses: [
+      { id: "fed-reason", text: "The employer had a legitimate, non-discriminatory reason for the action, and plaintiff cannot show it was a pretext.", authority: "McDonnell Douglas Corp. v. Green, 411 U.S. 792, 802-04 (1973); Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "fed-charge", text: "Plaintiff did not file a charge with the EEOC within 300 days of the unlawful practice, or did not sue within 90 days of receiving the right-to-sue letter.", authority: "42 U.S.C. § 2000e-5(e)(1), (f)(1); Burgh v. Borough Council of Montrose, 251 F.3d 465, 467, 470 (3d Cir. 2001)", checked: V2 },
+    ],
+  },
+  {
+    id: "title-vii-retaliation",
+    name: "Title VII: retaliation (42 U.S.C. § 2000e-3(a))",
+    elements: [
+      { id: "t7r-protected", text: "Plaintiff engaged in activity protected by Title VII.", authority: "Moore v. City of Philadelphia, 461 F.3d 331 (3d Cir. 2006)", checked: V2 },
+      { id: "t7r-adverse", text: "The employer took an adverse employment action against plaintiff.", authority: "Moore v. City of Philadelphia, 461 F.3d 331 (3d Cir. 2006)", checked: V2 },
+      { id: "t7r-causal", text: "There was a causal connection between the protected activity and the adverse action.", authority: "Moore v. City of Philadelphia, 461 F.3d 331 (3d Cir. 2006)", checked: V2 },
+    ],
+    defenses: [
+      { id: "fed-reason", text: "The employer had a legitimate, non-discriminatory reason for the action, and plaintiff cannot show it was a pretext.", authority: "McDonnell Douglas Corp. v. Green, 411 U.S. 792, 802-04 (1973); Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "fed-charge", text: "Plaintiff did not file a charge with the EEOC within 300 days of the unlawful practice, or did not sue within 90 days of receiving the right-to-sue letter.", authority: "42 U.S.C. § 2000e-5(e)(1), (f)(1); Burgh v. Borough Council of Montrose, 251 F.3d 465, 467, 470 (3d Cir. 2001)", checked: V2 },
+    ],
+  },
+  {
+    id: "ada",
+    name: "Americans with Disabilities Act: discrimination",
+    elements: [
+      { id: "ada-disabled", text: "Plaintiff is a disabled person within the meaning of the ADA.", authority: "Taylor v. Phoenixville School District, 184 F.3d 296, 306 (3d Cir. 1999)", checked: V2 },
+      { id: "ada-qualified", text: "Plaintiff is otherwise qualified to perform the essential functions of the job, with or without reasonable accommodation.", authority: "Taylor v. Phoenixville School District, 184 F.3d 296, 306 (3d Cir. 1999)", checked: V2 },
+      { id: "ada-adverse", text: "Plaintiff suffered an adverse employment decision as a result of discrimination.", authority: "Taylor v. Phoenixville School District, 184 F.3d 296, 306 (3d Cir. 1999)", checked: V2 },
+    ],
+    defenses: [
+      { id: "fed-reason", text: "The employer had a legitimate, non-discriminatory reason for the action, and plaintiff cannot show it was a pretext.", authority: "McDonnell Douglas Corp. v. Green, 411 U.S. 792, 802-04 (1973); Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "fed-charge", text: "Plaintiff did not file a charge with the EEOC within 300 days of the unlawful practice, or did not sue within 90 days of receiving the right-to-sue letter.", authority: "42 U.S.C. § 2000e-5(e)(1), (f)(1); Burgh v. Borough Council of Montrose, 251 F.3d 465, 467, 470 (3d Cir. 2001)", checked: V2 },
+    ],
+  },
+  {
+    id: "adea",
+    name: "Age Discrimination in Employment Act",
+    elements: [
+      { id: "adea-age", text: "Plaintiff is forty years of age or older.", authority: "Smith v. City of Allentown, 589 F.3d 684, 689 (3d Cir. 2009)", checked: V2 },
+      { id: "adea-adverse", text: "Defendant took an adverse employment action against plaintiff.", authority: "Smith v. City of Allentown, 589 F.3d 684, 689 (3d Cir. 2009)", checked: V2 },
+      { id: "adea-qualified", text: "Plaintiff was qualified for the position.", authority: "Smith v. City of Allentown, 589 F.3d 684, 689 (3d Cir. 2009)", checked: V2 },
+      { id: "adea-replaced", text: "Plaintiff was replaced by an employee sufficiently younger to support an inference of discriminatory animus.", authority: "Smith v. City of Allentown, 589 F.3d 684, 689 (3d Cir. 2009)", checked: V2 },
+    ],
+    defenses: [
+      { id: "fed-reason", text: "The employer had a legitimate, non-discriminatory reason for the action, and plaintiff cannot show it was a pretext.", authority: "McDonnell Douglas Corp. v. Green, 411 U.S. 792, 802-04 (1973); Makky v. Chertoff, 541 F.3d 205, 214 (3d Cir. 2008)", checked: V2 },
+      { id: "fed-charge", text: "Plaintiff did not file a charge with the EEOC within 300 days of the unlawful practice, or did not sue within 90 days of receiving the right-to-sue letter.", authority: "42 U.S.C. § 2000e-5(e)(1), (f)(1); Burgh v. Borough Council of Montrose, 251 F.3d 465, 467, 470 (3d Cir. 2001)", checked: V2 },
+    ],
+  },
+  {
+    id: "fmla-interference",
+    name: "Family and Medical Leave Act: interference",
+    elements: [
+      { id: "fmla-eligible", text: "Plaintiff was an eligible employee under the FMLA.", authority: "Ross v. Gilhuly, 755 F.3d 185 (3d Cir. 2014)", checked: V2 },
+      { id: "fmla-employer", text: "Defendant was an employer subject to the FMLA's requirements.", authority: "Ross v. Gilhuly, 755 F.3d 185 (3d Cir. 2014)", checked: V2 },
+      { id: "fmla-entitled", text: "Plaintiff was entitled to FMLA leave.", authority: "Ross v. Gilhuly, 755 F.3d 185 (3d Cir. 2014)", checked: V2 },
+      { id: "fmla-notice", text: "Plaintiff gave notice to defendant of the intention to take FMLA leave.", authority: "Ross v. Gilhuly, 755 F.3d 185 (3d Cir. 2014)", checked: V2 },
+      { id: "fmla-denied", text: "Plaintiff was denied benefits to which he or she was entitled under the FMLA.", authority: "Ross v. Gilhuly, 755 F.3d 185 (3d Cir. 2014)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
+  {
+    id: "fmla-retaliation",
+    name: "Family and Medical Leave Act: retaliation",
+    elements: [
+      { id: "fmlar-invoked", text: "Plaintiff invoked the right to FMLA-qualifying leave.", authority: "Lichtenstein v. University of Pittsburgh Medical Center, 691 F.3d 294 (3d Cir. 2012)", checked: V2 },
+      { id: "fmlar-adverse", text: "Plaintiff suffered an adverse employment decision.", authority: "Lichtenstein v. University of Pittsburgh Medical Center, 691 F.3d 294 (3d Cir. 2012)", checked: V2 },
+      { id: "fmlar-causal", text: "The adverse action was causally related to the invocation of rights.", authority: "Lichtenstein v. University of Pittsburgh Medical Center, 691 F.3d 294 (3d Cir. 2012)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
+  {
+    id: "section-1981",
+    name: "42 U.S.C. § 1981",
+    elements: [
+      { id: "s1981-minority", text: "Plaintiff is a member of a racial minority.", authority: "Brown v. Philip Morris Inc., 250 F.3d 789 (3d Cir. 2001)", checked: V2 },
+      { id: "s1981-intent", text: "Defendant intended to discriminate on the basis of race.", authority: "Brown v. Philip Morris Inc., 250 F.3d 789 (3d Cir. 2001)", checked: V2 },
+      { id: "s1981-activity", text: "The discrimination concerned an activity the statute enumerates, including the right to make and enforce contracts.", authority: "Brown v. Philip Morris Inc., 250 F.3d 789 (3d Cir. 2001)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
+  {
+    id: "nuisance",
+    name: "Private nuisance",
+    elements: [
+      { id: "nu-interference", text: "Defendant unreasonably interfered with the use and enjoyment of plaintiff's property.", authority: "Ross v. Lowitz, 222 N.J. 494, 505 (2015)", checked: V2 },
+      { id: "nu-fault", text: "The interference came from defendant's tortious conduct: an intentional and unreasonable invasion, or negligent or reckless conduct (an accidental or reasonable invasion is not enough), unless the activity was abnormally dangerous.", authority: "Ross v. Lowitz, 222 N.J. 494, 505 (2015)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
+  {
+    id: "abnormally-dangerous",
+    name: "Strict liability: abnormally dangerous activity",
+    elements: [
+      { id: "ad-activity", text: "Defendant carried on an abnormally dangerous activity, judged by the six Restatement factors (degree of risk, gravity of harm, whether care can eliminate the risk, common usage, the place, and value to the community).", authority: "T & E Industries, Inc. v. Safety Light Corp., 123 N.J. 371, 390 (1991)", checked: V2 },
+      { id: "ad-harm", text: "Harm to plaintiff's person, land or chattels resulted from the activity, whatever care defendant took.", authority: "T & E Industries, Inc. v. Safety Light Corp., 123 N.J. 371, 390 (1991)", checked: V2 },
+    ],
+    defenses: [
+    ],
+  },
 ];
 
 export const claimById = (id: string) => CLAIMS.find((c) => c.id === id);

@@ -159,3 +159,26 @@ test("business torts, Monell and prerogative writs are mapped, with what is miss
   assert.ok(m.timeline.some((t) => /Prerogative writs: 45 days.*2026-04-17/.test(t.message)));
   assert.ok(m.timeline.some((t) => /business-tort counts: 6 years/.test(t.message)));
 });
+
+test("federal employment and property torts map to their own elements, not to the state-law look-alikes", async () => {
+  const { mapClaims } = await import("../src/claimmap.ts");
+  const P = (num: string | undefined, text: string) => ({ num, text, page: 1 });
+  const m = await mapClaims([
+    P(undefined, "UNITED STATES DISTRICT COURT"),
+    P("1", "Plaintiff, who is Black, was terminated on May 2, 2025 after she complained of race discrimination."),
+    P(undefined, "COUNT I: TITLE VII OF THE CIVIL RIGHTS ACT OF 1964: DISCRIMINATION"),
+    P("2", "Defendant terminated plaintiff because of her race."),
+    P(undefined, "COUNT II: AMERICANS WITH DISABILITIES ACT"),
+    P("3", "Plaintiff has a disability and was denied a reasonable accommodation."),
+    P(undefined, "COUNT III: AGE DISCRIMINATION IN EMPLOYMENT ACT"),
+    P("4", "Plaintiff, age 58, was terminated."),
+    P(undefined, "COUNT IV: FAMILY AND MEDICAL LEAVE ACT: INTERFERENCE"),
+    P("5", "Defendant denied plaintiff's request for medical leave."),
+    P(undefined, "COUNT V: PUBLIC NUISANCE"),
+    P("6", "Defendant's discharge is a public nuisance."),
+    P(undefined, "COUNT VI: PRIVATE NUISANCE"),
+    P("7", "The odor interfered with plaintiff's use and enjoyment of her land."),
+  ] as never);
+  assert.deepEqual(m.counts.map((c) => c.claim?.id), ["title-vii", "ada", "adea", "fmla-interference", undefined, "nuisance"]);
+  assert.ok(m.counts[2].elements.filter((e) => !e.alleged.length).map((e) => e.element.id).includes("adea-replaced"));
+});

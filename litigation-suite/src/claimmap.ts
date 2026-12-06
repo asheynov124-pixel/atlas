@@ -59,6 +59,15 @@ const CLAIM_CUES: Record<string, [RegExp, number][]> = {
   "good-faith": [[/good faith and fair dealing/i, 7], [/implied covenant/i, 5], [/bad faith/i, 1]],
   pierce: [[/\bPierce\b/, 6], [/(?:violation of|contrary to) (?:a clear mandate of )?public policy/i, 6], [/public policy/i, 2], [/wrongful (?:discharge|termination)/i, 2]],
   defamation: [[/defam|\blibel|\bslander/i, 6], [/false(?:ly)? (?:stat|accus)|reputation/i, 2], [/publish|publicat/i, 1]],
+  "title-vii": [[/Title VII|Civil Rights Act of 1964|2000e-2/i, 9], [/(?<!against )discriminat/i, 1]],
+  "title-vii-retaliation": [[/Title VII|Civil Rights Act of 1964|2000e-3/i, 5], [/retaliat/i, 5]],
+  ada: [[/Americans with Disabilities|\bADA\b|12112/i, 9], [/disabilit|accommodat/i, 1]],
+  adea: [[/Age Discrimination in Employment|\bADEA\b/i, 9], [/\bage\b/i, 1]],
+  "fmla-interference": [[/family and medical leave|\bFMLA\b/i, 5], [/interfer|den(?:ied|ial)|restrain/i, 4]],
+  "fmla-retaliation": [[/family and medical leave|\bFMLA\b/i, 5], [/retaliat/i, 5]],
+  "section-1981": [[/§\s*1981|section 1981/i, 9], [/make and enforce contracts/i, 3]],
+  nuisance: [[/private nuisance|(?<!public )\bnuisance\b/i, 8], [/use and enjoyment/i, 3]],
+  "abnormally-dangerous": [[/abnormally dangerous|ultrahazardous|absolute liability/i, 9]],
   monell: [[/\bMonell\b/, 8], [/municipal liability/i, 6], [/policy,? (?:practice,? )?(?:or|and) custom|custom,? (?:or|and) (?:policy|practice)/i, 4], [/fail(?:ed|ure) to (?:train|supervise|discipline)/i, 4], [/deliberate indifference/i, 2], [/§\s*1983|section 1983/i, 1]],
   fraud: [[/(?<!consumer )\bfraud(?!ulent (?:transfer|conveyance))(?! act)/i, 5], [/misrepresent/i, 4], [/fraudulent inducement|deceit/i, 5], [/justifiabl[ey]|reasonabl[ey] reli/i, 2]],
   "tortious-interference": [[/tortious(?:ly)? interfer/i, 8], [/interfer\w+ with (?:\w+ ){0,4}(?:contract|prospective|economic|business)/i, 6], [/prospective economic advantage/i, 5]],
@@ -69,7 +78,7 @@ const CLAIM_CUES: Record<string, [RegExp, number][]> = {
 };
 
 // Theories a heading names that the suite has no element map for. Saying so beats forcing the count into the nearest map.
-const OTHER = /family and medical leave|\bFMLA\b|company polic|domestic violence|SAFE Act|emotional distress|conversion|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|Title VII|Americans with Disabilities|\bADA\b|\bADEA\b|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|nuisance|trespass|strict(?:ly)? liab|absolute liability|abnormally dangerous|products? liability|failure to warn|defective design|wrongful death|survival(?: act| action)?|medical monitoring|spill act|civil conspiracy|aiding and abetting/i;
+const OTHER = /public nuisance|company polic|domestic violence|SAFE Act|emotional distress|conversion|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|trespass|strict(?:ly)? liab|products? liability|failure to warn|defective design|wrongful death|survival(?: act| action)?|medical monitoring|spill act|civil conspiracy|aiding and abetting/i;
 
 const FEDERAL = /Title VII|Civil Rights Act of 1964|Americans with Disabilities|\bADA\b|\bADEA\b|Age Discrimination in Employment|family and medical leave|\bFMLA\b|§\s*1981|Equal Pay Act|Fair Labor Standards|\bFLSA\b|Rehabilitation Act/i;
 const STATE = /law against discrimination|\bN?J?LAD\b|10:5-|Conscientious Employee|\bCEPA\b|34:19-|New Jersey/i;
@@ -134,6 +143,37 @@ const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
   "s1983-right": { cue: /Amendment|Constitution|due process|equal protection|excessive force|unreasonable (?:search|seizure)|false arrest|malicious prosecution|depriv/i, ask: ["The constitutional right at issue and the law on it at the time"] },
   "s1983-color": { cue: /color of (?:state )?law|police officer|acting (?:as|within|in (?:his|her|their))|official capacity|individual capacity/i, ask: ["Each defendant's employer, role and duty status"] },
   "s1983-qi": { cue: /clearly established|individual capacity|officer/i, ask: ["Exactly what each officer knew and did, minute by minute"] },
+  "t7-class": { cue: /race|color|religio|sex|gender|national origin|pregnan|protected class/i, ask: ["The protected characteristic and how the decision-maker knew of it"] },
+  "t7-qualified": { cue: /qualif|perform|satisfactor|experience|evaluation|review/i, ask: ["Performance reviews, discipline and the job description"] },
+  "t7-adverse": { cue: /terminat|fired|discharg|demot|suspend|denied|failed to (?:promote|hire)|reduc|transfer/i, ask: ["The decision: who made it, when, and every stated reason"] },
+  "t7-inference": { cue: /similarly situated|replaced|treated (?:less|more|differently)|comment|remark|because of/i, ask: ["Comparators outside the class and how each was treated", "Remarks by the decision-maker, with dates and witnesses"] },
+  "fed-reason": { cue: /reason|performance|restructur|pretext|polic/i, ask: ["Each stated reason and the documents made at the time"] },
+  "fed-charge": { cue: /EEOC|charge|right.to.sue|exhaust|\\b(?:19|20)\\d{2}\\b/i, ask: ["The charge, its filing date, and the date the right-to-sue letter was received"] },
+  "t7r-protected": { cue: /complain|report|oppos|charge|EEOC|testif|participat/i, ask: ["Each complaint: to whom, when, in what words, and whether it named discrimination"] },
+  "t7r-adverse": { cue: /terminat|fired|discharg|demot|suspend|disciplin|denied|reduc|transfer/i, ask: ["Each act said to be retaliation, with its date and decision-maker"] },
+  "t7r-causal": { cue: /because|after|shortly|within (?:days|weeks)|caus|retaliat/i, ask: ["The time between complaint and action, and what the decision-maker knew"] },
+  "ada-disabled": { cue: /disab|impair|condition|diagnos|regarded as|record of/i, ask: ["Medical records showing the impairment and the life activity it limits"] },
+  "ada-qualified": { cue: /qualif|essential functions|accommodat|perform/i, ask: ["The essential functions, and each accommodation requested and the answer given"] },
+  "ada-adverse": { cue: /terminat|fired|discharg|demot|denied|fail(?:ed|ure) to accommodate|because of/i, ask: ["The decision, the decision-maker and the interactive process, step by step"] },
+  "adea-age": { cue: /\\bage\\b|years old|born|over (?:the age of )?(?:40|forty)/i, ask: ["Plaintiff's date of birth"] },
+  "adea-adverse": { cue: /terminat|fired|discharg|demot|denied|laid off|reduc/i, ask: ["The decision, the decision-maker and every stated reason"] },
+  "adea-qualified": { cue: /qualif|perform|satisfactor|experience/i, ask: ["Performance reviews and the job description"] },
+  "adea-replaced": { cue: /replac|younger|substantially younger|hired/i, ask: ["Who took over the work, and that person's age"] },
+  "fmla-eligible": { cue: /eligible|12 months|1,?250 hours|employed/i, ask: ["Hire date and hours worked in the prior twelve months"] },
+  "fmla-employer": { cue: /employer|50 (?:or more )?employees|covered/i, ask: ["Head count within 75 miles"] },
+  "fmla-entitled": { cue: /serious health condition|entitled|birth|care for|medical leave/i, ask: ["The certification and the condition it describes"] },
+  "fmla-notice": { cue: /notice|notif|request(?:ed)? (?:FMLA |medical )?leave|informed/i, ask: ["When and how leave was requested, and to whom"] },
+  "fmla-denied": { cue: /den(?:ied|ial)|interfer|refus|terminat|fail(?:ed|ure) to (?:reinstate|restore)/i, ask: ["What benefit was withheld: leave, reinstatement or continued health coverage"] },
+  "fmlar-invoked": { cue: /request(?:ed)? (?:FMLA |medical )?leave|took (?:FMLA |medical )?leave|invok/i, ask: ["The leave request and its date"] },
+  "fmlar-adverse": { cue: /terminat|fired|discharg|demot|disciplin|denied/i, ask: ["The adverse decision and its date"] },
+  "fmlar-causal": { cue: /because|after|shortly|caus|retaliat/i, ask: ["Timing between the leave and the decision, and the decision-maker's knowledge"] },
+  "s1981-minority": { cue: /race|African.American|Black|Hispanic|Latino|Asian|minority|ancestry/i, ask: ["Plaintiff's race or ancestry as pleaded"] },
+  "s1981-intent": { cue: /intent|because of|on the basis of|racial|motivat/i, ask: ["Facts showing purpose, not just effect: remarks, comparators, departures from procedure"] },
+  "s1981-activity": { cue: /contract|employment|make and enforce|terminat|refus(?:ed|al) to (?:serve|deal|hire)/i, ask: ["The contract or relationship that was impaired, and how"] },
+  "nu-interference": { cue: /interfer|use and enjoyment|odor|noise|flood|contaminat|migrat|discharg|runoff|seep/i, ask: ["What reached plaintiff's land, when, how often, and what it stopped plaintiff from doing"] },
+  "nu-fault": { cue: /intentional|negligen|reckless|knew|unreasonabl|abnormally dangerous/i, ask: ["What defendant knew about the invasion and when; what it would have cost to stop it"] },
+  "ad-activity": { cue: /abnormally dangerous|ultrahazardous|hazardous|toxic|chemical|explos|radio|PFAS|contaminat/i, ask: ["The activity, the substances, the place, and how common the activity is there"] },
+  "ad-harm": { cue: /caus|result|contaminat|damag|harm|injur/i, ask: ["The pathway from the activity to plaintiff's person or land, with sampling data"] },
   "s1983-sol": { cue: /\b(?:19|20)\d{2}\b/, ask: ["The date plaintiff knew of the injury against the filing date (two years)"] },
   "mon-violation": { cue: /Amendment|Constitution|depriv|excessive force|unreasonable (?:search|seizure)|false arrest|due process|equal protection/i, ask: ["Which employee did what, and the right it is said to have violated"] },
   "mon-policy": { cue: /polic(?:y|ies)|custom|practice|fail(?:ed|ure) to (?:train|supervise|discipline|investigate)|deliberate indifference|policymaker|pattern/i, ask: ["The written policy or the named policymaker's decision; for a custom, each prior similar incident with date and outcome", "Training curricula, attendance records and internal affairs files for the officers involved"] },
@@ -199,7 +239,7 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
     // "Title VII: discrimination and retaliation" is not a Law Against Discrimination count, however alike the words.
     const federalOnly = !!count.title && FEDERAL.test(count.title) && !STATE.test(count.title);
     if (best && federalOnly && /^(?:lad-|cepa$|pierce$)/.test(best.claim.id)) best = undefined as unknown as typeof best;
-    if (!best) { mapped.push({ count, also: [], why: `${count.title && (OTHER.test(count.title) || federalOnly) ? "The heading names a theory the suite has no element map for." : "No element map on file matches this count."} Map it by hand; the suite's maps cover the Tort Claims Act, LAD, CEPA, NJCRA, § 1983 and Monell, negligence, contract, the implied covenant, the Consumer Fraud Act, common-law fraud, tortious interference, unjust enrichment, fiduciary duty, defamation, Pierce wrongful discharge and actions in lieu of prerogative writs.`, elements: [], defenses: [] }); continue; }
+    if (!best) { mapped.push({ count, also: [], why: `${count.title && (OTHER.test(count.title) || federalOnly) ? "The heading names a theory the suite has no element map for." : "No element map on file matches this count."} Map it by hand; the suite's maps cover the Tort Claims Act, LAD, CEPA, NJCRA, § 1983, § 1981 and Monell, Title VII, the ADA, the ADEA, the FMLA, negligence, nuisance, abnormally dangerous activities, contract, the implied covenant, the Consumer Fraud Act, common-law fraud, tortious interference, unjust enrichment, fiduciary duty, defamation, Pierce wrongful discharge and actions in lieu of prerogative writs.`, elements: [], defenses: [] }); continue; }
     // One count often pleads two claims ("disability discrimination and hostile work environment"): map each the heading names.
     const titleCues = (id: string) => (CLAIM_CUES[id] ?? []).filter(([re]) => re.test(count.title));
     const chosen = [best, ...scores.filter((s) => s !== best && !(federalOnly && /^(?:lad-|cepa$|pierce$)/.test(s.claim.id)) && (titleCues(s.claim.id).length >= 2 || titleCues(s.claim.id).some(([, w]) => w >= 6)))].slice(0, 3);
@@ -232,7 +272,7 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
     // What the filing date alone settles: anything before the look-back line is outside the limitations period, whatever the accrual date turns out to be.
     const back = (years: number) => { const d = new Date(`${opts.filed}T12:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() - years); return d.toISOString().slice(0, 10); };
     const near = (line: string) => { const t = +new Date(line); const hits = [...new Map(dates.filter((d) => Math.abs(+new Date(d.date) - t) <= 45 * 864e5).map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)); return hits.length ? ` Dates pleaded within 45 days of that line: ${hits.map((d) => `${d.date} (${d.para})`).join(", ")}.` : ""; };
-    const periods: [(id: string) => boolean, string, number, string][] = [[(id) => id === "cepa", "CEPA", 1, "N.J.S.A. 34:19-5"], [(id) => id === "defamation", "Defamation (from each publication)", 1, "N.J.S.A. 2A:14-3"], [(id) => id.startsWith("lad-"), "LAD", 2, "Montells v. Haynes, 133 N.J. 282 (1993)"], [(id) => id === "njcra" || id === "section-1983" || id === "monell" || id === "negligence" || id === "tca-dangerous-condition", "Personal-injury and civil-rights counts", 2, "N.J.S.A. 2A:14-2; N.J.S.A. 59:8-8"], [(id) => id === "breach-of-contract" || id === "cfa" || id === "good-faith" || id === "fraud" || id === "tortious-interference" || id === "unjust-enrichment" || id === "fiduciary-duty", "Contract, fraud and business-tort counts", 6, "N.J.S.A. 2A:14-1"]];
+    const periods: [(id: string) => boolean, string, number, string][] = [[(id) => id === "cepa", "CEPA", 1, "N.J.S.A. 34:19-5"], [(id) => id === "defamation", "Defamation (from each publication)", 1, "N.J.S.A. 2A:14-3"], [(id) => id.startsWith("lad-"), "LAD", 2, "Montells v. Haynes, 133 N.J. 282 (1993)"], [(id) => id === "njcra" || id === "section-1983" || id === "monell" || id === "nuisance" || id === "negligence" || id === "tca-dangerous-condition", "Personal-injury and civil-rights counts", 2, "N.J.S.A. 2A:14-2; N.J.S.A. 59:8-8"], [(id) => id === "breach-of-contract" || id === "cfa" || id === "good-faith" || id === "fraud" || id === "tortious-interference" || id === "unjust-enrichment" || id === "fiduciary-duty", "Contract, fraud and business-tort counts", 6, "N.J.S.A. 2A:14-1"]];
     if (has((id) => id === "prerogative-writs")) { const d = new Date(`${opts.filed}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 45); const line = d.toISOString().slice(0, 10); timeline.push({ para: 0, severity: "warn", code: "LOOKBACK", message: `Prerogative writs: 45 days. Suit was filed ${opts.filed}; if the right to review accrued (for a land-use board, notice of the decision was published) before ${line}, the complaint is late unless the court enlarges the time (R. 4:69-6(a), (b)(3), (c)).${near(line)}` }); }
     for (const [test, name, years, auth] of periods) if (has(test)) timeline.push({ para: 0, severity: "warn", code: "LOOKBACK", message: `${name}: ${years} year${years === 1 ? "" : "s"}. Suit was filed ${opts.filed}; an act before ${back(years)} is outside the period unless tolled or part of a continuing violation (${auth}).${near(back(years))}` });
   }
