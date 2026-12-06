@@ -178,3 +178,47 @@ test("a negative signal belongs to the nearest case, not to every case in the se
   // And the real thing still registers.
   assert.equal(treatmentsIn(op("We now hold that Polzo, 209 N.J. 51, is overruled."), polzo)[0].kind, "negative");
 });
+
+test("nearest-case rule holds when the cited case is far back in the sentence, and spares its own parallel cite", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const polzo1 = { volume: 196, reporter: "N.J.", page: 569, name: "Polzo v. County of Essex" };
+  const op = (text: string) => ({ name: "Later v. Case", court: "3d Cir.", year: 2011, text } as never);
+  const far = treatmentsIn(op("Polzo v. Cnty. of Essex, 960 A.2d 375, 384 (N.J. 2008) (internal quotation omitted). Although New Jersey law imposes upon landowners “the duty of maintaining sidewalks in safe condition,” Stewart v. 104 Wallace Street, Inc., 432 A.2d 881, 884 (N.J. 1981), the state legislature has abrogated that duty in the case of landowners who allow the public to use their property for recreation."), polzo1);
+  assert.ok(far.every((t) => t.kind !== "negative"));
+  assert.equal(treatmentsIn(op("Polzo v. County of Essex, 196 N.J. 569, 960 A.2d 375 (2008), was overruled by the Court last term."), polzo1)[0].kind, "negative");
+});
+
+test("a party's name inside another caption is not a mention of the case", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const sparks = { volume: 100, reporter: "N.J.", page: 325, name: "Sparks v. St. Paul Insurance" };
+  const op = (text: string) => ({ name: "Later v. Case", court: "N.J.", year: 1997, text } as never);
+  assert.equal(treatmentsIn(op("In St. Paul Insurance Co. v. Cromeans, 771 F.Supp. 349 (N.D.Ala.1991), the court criticized Asbury for its reliance on the mental health professional cases."), sparks).length, 0);
+  assert.equal(treatmentsIn(op("We decline to follow Sparks v. St. Paul Insurance Co., 100 N.J. 325 (1985), on this point."), sparks)[0].kind, "negative");
+  assert.equal(treatmentsIn(op("Sparks is overruled to the extent it holds otherwise."), sparks)[0].kind, "negative");
+});
+
+test("a party called by title, and a pronoun with a nearer case, are not treatment of the cited case", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const pierce = { volume: 84, reporter: "N.J.", page: 58, name: "Pierce v. Ortho Pharmaceutical Corp." };
+  const op = (text: string) => ({ name: "Later v. Case", court: "N.J.", year: 1992, text } as never);
+  const neg = (text: string) => treatmentsIn(op(text), pierce).some((t) => t.kind === "negative");
+  assert.equal(neg("Dr. Pierce, who disapproved of the research because loperamide would contain saccharin, wrote a memorandum."), false);
+  assert.equal(neg("The trial court ruled that any definition of public policy, as that term is used in Pierce, would embrace estoppel. We disagree with Crowell and hereby disapprove of it."), false);
+  assert.equal(neg("Pierce created the common-law claim. In Smith, the Court overruled it."), true);
+});
+
+test("a pin cite outside the decision, and a verb aimed at a thing, are not treatment", async () => {
+  const { treatmentsIn } = await import("../src/citator.ts");
+  const op = (text: string) => ({ name: "Later v. Case", court: "App. Div.", year: 2014, text } as never);
+  const deangelis = { volume: 180, reporter: "N.J.", page: 1, name: "DeAngelis v. Hill" };
+  assert.equal(treatmentsIn(op("See Wayne Twp. Bd. of Educ. v. Strand Century, Inc., 172 N.J. Super. 296, 303 (App. Div. 1980), overruled in part on other grounds by Dziewiecki, supra, 180 N.J. at 533."), deangelis).length, 0);
+  assert.equal(treatmentsIn(op("That reading was overruled, see DeAngelis, supra, 180 N.J. at 12."), deangelis).length, 1);
+  const wilson = { volume: 168, reporter: "N.J.", page: 236, name: "Wilson v. Amerada Hess Corp." };
+  assert.ok(treatmentsIn(op("Defendants acknowledge plaintiff had the \"right to approve or disapprove the sale\" of the property, but rely on Wilson v. Amerada Hess Corp. for the proposition that a party must exercise discretion reasonably."), wilson).every((t) => t.kind !== "negative"));
+});
+
+test("a road or a storefront is not a short name for a case", async () => {
+  const { shortNames } = await import("../src/citator.ts");
+  assert.deepEqual(shortNames("Brunswick Hills Racquet Club, Inc. v. Route 18 Shopping Center Associates"), ["Brunswick"]);
+  assert.deepEqual(shortNames("Polzo v. County of Essex"), ["Polzo"]);
+});
