@@ -65,6 +65,9 @@ const CLAIM_CUES: Record<string, [RegExp, number][]> = {
 // Theories a heading names that the suite has no element map for. Saying so beats forcing the count into the nearest map.
 const OTHER = /family and medical leave|\bFMLA\b|company polic|domestic violence|SAFE Act|emotional distress|tortious interference|unjust enrichment|quantum meruit|conversion|fiduciary|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|Title VII|Americans with Disabilities|\bADA\b|\bADEA\b|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|nuisance|trespass|strict(?:ly)? liab|absolute liability|abnormally dangerous|products? liability|failure to warn|defective design|wrongful death|survival(?: act| action)?|medical monitoring|spill act|civil conspiracy|aiding and abetting/i;
 
+const FEDERAL = /Title VII|Civil Rights Act of 1964|Americans with Disabilities|\bADA\b|\bADEA\b|Age Discrimination in Employment|family and medical leave|\bFMLA\b|§\s*1981|Equal Pay Act|Fair Labor Standards|\bFLSA\b|Rehabilitation Act/i;
+const STATE = /law against discrimination|\bN?J?LAD\b|10:5-|Conscientious Employee|\bCEPA\b|34:19-|New Jersey/i;
+
 // Where a complaint alleges an element, and what to ask for to prove or defeat it. The words are the ones pleaders use.
 const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
   "dc-condition": { cue: /dangerous(?:ly)? (?:condition|defect)|defect(?:ive)?|hazard|pothole|depression|uneven|crack|broken|disrepair|unsafe/i, ask: ["Photographs and measurements of the condition on the date of loss", "How plaintiff was using the property, and whether with due care"] },
@@ -131,7 +134,7 @@ const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
 // The injury or the adverse act: a date pleaded beside one of these is a candidate accrual date.
 const EVENT = /injur|\bfell\b|\bfall\b|accident|collision|struck|terminat|discharg|\bfired\b|arrest|no shifts|laid off|let go/i;
 const CONCLUSORY = /^(?:(?:plaintiff|defendants?)\s+)?(?:repeats?|realleges?|incorporates?)|(?:^|\s)(?:upon information and belief, )?defendants? (?:is|are|was|were) (?:negligent|liable)\b|in violation of (?:the )?(?:law|N\.J\.S\.A)/i;
-const INCORPORATES = /\b(?:repeats?|re-?alleges?|incorporates?)\b[^.]{0,200}\b(?:as if|herein|above|foregoing|preceding|previous)/i;
+const INCORPORATES = /\b(?:repeat(?:s|ed)?|re-?alleg(?:es?|ed)|incorporat(?:es?|ed|ing)|restat(?:es?|ed))\b[^.]{0,200}\b(?:as if|as though|herein|above|foregoing|preceding|previous|by reference)/i;
 const body = (p: Para) => (p.num ? p.text.replace(new RegExp(`^\\s*${p.num}\\.\\s+`), "") : p.text);
 const label = (p: Para & { index: number }) => (p.num ? `¶ ${p.num}` : `paragraph ${p.index + 1}`);
 
@@ -151,7 +154,7 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
   const { common, counts } = splitCounts(paras);
   const all = paras.map((p) => p.text).join("\n");
   const publicEntity = /\b(?:Township|Borough|City|County|State) of\b|Board of Education|public entity|Tort Claims Act|59:\d/i.test(all);
-  const allege = (list: (Para & { index: number })[], cue: RegExp, isCommon: boolean): Allegation[] => list.filter((p) => cue.test(p.text) && !INCORPORATES.test(p.text)).map((p) => { const t = body(p); return { para: label(p), text: t.length > 320 ? `${t.slice(0, 320)}…` : t, common: isCommon }; });
+  const allege = (list: (Para & { index: number })[], cue: RegExp, isCommon: boolean): Allegation[] => list.filter((p) => cue.test(p.text) && !INCORPORATES.test(p.text) && !END.test(p.text)).map((p) => { const t = body(p); return { para: label(p), text: t.length > 320 ? `${t.slice(0, 320)}…` : t, common: isCommon }; });
   const mapped: MappedCount[] = [];
   for (const count of counts) {
     const body = count.paras.map((p) => p.text).join("\n");
@@ -161,10 +164,13 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
     let best = scores[0]?.claim.id === "negligence" && publicEntity && scores.some((s) => s.claim.id === "tca-dangerous-condition") ? scores.find((s) => s.claim.id === "tca-dangerous-condition")! : scores[0];
     // The heading governs. If it names a theory with no map on file, and does not also name a mapped claim, the count is left for the lawyer.
     if (best && count.title && OTHER.test(count.title) && !strongInTitle(best.claim.id)) best = undefined as unknown as typeof best;
-    if (!best) { mapped.push({ count, also: [], why: `${count.title && OTHER.test(count.title) ? "The heading names a theory the suite has no element map for." : "No element map on file matches this count."} Map it by hand; the suite's maps cover the Tort Claims Act, LAD, CEPA, NJCRA, § 1983, negligence, contract, the implied covenant, the Consumer Fraud Act, defamation and Pierce wrongful discharge.`, elements: [], defenses: [] }); continue; }
+    // "Title VII: discrimination and retaliation" is not a Law Against Discrimination count, however alike the words.
+    const federalOnly = !!count.title && FEDERAL.test(count.title) && !STATE.test(count.title);
+    if (best && federalOnly && /^(?:lad-|cepa$|pierce$)/.test(best.claim.id)) best = undefined as unknown as typeof best;
+    if (!best) { mapped.push({ count, also: [], why: `${count.title && (OTHER.test(count.title) || federalOnly) ? "The heading names a theory the suite has no element map for." : "No element map on file matches this count."} Map it by hand; the suite's maps cover the Tort Claims Act, LAD, CEPA, NJCRA, § 1983, negligence, contract, the implied covenant, the Consumer Fraud Act, defamation and Pierce wrongful discharge.`, elements: [], defenses: [] }); continue; }
     // One count often pleads two claims ("disability discrimination and hostile work environment"): map each the heading names.
     const titleCues = (id: string) => (CLAIM_CUES[id] ?? []).filter(([re]) => re.test(count.title));
-    const chosen = [best, ...scores.filter((s) => s !== best && (titleCues(s.claim.id).length >= 2 || titleCues(s.claim.id).some(([, w]) => w >= 6)))].slice(0, 3);
+    const chosen = [best, ...scores.filter((s) => s !== best && !(federalOnly && /^(?:lad-|cepa$|pierce$)/.test(s.claim.id)) && (titleCues(s.claim.id).length >= 2 || titleCues(s.claim.id).some(([, w]) => w >= 6)))].slice(0, 3);
     for (const pick of chosen) {
     const claim = pick.claim;
     const incorporates = count.paras.some((p) => INCORPORATES.test(p.text));

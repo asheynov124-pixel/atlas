@@ -55,6 +55,9 @@ export async function readParas(file: string): Promise<Para[]> {
     let numbered = n === last + 1;
     // One misread or missing number must not swallow every paragraph after it: 18 after 16 is still a paragraph when 19 follows.
     if (!numbered && n > last + 1 && n <= last + 4 && last > 0) numbered = numAt.slice(i + 1).find((x) => x === last + 1 || x === n + 1) === n + 1;
+    // A count that never starts cleanly (a scan that lost "1." through "5.") is picked up where it first runs true:
+    // a number followed by the next two in order is a paragraph, wherever the count stood.
+    if (!numbered && n > last + 1) { const next = numAt.slice(i + 1).filter((x) => !Number.isNaN(x)).slice(0, 2); numbered = next[0] === n + 1 && next[1] === n + 2; }
     if (!numbered && n === 1 && last > 1) { const next = numAt.slice(i + 1).find((x) => x === 2 || x === last + 1); numbered = next === 2 && last + 1 !== 2; }
     if (numbered) last = n;
     // A heading stands alone: the line after it opens a new paragraph instead of running on from the heading.
