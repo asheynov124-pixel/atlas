@@ -91,7 +91,7 @@ let libraryJob: UtilityProcess | undefined, libraryLine = "";
 async function buildLibraryNow() {
   if (libraryJob) { dialog.showMessageBox(win!, { message: "The library is being built.", detail: libraryLine || "Starting…" }); return; }
   const go = await dialog.showMessageBox(win!, { type: "question", buttons: ["Build the Library", "Not Now"], defaultId: 0, cancelId: 1, message: "Build the case-law library on this computer?",
-    detail: "Every New Jersey state and federal decision, the Third Circuit and the U.S. Supreme Court, from Free Law Project's public files. After this, finding authority, the citator and annotated statutes work with no account, no limits and nothing leaving this computer.\n\nIt reads about 63 GB as it downloads and keeps about 25 GB. Expect several hours on a good connection; leave the app open and the computer plugged in. If it stops, choose this again and it picks up where it left off." });
+    detail: "Every New Jersey state and federal decision, the Third Circuit and the U.S. Supreme Court, from Free Law Project's public files. After this, finding authority, the citator and annotated statutes work with no account, no limits and nothing leaving this computer.\n\nIt reads about 63 GB as it downloads and keeps about 7 GB. Expect several hours on a good connection; leave the app open and the computer plugged in. If it stops, choose this again and it picks up where it left off." });
   if (go.response !== 0) return;
   const awake = powerSaveBlocker.start("prevent-app-suspension");
   libraryJob = utilityProcess.fork(join(HERE, "library-job.mjs"), [], { serviceName: "Litigation Suite library", execArgv: ["--max-old-space-size=6000"] });
