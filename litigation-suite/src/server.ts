@@ -1,5 +1,8 @@
 // Local service for the Word task pane. It listens on this computer only and reads one matter folder,
 // fixed at start-up, so documents never leave the machine.
+import { checkAppellateBrief } from "./appeal.ts";
+import { indexTranscript } from "./depo.ts";
+import { spotLimineIssues } from "./limine.ts";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -67,6 +70,17 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; reply?: boolean };
         const findings = checkBrief(body.paragraphs.map((p, index) => ({ index, text: p.text })), await load(), body.forum === "dnj" ? "dnj" : "nj-state", { reply: !!body.reply });
         return send(200, { summary: summarize(findings), findings });
+      }
+      if (req.method === "POST" && url.pathname === "/api/appeal") {
+        const body = (await readBody()) as { paragraphs: { text: string }[] };
+        const findings = checkAppellateBrief(body.paragraphs.map((p, index) => ({ index, text: p.text })));
+        return send(200, { summary: summarize(findings), findings });
+      }
+      // Trial preparation, read off the record: where each deposition's fights were, and passages worth a motion in limine.
+      if (req.method === "GET" && url.pathname === "/api/trial") {
+        const record = await load();
+        const depositions = record.filter((d) => d.kind === "transcript").map((d) => ({ label: d.label, title: d.title, ...indexTranscript(d) }));
+        return send(200, { depositions, limine: spotLimineIssues(record) });
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
         return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify });

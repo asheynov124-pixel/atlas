@@ -80,7 +80,7 @@ async function run() {
       marks = data.marks as Mark[];
       status.textContent = `${marks.length} authorities. ${data.summary.errors} errors, ${data.summary.warnings} to check.${data.citator ? ` Checked against ${data.citator}.` : " Citation form only: the citator is off."}`;
     } else if (mode.startsWith("structure")) {
-      const data = await post("/api/brief", { paragraphs, forum, reply: mode === "structure-reply" });
+      const data = mode === "structure-appeal" ? await post("/api/appeal", { paragraphs }) : await post("/api/brief", { paragraphs, forum, reply: mode === "structure-reply" });
       shown = (data.findings as Finding[]).filter((f) => f.severity !== "info" || checked("minor"));
       marks = [];
       status.textContent = `${data.summary.errors} errors, ${data.summary.warnings} to check.`;

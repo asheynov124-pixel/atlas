@@ -48,9 +48,18 @@ async function marks() {
   $("marks").replaceChildren(...(m.highlights.length || m.bookmarks.length ? [...m.bookmarks.map((b) => el("div", "hit", `Bookmark: ${b}`)), ...m.highlights.map((h) => el("div", "hit", `PDF page ${h.page}: ${h.note}`))] : [el("div", "", "None yet.")]));
 }
 
-function tab(name: "search" | "mark" | "chron") {
-  for (const t of ["search", "mark", "chron"]) { $(`pane-${t}`).hidden = t !== name; $(`tab-${t}`).setAttribute("aria-selected", String(t === name)); }
+function tab(name: "search" | "mark" | "chron" | "trial") {
+  for (const t of ["search", "mark", "chron", "trial"]) { $(`pane-${t}`).hidden = t !== name; $(`tab-${t}`).setAttribute("aria-selected", String(t === name)); }
   if (name === "chron") void chron();
+  if (name === "trial") void trial();
+}
+
+type Spot = { page: number; line: number; text?: string; exhibit?: string };
+async function trial() {
+  const t = await api<{ depositions: { label: string; title: string; objections: Spot[]; instructions: Spot[]; exhibitsMarked: Spot[] }[]; limine: { issue: string; rule: string; note: string; cite: string; text: string }[] }>("/api/trial");
+  const row = (label: string, s: Spot, kind: string) => { const d = el("div", "hit"); d.append(el("b", "", `${kind}  ${s.page}:${s.line}`), document.createTextNode(s.text ?? s.exhibit ?? "")); d.addEventListener("click", () => void open(label, s.page)); return d; };
+  $("depos").replaceChildren(...(t.depositions.length ? t.depositions.flatMap((d) => [el("b", "", `Ex. ${d.label}: ${d.title} (${d.instructions.length} instructions not to answer, ${d.objections.length} objections, ${d.exhibitsMarked.length} exhibits marked)`), ...d.instructions.map((s) => row(d.label, s, "Instruction")), ...d.objections.map((s) => row(d.label, s, "Objection")), ...d.exhibitsMarked.map((s) => row(d.label, s, "Marked"))]) : [el("div", "", "No transcripts in this matter folder.")]));
+  $("limine").replaceChildren(...(t.limine.length ? t.limine.map((x) => { const d = el("div", "hit"); d.append(el("b", "", `${x.issue} (${x.rule})  [${x.cite}]`), document.createTextNode(`${x.text} ${x.note}`)); const m = x.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }) : [el("div", "", "Nothing in the record tripped the issue spotter.")]));
 }
 
 async function chron() {
@@ -85,6 +94,6 @@ void (async () => {
   $("astext").addEventListener("change", show);
   $("q").addEventListener("input", search);
   $("save").addEventListener("click", () => void save());
-  for (const t of ["search", "mark", "chron"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
+  for (const t of ["search", "mark", "chron", "trial"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
   if (list[0]) await open(list[0].label);
 })();
