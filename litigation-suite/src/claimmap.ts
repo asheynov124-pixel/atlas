@@ -18,7 +18,7 @@ export interface ClaimMap { counts: MappedCount[]; common: number; dates: { date
 
 const ORD = "FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH";
 const NUM = "ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\\d{1,2}";
-const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORD}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUM}))\\b[\\s:.–—-]*(.*)$`, "i");
+const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORD}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUM})|COUNT(?=\\s*$))\\b[\\s:.–—-]*(.*)$`, "i");
 const END = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR (?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION)\b/i;
 
 /** Split a complaint into its counts. Paragraphs before the first count are the facts every count incorporates. */
@@ -36,6 +36,8 @@ export function splitCounts(paras: Para[]): { common: (Para & { index: number })
     if (cur && END.test(text) && !p.num) { cur.paras.push({ ...p, index }); return; }
     (cur ? cur.paras : common).push({ ...p, index });
   });
+  // A scan can lose the numeral of the first heading. When the next count is the second, the bare one was the first.
+  if (counts[0]?.label.toUpperCase() === "COUNT" && /^COUNT (?:II|2|TWO)$/i.test(counts[1]?.label ?? "")) counts[0].label = "COUNT I";
   return { common, counts };
 }
 

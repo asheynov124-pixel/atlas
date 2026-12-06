@@ -31,7 +31,7 @@ export const authoritiesOf = async (file: string) => { const { units, refLabel }
  */
 const HEADING_LINE = /^[A-Z][A-Z .,'’&-]{8,}$/;
 /** A complaint's count headings ("COUNT IX", "FIRST COUNT", "(VIOLATION OF THE FAMILY AND MEDICAL LEAVE ACT)") and its demand for judgment. */
-const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b(?![^.]{0,90}\b(?:of the|alleges?|asserts?|fails?|is|are|was|should|must)\b)[^.]{0,90}$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/i;
+const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b(?![^.]{0,90}\b(?:of the|alleges?|asserts?|fails?|is|are|was|should|must)\b)[^.]{0,90}$|^COUNT$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/i;
 /** New Jersey's e-filing stamp, printed across every page of a filed pleading: "HNT-L-000214-26 05/06/2026 2:34:31 PM Pg 29 of 65 Trans ID: LCV20261219665". */
 const ECOURTS_STAMP = /\b[A-Z]{3}-[A-Z]{1,3}-\d{6}-\d{2}\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M\s+Pg \d+ of \d+\s+Trans ID:\s*\S+/g;
 const DEMAND_LINE = /^WHEREFORE\b/;
@@ -43,7 +43,7 @@ export async function readParas(file: string): Promise<Para[]> {
   const pages = await pdfLines(file);
   // A scanned filing is pictures of pages. Saying so beats reporting that it has no counts, cites or paragraphs.
   if (pages.length && pages.flat().join("").replace(/Case \d:\d{2}-cv-\S+|Document \d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|PageID:? ?\d+|\s/g, "").length < 40 * pages.length)
-    throw new Error(`${basename(file)} is a scan: its ${pages.length} pages are images with no text to read. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
+    throw new Error(`${basename(file)} is a scan, and its ${pages.length} pages could not be read here. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
   const lines = pages.flat().map((l) => l.replace(ECOURTS_STAMP, " ").replace(/\s+/g, " ").trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
   const numAt = lines.map((t) => +(t.match(/^(\d{1,4})\.\s+\S/)?.[1] ?? NaN));
   const paras: string[] = [];
@@ -53,6 +53,8 @@ export async function readParas(file: string): Promise<Para[]> {
     // "1." after paragraph 24 is a sub-heading unless the lines after it count 2, 3 before the old count resumes.
     const n = numAt[i];
     let numbered = n === last + 1;
+    // One misread or missing number must not swallow every paragraph after it: 18 after 16 is still a paragraph when 19 follows.
+    if (!numbered && n > last + 1 && n <= last + 4 && last > 0) numbered = numAt.slice(i + 1).find((x) => x === last + 1 || x === n + 1) === n + 1;
     if (!numbered && n === 1 && last > 1) { const next = numAt.slice(i + 1).find((x) => x === 2 || x === last + 1); numbered = next === 2 && last + 1 !== 2; }
     if (numbered) last = n;
     // A heading stands alone: the line after it opens a new paragraph instead of running on from the heading.

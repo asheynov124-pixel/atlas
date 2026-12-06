@@ -4,9 +4,12 @@ import { readDocx } from "./docx.ts";
 import type { Locator, RecordDoc, RecordPage } from "./types.ts";
 
 /** Text lines of each PDF page, top to bottom. */
+const STAMP = /Case \d:\d{2}-cv-\S+|Document ?\d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|Page ?ID:? ?\d+|\s/g;
+
 export async function pdfLines(file: string): Promise<string[][]> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const pdf = await getDocument({ data: new Uint8Array(await readFile(file)), useSystemFonts: true, verbosity: 0 }).promise;
+  const bytes = new Uint8Array(await readFile(file));
+  const pdf = await getDocument({ data: bytes.slice(), useSystemFonts: true, verbosity: 0 }).promise;
   const pages: string[][] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const content = await (await pdf.getPage(i)).getTextContent();
@@ -29,6 +32,13 @@ export async function pdfLines(file: string): Promise<string[][]> {
       return line.replace(/\s+/g, " ").trim();
     };
     pages.push([...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => join(r)));
+  }
+  // A page whose only text is the court's filing stamp is a photograph of a page: read the photograph.
+  const scanned = pages.map((l, i) => (l.join("").replace(STAMP, "").length < 40 ? i + 1 : 0)).filter(Boolean);
+  if (scanned.length && process.env.LS_NO_OCR !== "1") {
+    const { readScannedPages } = await import("./ocr.ts");
+    const read = await readScannedPages(bytes, pdf, scanned, (m) => process.stderr.write(`${basename(file)}: ${m}\n`)).catch(() => new Map<number, string[]>());
+    for (const [n, lines] of read) if (lines.length) pages[n - 1] = lines;
   }
   return pages;
 }

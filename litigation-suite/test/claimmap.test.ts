@@ -61,3 +61,14 @@ test("claim and defense map: elements point at paragraphs, gaps are named, deadl
   assert.match(text, /Leading case: Polzo v\. County of Essex, 209 N\.J\. 51 \(2012\)/);
   assert.match(text, /\[unverified: check before relying on it\]/); // the retaliation elements came from memory
 });
+
+test("a scanned complaint's misread count headings are repaired", async () => {
+  const { tidy } = await import("../src/ocr.ts");
+  assert.equal(tidy("COUNT IT"), "COUNT II");
+  assert.equal(tidy("COUNT 111"), "COUNT III");
+  assert.equal(tidy("COUNT VIl"), "COUNT VII");
+  assert.equal(tidy("Plaintiff,   :"), "Plaintiff,");
+  assert.equal(tidy("Count it as paid."), "Count it as paid.");
+  const { counts } = splitCounts([P("1", "Plaintiff worked for the County."), P(undefined, "COUNT"), P(undefined, "Sexual Harassment"), P("2", "Defendant harassed plaintiff."), P(undefined, "COUNT II"), P(undefined, "Retaliation"), P("3", "Defendant retaliated.")]);
+  assert.deepEqual(counts.map((c) => [c.label, c.title]), [["COUNT I", "Sexual Harassment"], ["COUNT II", "Retaliation"]]);
+});
