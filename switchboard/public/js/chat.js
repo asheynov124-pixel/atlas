@@ -6,11 +6,14 @@ import { Thread, composer, runSession, toMarkdown, toSections } from './thread.j
 import { buildDocx } from './docx.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
 
+// Openers for an empty chat. Each shows off something this app can do, and
+// switches on whatever it needs.
 const STARTERS = [
-  ['Pressure-test an idea', 'Here is my idea. Give me the three strongest objections to it, and how I should answer each:\n\n'],
-  ['Explain it plainly', 'Explain the following to a smart reader who is new to the subject, in plain English:\n\n'],
-  ['Tighten my draft', 'Edit the following for clarity and economy. Keep my voice, cut what does no work, and show me the revised version followed by a short list of what you changed:\n\n'],
-  ['Check this computer', 'Tell me how much free disk space this computer has and what is using the most.'],
+  { icon: 'globe', title: 'Brief me on the news', needs: 'web', text: 'Search the web and brief me on the latest developments in: ' },
+  { icon: 'spark', title: 'Pressure-test an idea', text: 'Here is my idea. Give me the three strongest objections to it, and how I should answer each:\n\n' },
+  { icon: 'terminal', title: 'Inspect this machine', needs: 'terminal', text: 'Tell me how much free disk space this computer has and what is using the most.' },
+  { icon: 'pen', title: 'Tighten my draft', text: 'Edit the following for clarity and economy. Keep my voice, cut what does no work, and show me the revised version followed by a short list of what you changed:\n\n' },
+  { icon: 'duet', title: 'Get a second opinion', href: '#/duet' },
 ];
 
 export async function chatView(app, id) {
@@ -45,10 +48,10 @@ function newChat(app) {
   const persona = personaSelect({ onChange: (p) => (personaId = p?.id || null) });
   const picker = modelPicker({ value: model, onChange: (ref) => (model = ref), small: true });
   const termToggle = terminalToggle(app, false, (on) => (terminal = on));
+  const netToggle = webToggle(app, true, (on) => (web = on));
   const box = composer({
     placeholder: 'Ask anything…',
-    left: [picker, persona, webToggle(app, true, (on) => (web = on)), termToggle, promptsButton(() => box)],
-    note: 'Models can be confidently wrong. Check anything that matters before you rely on it.',
+    left: [picker, persona, netToggle, termToggle, promptsButton(() => box)],
     attach: true,
     onSend: async (text, attachments) => {
       const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web }, ...(personaId ? { personaId } : {}) });
@@ -57,16 +60,23 @@ function newChat(app) {
       app.navigate(`#/chat/${conversation.id}`);
     },
   });
+  const switches = { web: netToggle, terminal: termToggle };
+  const starters = STARTERS.filter((s) => !s.needs || switches[s.needs]).map((s) =>
+    s.href
+      ? h('a', { class: 'starter', href: s.href }, icon(s.icon), h('span', null, s.title))
+      : h('button', { class: 'starter', type: 'button', title: s.needs === 'terminal' ? 'Turns on Terminal for this chat: the model proposes commands and each waits for your approval' : s.needs === 'web' ? 'Turns on Web for this chat' : '', onclick: () => { switches[s.needs]?.set(true); box.setText(s.text); } }, icon(s.icon), h('span', null, s.title)),
+  );
   el.append(
     h(
       'div',
-      { class: 'empty' },
+      { class: 'empty hero' },
       h(
         'div',
         { class: 'empty-inner' },
+        h('img', { class: 'hero-mark', src: '/icon.svg', alt: '' }),
         h('h1', null, 'What are we working on?'),
-        h('p', null, 'Pick a model below and ask. Every conversation is saved on this computer, not in someone else’s cloud.'),
-        h('div', { class: 'starters' }, STARTERS.map(([title, text]) => h('button', { class: 'starter', type: 'button', onclick: () => box.setText(text) }, h('b', null, title), h('span', null, text.split('\n')[0].slice(0, 70))))),
+        h('p', null, 'Every conversation stays on this computer.'),
+        h('div', { class: 'starters' }, starters),
       ),
     ),
     box.el,
@@ -75,18 +85,29 @@ function newChat(app) {
   return { el };
 }
 
-// A switch that lets the model propose terminal commands in this chat.
-export function terminalToggle(app, initial, onChange) {
-  if (!app.me.settings.terminal.aiEnabled) return null;
+// A lit-or-dark button on the message bar. It is a checkbox underneath.
+function toolToggle({ label, glyph, title, initial, onChange }) {
   const input = h('input', { type: 'checkbox', checked: initial, onchange: () => onChange(input.checked) });
-  return h('label', { class: 'switch', title: 'Let this model propose terminal commands. Each one waits for your approval before it runs.' }, input, h('span', { class: 'muted' }, 'Terminal'));
+  const el = h('label', { class: 'switch pill', title }, input, icon(glyph), h('span', null, label));
+  el.set = (on) => {
+    if (input.checked === on) return;
+    input.checked = on;
+    onChange(on);
+  };
+  return el;
 }
 
-// A switch that lets the model search the web and read pages in this conversation.
+// Lets the model propose terminal commands in this chat. You still chat as
+// usual; when the model wants to run something it shows the command and waits.
+export function terminalToggle(app, initial, onChange) {
+  if (!app.me.settings.terminal.aiEnabled) return null;
+  return toolToggle({ label: 'Terminal', glyph: 'terminal', initial, onChange, title: 'Terminal: keep chatting as usual, and the model may also propose commands to run on this computer. Each one is shown to you and runs only after you press Approve.' });
+}
+
+// Lets the model search the web and read pages in this conversation.
 export function webToggle(app, initial, onChange) {
   if (!app.me.settings.web?.enabled) return null;
-  const input = h('input', { type: 'checkbox', checked: initial, onchange: () => onChange(input.checked) });
-  return h('label', { class: 'switch', title: 'Let this model search the web and read pages. It does this on its own, without asking; what it looked at is shown in the reply.' }, input, h('span', { class: 'muted' }, 'Web'));
+  return toolToggle({ label: 'Web', glyph: 'globe', initial, onChange, title: 'Web: the model can search and read pages on its own. What it looked at is shown in the reply.' });
 }
 
 async function existingChat(app, id) {
@@ -125,7 +146,7 @@ async function existingChat(app, id) {
   const paintEffort = () => {
     const levels = modelInfo(conv.settings.model)?.effort || [];
     effort.hidden = !levels.length;
-    fill(effort, h('option', { value: '' }, 'Effort: default'), levels.map((l) => h('option', { value: l, selected: conv.settings.effort === l }, `Effort: ${l}`)));
+    fill(effort, h('option', { value: '' }, 'Effort'), levels.map((l) => h('option', { value: l, selected: conv.settings.effort === l }, `Effort: ${l}`)));
   };
   const save = async (settings) => {
     try {
@@ -169,7 +190,7 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [picker, effort, webToggle(app, Boolean(conv.settings.web), (on) => save({ web: on })), terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
+    left: [picker, webToggle(app, Boolean(conv.settings.web), (on) => save({ web: on })), terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box), effort],
     attach: true,
     onSend: (text, attachments) => session.send({ text, attachments }),
     onStop: () => session.stop(),

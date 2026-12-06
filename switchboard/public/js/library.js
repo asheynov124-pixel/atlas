@@ -1,7 +1,7 @@
 // Saved prompts (text dropped into the message box) and personas (a standing
 // role given to a model for a whole conversation, or to a round-table speaker).
 import { get } from './api.js';
-import { h, openMenu } from './util.js';
+import { h, openMenu, icon } from './util.js';
 
 let cache = null;
 
@@ -21,7 +21,7 @@ export const savedPersonas = () => of('persona');
 // A button for the message box: pick a saved prompt and it is placed in the
 // box, ready to be finished and sent.
 export function promptsButton(getBox) {
-  const button = h('button', { class: 'btn ghost small', type: 'button', title: 'Insert one of your saved prompts' }, 'Prompts');
+  const button = h('button', { class: 'btn ghost tool-btn', type: 'button', title: 'Insert one of your saved prompts', 'aria-label': 'Prompts' }, icon('prompt'), h('span', { class: 'sr' }, 'Prompts'));
   button.addEventListener('click', () => {
     const prompts = savedPrompts();
     openMenu(button, [

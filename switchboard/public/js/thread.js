@@ -34,7 +34,7 @@ export class Thread {
       previous = m.id;
     }
     for (const m of messages) this.#add(m);
-    if (!running) for (const card of this.cards.values()) card.settleIfOpen();
+    if (!running) for (const card of this.cards.values()) card.settleIfOpen?.();
     this.#placeholder();
     this.stick = true;
     this.#scroll();
@@ -482,8 +482,17 @@ async function readAttachment(file) {
 export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = false, sendLabel = 'Send', note = '', attach = false }) {
   const area = h('textarea', { rows: 1, placeholder, 'aria-label': placeholder });
   const fit = autosize(area);
-  const send = h('button', { class: 'btn primary', type: 'button' }, sendLabel);
+  // The plain Send is an arrow; a named action ("Start", "Continue") keeps its word.
+  const send = h('button', { type: 'button' });
   let busy = false;
+  const paintSend = () => {
+    const word = !busy && sendLabel !== 'Send';
+    send.className = `btn send ${busy ? 'danger' : 'primary'}${word ? ' word' : ''}`;
+    send.replaceChildren(busy ? icon('stop') : word ? sendLabel : icon('send'));
+    send.title = busy ? 'Stop' : sendLabel;
+    send.setAttribute('aria-label', busy ? 'Stop' : sendLabel);
+  };
+  paintSend();
 
   let pending = [];
   const tray = h('div', { class: 'attach-tray', hidden: true });
@@ -517,7 +526,7 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     paintTray();
   };
   const picker = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { addFiles(picker.files).then(() => (picker.value = '')); } });
-  const clip = attach ? h('button', { class: 'btn ghost small icon', type: 'button', title: 'Attach images, PDFs or text files', 'aria-label': 'Attach files', onclick: () => picker.click() }, icon('clip')) : null;
+  const clip = attach ? h('button', { class: 'btn ghost tool-btn', type: 'button', title: 'Attach images, PDFs or text files', 'aria-label': 'Attach files', onclick: () => picker.click() }, icon('clip')) : null;
   if (attach) {
     area.addEventListener('paste', (e) => {
       if (!e.clipboardData?.files?.length) return;
@@ -556,7 +565,7 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     }
   });
 
-  const inner = h('div', { class: 'composer-inner' }, tray, area, h('div', { class: 'bar' }, clip, left, h('span', { class: 'grow' }), send), picker);
+  const inner = h('div', { class: 'composer-inner' }, tray, area, h('div', { class: 'bar' }, h('div', { class: 'bar-tools' }, clip, left), send), picker);
   if (attach) {
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
     inner.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); inner.classList.add('dropping'); } });
@@ -574,12 +583,11 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     area,
     setBusy(value) {
       busy = value;
-      send.textContent = value ? 'Stop' : sendLabel;
-      send.className = `btn ${value ? 'danger' : 'primary'}`;
+      paintSend();
     },
     setLabel(label) {
       sendLabel = label;
-      if (!busy) send.textContent = label;
+      paintSend();
     },
     setText(text) {
       area.value = text;
