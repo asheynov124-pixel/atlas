@@ -74,7 +74,7 @@ export async function buildNotebook(matterDir: string, record: RecordDoc[], foru
   if (complaint) {
     try {
       const claims = [...new Map((await mapClaims(await readParas(join(matterDir, complaint)))).counts.filter((c) => c.claim).map((c) => [c.claim!.id, c.claim!])).values()];
-      for (const c of claims) await put(`Requests to Charge - ${c.name.replace(/\s*\([^)]*\)?/g, "").replace(/[\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70)}.docx`, await chargeDocx(c, party));
+      for (const c of claims) await put(`Requests to Charge - ${c.name.replace(/\s*\(.*$/, "").replace(/[\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 70)}.docx`, await chargeDocx(c, party));
       summary.push(claims.length ? `Requests to charge and verdict-sheet questions: ${claims.length} claim${claims.length === 1 ? "" : "s"} from "${complaint}".` : `"${complaint}" was read, but none of its counts matched an element map, so no requests to charge were drafted.`);
     } catch (e) { summary.push(`Requests to charge: "${complaint}" could not be read (${String((e as Error).message ?? e).slice(0, 120)}).`); }
   } else summary.push("Requests to charge: put the complaint in the matter folder (a file with \"complaint\" in its name) and build again.");
