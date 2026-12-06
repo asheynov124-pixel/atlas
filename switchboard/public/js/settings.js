@@ -101,7 +101,7 @@ async function connections(app, body) {
   // --- add form ---
   const preset = h('select', null, presets.map((p) => h('option', { value: p.key }, p.label)));
   const name = h('input', { type: 'text', placeholder: 'Optional', maxlength: 60 });
-  const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Paste the key here' });
+  const key = h('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false', placeholder: 'Paste the key here' });
   const baseUrl = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'off' });
   const type = h('select', null, h('option', { value: 'chat' }, 'OpenAI-style chat completions (most services)'), h('option', { value: 'responses' }, 'OpenAI-style Responses API'), h('option', { value: 'anthropic' }, 'Anthropic Messages API'));
   const keyHint = h('small');
@@ -152,7 +152,7 @@ async function connections(app, body) {
 
 async function editConnection(p, reload) {
   const name = h('input', { type: 'text', value: p.name, maxlength: 60 });
-  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: p.hasKey ? `Leave blank to keep the key ending ${p.keyTail}` : 'No key saved' });
+  const key = h('input', { type: 'password', autocomplete: 'new-password', placeholder: p.hasKey ? `Leave blank to keep the key ending ${p.keyTail}` : 'No key saved' });
   const baseUrl = h('input', { type: 'text', value: p.baseUrl, spellcheck: 'false' });
   const extra = h('textarea', { rows: 3, value: (p.extraModels || []).join('\n'), spellcheck: 'false', placeholder: 'one model id per line' });
   const ok = await dialog({
@@ -310,7 +310,7 @@ async function web(app, body) {
     const enabled = h('input', { type: 'checkbox', checked: w.enabled, onchange: () => saveSettings(app, { web: { enabled: enabled.checked } }) });
     const local = h('input', { type: 'checkbox', checked: w.allowLocal, onchange: () => saveSettings(app, { web: { allowLocal: local.checked } }) });
     const engine = h('select', null, cfg.engines.map((e) => h('option', { value: e.key, selected: e.key === cfg.engine }, e.label)));
-    const key = h('input', { type: 'password', autocomplete: 'off', placeholder: cfg.hasKey ? `Saved (ends ${cfg.keyTail}). Type to replace.` : 'API key' });
+    const key = h('input', { type: 'password', autocomplete: 'new-password', placeholder: cfg.hasKey ? `Saved (ends ${cfg.keyTail}). Type to replace.` : 'API key' });
     const endpoint = h('input', { type: 'url', value: cfg.endpoint, placeholder: 'https://search.example.com' });
     const keyField = h('label', { class: 'field' }, h('span', null, 'API key'), key, h('small', { class: 'muted' }));
     const endpointField = h('label', { class: 'field' }, h('span', null, 'Search server address'), endpoint);

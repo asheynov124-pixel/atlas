@@ -244,7 +244,12 @@ export function createApp({ dataDir } = {}) {
       web.endpoint = endpoint.slice(0, 300);
     }
     if (body.clearKey) web.apiKey = '';
-    else if (typeof body.apiKey === 'string' && body.apiKey.trim()) web.apiKey = cleanKey(body.apiKey);
+    else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+      const key = cleanKey(body.apiKey);
+      const prefix = ENGINES.find((e) => e.key === web.engine).keyPrefix;
+      if (prefix && !key.startsWith(prefix)) throw new HttpError(400, `That does not look like a ${ENGINES.find((e) => e.key === web.engine).label} key: theirs start with ${prefix} Copy it again from their API Keys page.`);
+      web.apiKey = key;
+    }
     if (ENGINES.find((e) => e.key === web.engine).needsEndpoint && !web.endpoint) throw new HttpError(400, 'Enter the address of your search server.');
     await store.saveConfig();
     return publicWeb();

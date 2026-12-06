@@ -55,7 +55,7 @@ test('searching: each supported service is understood, and a bad key is explaine
   assert.deepEqual(await webSearch('tides', { engine: 'brave', apiKey: 'good-key', endpoint: `${web.url}/brave` }), expected);
   assert.deepEqual(await webSearch('tides', { engine: 'tavily', apiKey: 'k', endpoint: `${web.url}/tavily` }), expected);
   assert.deepEqual(await webSearch('tides', { engine: 'searxng', endpoint: `${web.url}/searx` }), expected);
-  await assert.rejects(webSearch('tides', { engine: 'brave', apiKey: 'wrong', endpoint: `${web.url}/brave` }), /refused the key/);
+  await assert.rejects(webSearch('tides', { engine: 'brave', apiKey: 'wrong', endpoint: `${web.url}/brave` }), /refused the key \(it said: bad key\)/);
   await assert.rejects(webSearch('tides', { engine: 'brave', endpoint: `${web.url}/brave` }), /needs an API key/);
   await assert.rejects(webSearch('tides', { engine: 'searxng' }), /No search server address/);
   assert.deepEqual(parseDuckDuckGo('<html>nothing</html>'), []);

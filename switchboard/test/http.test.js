@@ -594,3 +594,19 @@ test('retry, edit and versions: each keeps what it replaced, and any version can
   const duet = (await call('POST', '/api/conversations', { kind: 'compare', settings: { lanes: { a: { model: model('fake-small') }, b: { model: model('fake-large') } } } })).json.conversation;
   assert.equal((await call('POST', `/api/conversations/${duet.id}/retry`, {})).status, 400);
 });
+
+test('search service settings: a key of the wrong shape is caught when it is saved, and the key is never sent to the browser', async (t) => {
+  const { call, login } = await start(t);
+  await login();
+  const wrong = await call('PATCH', '/api/web', { engine: 'tavily', apiKey: 'BSA-this-is-some-other-services-key' });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.json.error, /does not look like a Tavily key: theirs start with tvly-/);
+  const saved = await call('PATCH', '/api/web', { engine: 'tavily', apiKey: ' tvly-dev-abc123xyz ' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.json.engine, saved.json.hasKey, saved.json.keyTail], ['tavily', true, '3xyz']);
+  assert.ok(!JSON.stringify(saved.json).includes('tvly-dev-abc123xyz'));
+  assert.ok(!JSON.stringify((await call('GET', '/api/settings')).json).includes('tvly-'));
+  // Changing service drops the old service's key.
+  assert.equal((await call('PATCH', '/api/web', { engine: 'brave' })).json.hasKey, false);
+  assert.equal((await call('PATCH', '/api/web', { engine: 'searxng' })).status, 400, 'a search server needs an address');
+});

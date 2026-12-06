@@ -12,8 +12,8 @@ import zlib from 'node:zlib';
 
 export const ENGINES = [
   { key: 'duckduckgo', label: 'DuckDuckGo (no key needed)', needsKey: false },
-  { key: 'brave', label: 'Brave Search', needsKey: true, keyHint: 'Create a key at brave.com/search/api. The free plan is enough for personal use.' },
-  { key: 'tavily', label: 'Tavily', needsKey: true, keyHint: 'Create a key at tavily.com.' },
+  { key: 'brave', label: 'Brave Search', needsKey: true, keyHint: 'Create a key at brave.com/search/api (it starts with BSA). The free plan is enough for personal use.' },
+  { key: 'tavily', label: 'Tavily', needsKey: true, keyPrefix: 'tvly-', keyHint: 'At app.tavily.com, open API Keys and copy the key that starts with tvly-' },
   { key: 'searxng', label: 'SearXNG (your own search server)', needsKey: false, needsEndpoint: true, keyHint: 'Leave blank unless your server asks for one.' },
 ];
 
@@ -262,7 +262,17 @@ export async function webSearch(query, { engine = 'duckduckgo', apiKey = '', end
   } catch (err) {
     throw friendly(err);
   }
-  if (res.status === 401 || res.status === 403) throw new WebError('The search service refused the key. Check it under Settings > Web.');
+  if (res.status === 401 || res.status === 403) {
+    // Pass on the service's own words when it gives any; they often say exactly what is wrong.
+    let said = '';
+    try {
+      const data = JSON.parse(res.body.toString('utf8'));
+      said = [data.detail?.error, data.detail, data.error?.detail, data.error?.message, data.error, data.message].find((x) => typeof x === 'string') || '';
+    } catch {
+      // Not JSON; nothing to pass on.
+    }
+    throw new WebError(`The search service refused the key${said ? ` (it said: ${said.slice(0, 200)})` : ''}. Check it under Settings > Web.`);
+  }
   if (res.status === 429) throw new WebError('The search service says too many searches were made. Wait a little, or use another search service under Settings > Web.');
   if (res.status >= 400) throw new WebError(`The search service answered with an error (HTTP ${res.status}).`);
 
