@@ -1,0 +1,636 @@
+// Conversation logic: plain chat, the three duet modes, and the tools a
+// model may use (an approval-gated terminal command, and document edits).
+import os from 'node:os';
+import { newId } from './store.js';
+import { streamModel, friendlyError, listModels, modelInfo } from './providers.js';
+
+const MAX_TOOL_ROUNDS = 15;
+const MAX_TEXT = 400_000;
+const MAX_DOC = 600_000;
+const DOC_HISTORY = 40;
+const LIVE_OUTPUT_CAP = 200_000;
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const KINDS = ['chat', 'compare', 'debate', 'cowrite'];
+
+// ---------------------------------------------------------------- tools
+
+const TERMINAL_TOOL = {
+  name: 'run_terminal_command',
+  description:
+    'Propose a shell command to run on the computer that hosts this app. The owner is shown the command and your reason, and it runs only if they approve; they may also edit or decline it. Each command runs in a fresh, non-interactive shell that starts in the working directory, so `cd` and variables do not carry over between calls: chain steps with && inside one command. The result is the combined output and the exit code.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      command: { type: 'string', description: 'The exact command line to run. It must not wait for keyboard input.' },
+      reason: { type: 'string', description: 'One plain sentence for the owner: what this command does and why you want to run it.' },
+    },
+    required: ['command', 'reason'],
+    additionalProperties: false,
+  },
+};
+
+const DOC_TOOLS = [
+  {
+    name: 'edit_document',
+    description:
+      'Replace one passage of the shared document. `old_text` must match the current document exactly (same wording, punctuation and line breaks) and must occur exactly once, so include enough surrounding text to make it unique. Use an empty `new_text` to delete the passage. Prefer this over rewriting the whole document.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        old_text: { type: 'string', description: 'The exact passage to replace.' },
+        new_text: { type: 'string', description: 'The text to put in its place.' },
+      },
+      required: ['old_text', 'new_text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'write_document',
+    description: 'Replace the entire shared document with new content. Use this for a first draft or a full rewrite; for smaller changes use edit_document.',
+    input_schema: {
+      type: 'object',
+      properties: { content: { type: 'string', description: 'The complete new document, in Markdown.' } },
+      required: ['content'],
+      additionalProperties: false,
+    },
+  },
+];
+
+// ---------------------------------------------------------------- prompts
+// System prompts are built only from values fixed for the life of a
+// conversation. Models that sign their reasoning reject a request whose
+// earlier turns no longer match what they originally saw.
+
+function hostDescription() {
+  const names = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
+  return `${names[os.platform()] || os.platform()} (${os.arch()})`;
+}
+
+function ownerNotes(conv) {
+  const notes = (conv.instructions || '').trim();
+  return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
+}
+
+function chatSystem(conv, withTerminal) {
+  let text =
+    'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
+  if (withTerminal) {
+    text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
+  }
+  return text + ownerNotes(conv);
+}
+
+function cowriteSystem(conv) {
+  return (
+    'You are a writing partner inside Switchboard, a private app. You and the owner are working on one shared document, which they see in an editor beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
+    ownerNotes(conv)
+  );
+}
+
+function debateSystem(conv, who) {
+  const me = conv.settings.speakers[who];
+  const other = conv.settings.speakers[who === 'a' ? 'b' : 'a'];
+  const background = (conv.instructions || '').trim();
+  return (
+    `You are taking part in a structured exchange between two AI models, moderated by a person.\n\nYour name in this exchange is "${me.name}". The other participant is "${other.name}".\n\nYour brief: ${me.role.trim() || 'Discuss the topic on its merits.'}\n\n` +
+    `Messages from the other participant arrive prefixed with [${other.name}]: and the moderator's with [Moderator]:. Write only your own contribution, with no name prefix. Engage with what was just said: concede good points, press on weak ones, and move the exchange forward instead of repeating yourself. Keep each turn to a few focused paragraphs unless your brief calls for more.` +
+    (background ? `\n\nBackground from the moderator:\n${background}` : '')
+  );
+}
+
+// ---------------------------------------------------------------- history
+
+// Turns stored messages into the sequence sent to a model. Every tool call
+// must be followed by a result, so a call cut short (a crash, a stop) gets a
+// stand-in result.
+export function buildHistory(messages) {
+  const out = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role === 'user') {
+      out.push({ role: 'user', content: m.sent || m.content });
+    } else if (m.role === 'assistant') {
+      const calls = m.toolCalls || [];
+      if (!m.content && !calls.length) continue;
+      out.push({ role: 'assistant', content: m.content, toolCalls: calls, raw: m.raw || null });
+      if (calls.length) {
+        const next = messages[i + 1];
+        const results = next?.role === 'tool' ? next.results : [];
+        out.push({
+          role: 'tool',
+          results: calls.map(
+            (call) =>
+              results.find((r) => r.callId === call.id) || {
+                callId: call.id,
+                output: 'This tool call was interrupted before it produced a result.',
+                isError: true,
+              },
+          ),
+        });
+        if (next?.role === 'tool') i++;
+      }
+    }
+  }
+  return out;
+}
+
+function debateHistory(conv, who) {
+  const speakers = conv.settings.speakers;
+  const out = [];
+  const pushUser = (text) => {
+    const last = out[out.length - 1];
+    if (last?.role === 'user') last.content += `\n\n${text}`;
+    else out.push({ role: 'user', content: text });
+  };
+  for (const m of conv.messages) {
+    if (m.role === 'user') pushUser(`[Moderator]: ${m.content}`);
+    else if (m.role === 'assistant' && m.content) {
+      if (m.speaker === who) out.push({ role: 'assistant', content: m.content, toolCalls: [], raw: m.raw || null });
+      else pushUser(`[${speakers[m.speaker]?.name || 'Other'}]: ${m.content}`);
+    }
+  }
+  if (out[out.length - 1]?.role !== 'user') pushUser('[Moderator]: Please continue.');
+  return out;
+}
+
+export function publicMessage(m) {
+  const { raw, sent, ...rest } = m;
+  return rest;
+}
+
+export function publicConversation(conv) {
+  return { ...conv, messages: conv.messages.map(publicMessage) };
+}
+
+// ---------------------------------------------------------------- validation
+
+function cleanModelRef(ref) {
+  if (!ref || typeof ref !== 'object' || typeof ref.providerId !== 'string' || typeof ref.id !== 'string' || !ref.id.trim() || ref.id.length > 200) {
+    throw new HttpError(400, 'Pick a model first.');
+  }
+  return { providerId: ref.providerId, id: ref.id.trim(), label: typeof ref.label === 'string' && ref.label ? ref.label.slice(0, 120) : ref.id.trim() };
+}
+
+function cleanSpeaker(s, fallbackName) {
+  if (!s || typeof s !== 'object') throw new HttpError(400, 'Both participants need a model.');
+  return {
+    name: String(s.name || fallbackName).replace(/[\[\]\n]/g, '').trim().slice(0, 40) || fallbackName,
+    role: String(s.role || '').slice(0, 4000),
+    model: cleanModelRef(s.model),
+  };
+}
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+export function cleanSettings(kind, input, previous = {}) {
+  const s = { ...previous };
+  const src = input && typeof input === 'object' ? input : {};
+  if (kind === 'chat' || kind === 'cowrite') {
+    if (src.model !== undefined || !s.model) s.model = cleanModelRef(src.model);
+    if (src.effort !== undefined) s.effort = EFFORTS.includes(src.effort) ? src.effort : null;
+    if (kind === 'chat' && src.terminal !== undefined) s.terminal = Boolean(src.terminal);
+    if (kind === 'chat' && s.terminal === undefined) s.terminal = false;
+  } else if (kind === 'compare') {
+    const lanes = src.lanes || {};
+    s.lanes = {
+      a: { model: lanes.a?.model !== undefined || !s.lanes?.a ? cleanModelRef(lanes.a?.model) : s.lanes.a.model },
+      b: { model: lanes.b?.model !== undefined || !s.lanes?.b ? cleanModelRef(lanes.b?.model) : s.lanes.b.model },
+    };
+  } else if (kind === 'debate') {
+    const sp = src.speakers || {};
+    s.speakers = {
+      a: sp.a !== undefined || !s.speakers?.a ? cleanSpeaker(sp.a, 'First voice') : s.speakers.a,
+      b: sp.b !== undefined || !s.speakers?.b ? cleanSpeaker(sp.b, 'Second voice') : s.speakers.b,
+    };
+    if (s.speakers.a.name === s.speakers.b.name) s.speakers.b.name = `${s.speakers.b.name} (2)`;
+    if (src.rounds !== undefined || s.rounds === undefined) s.rounds = Math.min(10, Math.max(1, Math.round(Number(src.rounds)) || 2));
+    if (src.preset !== undefined) s.preset = String(src.preset).slice(0, 40);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- engine
+
+export class Engine {
+  constructor({ store, runs, terminal }) {
+    this.store = store;
+    this.runs = runs;
+    this.terminal = terminal;
+  }
+
+  createConversation(kind, settings) {
+    if (!KINDS.includes(kind)) throw new HttpError(400, 'Unknown conversation type.');
+    const fields = { kind, settings: cleanSettings(kind, settings), instructions: this.store.settings.instructions || '' };
+    if (kind === 'cowrite') fields.doc = { text: '', version: 0, history: [] };
+    const conv = this.store.createConversation(fields);
+    this.store.saveConversation(conv);
+    return conv;
+  }
+
+  async forkLane(conv, lane) {
+    if (conv.kind !== 'compare' || !['a', 'b'].includes(lane)) throw new HttpError(400, 'Only one side of a side-by-side comparison can be continued.');
+    const messages = conv.messages
+      .filter((m) => m.role === 'user' || m.lane === lane)
+      .map((m) => {
+        const copy = structuredClone(m);
+        delete copy.lane;
+        copy.id = newId('m');
+        return copy;
+      });
+    const fork = this.store.createConversation({
+      kind: 'chat',
+      title: conv.title ? `${conv.title} (continued)`.slice(0, 80) : '',
+      settings: cleanSettings('chat', { model: conv.settings.lanes[lane].model }),
+      instructions: conv.instructions || '',
+      messages,
+    });
+    await this.store.saveConversation(fork);
+    return fork;
+  }
+
+  async #resolve(ref) {
+    const provider = this.store.config.providers.find((p) => p.id === ref?.providerId);
+    if (!provider) throw new HttpError(400, 'The connection this conversation used has been removed. Pick another model.');
+    if (provider.type === 'anthropic' && !modelInfo(provider, ref.id)) await listModels(provider);
+    return { provider, model: ref.id, ref };
+  }
+
+  // ---- sending ----
+
+  async send(conv, body) {
+    if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
+
+    if (conv.kind === 'chat') {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        this.#addUserMessage(conv, run, text);
+        return this.#toolLoop(conv, run, target, {
+          system: () => chatSystem(conv, this.#terminalOn(conv)),
+          tools: () => (this.#terminalOn(conv) ? [TERMINAL_TOOL] : []),
+          effort: conv.settings.effort,
+        });
+      });
+    }
+
+    if (conv.kind === 'cowrite') {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        let sent;
+        if (conv.docSeen !== conv.doc.version) {
+          sent = conv.doc.text
+            ? `[The shared document as it stands now:]\n<document>\n${conv.doc.text}\n</document>\n\n${text}`
+            : `[The shared document is empty.]\n\n${text}`;
+          conv.docSeen = conv.doc.version;
+        }
+        this.#addUserMessage(conv, run, text, sent ? { sent } : {});
+        return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv), tools: () => DOC_TOOLS, effort: conv.settings.effort });
+      });
+    }
+
+    if (conv.kind === 'compare') {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const lanes = { a: await this.#resolve(conv.settings.lanes.a.model), b: await this.#resolve(conv.settings.lanes.b.model) };
+      return this.#launch(conv, async (run) => {
+        this.#addUserMessage(conv, run, text);
+        const system = chatSystem(conv, false);
+        await Promise.all(
+          ['a', 'b'].map((lane) => {
+            const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
+            return this.#streamTurn(conv, run, lanes[lane], { system, source, history: buildHistory(source), extra: { lane } });
+          }),
+        );
+      });
+    }
+
+    if (conv.kind === 'debate') {
+      const hasTopic = conv.messages.some((m) => m.role === 'user');
+      if (!text && !hasTopic) throw new HttpError(400, 'Give the two models a topic or question to start from.');
+      const targets = { a: await this.#resolve(conv.settings.speakers.a.model), b: await this.#resolve(conv.settings.speakers.b.model) };
+      const rounds = Math.min(10, Math.max(1, Math.round(Number(body?.rounds)) || conv.settings.rounds || 2));
+      return this.#launch(conv, async (run) => {
+        if (text) this.#addUserMessage(conv, run, text, { speaker: 'mod' });
+        const lastSpoke = [...conv.messages].reverse().find((m) => m.role === 'assistant' && m.content)?.speaker;
+        // A moderator note addresses the room, so the usual order resumes.
+        let who = lastSpoke === 'a' ? 'b' : 'a';
+        for (let turn = 0; turn < rounds * 2 && !run.signal.aborted; turn++) {
+          const msg = await this.#streamTurn(conv, run, targets[who], {
+            system: debateSystem(conv, who),
+            source: conv.messages.filter((m) => m.speaker === who),
+            history: debateHistory(conv, who),
+            extra: { speaker: who },
+          });
+          if (!msg || msg.error || msg.stop === 'stopped' || !msg.content) break;
+          who = who === 'a' ? 'b' : 'a';
+        }
+      });
+    }
+
+    throw new HttpError(400, 'Unknown conversation type.');
+  }
+
+  #terminalOn(conv) {
+    return Boolean(conv.settings.terminal) && this.store.settings.terminal.aiEnabled;
+  }
+
+  #launch(conv, work) {
+    const run = this.runs.start(conv.id);
+    this.store.pin(conv.id);
+    (async () => {
+      try {
+        await work(run);
+      } catch (err) {
+        console.error('[engine]', err);
+        run.emit('run_error', { message: friendlyError(err) });
+      } finally {
+        await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
+        this.store.unpin(conv.id);
+        this.runs.finish(run);
+      }
+    })();
+    return run;
+  }
+
+  #addUserMessage(conv, run, text, extra = {}) {
+    const message = { id: newId('m'), role: 'user', content: text, at: Date.now(), ...extra };
+    conv.messages.push(message);
+    run.emit('user_message', { message: publicMessage(message) });
+    if (!conv.title) {
+      const line = text.split('\n').find((l) => l.trim()) || text;
+      conv.title = line.trim().length > 60 ? `${line.trim().slice(0, 57)}...` : line.trim();
+      run.emit('title', { title: conv.title });
+    }
+    this.store.saveConversation(conv);
+    return message;
+  }
+
+  // One model reply, streamed to the browser and then stored.
+  async #streamTurn(conv, run, target, { system, source, history, tools = [], effort, extra = {} }) {
+    const msg = {
+      id: newId('m'),
+      role: 'assistant',
+      content: '',
+      thinking: '',
+      model: { providerId: target.ref.providerId, id: target.model, label: target.ref.label || target.model, provider: target.provider.name },
+      at: Date.now(),
+      ...extra,
+    };
+    const tag = { messageId: msg.id, ...extra };
+    run.emit('message_start', { message: msg });
+    const addNotice = (text) => {
+      msg.notice = msg.notice ? `${msg.notice}\n${text}` : text;
+      run.emit('notice', { ...tag, text });
+    };
+
+    try {
+      const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, signal: run.signal, settings: this.store.settings });
+      for await (const ev of stream) {
+        if (ev.type === 'text') {
+          msg.content += ev.text;
+          run.emit('delta', { ...tag, text: ev.text });
+        } else if (ev.type === 'thinking') {
+          msg.thinking += ev.text;
+          run.emit('thinking', { ...tag, text: ev.text });
+        } else if (ev.type === 'notice') {
+          addNotice(ev.text);
+        } else if (ev.type === 'compat') {
+          // The provider would not accept its own earlier turns back, so
+          // from here on they are sent as plain text.
+          for (const m of source || []) if (m.raw) m.raw = null;
+        } else if (ev.type === 'done') {
+          const d = ev.message;
+          msg.content = d.text;
+          msg.thinking = d.thinking || msg.thinking;
+          if (d.toolCalls.length) msg.toolCalls = d.toolCalls;
+          msg.raw = d.raw;
+          msg.stop = d.stop;
+          msg.usage = d.usage;
+          if (d.servedBy) msg.servedBy = d.servedBy;
+          if (d.stop === 'refusal') addNotice(`The model declined this request.${d.refusal?.explanation ? ` ${d.refusal.explanation}` : ''}`);
+          else if (d.stop === 'max_tokens') addNotice(d.truncatedToolCall ? 'The reply was cut off at the model\'s length limit before it finished an action, so the action was not carried out.' : 'The reply was cut off at the model\'s length limit.');
+        }
+      }
+      if (!msg.stop) msg.stop = 'end';
+    } catch (err) {
+      if (run.signal.aborted) {
+        msg.stop = 'stopped';
+      } else {
+        msg.stop = 'error';
+        msg.error = friendlyError(err);
+        console.warn(`[engine] ${target.provider.name}/${target.model}: ${msg.error}`);
+      }
+    }
+
+    if (msg.stop === 'stopped' && !msg.content) {
+      run.emit('message_drop', tag);
+      return null;
+    }
+    if (!msg.thinking) delete msg.thinking;
+    conv.messages.push(msg);
+    run.emit('message_end', { message: publicMessage(msg) });
+    await this.store.saveConversation(conv);
+    return msg;
+  }
+
+  // Reply, run any tools it asked for, feed the results back, and repeat
+  // until the model answers without asking for more.
+  async #toolLoop(conv, run, target, { system, tools, effort }) {
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      const msg = await this.#streamTurn(conv, run, target, {
+        system: system(),
+        tools: tools(),
+        effort,
+        source: conv.messages,
+        history: buildHistory(conv.messages),
+      });
+      if (!msg || msg.stop !== 'tool' || run.signal.aborted) return;
+
+      const results = [];
+      for (const call of msg.toolCalls) {
+        results.push(
+          run.signal.aborted
+            ? { callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true }
+            : await this.#runTool(conv, run, msg, call),
+        );
+      }
+      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+      conv.messages.push(toolMessage);
+      run.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+      if (run.signal.aborted) return;
+    }
+    run.emit('run_error', { message: `Stopped after ${MAX_TOOL_ROUNDS} rounds of actions in one reply. Send another message to let the model carry on.` });
+  }
+
+  async #runTool(conv, run, msg, call) {
+    const base = { callId: call.id, name: call.name };
+    const invalid = (hint) => ({
+      ...base,
+      output: JSON.stringify({ INVALID_JSON: call.rawInput ?? JSON.stringify(call.input ?? {}), error: hint }),
+      isError: true,
+    });
+
+    if (call.name === 'run_terminal_command' && conv.kind === 'chat') {
+      const command = typeof call.input?.command === 'string' ? call.input.command.trim() : '';
+      if (call.invalid || !command) return invalid('Send an object with a non-empty "command" string and a "reason" string.');
+      return this.#runCommand(conv, run, msg, call, command, typeof call.input.reason === 'string' ? call.input.reason.trim() : '');
+    }
+
+    if (conv.kind === 'cowrite' && call.name === 'edit_document') {
+      const { old_text: oldText, new_text: newText } = call.input || {};
+      if (call.invalid || typeof oldText !== 'string' || typeof newText !== 'string' || !oldText) {
+        return invalid('Send an object with a non-empty "old_text" string and a "new_text" string.');
+      }
+      const count = conv.doc.text.split(oldText).length - 1;
+      if (count === 0) {
+        return { ...base, output: 'No change made: old_text was not found. It must match the document exactly, including punctuation and line breaks.', isError: true };
+      }
+      if (count > 1) {
+        return { ...base, output: `No change made: old_text appears ${count} times. Include more of the surrounding text so it matches exactly one place.`, isError: true };
+      }
+      const at = conv.doc.text.indexOf(oldText);
+      return this.#applyDoc(conv, run, base, conv.doc.text.slice(0, at) + newText + conv.doc.text.slice(at + oldText.length), 'Edit applied.');
+    }
+
+    if (conv.kind === 'cowrite' && call.name === 'write_document') {
+      if (call.invalid || typeof call.input?.content !== 'string') return invalid('Send an object with a "content" string.');
+      return this.#applyDoc(conv, run, base, call.input.content, 'Document replaced.');
+    }
+
+    return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };
+  }
+
+  #applyDoc(conv, run, base, text, okMessage) {
+    if (text.length > MAX_DOC) return { ...base, output: 'No change made: the document would be too long.', isError: true };
+    setDocument(conv, text);
+    conv.docSeen = conv.doc.version;
+    run.emit('doc_update', { text: conv.doc.text, version: conv.doc.version, canUndo: conv.doc.history.length > 0 });
+    return { ...base, output: okMessage, isError: false, meta: { version: conv.doc.version } };
+  }
+
+  async #runCommand(conv, run, msg, call, command, reason) {
+    const base = { callId: call.id, name: call.name };
+    const audit = { kind: 'ai_command', conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
+
+    const approvalId = newId('a');
+    run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command, reason });
+    const answer = await this.runs.waitForApproval(run, approvalId);
+
+    if (answer.decision !== 'approve') {
+      run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied' });
+      this.store.appendAudit({ ...audit, decision: 'denied', note: answer.note || '' });
+      return {
+        ...base,
+        output: `The owner declined to run this command.${answer.note ? ` Their note: ${answer.note}` : ''}`,
+        isError: true,
+        meta: { command, decision: 'denied', note: answer.note || '' },
+      };
+    }
+    // The master switch may have been turned off while the request waited.
+    if (!this.#terminalOn(conv)) {
+      run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied' });
+      return { ...base, output: 'Commands from models are switched off in Settings.', isError: true, meta: { command, decision: 'denied' } };
+    }
+
+    const finalCommand = typeof answer.command === 'string' && answer.command.trim() ? answer.command.trim() : command;
+    const edited = finalCommand !== command;
+    run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'approved', command: finalCommand, edited });
+
+    let streamed = 0;
+    const result = await this.terminal.runOnce(finalCommand, {
+      signal: run.signal,
+      onChunk: (text) => {
+        if (streamed > LIVE_OUTPUT_CAP) return;
+        streamed += text.length;
+        run.emit('tool_output', { callId: call.id, text });
+      },
+    });
+    this.store.appendAudit({
+      ...audit,
+      decision: 'approved',
+      ran: finalCommand,
+      edited,
+      exitCode: result.exitCode,
+      timedOut: result.timedOut,
+      stopped: result.stopped,
+      durationMs: result.durationMs,
+      cwd: result.cwd,
+    });
+
+    const status = result.timedOut
+      ? `[stopped: still running after ${this.store.settings.terminal.timeoutSec} seconds]`
+      : result.stopped
+        ? '[stopped by the owner]'
+        : `[exit code ${result.exitCode ?? 'unknown'}]`;
+    const parts = [];
+    if (edited) parts.push(`[The owner edited the command before running it. What ran: ${finalCommand}]`);
+    parts.push(result.output.trimEnd() || '(no output)');
+    parts.push(status);
+    return {
+      ...base,
+      output: parts.join('\n'),
+      isError: result.exitCode !== 0,
+      meta: {
+        command: finalCommand,
+        proposed: command,
+        decision: 'approved',
+        edited,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        stopped: result.stopped,
+        durationMs: result.durationMs,
+        cwd: result.cwd,
+      },
+    };
+  }
+
+  // ---- the shared document (co-write) ----
+
+  editDocument(conv, text) {
+    if (conv.kind !== 'cowrite') throw new HttpError(400, 'This conversation has no document.');
+    if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
+    if (typeof text !== 'string' || text.length > MAX_DOC) throw new HttpError(400, 'That document is too long.');
+    setDocument(conv, text, { coalesce: true });
+    return this.store.saveConversation(conv);
+  }
+
+  undoDocument(conv) {
+    if (conv.kind !== 'cowrite') throw new HttpError(400, 'This conversation has no document.');
+    if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
+    const previous = conv.doc.history.pop();
+    if (!previous) throw new HttpError(400, 'There is nothing to undo.');
+    conv.doc.text = previous.text;
+    conv.doc.version += 1;
+    conv.doc.savedAt = Date.now();
+    return this.store.saveConversation(conv);
+  }
+}
+
+// Stores a new version of the document, keeping the previous one for undo.
+// Typing saves every second or two, so consecutive saves by the owner within
+// a minute share one undo step.
+function setDocument(conv, text, { coalesce = false } = {}) {
+  const doc = conv.doc;
+  if (text === doc.text) return;
+  const now = Date.now();
+  const recentTyping = coalesce && doc.lastBy === 'owner' && now - (doc.snapshotAt || 0) < 60_000;
+  if (!recentTyping) {
+    doc.history.push({ text: doc.text, version: doc.version, at: now });
+    if (doc.history.length > DOC_HISTORY) doc.history.splice(0, doc.history.length - DOC_HISTORY);
+    doc.snapshotAt = now;
+  }
+  doc.text = text;
+  doc.version += 1;
+  doc.savedAt = now;
+  doc.lastBy = coalesce ? 'owner' : 'model';
+}

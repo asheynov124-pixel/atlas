@@ -1,0 +1,297 @@
+// Connections and settings.
+import { get, post, patch, del } from './api.js';
+import { h, fail, toast, confirmBox, dialog, when, duration } from './util.js';
+import { loadModels, forgetModels, modelPicker, describe } from './models.js';
+
+const TABS = [
+  ['connections', 'Connections'],
+  ['preferences', 'Preferences'],
+  ['terminal', 'Terminal'],
+  ['security', 'Security'],
+  ['activity', 'Activity'],
+];
+
+export async function settingsView(app, tab) {
+  const el = h('div', { class: 'view' });
+  const body = h('div');
+  const current = TABS.some(([key]) => key === tab) ? tab : 'connections';
+  el.append(
+    h(
+      'div',
+      { class: 'page' },
+      h(
+        'div',
+        { class: 'page-inner' },
+        h('h1', null, 'Settings'),
+        h('p', { class: 'lede' }, `Everything here is stored on ${app.me.host}, in ${app.me.dataDir}.`),
+        h('div', { class: 'tabs' }, TABS.map(([key, label]) => h('button', { type: 'button', class: key === current ? 'active' : '', onclick: () => app.navigate(`#/settings/${key}`) }, label))),
+        body,
+      ),
+    ),
+  );
+  const sections = { connections, preferences, terminal, security, activity };
+  try {
+    await sections[current](app, body);
+  } catch (err) {
+    body.append(h('div', { class: 'banner bad' }, err.message));
+  }
+  return { el };
+}
+
+// ---------------------------------------------------------------- connections
+
+async function connections(app, body) {
+  const [{ providers, presets }, models] = await Promise.all([get('/api/providers'), loadModels({ refresh: false })]);
+  const reload = async () => {
+    forgetModels();
+    body.replaceChildren();
+    await connections(app, body);
+  };
+
+  const list = h('div', { class: 'card' }, h('h3', null, 'Your connections'));
+  if (!providers.length) list.append(h('p', null, 'None yet. Add one below: an API key from the service is all it takes.'));
+  for (const p of providers) {
+    const group = models.groups.find((g) => g.provider.id === p.id);
+    const state = !group ? h('span', { class: 'chip' }, 'Not checked') : group.error ? h('span', { class: 'chip bad', title: group.error }, 'Not working') : h('span', { class: 'chip ok' }, `${group.models.length} ${group.models.length === 1 ? 'model' : 'models'}`);
+    list.append(
+      h(
+        'div',
+        { class: 'conn' },
+        h('div', { class: 'info' }, h('b', null, p.name), h('span', null, [presets.find((x) => x.key === p.preset)?.label || p.preset, p.baseUrl, p.hasKey ? `key ending ${p.keyTail}` : p.type === 'anthropic' ? 'this computer’s Anthropic sign-in' : 'no key'].filter(Boolean).join(' · ')), group?.error ? h('span', { style: 'display:block;color:var(--danger)' }, group.error) : null),
+        state,
+        h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try {
+            const res = await post(`/api/providers/${p.id}/test`);
+            toast(res.ok ? `${p.name} is working: ${res.count} ${res.count === 1 ? 'model' : 'models'}.` : res.error, res.ok ? '' : 'bad');
+          } catch (err) {
+            fail(err);
+          }
+          reload();
+        } }, 'Test'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => editConnection(p, reload) }, 'Edit'),
+        h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+          if (!(await confirmBox(`Remove ${p.name}?`, 'Its saved key is deleted. Conversations that used it stay, but will need another model to continue.', 'Remove', true))) return;
+          await del(`/api/providers/${p.id}`).catch(fail);
+          reload();
+        } }, 'Remove'),
+      ),
+    );
+  }
+
+  // --- add form ---
+  const preset = h('select', null, presets.map((p) => h('option', { value: p.key }, p.label)));
+  const name = h('input', { type: 'text', placeholder: 'Optional', maxlength: 60 });
+  const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Paste the key here' });
+  const baseUrl = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'off' });
+  const type = h('select', null, h('option', { value: 'chat' }, 'OpenAI-style chat completions (most services)'), h('option', { value: 'responses' }, 'OpenAI-style Responses API'), h('option', { value: 'anthropic' }, 'Anthropic Messages API'));
+  const keyHint = h('small');
+  const urlField = h('label', { class: 'field' }, h('span', null, 'Base address'), baseUrl, h('small', null, 'Change this only if the service runs somewhere else, such as Ollama on another machine.'));
+  const typeField = h('label', { class: 'field' }, h('span', null, 'API style'), type);
+  const submit = h('button', { class: 'btn primary', type: 'submit' }, 'Connect');
+  const paint = () => {
+    const p = presets.find((x) => x.key === preset.value);
+    baseUrl.value = p.baseUrl;
+    baseUrl.placeholder = p.custom ? 'https://api.example.com/v1' : p.type === 'anthropic' ? 'Leave blank for the official API' : '';
+    typeField.hidden = !p.custom;
+    urlField.hidden = !(p.custom || p.key === 'ollama' || p.key === 'lmstudio' || p.type === 'anthropic');
+    keyHint.textContent = p.keyHint || (p.needsKey ? 'Create a key in that service’s developer console. It is saved on this computer and never shown again.' : 'No key is needed for models running on this computer.');
+  };
+  preset.addEventListener('change', paint);
+  paint();
+  const form = h(
+    'form',
+    { class: 'card', onsubmit: async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      submit.textContent = 'Connecting…';
+      try {
+        const res = await post('/api/providers', { preset: preset.value, name: name.value, apiKey: key.value, baseUrl: baseUrl.value, type: type.value });
+        toast(res.test.ok ? `Connected: ${res.test.count} ${res.test.count === 1 ? 'model' : 'models'} available.` : `Saved, but the service did not answer: ${res.test.error}`, res.test.ok ? '' : 'bad');
+        await reload();
+      } catch (err) {
+        fail(err);
+        submit.disabled = false;
+        submit.textContent = 'Connect';
+      }
+    } },
+    h('h3', null, 'Add a connection'),
+    h('p', null, 'Each connection is one account with one service. The models it offers appear in every model list.'),
+    h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Service'), preset), h('label', { class: 'field' }, h('span', null, 'Name it'), name)),
+    h('label', { class: 'field' }, h('span', null, 'API key'), key, keyHint),
+    urlField,
+    typeField,
+    submit,
+  );
+  body.append(list, form);
+}
+
+async function editConnection(p, reload) {
+  const name = h('input', { type: 'text', value: p.name, maxlength: 60 });
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: p.hasKey ? `Leave blank to keep the key ending ${p.keyTail}` : 'No key saved' });
+  const baseUrl = h('input', { type: 'text', value: p.baseUrl, spellcheck: 'false' });
+  const extra = h('textarea', { rows: 3, value: (p.extraModels || []).join('\n'), spellcheck: 'false', placeholder: 'one model id per line' });
+  const ok = await dialog({
+    title: `Edit ${p.name}`,
+    body: h('div', null, h('label', { class: 'field' }, h('span', null, 'Name'), name), h('label', { class: 'field' }, h('span', null, 'Replace the API key'), key), h('label', { class: 'field' }, h('span', null, 'Base address'), baseUrl), h('label', { class: 'field' }, h('span', null, 'Extra model ids'), extra, h('small', null, 'For models the service does not list, such as private fine-tunes.'))),
+    actions: [{ label: 'Cancel', value: false }, { label: 'Save', value: true, class: 'primary' }],
+  });
+  if (!ok) return;
+  try {
+    await patch(`/api/providers/${p.id}`, { name: name.value, apiKey: key.value, baseUrl: baseUrl.value, extraModels: extra.value.split('\n') });
+    toast('Saved.');
+  } catch (err) {
+    fail(err);
+  }
+  reload();
+}
+
+// ---------------------------------------------------------------- preferences
+
+async function saveSettings(app, change, quiet = false) {
+  try {
+    app.me.settings = await patch('/api/settings', change);
+    if (!quiet) toast('Saved.');
+  } catch (err) {
+    fail(err);
+  }
+}
+
+async function preferences(app, body) {
+  await loadModels();
+  const s = app.me.settings;
+  const picker = modelPicker({ value: s.defaultModel, onChange: (ref) => { forgetModels(); saveSettings(app, { defaultModel: ref }); } });
+  const instructions = h('textarea', { rows: 6, value: s.instructions, placeholder: 'For example: I am a litigator in New Jersey. Prefer plain English, cite the rule or case for every legal proposition, and say when you are unsure a citation is real.' });
+  const fallback = h('input', { type: 'checkbox', checked: s.claudeFallback, onchange: () => saveSettings(app, { claudeFallback: fallback.checked }) });
+  const theme = h('select', { onchange: () => app.setTheme(theme.value) }, [['', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localStorage.getItem('theme') || '') === v }, l)));
+  body.append(
+    h('div', { class: 'card' }, h('h3', null, 'Default model'), h('p', null, 'New chats and duets start with this model. You can switch in any conversation.'), picker, s.defaultModel ? null : h('small', { class: 'hint' }, `Currently the first model listed (${describe(null).name === 'Choose a model' ? 'none chosen' : ''}).`)),
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Standing instructions'),
+      h('p', null, 'Told to every model at the start of each new conversation. Conversations already under way keep the instructions they started with.'),
+      instructions,
+      h('div', { class: 'row', style: 'margin-top:0.7rem' }, h('button', { class: 'btn primary', type: 'button', onclick: () => saveSettings(app, { instructions: instructions.value }) }, 'Save instructions')),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Claude: answer from another Claude model if one declines'),
+      h('p', null, 'Some Claude models occasionally decline a request that a sibling model will answer. With this on, Anthropic retries on another Claude model within the same request, and the reply is labelled with the model that actually answered. Turn it off if you would rather see the refusal.'),
+      h('label', { class: 'switch' }, fallback, h('span', null, 'Use fallback models')),
+    ),
+    h('div', { class: 'card' }, h('h3', null, 'Appearance'), h('label', { class: 'field', style: 'max-width:260px;margin:0.6rem 0 0' }, h('span', null, 'Theme (this browser)'), theme)),
+  );
+}
+
+// ---------------------------------------------------------------- terminal settings
+
+async function terminal(app, body) {
+  const t = app.me.settings.terminal;
+  const enabled = h('input', { type: 'checkbox', checked: t.aiEnabled, onchange: () => saveSettings(app, { terminal: { aiEnabled: enabled.checked } }) });
+  const cwd = h('input', { type: 'text', value: t.cwd, placeholder: 'Your home folder', spellcheck: 'false' });
+  const shell = h('input', { type: 'text', value: t.shell, placeholder: 'Your usual shell', spellcheck: 'false' });
+  const timeout = h('input', { type: 'number', value: t.timeoutSec, min: 5, max: 3600 });
+  body.append(
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Commands proposed by models'),
+      h('p', null, `When this is on, a chat with its Terminal switch turned on may propose commands. Each proposal waits on screen for you: nothing runs on ${app.me.host} until you press Approve, and you can edit or refuse it. Every decision is recorded under Activity. Turn this off and no model is offered the terminal at all.`),
+      h('label', { class: 'switch' }, enabled, h('span', null, 'Allow models to propose commands')),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Where and how commands run'),
+      h('p', null, 'These apply to the Terminal tab and to approved commands alike.'),
+      h('label', { class: 'field' }, h('span', null, 'Starting folder'), cwd),
+      h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Shell'), shell, h('small', null, 'For example /bin/zsh. Leave blank to use your login shell.')), h('label', { class: 'field' }, h('span', null, 'Time limit for approved commands (seconds)'), timeout, h('small', null, 'A command still running after this is stopped. The Terminal tab has no limit.'))),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => saveSettings(app, { terminal: { cwd: cwd.value.trim(), shell: shell.value.trim(), timeoutSec: Number(timeout.value) || 120 } }) }, 'Save'),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- security
+
+async function security(app, body) {
+  const current = h('input', { type: 'password', autocomplete: 'current-password' });
+  const next = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10 });
+  const again = h('input', { type: 'password', autocomplete: 'new-password' });
+  const error = h('p', { class: 'form-error' });
+  if (app.me.usingInitialPassword) body.append(h('div', { class: 'banner' }, 'You are still using the password Switchboard generated on first run. It is also sitting in a file on this computer. Choose your own below and that file is deleted.'));
+  body.append(
+    app.me.passwordManagedByEnv
+      ? h('div', { class: 'card' }, h('h3', null, 'Password'), h('p', null, 'The password is set by the SWITCHBOARD_PASSWORD environment variable on the host, so it is changed there.'))
+      : h(
+          'form',
+          { class: 'card', onsubmit: async (e) => {
+            e.preventDefault();
+            error.textContent = '';
+            if (next.value !== again.value) return (error.textContent = 'The two new passwords do not match.');
+            try {
+              await post('/api/password', { current: current.value, next: next.value });
+              app.me.usingInitialPassword = false;
+              toast('Password changed. Other browsers have been signed out.');
+              app.navigate('#/settings/security', true);
+            } catch (err) {
+              error.textContent = err.message;
+            }
+            return undefined;
+          } },
+          h('h3', null, 'Change password'),
+          h('p', null, 'This one password is the only door to your chats, your saved API keys and the terminal. Make it long. Changing it signs every other browser out.'),
+          h('label', { class: 'field' }, h('span', null, 'Current password'), current),
+          h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'New password (10 characters or more)'), next), h('label', { class: 'field' }, h('span', null, 'New password again'), again)),
+          error,
+          h('button', { class: 'btn primary', type: 'submit' }, 'Change password'),
+        ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Sessions'),
+      h('p', null, 'A browser stays signed in for 30 days.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => app.signOut() }, 'Sign out here'), h('button', { class: 'btn danger', type: 'button', onclick: () => app.signOut(true) }, 'Sign out everywhere')),
+    ),
+    h('div', { class: 'card' }, h('h3', null, 'About'), h('p', null, `Switchboard ${app.me.version}, running on ${app.me.host} (${app.me.platform}). Data folder: ${app.me.dataDir}`)),
+  );
+}
+
+// ---------------------------------------------------------------- activity
+
+const KIND_TEXT = {
+  ai_command: 'Model command',
+  login: 'Signed in',
+  login_failed: 'Failed sign-in',
+  password_changed: 'Password changed',
+  terminal_opened: 'Terminal opened',
+  terminal_closed: 'Terminal closed',
+  connection_added: 'Connection added',
+  connection_removed: 'Connection removed',
+};
+
+async function activity(app, body) {
+  const { entries } = await get('/api/audit');
+  const detail = (e) => {
+    if (e.kind === 'ai_command') {
+      const outcome = e.decision === 'denied' ? 'you declined' : e.timedOut ? 'timed out' : e.stopped ? 'stopped' : `exit ${e.exitCode}${e.durationMs !== undefined ? `, ${duration(e.durationMs)}` : ''}`;
+      return h('div', null, h('code', null, e.ran || e.proposed), h('div', { class: 'muted' }, `${e.model} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
+    }
+    if (e.ip) return `from ${e.ip}`;
+    if (e.name) return e.name;
+    if (e.shell) return `${e.shell} in ${e.cwd}`;
+    return '';
+  };
+  body.append(
+    h(
+      'div',
+      { class: 'card' },
+      h('h3', null, 'Activity log'),
+      h('p', null, 'Sign-ins, connection changes, and every command a model proposed, with what you decided. Newest first. The log is a file on this computer and only ever grows.'),
+      entries.length
+        ? h('div', { class: 'audit-wrap' }, h('table', { class: 'audit' }, h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'What'), h('th', null, 'Details'))), h('tbody', null, entries.map((e) => h('tr', null, h('td', { style: 'white-space:nowrap' }, when(e.at)), h('td', { style: 'white-space:nowrap' }, KIND_TEXT[e.kind] || e.kind), h('td', null, detail(e)))))))
+        : h('p', null, 'Nothing yet.'),
+    ),
+  );
+}
