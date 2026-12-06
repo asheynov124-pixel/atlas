@@ -43,13 +43,13 @@ async function sendAndWait(app, conv, body, decide = () => ({ decision: 'approve
 test('chat: streams a reply, stores it, and titles the conversation', async (t) => {
   const { app, model } = await setup(t, { chat: { fake: await startFakeChat(), type: 'chat' } });
   const conv = app.engine.createConversation('chat', { model: model('chat', 'fake-small') });
-  const { types, events } = await sendAndWait(app, conv, { text: 'What is a tort?' });
+  const { types, events } = await sendAndWait(app, conv, { text: 'What is a heap?' });
   assert.deepEqual([types[0], types[1], types[2]], ['user_message', 'title', 'message_start']);
   assert.equal(types.at(-1), 'done');
   assert.ok(types.includes('delta'));
-  assert.equal(conv.title, 'What is a tort?');
+  assert.equal(conv.title, 'What is a heap?');
   assert.equal(conv.messages.length, 2);
-  assert.match(conv.messages[1].content, /You said: What is a tort\?/);
+  assert.match(conv.messages[1].content, /You said: What is a heap\?/);
   assert.equal(conv.messages[1].stop, 'end');
   // The browser never receives provider-internal replay data.
   assert.equal(events.find((e) => e.type === 'message_end').data.message.raw, undefined);
@@ -199,31 +199,31 @@ test('two AIs talk: speakers alternate, and each sees the other as a named voice
   const conv = app.engine.createConversation('debate', {
     rounds: 1,
     speakers: {
-      a: { name: 'Advocate', role: 'Argue for the motion.', model: model('chat', 'fake-small') },
-      b: { name: 'Judge', role: 'Probe the argument.', model: model('claude', 'claude-test-1') },
+      a: { name: 'Builder', role: 'Propose a design.', model: model('chat', 'fake-small') },
+      b: { name: 'Critic', role: 'Probe the design.', model: model('claude', 'claude-test-1') },
     },
   });
-  await sendAndWait(app, conv, { text: 'Should the motion be granted?' });
+  await sendAndWait(app, conv, { text: 'Should we build it?' });
   assert.deepEqual(conv.messages.map((m) => m.speaker), ['mod', 'a', 'b']);
 
-  const toJudge = claude.requests.filter((r) => r.method === 'POST').at(-1).body;
-  assert.match(toJudge.system, /Your name in this exchange is "Judge"\. The other participant is "Advocate"/);
-  assert.match(toJudge.system, /Probe the argument\./);
-  assert.equal(toJudge.messages.length, 1);
-  assert.match(toJudge.messages[0].content, /^\[Moderator\]: Should the motion be granted\?\n\n\[Advocate\]: \[A:fake-small\]/);
+  const toCritic = claude.requests.filter((r) => r.method === 'POST').at(-1).body;
+  assert.match(toCritic.system, /Your name in this exchange is "Critic"\. The other participant is "Builder"/);
+  assert.match(toCritic.system, /Probe the design\./);
+  assert.equal(toCritic.messages.length, 1);
+  assert.match(toCritic.messages[0].content, /^\[Moderator\]: Should we build it\?\n\n\[Builder\]: \[A:fake-small\]/);
 
   // Continuing with a moderator note: the order resumes, and the first
   // speaker now sees the other's turn plus the note as one message.
-  await sendAndWait(app, conv, { text: 'Address standing.', rounds: 1 });
+  await sendAndWait(app, conv, { text: 'Address cost.', rounds: 1 });
   assert.deepEqual(conv.messages.map((m) => m.speaker), ['mod', 'a', 'b', 'mod', 'a', 'b']);
-  const toAdvocate = chat.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
-  assert.deepEqual(toAdvocate.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
-  assert.match(toAdvocate[3].content, /^\[Judge\]: .*\n\n\[Moderator\]: Address standing\.$/s);
+  const toBuilder = chat.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
+  assert.deepEqual(toBuilder.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
+  assert.match(toBuilder[3].content, /^\[Critic\]: .*\n\n\[Moderator\]: Address cost\.$/s);
 
   // The Claude speaker's own earlier turn is replayed with its signed thinking.
-  const judgeAgain = claude.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
-  assert.equal(judgeAgain[1].role, 'assistant');
-  assert.equal(judgeAgain[1].content[0].type, 'thinking');
+  const criticAgain = claude.requests.filter((r) => r.method === 'POST').at(-1).body.messages;
+  assert.equal(criticAgain[1].role, 'assistant');
+  assert.equal(criticAgain[1].content[0].type, 'thinking');
 });
 
 test('round table of three: seats speak in order, each sees the others by name, and a seat can join later', async (t) => {

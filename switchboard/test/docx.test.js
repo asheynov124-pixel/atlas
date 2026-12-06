@@ -43,10 +43,10 @@ function assertWellFormed(xml, name) {
 
 test('Word export: a valid package that keeps the structure of the conversation', () => {
   const markdown = [
-    '## Standard of review & "plain error"',
+    '## Speed & "cold start"',
     'A **bold** point, *italic*, `code <x>` and a [link](https://example.com/a?b=1&c=2), plus a [bad link](javascript:alert(1)).',
     '1. First\n2. Second\n   - nested\n3. Third',
-    '> A quoted holding.',
+    '> A quoted remark.',
     '```sh\ndf -h | sort <in >out\n```',
     '| Factor | Weight |\n|---|---|\n| Prejudice | High |',
     '- [x] done\n- [ ] todo',

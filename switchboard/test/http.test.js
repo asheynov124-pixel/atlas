@@ -290,22 +290,22 @@ test('search finds conversations by title, message text and document text', asyn
     await app.store.saveConversation(conv);
     return conv.id;
   };
-  const lease = await make('chat', 'Lease dispute', ['Is the forum selection clause enforceable?', 'Under New Jersey law, forum selection clauses are presumptively valid.']);
-  const brief = await make('cowrite', 'Reply brief', ['Tighten section two.'], 'The Appellate Division reviews summary judgment de novo.');
+  const lease = await make('chat', 'Router setup', ['Is the guest network clause in the manual right?', 'On this router, guest network clauses are presumably accurate.']);
+  const brief = await make('cowrite', 'Trip notes', ['Tighten section two.'], 'The ferry timetable changes anew each season.');
   await make('chat', 'Dinner', ['What should I cook?', 'Risotto.']);
 
   const find = async (q) => (await call('GET', `/api/search?q=${encodeURIComponent(q)}`)).json.results;
-  const clause = await find('forum CLAUSE');
+  const clause = await find('guest CLAUSE');
   assert.deepEqual(clause.map((r) => r.id), [lease]);
-  assert.match(clause[0].snippet, /forum selection clause/);
+  assert.match(clause[0].snippet, /guest network clause/);
   assert.equal(clause[0].matches, 2);
-  assert.equal(clause[0].title, 'Lease dispute');
+  assert.equal(clause[0].title, 'Router setup');
   assert.ok(!('messages' in clause[0]), 'results carry an excerpt, not the conversation');
 
-  assert.deepEqual((await find('de novo')).map((r) => r.id), [brief], 'document text is searched');
+  assert.deepEqual((await find('ferry timetable')).map((r) => r.id), [brief], 'document text is searched');
   assert.deepEqual((await find('dinner')).map((r) => r.id).length, 1, 'titles are searched');
-  assert.deepEqual((await find('lease presumptively')).map((r) => r.id), [lease], 'words may be spread across title and messages');
-  assert.deepEqual(await find('estoppel'), []);
+  assert.deepEqual((await find('router presumably')).map((r) => r.id), [lease], 'words may be spread across title and messages');
+  assert.deepEqual(await find('zeppelin'), []);
   assert.deepEqual(await find('a'), [], 'one letter is too little to search for');
 });
 
@@ -318,23 +318,23 @@ test('saved prompts and personas: stored, validated, and a persona is copied int
   assert.equal((await call('POST', '/api/library', { kind: 'persona', name: '', text: 'x' })).status, 400);
   assert.equal((await call('POST', '/api/library', { kind: 'spell', name: 'n', text: 'x' })).status, 400);
 
-  const persona = (await call('POST', '/api/library', { kind: 'persona', name: 'Skeptical bench', text: 'You are a skeptical judge.' })).json.entry;
+  const persona = (await call('POST', '/api/library', { kind: 'persona', name: 'Skeptical reader', text: 'You are a skeptical reviewer.' })).json.entry;
   const prompt = (await call('POST', '/api/library', { kind: 'prompt', name: 'Case brief', text: 'Brief this case:' })).json.entry;
-  assert.deepEqual((await call('GET', '/api/library')).json.entries.map((e) => [e.kind, e.name]), [['persona', 'Skeptical bench'], ['prompt', 'Case brief']]);
+  assert.deepEqual((await call('GET', '/api/library')).json.entries.map((e) => [e.kind, e.name]), [['persona', 'Skeptical reader'], ['prompt', 'Case brief']]);
 
   const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl: fake.url })).json.provider;
   const model = { providerId: provider.id, id: 'fake-small' };
   assert.equal((await call('POST', '/api/conversations', { kind: 'chat', settings: { model }, personaId: prompt.id })).status, 400, 'a prompt is not a persona');
   const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model }, personaId: persona.id })).json.conversation;
-  assert.deepEqual(conv.persona, { name: 'Skeptical bench', text: 'You are a skeptical judge.' });
+  assert.deepEqual(conv.persona, { name: 'Skeptical reader', text: 'You are a skeptical reviewer.' });
 
   // Editing or removing the saved persona leaves the conversation's copy alone.
-  assert.equal((await call('PATCH', `/api/library/${persona.id}`, { text: 'You are a kindly judge.' })).json.entry.text, 'You are a kindly judge.');
+  assert.equal((await call('PATCH', `/api/library/${persona.id}`, { text: 'You are a kindly reviewer.' })).json.entry.text, 'You are a kindly reviewer.');
   await call('POST', `/api/conversations/${conv.id}/send`, { text: 'hello' });
   while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
   const system = fake.requests.at(-1).body.messages[0];
   assert.equal(system.role, 'system');
-  assert.match(system.content, /given you a role, "Skeptical bench":\nYou are a skeptical judge\./);
+  assert.match(system.content, /given you a role, "Skeptical reader":\nYou are a skeptical reviewer\./);
 
   assert.equal((await call('DELETE', `/api/library/${persona.id}`)).status, 200);
   assert.equal((await call('GET', '/api/library')).json.entries.length, 1);

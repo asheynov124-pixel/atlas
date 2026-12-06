@@ -88,21 +88,21 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
 // A reply with enough Markdown to exercise the renderer in browser tests.
 const DEMO = `## Short answer
 
-Yes, with **one caveat**: the standard of review does most of the work here.
+Yes, with **one caveat**: the cache strategy does most of the work here.
 
-1. The trial court's findings get *deference*.
-2. Legal conclusions are reviewed \`de novo\`.
+1. Reads that repeat get *much* faster.
+2. Writes must clear the stale entry with \`invalidate()\`.
 
-| Issue | Standard |
+| Store | Survives a restart |
 | --- | --- |
-| Fact findings | Clear error |
-| Law | De novo |
+| Memory | No |
+| Disk | Yes |
 
 \`\`\`sh
-grep -rn "standard of review" ./briefs
+grep -rn "cache strategy" ./src
 \`\`\`
 
-> A caution: verify every citation before relying on it.
+> A caution: measure before and after; do not trust a guess.
 `;
 
 // ---------------------------------------------------------------- chat completions

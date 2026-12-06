@@ -79,13 +79,13 @@ try {
   await page.click('a[data-nav=chat]');
   await page.waitForSelector('.composer textarea');
   await shot(page, '04-new-chat');
-  await page.fill('.composer textarea', 'demo: what standard of review applies?');
+  await page.fill('.composer textarea', 'demo: which cache strategy fits?');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.msg.assistant:not(.live) .prose table');
   await page.waitForSelector('.conv-item');
   await shot(page, '05-chat');
   const title = await page.textContent('.view-head h2');
-  if (!title.startsWith('demo: what standard')) throw new Error(`unexpected title: ${title}`);
+  if (!title.startsWith('demo: which cache')) throw new Error(`unexpected title: ${title}`);
   step('chat streams a Markdown reply and titles the conversation');
 
   // --- export: Word file and print view ---
@@ -95,7 +95,7 @@ try {
   await docx.saveAs(docxPath);
   const docxBytes = fs.readFileSync(docxPath);
   if (docxBytes.subarray(0, 2).toString() !== 'PK' || !docx.suggestedFilename().endsWith('.docx')) throw new Error('the Word export is not a .docx file');
-  if (!docxBytes.includes('standard of review')) throw new Error('the Word export does not contain the conversation');
+  if (!docxBytes.includes('cache strategy')) throw new Error('the Word export does not contain the conversation');
   // The print dialog cannot be driven here, so stand in for it and print the prepared sheet to PDF.
   await page.evaluate(() => { window.print = () => {}; });
   await page.click('.view-head .tools button');
@@ -238,10 +238,10 @@ try {
   step('saved prompts drop into the message box; a persona is given to the model for the whole chat');
 
   // --- search across every conversation ---
-  await page.fill('.side-search', 'standard review');
+  await page.fill('.side-search', 'cache strategy');
   await page.waitForSelector('.conv-item.hit mark');
   const hitTitles = await page.$$eval('.conv-item.hit .t', (els) => els.map((e) => e.textContent));
-  if (!hitTitles.some((x) => x.startsWith('demo: what standard'))) throw new Error(`search missed the chat: ${hitTitles.join(' / ')}`);
+  if (!hitTitles.some((x) => x.startsWith('demo: which cache'))) throw new Error(`search missed the chat: ${hitTitles.join(' / ')}`);
   await shot(page, '13b-search');
   await page.fill('.side-search', 'zzzz-no-such-text');
   await page.waitForFunction(() => document.querySelector('.conv-empty')?.textContent.includes('Nothing mentions'));
