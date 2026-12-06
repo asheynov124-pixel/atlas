@@ -44,6 +44,11 @@ export function toRef(group, model) {
   return { providerId: group.provider.id, id: model.id, label: model.label || model.id };
 }
 
+// Every model on every connection, as references.
+export function allModels() {
+  return cache ? cache.groups.flatMap((g) => g.models.map((m) => ({ ...toRef(g, m), provider: g.provider.name }))) : [];
+}
+
 // The owner's default model if it still exists, else the first one listed.
 export function defaultModel(skip = 0) {
   if (!cache) return null;

@@ -28,6 +28,10 @@ const DEFAULT_SETTINGS = {
     enabled: true,
     allowLocal: false,
   },
+  // Duet sessions can be briefed on what earlier ones concluded.
+  duet: {
+    recall: true,
+  },
   terminal: {
     aiEnabled: true,
     cwd: '',
@@ -314,13 +318,30 @@ function excerpt(text, word) {
 }
 
 function metaOf(conv) {
-  return {
+  const meta = {
     id: conv.id,
     kind: conv.kind,
     title: conv.title || '',
     createdAt: conv.createdAt,
     updatedAt: conv.updatedAt,
   };
+  if (conv.kind === 'chat') return meta;
+  // Enough for the Duet record to say what each session was, who took part,
+  // how far it got and what came of it, without opening every file.
+  const label = (ref) => (ref ? ref.label || ref.id : '');
+  const s = conv.settings || {};
+  meta.cast =
+    conv.kind === 'debate'
+      ? Object.values(s.speakers || {}).filter(Boolean).map((sp) => ({ name: sp.name, model: label(sp.model) }))
+      : conv.kind === 'compare'
+        ? Object.values(s.lanes || {}).map((lane) => ({ name: '', model: label(lane.model) }))
+        : [{ name: '', model: label(s.model) }];
+  meta.turns = (conv.messages || []).filter((m) => m.role === 'assistant' && m.content).length;
+  meta.recipe = conv.recipe || '';
+  meta.done = Boolean(conv.done);
+  meta.outcome = conv.outcome ? { text: String(conv.outcome.text).slice(0, 1200), at: conv.outcome.at, by: conv.outcome.by || '' } : null;
+  if (conv.kind === 'cowrite') meta.words = ((conv.doc?.text || '').match(/\S+/g) || []).length;
+  return meta;
 }
 
 function mergeSettings(base, patch) {
@@ -335,10 +356,10 @@ function mergeSettings(base, patch) {
         }
         out.terminal.timeoutSec = Math.min(3600, Math.max(5, Math.round(out.terminal.timeoutSec) || 120));
       }
-    } else if (key === 'web') {
+    } else if (key === 'web' || key === 'duet') {
       if (value && typeof value === 'object') {
         for (const [k, v] of Object.entries(value)) {
-          if (k in DEFAULT_SETTINGS.web && typeof v === 'boolean') out.web[k] = v;
+          if (k in DEFAULT_SETTINGS[key] && typeof v === 'boolean') out[key][k] = v;
         }
       }
     } else if (key === 'defaultModel') {

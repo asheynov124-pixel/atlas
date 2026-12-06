@@ -364,7 +364,7 @@ export function createApp({ dataDir } = {}) {
 
   route('POST', '/api/conversations', async (c) => {
     const body = await c.body();
-    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings, { personaId: body.personaId })) };
+    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings, { personaId: body.personaId, recipe: body.recipe })) };
   });
 
   route('GET', '/api/conversations/:id', async (c) => {
@@ -376,6 +376,11 @@ export function createApp({ dataDir } = {}) {
     const conv = await conversationOr404(c.params.id);
     const body = await c.body();
     if (typeof body.title === 'string') conv.title = body.title.trim().slice(0, 120);
+    if (conv.kind !== 'chat') {
+      // Only the owner marks a session finished, and may write or clear its outcome by hand.
+      if (typeof body.done === 'boolean') conv.done = body.done;
+      if (typeof body.outcome === 'string') conv.outcome = body.outcome.trim() ? { text: body.outcome.trim().slice(0, 2000), at: Date.now(), by: 'you' } : null;
+    }
     if (body.settings !== undefined) {
       if (runs.activeFor(conv.id)) throw new HttpError(409, 'Wait for the current reply to finish before changing this.');
       const next = cleanSettings(conv.kind, body.settings, conv.settings);
@@ -401,6 +406,12 @@ export function createApp({ dataDir } = {}) {
     const conv = await conversationOr404(c.params.id);
     const run = await engine.send(conv, await c.body(MAX_BODY_WITH_FILES));
     return { runId: run.id };
+  });
+
+  route('POST', '/api/conversations/:id/outcome', async (c) => {
+    const conv = await conversationOr404(c.params.id);
+    const body = await c.body();
+    return { conversation: publicConversation(await engine.writeOutcome(conv, { model: body.model })) };
   });
 
   route('POST', '/api/conversations/:id/retry', async (c) => {

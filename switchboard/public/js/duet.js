@@ -6,6 +6,7 @@ import { loadModels, modelPicker, defaultModel, hasModels } from './models.js';
 import { Thread, composer, runSession } from './thread.js';
 import { needsConnection, conversationMenu } from './chat.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
+import { studio } from './studio.js';
 
 const SEATS = ['a', 'b', 'c', 'd', 'e', 'f'];
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
@@ -93,26 +94,7 @@ function landing(app) {
       fail(err);
     }
   };
-  const mode = (kind, glyph, name, text) => h('button', { class: 'mode', type: 'button', onclick: () => start(kind) }, h('span', { class: 'glyph' }, glyph), h('b', null, name), h('span', null, text));
-  el.append(
-    h(
-      'div',
-      { class: 'page' },
-      h(
-        'div',
-        { class: 'page-inner' },
-        h('h1', null, 'Duet'),
-        h('p', { class: 'lede' }, 'One model is an opinion. Two is a second opinion, a cross-examination, or an editor. Pick how you want them to work.'),
-        h(
-          'div',
-          { class: 'modes' },
-          mode('compare', 'A | B', 'Side by side', 'Ask once; two models answer in parallel columns. See where they agree, and where one of them is bluffing.'),
-          mode('debate', 'A ⇄ B', 'Round table', 'Two models talk to each other while you moderate. Open debate, build and red-team, devil’s advocate, or draft and critique.'),
-          mode('cowrite', '¶ + AI', 'Co-write', 'A document on the left, a model on the right. It edits the page itself; you keep the pen and an undo button.'),
-        ),
-      ),
-    ),
-  );
+  el.append(studio(app, { startBlank: start }));
   return { el };
 }
 

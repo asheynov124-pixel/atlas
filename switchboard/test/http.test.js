@@ -618,3 +618,50 @@ test('search service settings: a key of the wrong shape is caught when it is sav
   assert.equal((await call('PATCH', '/api/web', { engine: 'brave' })).json.hasKey, false);
   assert.equal((await call('PATCH', '/api/web', { engine: 'searxng' })).status, 400, 'a search server needs an address');
 });
+
+test('duet record: a session keeps its recipe, cast and turns; an outcome can be written, and later sessions are briefed on it', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const model = { providerId: provider.id, id: 'fake-small' };
+  const seat = (name) => ({ name, role: 'Speak briefly.', model });
+  const run = async (conv, text) => {
+    await call('POST', `/api/conversations/${conv.id}/send`, { text });
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  };
+  const first = (await call('POST', '/api/conversations', { kind: 'debate', recipe: 'Pre-mortem', settings: { rounds: 1, speakers: { a: seat('Historian'), b: seat('Fixer') } } })).json.conversation;
+  assert.equal((await call('POST', `/api/conversations/${first.id}/outcome`, {})).status, 400, 'nothing to sum up before anyone has spoken');
+  await run(first, 'Will the launch slip?');
+
+  const written = await call('POST', `/api/conversations/${first.id}/outcome`, {});
+  assert.equal(written.status, 200, JSON.stringify(written.json));
+  assert.ok(written.json.conversation.outcome.text.length > 0);
+  const asked = fake.requests.at(-1).body;
+  assert.match(JSON.stringify(asked), /Settled: what was decided/);
+  assert.match(JSON.stringify(asked), /\[Historian\]/);
+
+  const listed = (await call('GET', '/api/conversations')).json.conversations.find((c) => c.id === first.id);
+  assert.equal(listed.recipe, 'Pre-mortem');
+  assert.equal(listed.turns, 2);
+  assert.deepEqual(listed.cast.map((c) => c.name), ['Historian', 'Fixer']);
+  assert.equal(listed.done, false);
+  assert.ok(listed.outcome.text);
+
+  assert.equal((await call('PATCH', `/api/conversations/${first.id}`, { done: true, outcome: 'Settled: ship in May.\nOpen: Nothing\nNext: book the room.' })).status, 200);
+  const after = (await call('GET', '/api/conversations')).json.conversations.find((c) => c.id === first.id);
+  assert.deepEqual([after.done, after.outcome.by], [true, 'you']);
+
+  // A later session is told what the earlier one concluded, until that is switched off.
+  const second = (await call('POST', '/api/conversations', { kind: 'compare', settings: { lanes: { a: { model }, b: { model } } } })).json.conversation;
+  await run(second, 'What next?');
+  assert.match(JSON.stringify(fake.requests.at(-1).body), /earlier-session[^]*ship in May/);
+  assert.equal((await call('PATCH', '/api/settings', { duet: { recall: false } })).json.duet.recall, false);
+  await run(second, 'And then?');
+  assert.doesNotMatch(JSON.stringify(fake.requests.at(-1).body), /earlier-session/);
+
+  // A plain chat has no outcome.
+  const chat = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model } })).json.conversation;
+  assert.equal((await call('POST', `/api/conversations/${chat.id}/outcome`, {})).status, 400);
+});

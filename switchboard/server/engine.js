@@ -352,9 +352,10 @@ export class Engine {
     this.terminal = terminal;
   }
 
-  createConversation(kind, settings, { personaId } = {}) {
+  createConversation(kind, settings, { personaId, recipe } = {}) {
     if (!KINDS.includes(kind)) throw new HttpError(400, 'Unknown conversation type.');
     const fields = { kind, settings: cleanSettings(kind, settings), instructions: this.store.settings.instructions || '' };
+    if (typeof recipe === 'string' && recipe.trim() && kind !== 'chat') fields.recipe = recipe.trim().slice(0, 60);
     if (personaId) {
       // Copied in, so later edits to the saved persona do not change what
       // this conversation's model was told at the start.
@@ -366,6 +367,65 @@ export class Engine {
     if (kind === 'cowrite') fields.doc = { text: '', version: 0, history: [] };
     const conv = this.store.createConversation(fields);
     this.store.saveConversation(conv);
+    return conv;
+  }
+
+  // What earlier Duet sessions concluded, as background for a new one. Only
+  // outcomes the owner asked for or wrote are used, newest first.
+  #recall(conv) {
+    if (!this.store.settings.duet?.recall) return '';
+    const past = this.store
+      .listConversations()
+      .filter((m) => m.kind !== 'chat' && m.id !== conv.id && m.outcome?.text)
+      .sort((a, b) => b.outcome.at - a.outcome.at)
+      .slice(0, 5);
+    if (!past.length) return '';
+    return (
+      '\n\nFor background, here is what earlier sessions on this app concluded. Use it only where it bears on the present question, and do not mention it otherwise.\n' +
+      past.map((m) => `<earlier-session title="${(m.title || 'Untitled').replace(/"/g, "'")}">\n${m.outcome.text.slice(0, 700)}\n</earlier-session>`).join('\n')
+    );
+  }
+
+  // Asks one model to write up what a Duet session came to: what was
+  // settled, what is still open, and what to do next.
+  async writeOutcome(conv, { model } = {}) {
+    if (conv.kind === 'chat') throw new HttpError(400, 'Outcomes are kept for Duet sessions.');
+    const spoken = conv.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content);
+    if (!spoken.some((m) => m.role === 'assistant')) throw new HttpError(400, 'There is nothing to sum up yet. Run the session first.');
+    const s = conv.settings;
+    const ref = model || (conv.kind === 'debate' ? Object.values(s.speakers).filter(Boolean).at(-1).model : conv.kind === 'compare' ? s.lanes.a.model : s.model);
+    const target = await this.#resolve(ref);
+    const who = (m) => (m.role === 'user' ? 'Owner' : conv.kind === 'debate' ? s.speakers[m.speaker]?.name || 'Model' : conv.kind === 'compare' ? `Model ${String(m.lane || '').toUpperCase()} (${m.model?.label || ''})` : 'Model');
+    // Long sessions are cut from the middle: the question and the ending matter most.
+    let lines = spoken.map((m) => `[${who(m)}]: ${m.content}`);
+    const budget = 60_000;
+    while (lines.join('\n\n').length > budget && lines.length > 4) lines.splice(Math.floor(lines.length / 2), 1);
+    const transcript = lines.join('\n\n').slice(0, budget);
+    const doc = conv.kind === 'cowrite' && conv.doc?.text ? `\n\nThe document as it now stands:\n<document>\n${conv.doc.text.slice(0, 20_000)}\n</document>` : '';
+    const system =
+      'You write the record of a working session between a person and one or more AI models. Be accurate and plain. Report only what the transcript supports; where the participants disagreed and it was not settled, say so instead of picking a winner. No preamble.';
+    const ask = `Here is the session.\n\n<transcript>\n${transcript}\n</transcript>${doc}\n\nWrite its outcome in at most 120 words, in exactly this shape:\n\nSettled: what was decided or produced, in one or two sentences.\nOpen: what is still unresolved or was disputed, or "Nothing" if nothing is.\nNext: the single most useful next step.`;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 120_000);
+    let text = '';
+    let usage = null;
+    try {
+      for await (const ev of streamModel({ provider: target.provider, model: target.model, system, messages: [{ role: 'user', content: ask }], tools: [], signal: abort.signal, settings: this.store.settings })) {
+        if (ev.type === 'text') text += ev.text;
+        else if (ev.type === 'done') {
+          text = ev.message.text || text;
+          usage = ev.message.usage || null;
+        }
+      }
+    } catch (err) {
+      throw new HttpError(502, `The outcome could not be written: ${friendlyError(err)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!text.trim()) throw new HttpError(502, 'The model returned nothing. Try another model.');
+    if (usage) this.store.appendUsage({ providerId: target.provider.id, provider: target.provider.name, model: target.model, kind: conv.kind, input: usage.input || 0, output: usage.output || 0 });
+    conv.outcome = { text: text.trim().slice(0, 2000), at: Date.now(), by: target.ref.label || target.model };
+    await this.store.saveConversation(conv, { touch: false });
     return conv;
   }
 
@@ -432,7 +492,7 @@ export class Engine {
           conv.docSeen = conv.doc.version;
         }
         this.#addUserMessage(conv, run, text, { ...(sent ? { sent } : {}), ...withFiles });
-        return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv, this.#webOn(conv)), tools: () => [...DOC_TOOLS, ...(this.#webOn(conv) ? WEB_TOOLS : [])], effort: conv.settings.effort });
+        return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv, this.#webOn(conv)) + this.#recall(conv), tools: () => [...DOC_TOOLS, ...(this.#webOn(conv) ? WEB_TOOLS : [])], effort: conv.settings.effort });
       });
     }
 
@@ -441,7 +501,7 @@ export class Engine {
       const lanes = { a: await this.#resolve(conv.settings.lanes.a.model), b: await this.#resolve(conv.settings.lanes.b.model) };
       return this.#launch(conv, async (run) => {
         this.#addUserMessage(conv, run, text, withFiles);
-        const system = chatSystem(conv, false);
+        const system = chatSystem(conv, false) + this.#recall(conv);
         await Promise.all(
           ['a', 'b'].map((lane) => {
             const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
@@ -467,7 +527,7 @@ export class Engine {
         let who = after(lastSpoke);
         for (let turn = 0; turn < rounds * seats.length && !run.signal.aborted; turn++) {
           const msg = await this.#streamTurn(conv, run, targets[who], {
-            system: debateSystem(conv, who),
+            system: debateSystem(conv, who) + this.#recall(conv),
             source: conv.messages.filter((m) => m.speaker === who),
             history: debateHistory(conv, who),
             extra: { speaker: who, speakerName: conv.settings.speakers[who].name },

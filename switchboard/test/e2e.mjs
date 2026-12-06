@@ -162,6 +162,28 @@ try {
   await shot(page, '10-side-by-side');
   step('side by side: two models answer in parallel');
 
+  // --- duet: a recipe seats the models and starts the session; the record keeps it ---
+  await page.click('a[data-nav=duet]');
+  await page.click('.recipe:has-text("Pre-mortem")');
+  await page.waitForSelector('.launcher .cast-row');
+  if ((await page.locator('.launcher .cast-row').count()) !== 2) throw new Error('the recipe did not show its two seats');
+  await shot(page, '10a-recipe');
+  await page.click('.launcher .btn.primary');
+  await page.waitForSelector('.toast.bad');
+  await page.fill('.launcher textarea', 'The plan: launch the newsletter in March.');
+  await page.click('.launcher .btn.primary');
+  await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live) .prose').length >= 4, null, { timeout: 60_000 });
+  await page.click('a[data-nav=duet]');
+  await page.click('.tabs button:has-text("Record")');
+  await page.waitForSelector('.record-row');
+  await page.click('.record-row:has-text("Pre-mortem") button:has-text("Write outcome")');
+  await page.waitForSelector('.record-row:has-text("Pre-mortem") .record-outcome');
+  await page.click('.record-row:has-text("Pre-mortem") button:has-text("Mark done")');
+  await page.waitForSelector('.record-row:has-text("Pre-mortem") .chip.ok');
+  await shot(page, '10b-record');
+  await page.click('.tabs button:has-text("Start")');
+  step('duet recipe: seats are cast, the session runs, and the record keeps its outcome');
+
   // --- duet: round table ---
   await page.click('a[data-nav=duet]');
   await page.click('.mode >> nth=1');
