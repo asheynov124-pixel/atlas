@@ -132,7 +132,7 @@ test('Muse (Meta): listed as a service with its address filled in; only its chat
   const preset = PRESETS.find((p) => p.key === 'meta');
   assert.equal(preset.label, 'Muse (Meta)');
   assert.equal(preset.baseUrl, 'https://api.meta.ai/v1');
-  assert.equal(preset.type, 'chat');
+  assert.equal(preset.type, 'responses');
   assert.equal(preset.needsKey, true);
 
   // The ids Meta's API lists: three chat models, plus image, speech and segmentation models.

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createApp } from '../server/index.js';
 import { buildHistory, cleanSettings } from '../server/engine.js';
 import { forgetModels } from '../server/providers.js';
-import { startFakeChat, startFakeAnthropic, startFakeResponses, tempDir, waitFor } from './helpers.js';
+import { startFakeChat, startFakeAnthropic, startFakeResponses, startFakeMeta, tempDir, waitFor } from './helpers.js';
 
 async function setup(t, fakes) {
   const dir = tempDir();
@@ -324,4 +324,100 @@ test('a provider failure is recorded on the message instead of crashing the run'
   const { types } = await sendAndWait(app, conv, { text: 'hello' });
   assert.equal(types.at(-1), 'done');
   assert.match(conv.messages.at(-1).error, /rate limit or quota was reached \(429\)\. quota exceeded/);
+});
+
+// ---------------------------------------------------------------- Muse on Meta's Responses API
+
+async function museSetup(t, options) {
+  const fake = await startFakeMeta(options);
+  const ctx = await setup(t, { muse: { fake, type: 'responses' } });
+  ctx.providers.muse.preset = 'meta';
+  return { ...ctx, fake, posts: (suffix) => fake.requests.filter((r) => r.method === 'POST' && r.url.endsWith(suffix)).map((r) => r.body) };
+}
+
+test('Muse: sealed reasoning is asked for, kept, and handed back through a tool loop and the next message', async (t) => {
+  const { app, model, posts } = await museSetup(t);
+  const conv = app.engine.createConversation('chat', { model: model('muse', 'muse-spark-1.3'), terminal: true });
+  const { events } = await sendAndWait(app, conv, { text: 'run: echo sealed' });
+
+  // Nothing was refused: no compatibility retry, no error.
+  assert.deepEqual(conv.messages.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.ok(conv.messages.every((m) => !m.error && !m.notice), JSON.stringify(conv.messages.map((m) => m.error || m.notice)));
+  assert.match(conv.messages.at(-1).content, /Tool said: sealed/);
+
+  const [first, second] = posts('/responses');
+  assert.deepEqual(first.include, ['reasoning.encrypted_content']);
+  assert.equal(first.store, false);
+  assert.deepEqual(first.reasoning, { summary: 'auto' });
+  assert.equal(first.truncation, undefined);
+
+  // Step two carries step one back exactly: sealed reasoning, the labelled
+  // preamble, the tool call, then the result.
+  assert.deepEqual(second.input.slice(-4).map((i) => i.type || i.role), ['reasoning', 'message', 'function_call', 'function_call_output']);
+  const [reasoning, preamble, call, result] = second.input.slice(-4);
+  assert.deepEqual(reasoning, { type: 'reasoning', summary: [], encrypted_content: 'sealed-1' });
+  assert.equal(preamble.phase, 'commentary');
+  assert.deepEqual(preamble.content, [{ type: 'output_text', text: 'Let me check.' }]);
+  assert.equal(result.call_id, call.call_id);
+
+  // The sealed data stays on the server: the browser is never sent it.
+  assert.ok(!JSON.stringify(events).includes('sealed-1'));
+  assert.equal(conv.messages[1].raw.kind, 'responses');
+  assert.equal(conv.messages[1].thinking, 'thinking it through');
+
+  // A later message replays both earlier turns, each with its own reasoning.
+  await sendAndWait(app, conv, { text: 'And then?' });
+  assert.equal(conv.messages.at(-1).error, undefined);
+  const third = posts('/responses').at(-1);
+  assert.deepEqual(third.input.filter((i) => i.type === 'reasoning').map((i) => i.encrypted_content), ['sealed-1', 'sealed-2']);
+  assert.equal(third.input.at(-1).role, 'user');
+});
+
+test('Muse: turns from another model are replayed in a form Meta accepts', async (t) => {
+  const { app, model, providers, posts } = await museSetup(t);
+  const other = await startFakeChat();
+  t.after(other.close);
+  const chat = { id: 'p_other0000', name: 'other', preset: 'custom', type: 'chat', baseUrl: other.url, apiKey: 'k', extraModels: [] };
+  app.store.config.providers.push(chat);
+  t.after(() => forgetModels(chat.id));
+
+  // The tool loop happens on a different service, then the owner switches to Muse.
+  const conv = app.engine.createConversation('chat', { model: { providerId: chat.id, id: 'fake-small' }, terminal: true });
+  await sendAndWait(app, conv, { text: 'run: echo elsewhere' });
+  conv.settings = cleanSettings('chat', { model: model('muse', 'muse-spark-1.3') }, conv.settings);
+  await sendAndWait(app, conv, { text: 'Carry on.' });
+
+  const reply = conv.messages.at(-1);
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.notice, undefined, 'accepted first time, with no retry');
+  const sent = posts('/responses').at(-1).input;
+  const preamble = sent.find((i) => i.role === 'assistant' && i.phase);
+  assert.deepEqual(preamble, { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: 'Let me check.' }] });
+  assert.equal(sent.filter((i) => i.type === 'reasoning').length, 0, 'another model has no sealed reasoning to send');
+  assert.ok(providers.muse);
+});
+
+test('Muse: if the richer API style refuses outright, the reply still arrives through chat completions, and says so', async (t) => {
+  const { app, model, posts } = await museSetup(t, { refuseResponses: true });
+  const conv = app.engine.createConversation('chat', { model: model('muse', 'muse-spark-1.3') });
+  await sendAndWait(app, conv, { text: 'Hello there.' });
+  const reply = conv.messages.at(-1);
+  assert.equal(reply.error, undefined);
+  assert.match(reply.content, /\[chat style\] You said: Hello there\./);
+  assert.match(reply.notice, /simpler API style/);
+  assert.equal(posts('/responses').length, 2, 'the full form, then the plain form');
+  assert.equal(posts('/responses')[1].include, undefined);
+  assert.equal(posts('/chat/completions').length, 1);
+});
+
+test('Responses API for other services is unchanged: no sealed reasoning is requested or replayed', async (t) => {
+  const fake = await startFakeResponses();
+  const { app, model } = await setup(t, { grok: { fake, type: 'responses' } });
+  const conv = app.engine.createConversation('chat', { model: model('grok', 'grok-test'), terminal: true });
+  await sendAndWait(app, conv, { text: 'run: echo plain' });
+  const bodies = fake.requests.filter((r) => r.method === 'POST').map((r) => r.body);
+  assert.ok(bodies.every((b) => b.include === undefined && b.reasoning === undefined));
+  assert.deepEqual(bodies[1].input.slice(-3).map((i) => i.type || i.role), ['assistant', 'function_call', 'function_call_output']);
+  assert.equal(bodies[1].input.at(-3).phase, undefined);
+  assert.equal(conv.messages[1].raw ?? null, null);
 });

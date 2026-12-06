@@ -18,10 +18,9 @@ export const PRESETS = [
   { key: 'xai', label: 'Grok (xAI)', type: 'responses', baseUrl: 'https://api.x.ai/v1', needsKey: true },
   { key: 'openai', label: 'OpenAI', type: 'responses', baseUrl: 'https://api.openai.com/v1', needsKey: true },
   { key: 'gemini', label: 'Gemini (Google)', type: 'chat', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true },
-  // Meta's API also offers a Responses endpoint, but it rejects replayed tool
-  // turns unless each one is tagged the way Meta's own clients tag them. Chat
-  // completions takes the plain history this app keeps.
-  { key: 'meta', label: 'Muse (Meta)', type: 'chat', baseUrl: 'https://api.meta.ai/v1', needsKey: true,
+  // Meta recommends its Responses API: it is the only one that lets Muse keep
+  // its reasoning from one step of a task to the next (see sealedReasoning).
+  { key: 'meta', label: 'Muse (Meta)', type: 'responses', baseUrl: 'https://api.meta.ai/v1', needsKey: true,
     keyHint: 'Create a key at dev.meta.ai: Model API dashboard, API keys tab. It starts with LLM_ and is shown only once.' },
   { key: 'openrouter', label: 'OpenRouter', type: 'chat', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true },
   { key: 'groq', label: 'Groq', type: 'chat', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true },
@@ -554,7 +553,58 @@ async function* streamChat(req, compat) {
 
 // ---------------------------------------------------------------- Responses API
 
-export function toResponsesInput(messages, system, compat = false) {
+// Meta's Responses API returns the model's reasoning sealed (encrypted) and
+// expects it handed back on the next step, so the model does not start its
+// thinking from scratch after every tool result. It also checks the shape of
+// a replayed conversation strictly. True for the Muse preset and for any
+// connection pointed at Meta's address.
+export function sealedReasoning(provider) {
+  if (provider?.type !== 'responses') return false;
+  if (provider.preset === 'meta') return true;
+  try {
+    return /(^|\.)meta\.ai$/i.test(new URL(provider.baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// The parts of a finished response worth sending back next time: sealed
+// reasoning, the model's text with any phase label, and its tool calls.
+// Returns null when there is nothing sealed or labelled to keep.
+function sealedItems(output) {
+  const items = [];
+  let worthKeeping = false;
+  for (const item of output || []) {
+    if (item.type === 'reasoning') {
+      if (typeof item.encrypted_content !== 'string' || !item.encrypted_content) continue;
+      items.push({ type: 'reasoning', summary: Array.isArray(item.summary) ? item.summary : [], encrypted_content: item.encrypted_content });
+      worthKeeping = true;
+    } else if (item.type === 'message') {
+      const content = (item.content || []).filter((part) => part.type === 'output_text' && typeof part.text === 'string' && part.text).map((part) => ({ type: 'output_text', text: part.text }));
+      if (!content.length) continue;
+      items.push({ type: 'message', role: 'assistant', content, ...(typeof item.phase === 'string' ? { phase: item.phase } : {}) });
+      if (item.phase) worthKeeping = true;
+    } else if (item.type === 'function_call') {
+      items.push({ type: 'function_call', call_id: item.call_id || item.id, name: item.name, arguments: typeof item.arguments === 'string' ? item.arguments : JSON.stringify(item.arguments ?? {}) });
+    }
+  }
+  return worthKeeping ? items : null;
+}
+
+// Whether stored items still describe the turn as this app recorded it: the
+// same tool calls, no more and no fewer. If not, they are not replayed.
+function sealedItemsFit(m) {
+  const items = m.raw?.items;
+  if (!Array.isArray(items) || !items.length) return false;
+  const stored = items.filter((i) => i.type === 'function_call').map((i) => i.call_id).sort().join(' ');
+  const recorded = (m.toolCalls || []).map((c) => c.id).sort().join(' ');
+  if (stored !== recorded) return false;
+  // Sealed reasoning must be followed by a reply or a tool call.
+  return items.at(-1).type !== 'reasoning';
+}
+
+export function toResponsesInput(messages, system, compat = false, provider = null) {
+  const sealed = sealedReasoning(provider);
   const input = [];
   // Sent as a message rather than `instructions`, which not every provider
   // of this API accepts.
@@ -572,8 +622,18 @@ export function toResponsesInput(messages, system, compat = false) {
         });
       } else if (text) input.push({ role: 'user', content: text });
     } else if (m.role === 'assistant') {
-      if (m.content) input.push({ role: 'assistant', content: m.content });
-      for (const call of m.toolCalls || []) {
+      const calls = m.toolCalls || [];
+      if (sealed && !compat && m.raw?.kind === 'responses' && m.raw.providerId === provider.id && sealedItemsFit(m)) {
+        // This service's own turn goes back exactly as it came.
+        input.push(...structuredClone(m.raw.items));
+        continue;
+      }
+      if (m.content && sealed && calls.length) {
+        // Text before a tool call must be labelled as commentary, or Meta
+        // refuses the request. In the plainest form it is left out instead.
+        if (!compat) input.push({ type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: m.content }] });
+      } else if (m.content) input.push({ role: 'assistant', content: m.content });
+      for (const call of calls) {
         input.push({ type: 'function_call', call_id: call.id, name: call.name, arguments: JSON.stringify(call.input ?? {}) });
       }
     } else if (m.role === 'tool') {
@@ -587,7 +647,13 @@ async function* streamResponses(req, compat) {
   const { provider, model, system, messages, tools, signal } = req;
   // store:false keeps the conversation off the provider's servers; the full
   // history is sent with every request instead.
-  const body = { model, input: toResponsesInput(messages, system, compat), stream: true, store: false };
+  const body = { model, input: toResponsesInput(messages, system, compat, provider), stream: true, store: false };
+  const sealed = sealedReasoning(provider) && !compat;
+  if (sealed) {
+    // Ask for the reasoning in sealed form, and for a readable summary to show.
+    body.include = ['reasoning.encrypted_content'];
+    body.reasoning = { summary: 'auto' };
+  }
   if (tools?.length) {
     body.tools = tools.map((t) => ({
       type: 'function',
@@ -665,13 +731,14 @@ async function* streamResponses(req, compat) {
   const truncated = incomplete === 'max_output_tokens';
   const refused = incomplete === 'content_filter';
   const toolCalls = truncated || refused ? [] : calls.filter((c) => c.name).map((c) => ({ id: c.id || newCallId(), name: c.name, ...parseToolInput(c.args) }));
+  const items = sealed && !truncated && !refused ? sealedItems(final?.output) : null;
   yield {
     type: 'done',
     message: {
       text,
       thinking,
       toolCalls,
-      raw: null,
+      raw: items ? { kind: 'responses', providerId: provider.id, items } : null,
       stop: refused ? 'refusal' : truncated ? 'max_tokens' : toolCalls.length ? 'tool' : 'end',
       truncatedToolCall: truncated && calls.length > 0,
       refusal: refused ? { category: 'content_filter', explanation: null } : null,
@@ -704,6 +771,20 @@ export async function* streamModel(req) {
     // Tells the caller that provider-specific history (signed thinking
     // blocks and the like) no longer replays and can be dropped.
     yield { type: 'compat', withoutFiles: !(req.provider.type === 'anthropic' && !req.provider.baseUrl) };
-    yield* adapter(req, true);
+    if (!sealedReasoning(req.provider)) return yield* adapter(req, true);
+    // Meta's strict API has a looser sibling. If even the plain form is
+    // refused, the reply comes through chat completions rather than not at all.
+    let again = false;
+    try {
+      for await (const ev of adapter(req, true)) {
+        again = true;
+        yield ev;
+      }
+    } catch (err2) {
+      if (again || req.signal?.aborted || !isBadRequest(err2)) throw err2;
+      console.warn(`[providers] ${req.provider.name}/${req.model} refused the plain form too (${err2.message}); using chat completions`);
+      yield { type: 'notice', text: `This reply came through the service's simpler API style, because the richer one refused the request (${err2.message}). The model's reasoning is not carried between steps this way.` };
+      yield* streamChat(req, true);
+    }
   }
 }

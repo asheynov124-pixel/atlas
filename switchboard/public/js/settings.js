@@ -72,6 +72,21 @@ async function connections(app, body) {
           }
           reload();
         } }, 'Test'),
+        p.otherStyle
+          ? h('button', { class: 'btn small', type: 'button', title: p.otherStyle === 'responses' ? 'Meta’s recommended API style: the model keeps its reasoning from one step of a task to the next' : 'Meta’s simpler API style, without reasoning carried between steps', onclick: async () => {
+              const richer = p.otherStyle === 'responses';
+              const ok = await confirmBox(
+                richer ? `Switch ${p.name} to the richer API style?` : `Switch ${p.name} to the simpler API style?`,
+                richer
+                  ? 'Meta recommends this style. Muse keeps its reasoning between the steps of a task, and reads PDFs directly. Your key and conversations are kept, and you can switch back here.'
+                  : 'Use this if the richer style gives errors. Muse then starts its reasoning afresh at each step. Your key and conversations are kept.',
+                'Switch',
+              );
+              if (!ok) return;
+              await patch(`/api/providers/${p.id}`, { type: p.otherStyle }).catch(fail);
+              reload();
+            } }, p.otherStyle === 'responses' ? 'Use richer style' : 'Use simpler style')
+          : null,
         h('button', { class: 'btn small', type: 'button', onclick: () => editConnection(p, reload) }, 'Edit'),
         h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
           if (!(await confirmBox(`Remove ${p.name}?`, 'Its saved key is deleted. Conversations that used it stay, but will need another model to continue.', 'Remove', true))) return;

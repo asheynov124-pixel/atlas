@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, newId, isId } from './store.js';
 import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
-import { PRESETS, PROVIDER_TYPES, listModels, forgetModels } from './providers.js';
+import { PRESETS, PROVIDER_TYPES, listModels, forgetModels, sealedReasoning } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings } from './engine.js';
@@ -114,7 +114,14 @@ export function createApp({ dataDir } = {}) {
       hasKey: Boolean(p.apiKey),
       keyTail: p.apiKey ? p.apiKey.slice(-4) : '',
       extraModels: p.extraModels || [],
+      // A connection to Meta can use either of its API styles; this names the
+      // one it could switch to.
+      otherStyle: reachesMeta(p) ? (p.type === 'chat' ? 'responses' : p.type === 'responses' ? 'chat' : null) : null,
     };
+  }
+
+  function reachesMeta(p) {
+    return p.preset === 'meta' || sealedReasoning({ ...p, type: 'responses' });
   }
 
   function cleanBaseUrl(value) {
@@ -258,6 +265,12 @@ export function createApp({ dataDir } = {}) {
     if (body.clearKey) provider.apiKey = '';
     else if (typeof body.apiKey === 'string' && body.apiKey.trim()) provider.apiKey = cleanKey(body.apiKey);
     if (body.extraModels !== undefined) provider.extraModels = cleanExtraModels(body.extraModels);
+    if (body.type !== undefined) {
+      if (!reachesMeta(provider) || !['chat', 'responses'].includes(body.type) || !['chat', 'responses'].includes(provider.type)) {
+        throw new HttpError(400, 'This connection\'s API style is fixed. To use another, add a new connection.');
+      }
+      provider.type = body.type;
+    }
     await store.saveConfig();
     forgetModels(provider.id);
     return { provider: publicProvider(provider) };

@@ -509,7 +509,9 @@ export class Engine {
       ...extra,
     };
     const tag = { messageId: msg.id, ...extra };
-    run.emit('message_start', { message: msg });
+    // A copy: the log is replayed to a browser that reconnects, and by then
+    // the stored message holds provider-internal data the browser must not get.
+    run.emit('message_start', { message: { ...msg } });
     const addNotice = (text) => {
       msg.notice = msg.notice ? `${msg.notice}\n${text}` : text;
       run.emit('notice', { ...tag, text });

@@ -185,6 +185,95 @@ export function startFakeResponses({ name = 'resp', models = ['grok-test', 'grok
   });
 }
 
+// ---------------------------------------------------------------- Meta's Responses API
+// A stand-in that enforces the rules Meta documents for a conversation the
+// client replays itself (dev.meta.ai, "Responses" protocol page):
+//   - sealed reasoning comes back only when asked for, and a replayed
+//     reasoning item must carry it, with a summary field;
+//   - sealed reasoning must be followed by a reply or a tool call;
+//   - text before a tool call must be labelled phase "commentary";
+//   - tool calls and their results must pair up; truncation "auto" is refused.
+// `refuseResponses` makes /responses refuse everything, to exercise the
+// chat-completions safety net.
+
+export function startFakeMeta({ models = ['muse-spark-1.3'], refuseResponses = false } = {}) {
+  let counter = 0;
+  const issued = new Set();
+  const check = (body) => {
+    if (body.truncation === 'auto') return 'truncation "auto" is not supported';
+    if (body.include && body.previous_response_id) return 'include cannot be combined with previous_response_id';
+    const input = Array.isArray(body.input) ? body.input : [];
+    const calls = new Set();
+    const results = new Set();
+    for (const [i, item] of input.entries()) {
+      const next = input[i + 1];
+      if (item.type === 'reasoning') {
+        if (!Array.isArray(item.summary)) return 'reasoning item is missing summary';
+        if (!issued.has(item.encrypted_content)) return 'Referenced reasoning item was not found or has expired';
+        const follows = next && (next.type === 'function_call' || (next.role === 'assistant' && next.type !== 'reasoning') || next.type === 'reasoning');
+        if (!follows) return 'a reasoning item must be followed by an assistant message or a function_call';
+      } else if (item.type === 'function_call') {
+        if (!item.call_id || item.call_id.length > 64) return 'function_call needs a call_id of 1 to 64 characters';
+        calls.add(item.call_id);
+      } else if (item.type === 'function_call_output') {
+        if (!calls.has(item.call_id)) return `function_call_output ${item.call_id} has no matching function_call`;
+        results.add(item.call_id);
+      } else if (item.role === 'assistant' && next?.type === 'function_call' && item.phase !== 'commentary') {
+        return 'assistant text that precedes a function_call must be tagged phase "commentary"';
+      }
+    }
+    for (const id of calls) if (!results.has(id)) return `function_call ${id} has no output`;
+    return null;
+  };
+  return listen(async (req, res, body) => {
+    if (req.method === 'GET' && req.url.endsWith('/models')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ data: models.map((id) => ({ id })) }));
+    }
+    if (req.method === 'POST' && req.url.endsWith('/chat/completions')) {
+      const lastUser = textOf([...body.messages].reverse().find((m) => m.role === 'user')?.content);
+      const out = sse(res);
+      out.data({ id: 'cmpl', choices: [{ index: 0, delta: { role: 'assistant', content: `[chat style] You said: ${lastUser}` } }] });
+      out.data({ id: 'cmpl', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+      out.data('[DONE]');
+      return out.end();
+    }
+    if (req.method === 'POST' && req.url.endsWith('/responses')) {
+      if (refuseResponses) return sendError(res, 400, 'this request shape is not accepted');
+      const problem = check(body);
+      if (problem) return sendError(res, 400, problem);
+      const last = body.input[body.input.length - 1];
+      const lastUser = textOf([...body.input].reverse().find((m) => m.role === 'user')?.content);
+      const reply = scriptedReply({
+        lastUser,
+        lastToolResult: last.type === 'function_call_output' ? last.output : null,
+        toolNames: (body.tools || []).map((t) => t.name),
+        name: `muse:${body.model}`,
+      });
+      const out = sse(res);
+      const n = ++counter;
+      const output = [];
+      const reasoning = { type: 'reasoning', id: `rs_${n}`, summary: [] };
+      if (body.include?.includes('reasoning.encrypted_content')) {
+        reasoning.encrypted_content = `sealed-${n}`;
+        issued.add(reasoning.encrypted_content);
+      }
+      output.push(reasoning);
+      if (body.reasoning?.summary) out.event('response.reasoning_summary_text.delta', { type: 'response.reasoning_summary_text.delta', delta: 'thinking it through' });
+      for (const w of words(reply.text)) out.event('response.output_text.delta', { type: 'response.output_text.delta', delta: w });
+      if (reply.text) output.push({ type: 'message', id: `msg_${n}`, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: reply.text, annotations: [] }], ...(reply.call ? { phase: 'commentary' } : {}) });
+      if (reply.call) {
+        const item = { type: 'function_call', id: `fc_${n}`, call_id: `call_${n}`, name: reply.call.name, arguments: JSON.stringify(reply.call.input), status: 'completed' };
+        output.push(item);
+        out.event('response.output_item.done', { type: 'response.output_item.done', item });
+      }
+      out.event('response.completed', { type: 'response.completed', response: { id: `resp_${n}`, status: 'completed', output, usage: { input_tokens: 12, output_tokens: 6 } } });
+      return out.end();
+    }
+    return sendError(res, 404, 'not found');
+  });
+}
+
 // ---------------------------------------------------------------- Anthropic Messages API
 
 export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbackTo } = {}) {

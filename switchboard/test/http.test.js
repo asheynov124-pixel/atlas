@@ -514,3 +514,22 @@ test('attachments: files that are not images, PDFs or text are refused, as are t
   const table = (await call('POST', '/api/conversations', { kind: 'debate', settings: { speakers: { a: { name: 'A', model }, b: { name: 'B', model } } } })).json.conversation;
   assert.equal((await send([{ name: 'a.txt', data: b64('hi') }], table.id)).status, 400);
 });
+
+test('a connection to Meta can switch between its two API styles; other connections cannot', async (t) => {
+  const { call, login } = await start(t);
+  await login();
+  const muse = (await call('POST', '/api/providers', { preset: 'meta', apiKey: 'LLM_1_test' })).json.provider;
+  assert.deepEqual([muse.type, muse.otherStyle], ['responses', 'chat']);
+  const simpler = (await call('PATCH', `/api/providers/${muse.id}`, { type: 'chat' })).json.provider;
+  assert.deepEqual([simpler.type, simpler.otherStyle, simpler.hasKey], ['chat', 'responses', true]);
+
+  // One added by hand as "Other", pointed at Meta's address, can be upgraded in place.
+  const byHand = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Muse', baseUrl: 'https://api.meta.ai/v1', apiKey: 'LLM_2_test' })).json.provider;
+  assert.equal(byHand.otherStyle, 'responses');
+  assert.equal((await call('PATCH', `/api/providers/${byHand.id}`, { type: 'responses' })).json.provider.type, 'responses');
+  assert.equal((await call('PATCH', `/api/providers/${byHand.id}`, { type: 'anthropic' })).status, 400);
+
+  const other = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Other', baseUrl: 'https://api.example.com/v1' })).json.provider;
+  assert.equal(other.otherStyle, null);
+  assert.equal((await call('PATCH', `/api/providers/${other.id}`, { type: 'responses' })).status, 400);
+});

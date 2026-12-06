@@ -259,10 +259,17 @@ node test/e2e.mjs     # full walk-through in a headless browser (needs Playwrigh
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```
 
-Claude is called only through the official `@anthropic-ai/sdk`. xAI and OpenAI
-use the Responses API (xAI has deprecated chat completions). Everything else
-uses OpenAI-style chat completions, including Meta's Muse: its Responses
-endpoint rejects replayed tool turns that lack Meta's own phase tags.
+Claude is called only through the official `@anthropic-ai/sdk`. xAI, OpenAI and
+Meta use the Responses API (xAI has deprecated chat completions). Everything
+else uses OpenAI-style chat completions.
+
+Muse gets extra care on the Responses API, following Meta's documentation: its
+reasoning is requested in sealed form and handed back on the next step, so it
+does not start thinking from scratch after every tool result; text before a
+tool call is labelled the way Meta requires; and if Meta refuses a request in
+both the full and the plain form, the reply comes through chat completions with
+a note saying so. A Muse connection can be switched between the two styles from
+its row under Settings > Connections.
 
 ### What has and has not been verified
 
@@ -273,7 +280,8 @@ commands, the origin checks, resuming a dropped stream, and the phone layout.
 Not verified, because it needs things this build environment did not have:
 
 - **Real model services.** No API keys were available, so the first request to
-  each real provider is yours. Field names follow each provider's current
+  each real provider is yours. Muse's handling was tested against a stand-in
+  that enforces the rules in Meta's documentation, not against Meta itself. Field names follow each provider's current
   documentation; if one rejects a request, the error is shown in the chat.
 - **The Mac scripts.** They were syntax-checked and the service file validated,
   but never run on a Mac. If `install-mac.sh` stops, it says why; the log is at
