@@ -202,6 +202,31 @@ try {
   if (!stored.doc.text.includes('Owner addition.')) throw new Error('typed text was not saved');
   step('co-write: the model writes and edits the document; undo and autosave work');
 
+  // --- saved prompts and personas ---
+  await page.goto(`${base}/#/settings/library`);
+  await page.click('button:has-text("Skeptical bench")');
+  await page.waitForSelector('.lib-item b:has-text("Skeptical bench")');
+  const promptForm = page.locator('.card:has(h3:has-text("Saved prompts")) form.lib-form');
+  await promptForm.locator('input[type=text]').fill('Case brief');
+  await promptForm.locator('textarea').fill('Brief the following case in five lines:');
+  await promptForm.locator('button[type=submit]').click();
+  await page.waitForSelector('.lib-item b:has-text("Case brief")');
+  await shot(page, '13a-library');
+  await page.click('a[data-nav=chat]');
+  await page.waitForSelector('.composer textarea');
+  await page.selectOption('.composer select[title*="saved role"]', { label: 'Skeptical bench' });
+  await page.click('.composer button:has-text("Prompts")');
+  await page.click('.menu button:has-text("Case brief")');
+  if ((await page.inputValue('.composer textarea')) !== 'Brief the following case in five lines:') throw new Error('the saved prompt was not inserted');
+  await page.keyboard.type(' Marbury v. Madison');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.view-head .persona-chip:has-text("Skeptical bench")');
+  await page.waitForSelector('.msg.assistant:not(.live)');
+  const personaRequest = fakeA.requests.at(-1).body.messages[0].content;
+  if (!personaRequest.includes('given you a role, "Skeptical bench"')) throw new Error('the model was not told its persona');
+  await shot(page, '13c-persona-chat');
+  step('saved prompts drop into the message box; a persona is given to the model for the whole chat');
+
   // --- search across every conversation ---
   await page.fill('.side-search', 'standard review');
   await page.waitForSelector('.conv-item.hit mark');

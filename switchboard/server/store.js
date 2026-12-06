@@ -47,6 +47,8 @@ export class Store {
     this.config = this.#readSync('config.json', {});
     this.config.providers ||= [];
     this.config.sessions ||= {};
+    // Saved prompts and personas: [{ id, kind: 'prompt' | 'persona', name, text }]
+    this.config.library ||= [];
     this.config.settings = mergeSettings(DEFAULT_SETTINGS, this.config.settings);
     this.#loadMeta();
   }

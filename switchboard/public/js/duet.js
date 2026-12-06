@@ -5,6 +5,7 @@ import { h, fail, toast, icon, debounce, words, copyText, download, renderMarkdo
 import { loadModels, modelPicker, defaultModel, hasModels } from './models.js';
 import { Thread, composer, runSession } from './thread.js';
 import { needsConnection, conversationMenu } from './chat.js';
+import { loadLibrary, promptsButton, personaSelect } from './library.js';
 
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
@@ -37,7 +38,7 @@ const PRESETS = {
 };
 
 export async function duetView(app, id) {
-  await loadModels().catch(fail);
+  await Promise.all([loadModels().catch(fail), loadLibrary().catch(() => [])]);
   if (!id) return landing(app);
   let data;
   try {
@@ -158,7 +159,7 @@ function compareView(app, { conversation: initial, activeRunId }) {
       if (data.activeRunId) session.follow(data.activeRunId);
     }
   }
-  const box = composer({ placeholder: 'Ask both models…', onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
+  const box = composer({ placeholder: 'Ask both models…', left: [promptsButton(() => box)], onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet') }, icon('more'));
   el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, menu)), tabs, lanes, box.el);
 
@@ -198,7 +199,18 @@ function debateView(app, { conversation: initial, activeRunId }) {
       role: h('textarea', { rows: 4, value: s.role }),
       picker: modelPicker({ value: s.model }),
     };
-    return h('div', { class: `speaker-card ${who}` }, h('label', { class: 'field' }, h('span', null, who === 'a' ? 'Speaks first' : 'Speaks second'), fields[who].name), h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker), h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role));
+    const saved = personaSelect({
+      emptyLabel: 'Use a saved persona…',
+      title: 'Fill this speaker’s name and brief from a saved persona',
+      onChange: (p, select) => {
+        if (!p) return;
+        fields[who].name.value = p.name.slice(0, 40);
+        fields[who].role.value = p.text;
+        preset.value = 'custom';
+        select.value = '';
+      },
+    });
+    return h('div', { class: `speaker-card ${who}` }, h('label', { class: 'field' }, h('span', null, who === 'a' ? 'Speaks first' : 'Speaks second'), fields[who].name), h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker), h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role), saved);
   };
   const preset = h('select', null, Object.entries(PRESETS).map(([key, p]) => h('option', { value: key, selected: conv.settings.preset === key }, p.label)), h('option', { value: 'custom', selected: !PRESETS[conv.settings.preset] }, 'Custom'));
   preset.addEventListener('change', () => {
@@ -258,7 +270,7 @@ function debateView(app, { conversation: initial, activeRunId }) {
     placeholder: 'Put a question to them…',
     allowEmpty: true,
     sendLabel: 'Start',
-    left: [roundsInline, editTable],
+    left: [roundsInline, editTable, promptsButton(() => box)],
     onSend: async (text) => {
       const first = conv.messages.length === 0;
       if (first && !text) throw new Error('Give them a topic or question to start from.');
@@ -405,7 +417,7 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
 
   const box = composer({
     placeholder: 'Tell the model what to write or change…',
-    left: [picker],
+    left: [picker, promptsButton(() => box)],
     onSend: async (text) => {
       // The model must see what is on the page, so save first.
       saveSoon.cancel();

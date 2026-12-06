@@ -2,10 +2,12 @@
 import { get, post, patch, del } from './api.js';
 import { h, fail, toast, confirmBox, dialog, when, duration } from './util.js';
 import { loadModels, forgetModels, modelPicker, describe } from './models.js';
+import { loadLibrary } from './library.js';
 
 const TABS = [
   ['connections', 'Connections'],
   ['preferences', 'Preferences'],
+  ['library', 'Prompts & personas'],
   ['terminal', 'Terminal'],
   ['security', 'Security'],
   ['activity', 'Activity'],
@@ -29,7 +31,7 @@ export async function settingsView(app, tab) {
       ),
     ),
   );
-  const sections = { connections, preferences, terminal, security, activity };
+  const sections = { connections, preferences, library, terminal, security, activity };
   try {
     await sections[current](app, body);
   } catch (err) {
@@ -188,6 +190,97 @@ async function preferences(app, body) {
     ),
     h('div', { class: 'card' }, h('h3', null, 'Appearance'), h('label', { class: 'field', style: 'max-width:260px;margin:0.6rem 0 0' }, h('span', null, 'Theme (this browser)'), theme)),
   );
+}
+
+// ---------------------------------------------------------------- prompts and personas
+
+const STARTER_PERSONAS = [
+  ['Skeptical bench', 'You are a skeptical appellate judge. Test every argument put to you: ask for the standard of review, the weakest link in the reasoning, the best contrary authority and the limiting principle. Be direct, ask one or two pointed questions at a time, and do not accept an evasive answer.'],
+  ['Plain-English editor', 'You are a demanding editor of legal writing. Prefer short sentences, concrete nouns and active verbs. Cut throat-clearing and jargon, keep the author’s voice, and explain each significant change in a line.'],
+  ['Opposing counsel', 'You are experienced opposing counsel. Attack the position put to you on the facts and the law, find what the other side would rather not discuss, and say what you would argue in response. Cite authority only when you are confident it exists.'],
+];
+
+async function library(app, body) {
+  const paint = async () => {
+    const entries = await loadLibrary({ refresh: true });
+    body.replaceChildren(group('persona', entries), group('prompt', entries));
+  };
+  const save = async (entry, values) => {
+    if (entry) await patch(`/api/library/${entry.id}`, values);
+    else await post('/api/library', values);
+    await paint();
+  };
+  const editor = (kind, entry) => {
+    const name = h('input', { type: 'text', value: entry?.name || '', maxlength: 60, placeholder: kind === 'persona' ? 'For example: Skeptical bench' : 'For example: Case brief' });
+    const text = h('textarea', { rows: 6, value: entry?.text || '', placeholder: kind === 'persona' ? 'Describe the role in the second person: “You are…”. What should it press on, and how should it speak?' : 'The text to drop into the message box. End it where your own material should begin.' });
+    const button = h('button', { class: 'btn primary', type: 'submit' }, entry ? 'Save changes' : kind === 'persona' ? 'Save persona' : 'Save prompt');
+    return h(
+      'form',
+      { class: 'lib-form', onsubmit: async (e) => {
+        e.preventDefault();
+        button.disabled = true;
+        try {
+          await save(entry, { kind, name: name.value, text: text.value });
+          toast('Saved.');
+        } catch (err) {
+          fail(err);
+          button.disabled = false;
+        }
+      } },
+      h('label', { class: 'field' }, h('span', null, 'Name'), name),
+      h('label', { class: 'field' }, h('span', null, kind === 'persona' ? 'The role' : 'The prompt'), text),
+      h('div', { class: 'row' }, button),
+    );
+  };
+  function group(kind, entries) {
+    const mine = entries.filter((x) => x.kind === kind);
+    const persona = kind === 'persona';
+    const list = h('div', { class: 'lib-list' });
+    for (const entry of mine) {
+      const row = h(
+        'div',
+        { class: 'lib-item' },
+        h('div', { class: 'info' }, h('b', null, entry.name), h('span', null, entry.text.length > 180 ? `${entry.text.slice(0, 180)}…` : entry.text)),
+        h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'btn small', type: 'button', onclick: () => row.replaceWith(h('div', { class: 'lib-item editing' }, editor(kind, entry))) }, 'Edit'),
+          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+            if (!(await confirmBox(`Remove “${entry.name}”?`, persona ? 'Conversations already using it keep their copy.' : 'It is removed from the Prompts menu.', 'Remove', true))) return;
+            try {
+              await del(`/api/library/${entry.id}`);
+              await paint();
+            } catch (err) {
+              fail(err);
+            }
+          } }, 'Remove'),
+        ),
+      );
+      list.append(row);
+    }
+    const starters = persona && !mine.length
+      ? h('div', { class: 'row', style: 'margin:0.2rem 0 0.9rem;flex-wrap:wrap' }, h('span', { class: 'muted' }, 'Start from one of these:'), STARTER_PERSONAS.map(([name, text]) => h('button', { class: 'btn small', type: 'button', onclick: async () => {
+          try {
+            await save(null, { kind: 'persona', name, text });
+          } catch (err) {
+            fail(err);
+          }
+        } }, name)))
+      : null;
+    return h(
+      'div',
+      { class: 'card' },
+      h('h3', null, persona ? 'Personas' : 'Saved prompts'),
+      h('p', null, persona
+        ? 'A persona is a standing role for a model: a skeptical bench, a plain-English editor, opposing counsel. Choose one when you start a chat, or give one to a speaker at the round table. A conversation keeps the persona it started with, even if you edit it here later.'
+        : 'Text you use again and again. In any message box, press Prompts to drop one in, then add your material and send.'),
+      mine.length ? list : null,
+      starters,
+      h('h4', { class: 'lib-add' }, persona ? 'Add a persona' : 'Add a prompt'),
+      editor(kind, null),
+    );
+  }
+  await paint();
 }
 
 // ---------------------------------------------------------------- terminal settings

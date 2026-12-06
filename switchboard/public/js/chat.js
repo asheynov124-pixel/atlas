@@ -4,6 +4,7 @@ import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon, renderM
 import { loadModels, modelPicker, defaultModel, modelInfo, hasModels, hasConnections } from './models.js';
 import { Thread, composer, runSession, toMarkdown, toSections } from './thread.js';
 import { buildDocx } from './docx.js';
+import { loadLibrary, promptsButton, personaSelect } from './library.js';
 
 const STARTERS = [
   ['Pressure-test an argument', 'Here is my argument. Give me the three strongest responses an adversary would make, and how I should answer each:\n\n'],
@@ -13,7 +14,7 @@ const STARTERS = [
 ];
 
 export async function chatView(app, id) {
-  await loadModels().catch(fail);
+  await Promise.all([loadModels().catch(fail), loadLibrary().catch(() => [])]);
   return id ? existingChat(app, id) : newChat(app);
 }
 
@@ -39,14 +40,16 @@ function newChat(app) {
   }
   let model = defaultModel();
   let terminal = false;
+  let personaId = null;
+  const persona = personaSelect({ onChange: (p) => (personaId = p?.id || null) });
   const picker = modelPicker({ value: model, onChange: (ref) => (model = ref), small: true });
   const termToggle = terminalToggle(app, false, (on) => (terminal = on));
   const box = composer({
     placeholder: 'Ask anything…',
-    left: [picker, termToggle],
+    left: [picker, persona, termToggle, promptsButton(() => box)],
     note: 'Models can be confidently wrong. Check anything that matters, especially citations.',
     onSend: async (text) => {
-      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal } });
+      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal }, ...(personaId ? { personaId } : {}) });
       await post(`/api/conversations/${conversation.id}/send`, { text });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
@@ -139,13 +142,14 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [picker, effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
+    left: [picker, effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on })), promptsButton(() => box)],
     onSend: (text) => session.send({ text }),
     onStop: () => session.stop(),
   });
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, menu)), thread.el, box.el);
+  const personaChip = conv.persona ? h('span', { class: 'chip persona-chip', title: `This chat's model was given the role “${conv.persona.name}”:\n\n${conv.persona.text}` }, conv.persona.name) : null;
+  el.append(h('div', { class: 'view-head' }, title, personaChip, h('div', { class: 'tools' }, menu)), thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);

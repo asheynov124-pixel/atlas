@@ -75,7 +75,11 @@ function hostDescription() {
 
 function ownerNotes(conv) {
   const notes = (conv.instructions || '').trim();
-  return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
+  const persona = (conv.persona?.text || '').trim();
+  return (
+    (persona ? `\n\nFor this conversation the owner has given you a role, "${conv.persona.name}":\n${persona}` : '') +
+    (notes ? `\n\nStanding instructions from the owner:\n${notes}` : '')
+  );
 }
 
 function chatSystem(conv, withTerminal) {
@@ -225,9 +229,17 @@ export class Engine {
     this.terminal = terminal;
   }
 
-  createConversation(kind, settings) {
+  createConversation(kind, settings, { personaId } = {}) {
     if (!KINDS.includes(kind)) throw new HttpError(400, 'Unknown conversation type.');
     const fields = { kind, settings: cleanSettings(kind, settings), instructions: this.store.settings.instructions || '' };
+    if (personaId) {
+      // Copied in, so later edits to the saved persona do not change what
+      // this conversation's model was told at the start.
+      const persona = this.store.config.library.find((x) => x.id === personaId && x.kind === 'persona');
+      if (!persona) throw new HttpError(400, 'That saved persona no longer exists.');
+      if (kind !== 'chat' && kind !== 'cowrite') throw new HttpError(400, 'A persona applies to a chat or a co-write session. In a round table, give each speaker a brief instead.');
+      fields.persona = { name: persona.name, text: persona.text };
+    }
     if (kind === 'cowrite') fields.doc = { text: '', version: 0, history: [] };
     const conv = this.store.createConversation(fields);
     this.store.saveConversation(conv);

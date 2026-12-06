@@ -300,7 +300,7 @@ export function createApp({ dataDir } = {}) {
 
   route('POST', '/api/conversations', async (c) => {
     const body = await c.body();
-    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings)) };
+    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings, { personaId: body.personaId })) };
   });
 
   route('GET', '/api/conversations/:id', async (c) => {
@@ -401,6 +401,43 @@ export function createApp({ dataDir } = {}) {
       note: typeof body.note === 'string' ? body.note.slice(0, 500) : undefined,
     });
     if (!ok) throw new HttpError(404, 'That request was already answered.');
+    return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- saved prompts and personas
+
+  const cleanEntry = (body, previous = {}) => {
+    const kind = body.kind === undefined ? previous.kind : body.kind;
+    if (!['prompt', 'persona'].includes(kind)) throw new HttpError(400, 'Say whether this is a prompt or a persona.');
+    const name = String(body.name ?? previous.name ?? '').replace(/[\[\]\n]/g, ' ').trim().slice(0, 60);
+    const text = String(body.text ?? previous.text ?? '').trim().slice(0, 20_000);
+    if (!name) throw new HttpError(400, 'Give it a name.');
+    if (!text) throw new HttpError(400, 'Write the text to save.');
+    return { kind, name, text };
+  };
+
+  route('GET', '/api/library', () => ({ entries: store.config.library }));
+
+  route('POST', '/api/library', async (c) => {
+    if (store.config.library.length >= 200) throw new HttpError(400, 'The library is full. Remove an entry first.');
+    const entry = { id: newId('l'), ...cleanEntry(await c.body()), createdAt: Date.now() };
+    store.config.library.push(entry);
+    await store.saveConfig();
+    return { entry };
+  });
+
+  route('PATCH', '/api/library/:id', async (c) => {
+    const entry = store.config.library.find((x) => x.id === c.params.id);
+    if (!entry) throw new HttpError(404, 'That entry no longer exists.');
+    Object.assign(entry, cleanEntry(await c.body(), entry));
+    await store.saveConfig();
+    return { entry };
+  });
+
+  route('DELETE', '/api/library/:id', async (c) => {
+    const before = store.config.library.length;
+    store.config.library = store.config.library.filter((x) => x.id !== c.params.id);
+    if (store.config.library.length !== before) await store.saveConfig();
     return { ok: true };
   });
 

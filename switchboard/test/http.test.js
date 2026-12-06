@@ -306,3 +306,37 @@ test('search finds conversations by title, message text and document text', asyn
   assert.deepEqual(await find('estoppel'), []);
   assert.deepEqual(await find('a'), [], 'one letter is too little to search for');
 });
+
+test('saved prompts and personas: stored, validated, and a persona is copied into the chat that uses it', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  assert.deepEqual((await call('GET', '/api/library')).json.entries, []);
+  assert.equal((await call('POST', '/api/library', { kind: 'persona', name: '', text: 'x' })).status, 400);
+  assert.equal((await call('POST', '/api/library', { kind: 'spell', name: 'n', text: 'x' })).status, 400);
+
+  const persona = (await call('POST', '/api/library', { kind: 'persona', name: 'Skeptical bench', text: 'You are a skeptical judge.' })).json.entry;
+  const prompt = (await call('POST', '/api/library', { kind: 'prompt', name: 'Case brief', text: 'Brief this case:' })).json.entry;
+  assert.deepEqual((await call('GET', '/api/library')).json.entries.map((e) => [e.kind, e.name]), [['persona', 'Skeptical bench'], ['prompt', 'Case brief']]);
+
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl: fake.url })).json.provider;
+  const model = { providerId: provider.id, id: 'fake-small' };
+  assert.equal((await call('POST', '/api/conversations', { kind: 'chat', settings: { model }, personaId: prompt.id })).status, 400, 'a prompt is not a persona');
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model }, personaId: persona.id })).json.conversation;
+  assert.deepEqual(conv.persona, { name: 'Skeptical bench', text: 'You are a skeptical judge.' });
+
+  // Editing or removing the saved persona leaves the conversation's copy alone.
+  assert.equal((await call('PATCH', `/api/library/${persona.id}`, { text: 'You are a kindly judge.' })).json.entry.text, 'You are a kindly judge.');
+  await call('POST', `/api/conversations/${conv.id}/send`, { text: 'hello' });
+  while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  const system = fake.requests.at(-1).body.messages[0];
+  assert.equal(system.role, 'system');
+  assert.match(system.content, /given you a role, "Skeptical bench":\nYou are a skeptical judge\./);
+
+  assert.equal((await call('DELETE', `/api/library/${persona.id}`)).status, 200);
+  assert.equal((await call('GET', '/api/library')).json.entries.length, 1);
+  await app.store.flush();
+  const restarted = new Store(app.store.dir);
+  assert.equal(restarted.config.library[0].name, 'Case brief');
+});
