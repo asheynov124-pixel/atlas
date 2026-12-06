@@ -59,7 +59,7 @@ test("claim and defense map: elements point at paragraphs, gaps are named, deadl
   assert.match(text, /PLEADING GAPS[\s\S]*FIRST COUNT: The action the entity took/);
   assert.match(text, /NOT ALLEGED/);
   assert.match(text, /Leading case: Polzo v\. County of Essex, 209 N\.J\. 51 \(2012\)/);
-  assert.match(text, /\[unverified: check before relying on it\]/); // the retaliation elements came from memory
+  assert.doesNotMatch(text, /unverified|from memory/); // every element on file has been read against its source
 });
 
 test("a scanned complaint's misread count headings are repaired", async () => {

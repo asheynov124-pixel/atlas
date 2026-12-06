@@ -30,13 +30,13 @@ export const CLAIMS: Claim[] = [
     id: "lad-discrimination",
     name: "LAD: discriminatory discharge or other adverse action (N.J.S.A. 10:5-12(a))",
     elements: [
-      { id: "lad-class", text: "Plaintiff belongs to a protected class.", authority: "from memory: N.J.S.A. 10:5-12(a); Zive v. Stanley Roberts, Inc., 182 N.J. 436 (2005)" },
+      { id: "lad-class", text: "Plaintiff belongs to a protected class.", authority: "Zive v. Stanley Roberts, Inc., 182 N.J. 436, 457-58 (2005); see N.J.S.A. 10:5-12(a)", checked: V2 },
       { id: "lad-qualified", text: "Plaintiff was performing the job before the adverse action (objectively qualified for the position).", authority: "Zive v. Stanley Roberts, Inc., 182 N.J. 436 (2005)", checked: V },
-      { id: "lad-adverse", text: "Plaintiff suffered an adverse employment action.", authority: "from memory: Zive v. Stanley Roberts, Inc., 182 N.J. 436 (2005)" },
-      { id: "lad-inference", text: "The employer sought someone else to do the same work, or the circumstances otherwise give rise to an inference of discrimination.", authority: "from memory: Zive v. Stanley Roberts, Inc., 182 N.J. 436 (2005)" },
+      { id: "lad-adverse", text: "Plaintiff nevertheless was fired (the adverse employment action).", authority: "Zive v. Stanley Roberts, Inc., 182 N.J. 436, 457-58 (2005)", checked: V2 },
+      { id: "lad-inference", text: "The employer sought someone to perform the same work after plaintiff left.", authority: "Zive v. Stanley Roberts, Inc., 182 N.J. 436, 457-58 (2005)", checked: V2 },
     ],
     defenses: [
-      { id: "lad-reason", text: "The employer had a legitimate, non-discriminatory reason for the action, and the record does not show the reason was a pretext.", authority: "from memory: Zive v. Stanley Roberts, Inc., 182 N.J. 436 (2005)" },
+      { id: "lad-reason", text: "The employer articulated a legitimate, non-discriminatory reason for the termination, and plaintiff cannot show the reason was a pretext for discrimination (falsity alone is not enough; discriminatory intent must be shown).", authority: "Zive v. Stanley Roberts, Inc., 182 N.J. 436, 449, 458 (2005)", checked: V2 },
       { id: "lad-sol", text: "The claim was filed more than two years after it accrued.", authority: "Montells v. Haynes, 133 N.J. 282 (1993)", checked: V },
     ],
   },
@@ -55,9 +55,9 @@ export const CLAIMS: Claim[] = [
     id: "lad-retaliation",
     name: "LAD: retaliation (N.J.S.A. 10:5-12(d))",
     elements: [
-      { id: "ret-protected", text: "Plaintiff engaged in protected activity known to the employer.", authority: "from memory: Craig v. Suburban Cablevision, Inc., 140 N.J. 623 (1995); see N.J.S.A. 10:5-12(d)" },
-      { id: "ret-adverse", text: "Plaintiff was then subjected to an adverse employment decision.", authority: "from memory: Craig v. Suburban Cablevision, Inc., 140 N.J. 623 (1995)" },
-      { id: "ret-causal", text: "There is a causal link between the protected activity and the adverse decision.", authority: "from memory: Craig v. Suburban Cablevision, Inc., 140 N.J. 623 (1995)" },
+      { id: "ret-protected", text: "Plaintiff engaged in a protected activity known by the employer.", authority: "Craig v. Suburban Cablevision, Inc., 140 N.J. 623, 629-30 (1995); see N.J.S.A. 10:5-12(d)", checked: V2 },
+      { id: "ret-adverse", text: "Thereafter the employer unlawfully retaliated against plaintiff.", authority: "Craig v. Suburban Cablevision, Inc., 140 N.J. 623, 629-30 (1995)", checked: V2 },
+      { id: "ret-causal", text: "Plaintiff's participation in the protected activity caused the retaliation.", authority: "Craig v. Suburban Cablevision, Inc., 140 N.J. 623, 629-30 (1995)", checked: V2 },
     ],
     defenses: [],
   },
@@ -81,8 +81,8 @@ export const CLAIMS: Claim[] = [
       { id: "cepa-causal", text: "A causal connection exists between the whistle-blowing activity and the adverse employment action.", authority: "Dzwonar v. McDevitt, 177 N.J. 451 (2003)", checked: V2 },
     ],
     defenses: [
-      { id: "cepa-sol", text: "The action was filed more than one year after the retaliatory act.", authority: "from memory: N.J.S.A. 34:19-5" },
-      { id: "cepa-waiver", text: "Bringing the CEPA claim waived parallel retaliation claims under other state law, contract or common law.", authority: "from memory: N.J.S.A. 34:19-8" },
+      { id: "cepa-sol", text: "The action was filed more than one year after the retaliatory act.", authority: "N.J.S.A. 34:19-5", checked: V2 },
+      { id: "cepa-waiver", text: "Filing the CEPA action waived the rights and remedies available under any other contract, collective bargaining agreement, State law, rule or regulation, or the common law.", authority: "N.J.S.A. 34:19-8", checked: V2 },
     ],
   },
   {
@@ -95,8 +95,8 @@ export const CLAIMS: Claim[] = [
       { id: "neg-damages", text: "Plaintiff suffered actual damages.", authority: "Townsend v. Pierre, 221 N.J. 36 (2015)", checked: V2 },
     ],
     defenses: [
-      { id: "neg-comparative", text: "Plaintiff's own negligence was greater than the defendant's, which bars recovery, or reduces it in proportion.", authority: "from memory: N.J.S.A. 2A:15-5.1" },
-      { id: "neg-sol", text: "The action was filed more than two years after the claim accrued.", authority: "from memory: N.J.S.A. 2A:14-2" },
+      { id: "neg-comparative", text: "Plaintiff's own negligence was greater than the defendant's, which bars recovery, or reduces it in proportion.", authority: "N.J.S.A. 2A:15-5.1", checked: V2 },
+      { id: "neg-sol", text: "The action was filed more than two years after the claim accrued.", authority: "N.J.S.A. 2A:14-2(a)", checked: V2 },
     ],
   },
   {
@@ -109,7 +109,7 @@ export const CLAIMS: Claim[] = [
       { id: "con-loss", text: "Defendant's breach caused a loss to plaintiff.", authority: "Globe Motor Co. v. Igdalev, 225 N.J. 469 (2016)", checked: V2 },
     ],
     defenses: [
-      { id: "con-sol", text: "The action was filed more than six years after the breach.", authority: "from memory: N.J.S.A. 2A:14-1" },
+      { id: "con-sol", text: "The action was filed more than six years after the cause of action accrued (a contract for the sale of goods is governed by N.J.S.A. 12A:2-725 instead).", authority: "N.J.S.A. 2A:14-1(a), (b)", checked: V2 },
     ],
   },
   {
