@@ -6,6 +6,8 @@ import { chatView } from './chat.js';
 import { duetView, KIND_LABEL } from './duet.js';
 import { terminalView } from './terminal.js';
 import { settingsView } from './settings.js';
+import { channelView, loadChannels, channels, createChannel } from './channels.js';
+import { makeView } from './make.js';
 
 const root = document.getElementById('app');
 let view = null;
@@ -24,9 +26,11 @@ const app = {
       location.hash = hash;
     }
   },
+  // Set when a conversation is about to be started inside a channel.
+  pendingChannel: null,
   async refreshList() {
     try {
-      conversations = (await get('/api/conversations')).conversations;
+      [conversations] = await Promise.all([get('/api/conversations').then((r) => r.conversations), loadChannels().catch(() => [])]);
       paintList();
     } catch {
       // The list is a convenience; the next navigation retries it.
@@ -96,6 +100,7 @@ function showLogin(message = '') {
 
 function showShell() {
   const list = h('div', { class: 'conv-list' });
+  const channelList = h('div', { class: 'channel-list' });
   const sectionTitle = h('span');
   const newButton = h('a', { class: 'btn ghost small icon', title: 'New', 'aria-label': 'New conversation' }, icon('plus'));
   const main = h('div', { class: 'view' });
@@ -129,7 +134,7 @@ function showShell() {
   const nav = h(
     'nav',
     { class: 'nav' },
-    [['chat', 'Chat'], ['duet', 'Duet'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
+    [['chat', 'Chat'], ['duet', 'Duet'], ['make', 'Make'], ['terminal', 'Terminal'], ['settings', 'Settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
   );
   const shell = h(
     'div',
@@ -140,6 +145,8 @@ function showShell() {
       h('div', { class: 'sidebar-head' }, h('a', { class: 'brand', href: '#/chat', style: 'text-decoration:none;color:inherit' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Switchboard'))),
       nav,
       h('div', { class: 'side-search-wrap' }, search),
+      h('div', { class: 'side-section' }, h('span', null, 'Channels'), h('button', { class: 'btn ghost small icon', type: 'button', title: 'New channel', 'aria-label': 'New channel', onclick: () => createChannel(app) }, icon('plus'))),
+      channelList,
       h('div', { class: 'side-section' }, sectionTitle, newButton),
       list,
       h('div', { class: 'sidebar-foot' }, h('span', { class: 'where', title: `Running on ${app.me.host}` }, `on ${app.me.host}`), h('button', { class: 'btn ghost small', type: 'button', onclick: () => app.signOut() }, 'Sign out')),
@@ -152,7 +159,7 @@ function showShell() {
       main,
     ),
   );
-  ui = { shell, list, sectionTitle, newButton, main, nav };
+  ui = { shell, list, channelList, sectionTitle, newButton, main, nav };
   clear(root).append(shell);
   if (!location.hash || location.hash === '#') location.hash = '#/chat';
   app.refreshList();
@@ -161,7 +168,7 @@ function showShell() {
 
 function currentRoute() {
   const [section = 'chat', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { section: ['chat', 'duet', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
+  return { section: ['chat', 'duet', 'make', 'channel', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
 }
 
 function paintList() {
@@ -169,6 +176,18 @@ function paintList() {
   const { section, arg } = currentRoute();
   const duet = section === 'duet';
   for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === section);
+  // Channels, under their group names. "Everything" is the plain lists below.
+  const all = channels();
+  const groups = [...new Set(all.map((c) => c.group || ''))].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
+  fill(
+    ui.channelList,
+    all.length
+      ? groups.map((g) => [
+          g ? h('div', { class: 'channel-group' }, g) : null,
+          all.filter((c) => (c.group || '') === g).map((c) => h('a', { class: `conv-item channel ${section === 'channel' && c.id === arg ? 'active' : ''}`, href: `#/channel/${c.id}`, title: c.name }, h('span', { class: 'hash' }, '#'), h('span', { class: 't' }, c.name), c.conversations ? h('span', { class: 'n' }, String(c.conversations)) : null)),
+        ])
+      : h('div', { class: 'conv-empty' }, 'Group chats by topic.'),
+  );
   if (found) {
     // Search results span chats and duets alike.
     ui.sectionTitle.textContent = found.results.length === 1 ? '1 result' : `${found.results.length} results`;
@@ -247,6 +266,8 @@ async function route() {
   try {
     if (section === 'chat') next = await chatView(app, arg);
     else if (section === 'duet') next = await duetView(app, arg);
+    else if (section === 'make') next = await makeView(app, arg);
+    else if (section === 'channel') next = await channelView(app, arg);
     else if (section === 'terminal') next = await terminalView(app);
     else next = await settingsView(app, arg);
   } catch (err) {
@@ -258,7 +279,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' ? 'Switchboard' : `${{ duet: 'Duet', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' ? 'Switchboard' : `${{ duet: 'Duet', make: 'Make', channel: 'Channel', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
   return undefined;
 }
 

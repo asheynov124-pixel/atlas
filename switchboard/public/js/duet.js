@@ -87,7 +87,8 @@ function landing(app) {
           ? { preset: 'open', rounds: 2, speakers: { a: { ...PRESETS.open.a, model: a }, b: { ...PRESETS.open.b, model: b } } }
           : { model: a };
     try {
-      const { conversation } = await post('/api/conversations', { kind, settings });
+      const { conversation } = await post('/api/conversations', { kind, settings, ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
+      app.pendingChannel = null;
       app.refreshList();
       app.navigate(`#/duet/${conversation.id}`);
     } catch (err) {

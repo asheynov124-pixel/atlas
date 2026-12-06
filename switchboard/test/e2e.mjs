@@ -184,6 +184,35 @@ try {
   await page.click('.tabs button:has-text("Start")');
   step('duet recipe: seats are cast, the session runs, and the record keeps its outcome');
 
+  // --- channels and Make ---
+  await page.click('button[aria-label="New channel"]');
+  await page.fill('.modal input >> nth=0', 'garden');
+  await page.fill('.modal input >> nth=1', 'Home');
+  await page.click('.modal .btn.primary');
+  await page.waitForSelector('.ch-head');
+  await page.setInputFiles('.page input[type=file]', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('The quince tree by the north wall was planted in 2019.') }]);
+  await page.waitForSelector('.ch-file');
+  await page.fill('.page textarea', 'Answer in metric units.');
+  await page.waitForFunction(() => [...document.querySelectorAll('.card .muted')].some((x) => x.textContent === 'Saved'));
+  await shot(page, '10c-channel');
+  await page.click('.ch-head .btn.primary');
+  await page.waitForSelector('.empty .channel-chip');
+  await page.fill('.composer textarea', 'lookup: quince planted');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tool .chip.ok')].some((c) => c.textContent === 'Done'));
+  await page.waitForFunction(() => !document.querySelector('.msg.live'));
+  if (!(await page.locator('.view-head .channel-chip').count())) throw new Error('the chat does not show its channel');
+  await page.fill('.composer textarea', 'make: plan.md | # Plan\\n\\nPlant in May.');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.tool a[href^="#/make/"]');
+  await page.click('a[data-nav=make]');
+  await page.waitForSelector('.made');
+  await shot(page, '10d-make');
+  await page.click('.made >> nth=0');
+  await page.waitForSelector('.made-body .prose h1');
+  await shot(page, '10e-made-file');
+  step('channels file a chat and lend it their files; Make keeps what a model hands over');
+
   // --- duet: round table ---
   await page.click('a[data-nav=duet]');
   await page.click('.mode >> nth=1');

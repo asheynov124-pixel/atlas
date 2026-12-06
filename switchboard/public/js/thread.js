@@ -153,7 +153,7 @@ export class Thread {
     if (m.error) el.append(h('div', { class: 'msg-error' }, m.error));
     else if (m.stop === 'stopped') el.append(h('div', { class: 'msg-notice' }, 'You stopped this reply.'));
     for (const call of m.toolCalls || []) {
-      const card = call.name === 'run_terminal_command' ? commandCard(call) : call.name === 'web_search' || call.name === 'read_page' ? webCard(call) : docCard(call);
+      const card = cardFor(call);
       this.cards.set(call.id, card);
       el.append(card.el);
     }
@@ -378,6 +378,41 @@ function commandCard(call) {
 
 // A search or a page read. These run without asking, so the card is the
 // record of what the model looked at.
+function cardFor(call) {
+  if (call.name === 'run_terminal_command') return commandCard(call);
+  if (call.name === 'web_search' || call.name === 'read_page') return webCard(call);
+  if (call.name === 'make_file' || /_channel_file/.test(call.name)) return noteCard(call);
+  return docCard(call);
+}
+
+// A file handed to the Make page, or a look into the channel's reference files.
+function noteCard(call) {
+  const made = call.name === 'make_file';
+  const title = made ? 'Made a file' : call.name === 'search_channel_files' ? 'Searched the channel files' : call.name === 'read_channel_file' ? 'Read a channel file' : 'Listed the channel files';
+  const subject = made ? String(call.input?.name ?? '') : String(call.input?.query ?? call.input?.name ?? '');
+  const chip = h('span', { class: 'chip' }, 'Working…');
+  const detail = h('div', { class: 'web-detail' });
+  const el = h('div', { class: 'tool web' }, h('div', { class: 'tool-head' }, h('span', null, title), chip), h('div', { class: 'tool-body' }, subject ? h('div', { class: 'web-subject' }, subject) : null, detail));
+  return {
+    el,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput() {},
+    setResult(r) {
+      chip.textContent = r.isError ? 'Failed' : made ? 'On the Make page' : 'Done';
+      chip.className = `chip ${r.isError ? 'bad' : 'ok'}`;
+      if (r.isError) detail.replaceChildren(h('span', { class: 'muted' }, r.output));
+      else detail.replaceChildren(h('span', { class: 'muted' }, r.meta?.summary || ''), made && r.meta?.madeId ? h('a', { href: `#/make/${r.meta.madeId}`, style: 'margin-left:0.6rem' }, 'Open') : null);
+    },
+    settleIfOpen() {
+      if (chip.textContent === 'Working…') {
+        chip.textContent = 'Interrupted';
+        chip.className = 'chip bad';
+      }
+    },
+  };
+}
+
 function webCard(call) {
   const search = call.name === 'web_search';
   const chip = h('span', { class: 'chip' }, search ? 'Searching…' : 'Reading…');
@@ -457,7 +492,7 @@ function docCard(call) {
 // Reads a file the owner picked into the form the server takes. A picture
 // too big for the model services is scaled down first.
 const MAX_IMAGE_BYTES = 4_500_000;
-async function readAttachment(file) {
+export async function readAttachment(file) {
   let blob = file;
   let name = file.name || 'pasted image';
   if (/^image\/(png|jpeg|webp)$/.test(file.type) && file.size > MAX_IMAGE_BYTES) {

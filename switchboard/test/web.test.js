@@ -130,11 +130,11 @@ test('web access can be switched off for one chat or for the whole app', async (
   const names = () => (chat.requests.filter((r) => r.method === 'POST').at(-1).body.tools || []).map((tool) => tool.function.name);
   const off = app.engine.createConversation('chat', { model, web: false });
   await send(off, 'search: anything');
-  assert.deepEqual(names(), []);
+  assert.deepEqual(names(), ['make_file']);
   assert.equal(off.messages.some((m) => m.role === 'tool'), false);
 
   await app.store.updateSettings({ web: { enabled: false } });
   const on = app.engine.createConversation('chat', { model });
   await send(on, 'search: anything');
-  assert.deepEqual(names(), []);
+  assert.deepEqual(names(), ['make_file']);
 });

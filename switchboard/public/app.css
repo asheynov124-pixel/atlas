@@ -611,3 +611,36 @@ h3.sect { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.09em; text-tra
 .record-actions { margin-top: 0.65rem; gap: 0.35rem; }
 @media (max-width: 760px) { .cast-row { grid-template-columns: 1fr; } }
 a.btn { text-decoration: none; }
+
+/* ---------- channels and Make ---------- */
+
+.channel-list { padding: 0 0.6rem 0.2rem; max-height: 32vh; overflow-y: auto; flex: none; }
+.channel-group { padding: 0.45rem 0.65rem 0.15rem; font-size: 0.7rem; font-weight: 600; color: var(--muted); }
+.conv-item.channel .hash, .ch-head .hash { color: var(--accent); font-family: var(--mono); font-weight: 600; }
+.conv-item.channel .n { font-size: 0.72rem; color: var(--muted); flex: none; }
+.channel-chip { text-decoration: none; }
+.channel-chip .x { border: 0; background: none; padding: 0 0 0 0.2rem; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+.empty .channel-chip { margin-bottom: 0.4rem; }
+.ch-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.3rem; }
+.ch-convs { display: grid; margin-top: 0.5rem; }
+.ch-conv { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.2rem; border-top: 1px solid var(--line-soft); color: var(--ink); text-decoration: none; font-size: 0.92rem; }
+.ch-conv:first-child { border-top: 0; }
+.ch-conv .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ch-conv:hover .t { color: var(--accent); }
+.ch-conv .muted { font-size: 0.8rem; flex: none; }
+.ch-files { display: grid; gap: 0.35rem; }
+.ch-file { display: flex; align-items: center; gap: 0.55rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--raised); font-size: 0.9rem; }
+.ch-file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ch-file .muted { font-size: 0.8rem; flex: none; }
+.ch-file svg { flex: none; color: var(--muted); }
+.made-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.7rem; }
+.made { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--ink); text-decoration: none; min-height: 132px; transition: border-color 0.12s, transform 0.12s, box-shadow 0.12s; }
+.made:hover { border-color: var(--signal); transform: translateY(-1px); box-shadow: var(--shadow); }
+.made b { overflow-wrap: anywhere; letter-spacing: -0.01em; }
+.made-kind { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); display: flex; justify-content: space-between; }
+.made-kind .ext { color: var(--muted); text-transform: none; }
+.made-desc { color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.made-foot { margin-top: auto; padding-top: 0.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; font-size: 0.76rem; color: var(--muted); }
+.made-source { background: var(--code); border: 1px solid var(--line-soft); border-radius: 10px; padding: 0.9rem 1rem; font-family: var(--mono); font-size: 0.84rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.made-body .prose { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 1.4rem 1.6rem; }
+.nav a { padding: 0.42rem 0.65rem; }

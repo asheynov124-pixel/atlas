@@ -3,6 +3,7 @@
 import { get, post, patch } from './api.js';
 import { h, fail, toast, when } from './util.js';
 import { modelPicker, allModels } from './models.js';
+import { pendingChip } from './channels.js';
 
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
@@ -256,7 +257,8 @@ function launcher(app, recipe, back) {
     }
     go.disabled = true;
     try {
-      const { conversation } = await post('/api/conversations', { kind: recipe.kind, settings: settingsFor(recipe, pickers.map((p) => p.get())), recipe: recipe.title });
+      const { conversation } = await post('/api/conversations', { kind: recipe.kind, settings: settingsFor(recipe, pickers.map((p) => p.get())), recipe: recipe.title, ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
+      app.pendingChannel = null;
       await post(`/api/conversations/${conversation.id}/send`, { text });
       app.refreshList();
       app.navigate(`#/duet/${conversation.id}`);
@@ -397,6 +399,7 @@ export function studio(app, { startBlank }) {
       'div',
       { class: 'page-inner wide' },
       h('h1', null, 'Duet'),
+      pendingChip(app),
       h('p', { class: 'lede' }, 'Put several models to work on one problem. Start from a recipe, which seats the right kind of model in each chair, or set up a blank session yourself.'),
       tabs,
       GROUPS.map((g) => [h('h3', { class: 'sect' }, g), h('div', { class: 'recipes' }, RECIPES.filter((r) => r.group === g).map(card))]),

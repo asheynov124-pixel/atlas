@@ -12,7 +12,9 @@ import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
 import { PRESETS, PROVIDER_TYPES, listModels, forgetModels, sealedReasoning } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
-import { Engine, HttpError, publicConversation, cleanSettings } from './engine.js';
+import { Engine, HttpError, publicConversation, cleanSettings, cleanAttachments } from './engine.js';
+import { Projects, ProjectError, publicProject } from './projects.js';
+import { Made } from './made.js';
 import { ENGINES, webSearch, WebError } from './web.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -42,7 +44,9 @@ export function createApp({ dataDir } = {}) {
   const auth = new Auth(store);
   const runs = new RunRegistry();
   const terminal = new TerminalManager(store);
-  const engine = new Engine({ store, runs, terminal });
+  const channels = new Projects(store);
+  const made = new Made(store);
+  const engine = new Engine({ store, runs, terminal, channels, made });
 
   // ---------------------------------------------------------------- helpers
 
@@ -364,7 +368,7 @@ export function createApp({ dataDir } = {}) {
 
   route('POST', '/api/conversations', async (c) => {
     const body = await c.body();
-    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings, { personaId: body.personaId, recipe: body.recipe })) };
+    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings, { personaId: body.personaId, recipe: body.recipe, channelId: body.channelId })) };
   });
 
   route('GET', '/api/conversations/:id', async (c) => {
@@ -376,6 +380,11 @@ export function createApp({ dataDir } = {}) {
     const conv = await conversationOr404(c.params.id);
     const body = await c.body();
     if (typeof body.title === 'string') conv.title = body.title.trim().slice(0, 120);
+    if (body.channelId !== undefined) {
+      if (body.channelId && !channels.get(body.channelId)) throw new HttpError(400, 'That channel no longer exists.');
+      if (body.channelId) conv.channelId = body.channelId;
+      else delete conv.channelId;
+    }
     if (conv.kind !== 'chat') {
       // Only the owner marks a session finished, and may write or clear its outcome by hand.
       if (typeof body.done === 'boolean') conv.done = body.done;
@@ -406,6 +415,105 @@ export function createApp({ dataDir } = {}) {
     const conv = await conversationOr404(c.params.id);
     const run = await engine.send(conv, await c.body(MAX_BODY_WITH_FILES));
     return { runId: run.id };
+  });
+
+  // ---------------------------------------------------------------- channels
+
+  const channelOr404 = (id) => {
+    const channel = channels.get(id);
+    if (!channel) throw new HttpError(404, 'That channel no longer exists.');
+    return channel;
+  };
+  const countIn = (id) => store.listConversations().filter((m) => m.channelId === id).length;
+  const showChannel = (ch) => publicProject(ch, countIn(ch.id));
+  const friendly = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof ProjectError) throw new HttpError(400, err.message);
+      throw err;
+    }
+  };
+
+  route('GET', '/api/channels', () => ({ channels: channels.all.map(showChannel) }));
+
+  route('POST', '/api/channels', async (c) => {
+    const body = await c.body();
+    const channel = await friendly(() => channels.create(body));
+    await store.saveConfig();
+    return { channel: showChannel(channel) };
+  });
+
+  route('PATCH', '/api/channels/:id', async (c) => {
+    const channel = channelOr404(c.params.id);
+    const body = await c.body();
+    await friendly(() => channels.update(channel, body));
+    await store.saveConfig();
+    return { channel: showChannel(channel) };
+  });
+
+  // Deleting a channel keeps its conversations; they go back to Everything.
+  route('DELETE', '/api/channels/:id', async (c) => {
+    const channel = channelOr404(c.params.id);
+    for (const meta of store.listConversations().filter((m) => m.channelId === channel.id)) {
+      const conv = await store.getConversation(meta.id);
+      if (!conv) continue;
+      delete conv.channelId;
+      await store.saveConversation(conv, { touch: false });
+    }
+    await channels.remove(channel);
+    await store.saveConfig();
+    return { ok: true };
+  });
+
+  route('POST', '/api/channels/:id/files', async (c) => {
+    const channel = channelOr404(c.params.id);
+    const files = cleanAttachments((await c.body(MAX_BODY_WITH_FILES)).files);
+    if (!files.length) throw new HttpError(400, 'Choose at least one file.');
+    const added = [];
+    const refused = [];
+    for (const file of files) {
+      try {
+        added.push(await channels.addFile(channel, file));
+      } catch (err) {
+        if (!(err instanceof ProjectError)) throw err;
+        refused.push(err.message);
+      }
+    }
+    await store.saveConfig();
+    if (!added.length) throw new HttpError(400, refused.join(' '));
+    return { channel: showChannel(channel), refused };
+  });
+
+  route('DELETE', '/api/channels/:id/files/:file', async (c) => {
+    const channel = channelOr404(c.params.id);
+    if (!(await channels.removeFile(channel, c.params.file))) throw new HttpError(404, 'That file is no longer there.');
+    await store.saveConfig();
+    return { channel: showChannel(channel) };
+  });
+
+  // ---------------------------------------------------------------- made files
+
+  const madeOr404 = (id) => {
+    const item = made.get(id);
+    if (!item) throw new HttpError(404, 'That file is no longer on the Make page.');
+    return item;
+  };
+
+  route('GET', '/api/made', () => ({ items: made.all }));
+
+  // The text of a made file, for showing on the page. It is sent as data and
+  // drawn as text there; the download below is what hands over the file.
+  route('GET', '/api/made/:id', async (c) => {
+    const item = madeOr404(c.params.id);
+    const text = await made.read(item);
+    if (text === null) throw new HttpError(404, 'That file is no longer stored.');
+    return { item, text };
+  });
+
+  route('DELETE', '/api/made/:id', async (c) => {
+    await made.remove(madeOr404(c.params.id));
+    return { ok: true };
   });
 
   route('POST', '/api/conversations/:id/outcome', async (c) => {

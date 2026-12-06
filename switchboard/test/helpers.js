@@ -85,6 +85,10 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
   if (search && toolNames.includes('web_search')) return { text: 'Searching.', call: { name: 'web_search', input: { query: search[1].trim() } } };
   const read = /read:\s*(\S+)/.exec(lastUser || '');
   if (read && toolNames.includes('read_page')) return { text: '', call: { name: 'read_page', input: { url: read[1] } } };
+  const make = /make:\s*(\S+)\s*\|\s*([\s\S]+)/.exec(lastUser || '');
+  if (make && toolNames.includes('make_file')) return { text: 'Here it is.', call: { name: 'make_file', input: { name: make[1], content: make[2].replace(/\\n/g, '\n'), description: 'Made on request' } } };
+  const lookup = /lookup:\s*(.+)/.exec(lastUser || '');
+  if (lookup && toolNames.includes('search_channel_files')) return { text: '', call: { name: 'search_channel_files', input: { query: lookup[1].trim() } } };
   if (/demo:/.test(lastUser || '')) return { text: DEMO };
   return { text: `[${name}] You said: ${(lastUser || '').slice(-200)}` };
 }

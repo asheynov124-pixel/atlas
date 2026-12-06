@@ -325,6 +325,7 @@ function metaOf(conv) {
     createdAt: conv.createdAt,
     updatedAt: conv.updatedAt,
   };
+  if (conv.channelId) meta.channelId = conv.channelId;
   if (conv.kind === 'chat') return meta;
   // Enough for the Duet record to say what each session was, who took part,
   // how far it got and what came of it, without opening every file.

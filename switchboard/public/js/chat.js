@@ -5,6 +5,7 @@ import { loadModels, modelPicker, defaultModel, modelInfo, hasModels, hasConnect
 import { Thread, composer, runSession, toMarkdown, toSections } from './thread.js';
 import { buildDocx } from './docx.js';
 import { loadLibrary, promptsButton, personaSelect } from './library.js';
+import { pendingChip, channelName, moveMenu } from './channels.js';
 
 // Openers for an empty chat. Each shows off something this app can do, and
 // switches on whatever it needs.
@@ -54,7 +55,8 @@ function newChat(app) {
     left: [picker, persona, netToggle, termToggle, promptsButton(() => box)],
     attach: true,
     onSend: async (text, attachments) => {
-      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web }, ...(personaId ? { personaId } : {}) });
+      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal, web }, ...(personaId ? { personaId } : {}), ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
+      app.pendingChannel = null;
       await post(`/api/conversations/${conversation.id}/send`, { text, attachments });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
@@ -76,6 +78,7 @@ function newChat(app) {
         h('img', { class: 'hero-mark', src: '/icon.svg', alt: '' }),
         h('h1', null, 'What are we working on?'),
         h('p', null, 'Every conversation stays on this computer.'),
+        pendingChip(app),
         h('div', { class: 'starters' }, starters),
       ),
     ),
@@ -198,12 +201,18 @@ async function existingChat(app, id) {
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
   const personaChip = conv.persona ? h('span', { class: 'chip persona-chip', title: `This chat's model was given the role “${conv.persona.name}”:\n\n${conv.persona.text}` }, conv.persona.name) : null;
-  el.append(h('div', { class: 'view-head' }, title, personaChip, h('div', { class: 'tools' }, menu)), thread.el, box.el);
+  el.append(h('div', { class: 'view-head' }, title, channelChip(conv), personaChip, h('div', { class: 'tools' }, menu)), thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
   setTimeout(box.focus);
   return { el, destroy: () => session.destroy() };
+}
+
+// The channel a conversation is filed in, as a link.
+export function channelChip(conv) {
+  const name = conv.channelId && channelName(conv.channelId);
+  return name ? h('a', { class: 'chip accent channel-chip', href: `#/channel/${conv.channelId}`, title: 'Open this channel' }, `# ${name}`) : null;
 }
 
 // Rename / export / delete, shared by chats and duets.
@@ -223,6 +232,10 @@ export function conversationMenu(app, anchor, conv, titleEl, home, speakers) {
           fail(err);
         }
       },
+    },
+    {
+      label: 'Move to channel…',
+      run: () => setTimeout(() => moveMenu(app, anchor, conv, () => app.navigate(location.hash, true))),
     },
     {
       label: 'Export as Word',

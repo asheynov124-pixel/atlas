@@ -61,20 +61,21 @@ export class Projects {
     return path.join(this.store.dir, 'projects', projectId, `${fileId}.txt`);
   }
 
-  create({ name, instructions }) {
-    if (this.all.length >= MAX_PROJECTS) throw new ProjectError('That is the most projects this app keeps. Delete one first.');
-    const project = { id: newId('j'), name: cleanName(name), instructions: cleanInstructions(instructions), files: [], createdAt: Date.now() };
+  create({ name, instructions, group }) {
+    if (this.all.length >= MAX_PROJECTS) throw new ProjectError('That is the most channels this app keeps. Delete one first.');
+    const project = { id: newId('j'), name: cleanName(name), group: cleanGroup(group), instructions: cleanInstructions(instructions), files: [], createdAt: Date.now() };
     this.all.push(project);
     return project;
   }
 
-  update(project, { name, instructions }) {
+  update(project, { name, instructions, group }) {
     if (name !== undefined) project.name = cleanName(name);
+    if (group !== undefined) project.group = cleanGroup(group);
     if (instructions !== undefined) project.instructions = cleanInstructions(instructions);
   }
 
   async addFile(project, file) {
-    if (project.files.length >= MAX_PROJECT_FILES) throw new ProjectError(`A project holds at most ${MAX_PROJECT_FILES} files.`);
+    if (project.files.length >= MAX_PROJECT_FILES) throw new ProjectError(`A channel holds at most ${MAX_PROJECT_FILES} files.`);
     const { text, pages } = await knowledgeFrom(file);
     const id = newId('k');
     await fsp.mkdir(path.dirname(this.#path(project.id, id)), { recursive: true, mode: 0o700 });
@@ -184,8 +185,12 @@ function* chunks(text) {
 
 function cleanName(name) {
   const text = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (!text) throw new ProjectError('Give the project a name.');
+  if (!text) throw new ProjectError('Give the channel a name.');
   return text;
+}
+
+function cleanGroup(group) {
+  return String(group || '').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
 function cleanInstructions(text) {
@@ -193,5 +198,5 @@ function cleanInstructions(text) {
 }
 
 export function publicProject(project, conversations) {
-  return { id: project.id, name: project.name, instructions: project.instructions, files: project.files, createdAt: project.createdAt, conversations };
+  return { id: project.id, name: project.name, group: project.group || '', instructions: project.instructions, files: project.files, createdAt: project.createdAt, conversations };
 }

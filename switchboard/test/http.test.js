@@ -665,3 +665,65 @@ test('duet record: a session keeps its recipe, cast and turns; an outcome can be
   const chat = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model } })).json.conversation;
   assert.equal((await call('POST', `/api/conversations/${chat.id}/outcome`, {})).status, 400);
 });
+
+test('channels: conversations are filed in them, follow their instructions, and can search their files; Make keeps what a model hands over', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, app } = await start(t);
+  await login();
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'Fake', baseUrl: fake.url })).json.provider;
+  const model = { providerId: provider.id, id: 'fake-small' };
+  const run = async (conv, text) => {
+    await call('POST', `/api/conversations/${conv.id}/send`, { text });
+    while (app.runs.activeFor(conv.id)) await new Promise((r) => setTimeout(r, 10));
+  };
+  const lastSystem = () => JSON.stringify(fake.requests.at(-1).body.messages[0]);
+  const lastTools = () => (fake.requests.at(-1).body.tools || []).map((tool) => tool.function.name);
+
+  assert.equal((await call('POST', '/api/channels', { name: '   ' })).status, 400);
+  const channel = (await call('POST', '/api/channels', { name: 'garden', group: 'Home', instructions: 'Answer in metric units.' })).json.channel;
+  assert.deepEqual([channel.name, channel.group, channel.conversations], ['garden', 'Home', 0]);
+
+  // A picture is refused; a text file is kept as text.
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
+  assert.equal((await call('POST', `/api/channels/${channel.id}/files`, { files: [{ name: 'photo.png', type: 'image/png', data: png }] })).status, 400);
+  const notes = 'Tomatoes want full sun.\n\nThe quince tree by the north wall was planted in 2019 and fruits in October.';
+  const added = await call('POST', `/api/channels/${channel.id}/files`, { files: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from(notes).toString('base64') }] });
+  assert.equal(added.status, 200, JSON.stringify(added.json));
+  assert.equal(added.json.channel.files[0].name, 'notes.txt');
+
+  const inside = (await call('POST', '/api/conversations', { kind: 'chat', channelId: channel.id, settings: { model, web: false } })).json.conversation;
+  assert.equal((await call('POST', '/api/conversations', { kind: 'chat', channelId: 'j_nope', settings: { model } })).status, 400);
+  await run(inside, 'lookup: quince planted');
+  assert.deepEqual(lastTools(), ['list_channel_files', 'search_channel_files', 'read_channel_file', 'make_file']);
+  assert.match(lastSystem(), /channel \\"garden\\"/);
+  assert.match(lastSystem(), /Answer in metric units/);
+  const stored = (await call('GET', `/api/conversations/${inside.id}`)).json.conversation;
+  const result = stored.messages.find((m) => m.role === 'tool').results[0];
+  assert.match(result.output, /planted in 2019/);
+  assert.match(result.output, /file="notes.txt"/);
+  assert.equal((await call('GET', '/api/channels')).json.channels[0].conversations, 1);
+
+  // Outside the channel, a chat hears nothing of it.
+  const outside = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model, web: false } })).json.conversation;
+  await run(outside, 'hello');
+  assert.doesNotMatch(lastSystem(), /garden/);
+  assert.deepEqual(lastTools(), ['make_file']);
+
+  // A model hands over a file; it is listed, readable and deletable.
+  await run(outside, 'make: plan.md | # Plan\\n\\nPlant in May.');
+  const items = (await call('GET', '/api/made')).json.items;
+  assert.deepEqual(items.map((i) => [i.name, i.ext, i.convId]), [['plan.md', 'md', outside.id]]);
+  assert.equal((await call('GET', `/api/made/${items[0].id}`)).json.text, '# Plan\n\nPlant in May.');
+  await run(outside, 'make: tool.exe | binary');
+  assert.equal((await call('GET', '/api/made')).json.items.length, 1, 'only text files are kept');
+
+  // Moving a conversation in and out, then deleting the channel, keeps the conversation.
+  assert.equal((await call('PATCH', `/api/conversations/${outside.id}`, { channelId: channel.id })).status, 200);
+  assert.equal((await call('GET', '/api/channels')).json.channels[0].conversations, 2);
+  assert.equal((await call('DELETE', `/api/channels/${channel.id}/files/${added.json.channel.files[0].id}`)).json.channel.files.length, 0);
+  assert.equal((await call('DELETE', `/api/channels/${channel.id}`)).status, 200);
+  assert.equal((await call('GET', `/api/conversations/${inside.id}`)).json.conversation.channelId, undefined);
+  assert.equal((await call('DELETE', `/api/made/${items[0].id}`)).status, 200);
+  assert.equal((await call('GET', '/api/made')).json.items.length, 0);
+});

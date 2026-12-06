@@ -176,6 +176,45 @@ is installed.
 A caution that belongs on the tin: two models agreeing is not proof. They share
 training data and failure modes. Check anything important against the source.
 
+## Duet recipes and the record
+
+The Duet page opens on a gallery of ready-made sessions, grouped by what you
+want out of them: Decide, Build, Write, Learn, Check. Each recipe has a written
+brief for every seat and an opening message with blanks to fill in. It also
+suggests which of your models should sit where, and says why: the seat that
+judges gets your strongest reasoner, a critic comes from a different service
+than the thing it criticises, light work goes to a quick model. Suggestions go
+by each model's name, so change any of them.
+
+The Record tab lists every session with who took part, how many replies it
+ran to and whether it is open or done. Only you mark a session done. "Write
+outcome" has a model sum up what was settled, what is still open and the next
+step. With "Brief new sessions" switched on, the last five outcomes are given
+to later sessions as background, so work carries forward.
+
+## Channels
+
+A channel keeps one topic's chats and Duet sessions together. Create one with
+the + beside Channels in the sidebar; give it a group name to file it with
+others. Each channel has:
+
+- **Instructions**, told to every model in it on top of your general ones.
+- **Reference files** (PDFs and text). They are kept as text on this computer,
+  and models search and read them when a question calls for it.
+- **Its conversations**. Start one from the channel page, or move an existing
+  one in from its ⋯ menu. Deleting a channel keeps its conversations.
+
+Session outcomes are recalled within a channel: sessions in a channel are
+briefed on that channel's earlier outcomes only.
+
+## Make
+
+Ask a model in Chat for something that stands on its own, such as a report, a
+plan, a table of data or a script, and it is delivered as a file to the Make
+page instead of scrolling away in the conversation. Open a file there to read
+it (Markdown and tables are shown formatted), copy it or download it. Only
+text files are kept. Documents from co-write sessions are listed there too.
+
 ## The terminal, and commands from models
 
 The **Terminal** tab is a live shell on the host, running as your user. Sessions
