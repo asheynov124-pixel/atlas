@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { collectAuthorities } from "../src/authorities.ts";
+import { checkAuthority } from "../src/citator.ts";
+import { buildLibrary, csvRows, latestSnapshot, librarySource, type BulkFile } from "../src/library.ts";
+
+const q = (v: string | null) => (v === null ? "" : `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`);
+const csv = (head: string[], rows: (string | null)[][]) => [head.join(","), ...rows.map((r) => r.map(q).join(","))].join("\n") + "\n";
+// Fed in awkward slices, the way a download arrives.
+async function* drip(s: string, size = 7) { const b = Buffer.from(s, "utf8"); for (let i = 0; i < b.length; i += size) yield b.subarray(i, i + size); }
+
+test("bulk rows: quoted commas, escaped quotes and backslashes, newlines inside a value, empty values", async () => {
+  const rows: string[][] = [];
+  for await (const r of csvRows(drip('id,text,n\n"1","He said \\"no,\\" and left.\nNext line \\\\ end — § 59:4-2",\n"2","",\n'))) rows.push(r);
+  assert.deepEqual(rows, [["id", "text", "n"], ["1", 'He said "no," and left.\nNext line \\ end — § 59:4-2', ""], ["2", "", ""]]);
+});
+
+const FILES: Record<BulkFile, string> = {
+  courts: csv(["id", "citation_string", "short_name"], [["nj", "N.J.", "NJ Supreme"], ["tex", "Tex.", "Texas"]]),
+  dockets: csv(["id", "court_id"], [["10", "nj"], ["11", "nj"], ["12", "tex"], ["13", "nj"]]),
+  "opinion-clusters": csv(["id", "case_name", "case_name_short", "case_name_full", "date_filed", "blocked", "docket_id"], [
+    ["100", "State v. Pena-Flores", "", "", "2009-02-25", "f", "10"], ["101", "State v. Witt", "", "", "2015-09-24", "f", "11"],
+    ["102", "Lone Star v. Ranch", "", "", "2016-01-01", "f", "12"], ["103", "State v. Later", "", "", "2019-05-01", "f", "13"]]),
+  citations: csv(["id", "volume", "reporter", "page", "type", "cluster_id"], [["1", "198", "N.J.", "6", "2", "100"], ["2", "965", "A.2d", "114", "3", "100"], ["3", "223", "N.J.", "409", "2", "101"], ["4", "9", "S.W.3d", "9", "3", "102"]]),
+  opinions: csv(["id", "plain_text", "html_with_citations", "html", "html_lawbox", "html_columbia", "xml_harvard", "html_anon_2020", "cluster_id"], [
+    ["1000", "We hold that exigency is required for a warrantless automobile search.", "", "", "", "", "", "", "100"],
+    ["1001", "", "<p>For the reasons expressed, the exigent-circumstances test in Cooke and Pena-Flores no longer applies.</p>", "", "", "", "", "", "101"],
+    ["1002", "ALBIN, J., dissenting. I would not overturn Pena-Flores and Cooke.", "", "", "", "", "", "", "101"],
+    ["1003", "Texas follows nothing in Pena-Flores.", "", "", "", "", "", "", "102"],
+    ["1004", "Before Witt, Pena-Flores, 198 N.J. 6, governed; see the history there.", "", "", "", "", "", "", "103"]]),
+  "citation-map": csv(["id", "depth", "cited_opinion_id", "citing_opinion_id"], [["1", "3", "1000", "1001"], ["2", "1", "1000", "1002"], ["3", "1", "1000", "1003"], ["4", "1", "1000", "1004"]]),
+};
+
+test("a library built from the bulk files answers the citator from disk, with no network", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ls-lib-"));
+  const opened: string[] = [];
+  const meta = await buildLibrary({ dir, snapshot: "2026-09-30", courts: ["nj"], open: (f) => { opened.push(f); return drip(FILES[f], 11); } });
+  assert.equal(meta.clusters, 3); // the Texas decision is outside the library
+  assert.equal(meta.edges, 2);
+  const lib = await librarySource(dir);
+  const [op] = await lib.lookup(198, "N.J.", 6);
+  assert.equal(op.name, "State v. Pena-Flores");
+  assert.deepEqual(await lib.lookup(999, "N.J.", 999), []);
+  const entry = await checkAuthority(collectAuthorities([{ ref: 1, text: "See State v. Pena-Flores, 198 N.J. 6 (2009)." }])[0], lib);
+  assert.equal(entry.status, "negative");
+  assert.match(entry.treatments[0].quote, /no longer applies/); // the majority, not the dissent
+  assert.equal(entry.treatments[0].by.name, "State v. Witt");
+  assert.equal(entry.citingRead, 2);
+  // A second build reads nothing: every step is kept.
+  opened.length = 0;
+  await buildLibrary({ dir, snapshot: "2026-09-30", courts: ["nj"], open: (f) => { opened.push(f); return drip(FILES[f]); } });
+  assert.deepEqual(opened, []);
+});
+
+test("a citation the library does not hold goes to the live service when there is one", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ls-lib-"));
+  await buildLibrary({ dir, snapshot: "2026-09-30", courts: ["nj"], open: (f) => drip(FILES[f], 64) });
+  const live = { name: "live", lookup: async () => [{ id: "9", name: "New v. Case", court: "N.J.", text: "x" }], citing: async () => [] };
+  const lib = await librarySource(dir, live);
+  assert.equal((await lib.lookup(260, "N.J.", 1))[0].name, "New v. Case");
+  assert.equal((await lib.lookup(223, "N.J.", 409))[0].name, "State v. Witt");
+});
+
+test("the newest snapshot is the latest month-end the service has", async () => {
+  const have = new Set(["2026-09-30"]);
+  const f = (async (url: string) => new Response(null, { status: have.has(String(url).match(/courts-(.+)\.csv/)![1]) ? 200 : 404 })) as typeof fetch;
+  assert.equal(await latestSnapshot(f, new Date("2026-12-06T00:00:00Z")), "2026-09-30");
+});

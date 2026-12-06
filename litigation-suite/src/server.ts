@@ -11,6 +11,7 @@ import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } fr
 import { checkBrief } from "./brief.ts";
 import { checkDocument, summarize } from "./check.ts";
 import { checkAuthority, checkQuotes, liveSource, type AuthoritySource } from "./citator.ts";
+import { libraryDir, libraryMeta, librarySource } from "./library.ts";
 import { compareWithModel } from "./compare.ts";
 import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
@@ -149,7 +150,9 @@ if (!process.versions.electron && process.argv[1] === fileURLToPath(import.meta.
   const port = +(process.env.PORT ?? 3443);
   const { providerFromEnv } = await import("./model.ts");
   const model = await providerFromEnv();
-  const source = process.env.COURTLISTENER_TOKEN ? liveSource(process.env.COURTLISTENER_TOKEN) : undefined;
+  const live = process.env.COURTLISTENER_TOKEN ? liveSource(process.env.COURTLISTENER_TOKEN) : undefined;
+  // The library on this computer answers first; the live service covers what it does not hold.
+  const source: AuthoritySource | undefined = (await libraryMeta()) ? await librarySource(libraryDir(), live) : live;
   // Shared use: set LS_TENANT and LS_CLIENT_ID to require a firm sign-in on every request.
   const { LS_TENANT, LS_CLIENT_ID } = process.env;
   const verify = LS_TENANT && LS_CLIENT_ID ? tokenVerifier({ tenant: LS_TENANT, clientId: LS_CLIENT_ID }) : undefined;

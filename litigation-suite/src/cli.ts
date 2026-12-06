@@ -18,6 +18,7 @@ import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
 import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
+import { buildLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
@@ -36,6 +37,7 @@ Summary judgment
 Authorities
   authorities <brief.pdf|docx> [-o <toa.docx>] [--citator]             Citation-form screen and table of authorities; --citator checks existence, quotations and treatment [CL]
   research "<question>" --position "<text>"                            Cited memo, adverse authority first [AI][CL]
+  library build|status [--snapshot yyyy-mm-dd]                         Keep NJ, D.N.J., Third Circuit and U.S. Supreme Court decisions on this computer (one long download; no request limits after)
   brief-check <brief.docx> --matter <dir> [--reply] [--pages N]        Structure, length, uncited facts, points without authority
   statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
   statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
@@ -80,14 +82,16 @@ async function needModel(): Promise<ModelProvider> {
   console.error(`Using ${m.name}. Record text is sent to that deployment and nowhere else.`);
   return m;
 }
-function needSource() {
-  const t = process.env.COURTLISTENER_TOKEN;
-  if (!t) throw new Error("This command reads case law from CourtListener. Set COURTLISTENER_TOKEN (free account at courtlistener.com). Only citations and search terms are sent, never client documents.");
-  return liveSource(t);
+async function needSource() {
+  const t = process.env.COURTLISTENER_TOKEN, live = t ? liveSource(t) : undefined;
+  // The library on this computer answers first; the live service covers what it does not hold.
+  if (await libraryMeta()) { const lib = await librarySource(libraryDir(), live); console.error(`Case law: ${lib.name}.`); return lib; }
+  if (!live) throw new Error("This command reads case law. Either build the library on this computer (library build) or set COURTLISTENER_TOKEN (free account at courtlistener.com). Only citations and search terms are sent, never client documents.");
+  return live;
 }
 
 async function main() {
-  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
+  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" },
     matter: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
     kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
@@ -127,7 +131,7 @@ async function main() {
       print(form.filter((f) => f.severity !== "info" || !json), false, (f) => `${refLabel.toLowerCase()} ${f.para}`);
       if (v.out) await save(await toaDocx(auths, refLabel));
       if (v.citator) {
-        const source = needSource(), model = await providerFromEnv();
+        const source = await needSource(), model = await providerFromEnv();
         console.log(`\nCitator (${source.name}${model ? `, signals reviewed by ${model.name}` : ", signals unreviewed: treatment words near a citation may refer to a neighbouring case"})`);
         for (const au of auths.filter((x) => x.kind === "case")) {
           const e = await checkAuthority(au, source, { model });
@@ -141,7 +145,16 @@ async function main() {
       }
       break;
     }
-    case "research": { const m = await researchMemo(a ?? fail(), v.position ?? fail("--position is required."), needSource(), await needModel()); console.log(json ? JSON.stringify(m, null, 2) : memoText(m)); break; }
+    case "library": {
+      if (a === "status") { const m = await libraryMeta(); console.log(m ? `${m.clusters.toLocaleString()} decisions, ${m.edges.toLocaleString()} citing links, through ${m.snapshot}, in ${libraryDir()}` : "No library on this computer yet. Run: library build"); break; }
+      if (a !== "build") fail("library build | library status");
+      const snapshot = v.snapshot ?? await latestSnapshot();
+      console.error(`Building from Free Law Project's ${snapshot} files into ${libraryDir()}. About 63 GB is downloaded and read as it arrives; only the kept decisions are stored. Expect several hours. It can be stopped and run again: finished steps are kept.`);
+      const m = await buildLibrary({ snapshot, open: openBulk(snapshot), log: (l) => console.error(l) });
+      console.log(`${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links kept, through ${m.snapshot}.`);
+      break;
+    }
+    case "research": { const m = await researchMemo(a ?? fail(), v.position ?? fail("--position is required."), await needSource(), await needModel()); console.log(json ? JSON.stringify(m, null, 2) : memoText(m)); break; }
     case "deadline": {
       const ids = (v.ids ?? DEADLINES[forum].map((r) => r.id).join(",")).split(",");
       for (const d of deadlinesFor(forum, v.event ?? fail("--event <yyyy-mm-dd> is required."), ids, v.holidays?.split(","))) console.log(`${d.due}  ${d.label} (${d.days} days ${d.before ? "before" : "after"}; ${d.rule})${d.note ? `\n            ${d.note}` : ""}`);

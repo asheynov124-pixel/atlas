@@ -1,0 +1,230 @@
+// A case-law library kept on this computer. Built once from Free Law Project's public bulk files, filtered to the
+// courts this practice appears before, so the citator can read every citing opinion with no request limit and no
+// network. Nothing about a matter is sent anywhere: the build only downloads public files.
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { officialCite, shortNames, type AuthoritySource, type Opinion } from "./citator.ts";
+
+/** New Jersey Supreme Court, Appellate Division, Superior Court trial divisions, old Court of Chancery and Tax Court; D.N.J.; the Third Circuit; the U.S. Supreme Court. */
+export const LIBRARY_COURTS = ["nj", "njsuperctappdiv", "njsuper", "njch", "njtaxct", "njd", "ca3", "scotus"];
+export const libraryDir = () => process.env.LS_LIBRARY ?? join(homedir(), ".litigation-suite", "library");
+const BULK = "https://storage.courtlistener.com/bulk-data";
+export const BULK_FILES = ["courts", "dockets", "opinion-clusters", "citations", "opinions", "citation-map"] as const;
+export type BulkFile = (typeof BULK_FILES)[number];
+
+/**
+ * Rows of a PostgreSQL CSV export (every value quoted, backslash escapes, newlines inside values). Opinion rows run
+ * to megabytes, so a row that is not yet complete is retried only after the buffer has doubled.
+ */
+export async function* csvRows(stream: AsyncIterable<Buffer | string>): AsyncGenerator<string[]> {
+  const dec = new StringDecoder("utf8");
+  let buf = "", need = 0;
+  const take = function* (final: boolean): Generator<string[]> {
+    let pos = 0;
+    for (;;) {
+      const row: string[] = [];
+      let p = pos, done = false;
+      while (p <= buf.length) {
+        if (buf[p] === '"') {
+          let out = "", q = p + 1, closed = false;
+          for (;;) {
+            let i = q;
+            while (i < buf.length && buf[i] !== '"' && buf[i] !== "\\") { const a = buf.indexOf('"', i), b = buf.indexOf("\\", i); i = a < 0 ? (b < 0 ? buf.length : b) : b < 0 ? a : Math.min(a, b); }
+            if (i >= buf.length) break;
+            if (buf[i] === "\\") { if (i + 1 >= buf.length) break; out += buf.slice(q, i) + buf[i + 1]; q = i + 2; continue; }
+            out += buf.slice(q, i); p = i + 1; closed = true; break;
+          }
+          if (!closed) break;
+          row.push(out);
+        } else {
+          let i = p;
+          while (i < buf.length && buf[i] !== "," && buf[i] !== "\n") i++;
+          if (i >= buf.length && !final) break;
+          row.push(buf.slice(p, i)); p = i;
+        }
+        if (p >= buf.length) { if (final) { done = true; p = buf.length; } break; }
+        if (buf[p] === ",") { p++; continue; }
+        if (buf[p] === "\n") { p++; done = true; break; }
+        if (buf[p] === "\r" && buf[p + 1] === "\n") { p += 2; done = true; break; }
+        throw new Error(`The bulk file is not in the expected format near: ${buf.slice(Math.max(0, p - 40), p + 40)}`);
+      }
+      if (!done) break;
+      if (row.length > 1 || row[0] !== "") yield row;
+      pos = p;
+      if (pos >= buf.length) break;
+    }
+    need = pos === 0 ? buf.length * 2 : 0;
+    buf = buf.slice(pos);
+  };
+  for await (const chunk of stream) {
+    buf += typeof chunk === "string" ? chunk : dec.write(chunk);
+    if (buf.length < need) continue;
+    yield* take(false);
+  }
+  buf += dec.end();
+  if (buf.length) yield* take(true);
+}
+
+/** Rows as objects keyed by the header line. */
+async function* records(stream: AsyncIterable<Buffer | string>): AsyncGenerator<Record<string, string>> {
+  let head: string[] | undefined;
+  for await (const row of csvRows(stream)) {
+    if (!head) { head = row; continue; }
+    const o: Record<string, string> = {};
+    for (let i = 0; i < head.length; i++) o[head[i]] = row[i] ?? "";
+    yield o;
+  }
+}
+
+const strip = (html: string) => html.replace(/<(?:br|\/p|\/div|\/h\d|\/li|\/blockquote)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "’").replace(/&#8220;|&ldquo;/g, "“").replace(/&#8221;|&rdquo;/g, "”").replace(/&sect;|&#167;/g, "§").replace(/&nbsp;|&#160;/g, " ").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ");
+const textOf = (o: Record<string, string>) => o.plain_text?.trim() ? o.plain_text : strip(o.html_with_citations || o.html || o.html_lawbox || o.html_columbia || o.xml_harvard || o.html_anon_2020 || "");
+
+/** The public bulk file, downloaded and decompressed as it arrives; nothing but the kept opinions is written to disk. */
+export function openBulk(snapshot: string): (file: BulkFile) => Readable {
+  return (file) => {
+    const url = `${BULK}/${file}-${snapshot}.csv.bz2`;
+    const sh = spawn("sh", ["-c", `curl -sSfL --retry 5 --retry-delay 10 "${url}" | $(command -v lbzip2 || command -v pbzip2 || echo bzip2) -dc`], { stdio: ["ignore", "pipe", "inherit"] });
+    sh.on("close", (code) => { if (code) sh.stdout.destroy(new Error(`Downloading ${file} stopped (exit ${code}). Run the build again; finished steps are kept.`)); });
+    return sh.stdout;
+  };
+}
+
+/** The newest month-end snapshot Free Law Project has published, found by asking for the courts file. */
+export async function latestSnapshot(fetchFn: typeof fetch = fetch, today = new Date()): Promise<string> {
+  for (let back = 0; back < 14; back++) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 0)).toISOString().slice(0, 10);
+    const r = await fetchFn(`${BULK}/courts-${d}.csv.bz2`, { method: "HEAD" });
+    if (r.ok) return d;
+  }
+  throw new Error("Could not find a bulk snapshot at storage.courtlistener.com. Check the network connection.");
+}
+
+interface ClusterRow { id: number; name: string; date: string; court: string; cites: string[]; ops: [number, number][] }
+export interface LibraryMeta { snapshot: string; courts: string[]; built: string; clusters: number; opinions: number; edges: number }
+
+/**
+ * Build the library. Each step writes a file and is skipped next time if that file exists, so a dropped connection
+ * during the long opinions download costs only that step.
+ */
+export async function buildLibrary(opts: { dir?: string; snapshot: string; courts?: string[]; open: (file: BulkFile) => AsyncIterable<Buffer | string>; log?: (line: string) => void }): Promise<LibraryMeta> {
+  const dir = opts.dir ?? libraryDir(), courts = new Set(opts.courts ?? LIBRARY_COURTS), log = opts.log ?? (() => {});
+  await mkdir(dir, { recursive: true });
+  const step = async <T>(name: string, make: () => Promise<T>): Promise<T> => {
+    const file = join(dir, `step-${name}.json`);
+    if (existsSync(file)) return JSON.parse(await readFile(file, "utf8")) as T;
+    log(`${name}: reading…`);
+    const v = await make();
+    await writeFile(`${file}.tmp`, JSON.stringify(v)); await rename(`${file}.tmp`, file);
+    return v;
+  };
+  const courtNames = await step("courts", async () => { const m: Record<string, string> = {}; for await (const r of records(opts.open("courts"))) if (courts.has(r.id)) m[r.id] = r.citation_string || r.short_name || r.id; return m; });
+  const dockets = new Map<number, string>(await step("dockets", async () => { const out: [number, string][] = []; let n = 0; for await (const r of records(opts.open("dockets"))) { if (++n % 2e6 === 0) log(`dockets: ${n / 1e6}M read, ${out.length} kept`); if (courts.has(r.court_id)) out.push([+r.id, r.court_id]); } return out; }));
+  const clusters = new Map<number, ClusterRow>((await step("clusters", async () => { const out: ClusterRow[] = []; for await (const r of records(opts.open("opinion-clusters"))) { const court = dockets.get(+r.docket_id); if (court && r.blocked !== "t") out.push({ id: +r.id, name: r.case_name || r.case_name_short || r.case_name_full || "Unnamed", date: r.date_filed, court, cites: [], ops: [] }); } return out; })).map((c) => [c.id, c]));
+  dockets.clear();
+  log(`${clusters.size} decisions from ${[...courts].join(", ")}`);
+  for (const [id, cites] of await step("citations", async () => { const m = new Map<number, string[]>(); for await (const r of records(opts.open("citations"))) { const c = +r.cluster_id; if (clusters.has(c)) (m.get(c) ?? m.set(c, []).get(c)!).push(`${r.volume} ${r.reporter} ${r.page}`); } return [...m]; })) clusters.get(id)!.cites = cites;
+  // Opinion texts go into one file; each decision remembers where its opinions sit in it.
+  const opToCluster = new Map<number, number>(await step("opinions", async () => {
+    const out: [number, number][] = [], spans: [number, number, number][] = [];
+    const w = createWriteStream(join(dir, "texts.dat.tmp"));
+    let off = 0, n = 0;
+    for await (const r of records(opts.open("opinions"))) {
+      if (++n % 5e5 === 0) log(`opinions: ${n / 1e6}M read, ${out.length} kept`);
+      const c = +r.cluster_id;
+      if (!clusters.has(c)) continue;
+      const b = Buffer.from(textOf(r), "utf8");
+      if (!b.length) continue;
+      if (!w.write(b)) await new Promise<void>((ok) => w.once("drain", () => ok()));
+      out.push([+r.id, c]); spans.push([c, off, b.length]); off += b.length;
+    }
+    await new Promise<void>((ok, bad) => { w.on("error", bad); w.end(() => ok()); });
+    await rename(join(dir, "texts.dat.tmp"), join(dir, "texts.dat"));
+    await writeFile(join(dir, "spans.json"), JSON.stringify(spans));
+    return out;
+  }));
+  for (const [c, off, len] of JSON.parse(await readFile(join(dir, "spans.json"), "utf8")) as [number, number, number][]) clusters.get(c)?.ops.push([off, len]);
+  const edges = await step("citing", async () => {
+    const m = new Map<number, Set<number>>();
+    for await (const r of records(opts.open("citation-map"))) { const cited = opToCluster.get(+r.cited_opinion_id), citing = opToCluster.get(+r.citing_opinion_id); if (cited && citing && cited !== citing) (m.get(cited) ?? m.set(cited, new Set()).get(cited)!).add(citing); }
+    return [...m].map(([k, v]) => [k, [...v]] as [number, number[]]);
+  });
+  const kept = [...clusters.values()].filter((c) => c.ops.length);
+  const out = createWriteStream(join(dir, "clusters.jsonl.tmp"));
+  for (const c of kept) out.write(JSON.stringify({ ...c, court: courtNames[c.court] ?? c.court }) + "\n");
+  await new Promise<void>((ok) => out.end(() => ok()));
+  await rename(join(dir, "clusters.jsonl.tmp"), join(dir, "clusters.jsonl"));
+  const cw = createWriteStream(join(dir, "citing.jsonl.tmp"));
+  for (const e of edges) cw.write(JSON.stringify(e) + "\n");
+  await new Promise<void>((ok) => cw.end(() => ok()));
+  await rename(join(dir, "citing.jsonl.tmp"), join(dir, "citing.jsonl"));
+  const meta: LibraryMeta = { snapshot: opts.snapshot, courts: [...courts], built: new Date().toISOString(), clusters: kept.length, opinions: opToCluster.size, edges: edges.reduce((n, e) => n + e[1].length, 0) };
+  await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
+  return meta;
+}
+
+export async function libraryMeta(dir = libraryDir()): Promise<LibraryMeta | undefined> {
+  return existsSync(join(dir, "meta.json")) ? JSON.parse(await readFile(join(dir, "meta.json"), "utf8")) : undefined;
+}
+
+const HARSH = /\b(?:overrul|overturn|abrogat|supersed|disapprov|repudiat|no longer|declin\w+ to follow|abandon)/i;
+
+/**
+ * The library as a case-law source. Lookups and citing opinions are answered from disk. A citation the library does
+ * not hold (a court outside it, or a decision newer than its snapshot) goes to `fallback` when one is given.
+ */
+export async function librarySource(dir = libraryDir(), fallback?: AuthoritySource & { search?: (q: string, o: { courts?: string[]; limit?: number }) => Promise<Opinion[]> }): Promise<AuthoritySource & { search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>; meta: LibraryMeta }> {
+  const meta = await libraryMeta(dir);
+  if (!meta) throw new Error("No case-law library on this computer yet. Run: library build");
+  const byId = new Map<number, ClusterRow>(), byCite = new Map<string, number[]>();
+  const norm = (c: string) => c.replace(/[.\s]+/g, "").toLowerCase();
+  for await (const line of createInterface({ input: createReadStream(join(dir, "clusters.jsonl")) })) {
+    if (!line) continue;
+    const c = JSON.parse(line) as ClusterRow;
+    byId.set(c.id, c);
+    for (const cite of c.cites) (byCite.get(norm(cite)) ?? byCite.set(norm(cite), []).get(norm(cite))!).push(c.id);
+  }
+  let citingMap: Map<number, number[]> | undefined;
+  const citers = async (id: number) => {
+    if (!citingMap) { citingMap = new Map(); for await (const line of createInterface({ input: createReadStream(join(dir, "citing.jsonl")) })) if (line) { const [k, v] = JSON.parse(line) as [number, number[]]; citingMap.set(k, v); } }
+    return citingMap.get(id) ?? [];
+  };
+  const fh = await open(join(dir, "texts.dat"), "r");
+  const text = async (c: ClusterRow) => (await Promise.all(c.ops.map(async ([off, len]) => (await fh.read(Buffer.alloc(len), 0, len, off)).buffer.toString("utf8")))).join("\n\n");
+  const opinion = async (c: ClusterRow, cite?: string): Promise<Opinion> => ({ id: String(c.id), name: c.name, cite: cite ?? officialCite(c.cites), court: c.court, year: c.date ? +c.date.slice(0, 4) : undefined, text: await text(c), url: `https://www.courtlistener.com/opinion/${c.id}/opinion/` });
+  return {
+    name: `library on this computer (${meta.clusters.toLocaleString()} decisions through ${meta.snapshot})${fallback ? `, then ${fallback.name}` : ""}`,
+    meta,
+    async lookup(volume, reporter, page) {
+      const ids = byCite.get(norm(`${volume} ${reporter} ${page}`)) ?? [];
+      if (ids.length) return Promise.all(ids.map((id) => opinion(byId.get(id)!, `${volume} ${reporter} ${page}`)));
+      return fallback ? fallback.lookup(volume, reporter, page) : [];
+    },
+    async citing(op, limit) {
+      const c = byId.get(+op.id);
+      if (!c) return fallback ? fallback.citing(op, limit) : [];
+      // Every citing decision is on disk, so read them all (newest first) and put first the ones that use the words
+      // courts use when they retire a case, near its name. The rest of the room goes to the most recent.
+      const all = (await citers(c.id)).map((id) => byId.get(id)!).filter(Boolean).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+      const short = shortNames(c.name)[0];
+      const harsh: Opinion[] = [], recent: Opinion[] = [];
+      for (const k of all.slice(0, 4000)) {
+        if (harsh.length >= Math.ceil(limit / 2) && recent.length >= limit) break;
+        const o = await opinion(k);
+        const near = short ? [...o.text.matchAll(new RegExp(`\\b${short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"))].some((m) => HARSH.test(o.text.slice(Math.max(0, m.index! - 300), m.index! + 300))) : HARSH.test(o.text);
+        if (near && harsh.length < Math.ceil(limit / 2)) harsh.push(o);
+        else if (recent.length < limit) recent.push(o);
+      }
+      return [...harsh, ...recent].slice(0, limit);
+    },
+    async search(q, o) {
+      if (fallback?.search) return fallback.search(q, o);
+      throw new Error("Searching by topic still uses CourtListener. Set COURTLISTENER_TOKEN; cite checking and the citator work from the library without it.");
+    },
+  };
+}
