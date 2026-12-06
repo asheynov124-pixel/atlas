@@ -22,6 +22,7 @@ import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, li
 import { annotateSection, annotationText } from "./annotate.ts";
 import { claimMapDocx, claimMapText, mapClaims } from "./claimmap.ts";
 import { firstSet, firstSetDocx, firstSetText, forumOf } from "./firstset.ts";
+import { answerDocx, answerShell, answerText } from "./answer.ts";
 import { citeFor } from "./search.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
@@ -54,6 +55,7 @@ Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
   lad-timeline --accrual <date of last act> [--suit <date>]
   map <complaint.pdf|docx> [-o map.docx] [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
+  answer <complaint.pdf|docx> [-o answer.docx] [--party "the Township"]  Answer shell: a response line for every numbered paragraph (repeats and statements of law filled in, the rest left to decide) and the separate defenses from the claim map
   assess --matter <dir> --claim <id> --side "<whose case>" --posture "<where the case stands>"   Candid case assessment [AI]
 Discovery
   expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
@@ -272,6 +274,13 @@ async function main() {
         return { cite: citeFor(r.decision, r.date), passage: r.passage, url: r.decision.url, flag: t ? `${e!.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})` : undefined };
       }) || undefined });
       if (v.out) await save(await claimMapDocx(m)); else console.log(json ? JSON.stringify(m, null, 2) : claimMapText(m));
+      break;
+    }
+    case "answer": {
+      // The answer's frame: a response line per numbered paragraph, the easy ones filled in, and the separate defenses from the claim map.
+      const paras = await readParas(a ?? fail("Give the complaint: answer <complaint.pdf|docx>"));
+      const s = answerShell(paras, await mapClaims(paras, { filed: v.filed, accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras), v.party ?? "Defendant");
+      if (v.out) await save(await answerDocx(s)); else console.log(json ? JSON.stringify(s, null, 2) : answerText(s));
       break;
     }
     case "requests": {

@@ -97,3 +97,36 @@ test("first set of discovery: questions point at paragraphs, unpleaded elements 
   const recital = await mapClaims([P("1", "Plaintiff worked for the County."), P(undefined, "COUNT ONE"), P(undefined, "RETALIATION UNDER THE LAW AGAINST DISCRIMINATION"), P("2", "The NJLAD provides that it is unlawful to take reprisals against any person who has opposed practices forbidden by the act, N.J.S.A. 10:5-12(d)."), P("3", "Plaintiff complained to human resources about discrimination and the County then fired her in retaliation.")]);
   assert.ok(!firstSet(recital).interrogatories.some((q) => /paragraph 2 of the Complaint/.test(q.text)));
 });
+
+test("answer shell: one response per numbered paragraph, the easy ones filled in, defenses from the map", async () => {
+  const { answerShell, answerText } = await import("../src/answer.ts");
+  const paras = [
+    P("1", "Plaintiff worked for the County as a clerk."),
+    P("2", "Jurisdiction is proper in this Court."),
+    P(undefined, "COUNT ONE"), P(undefined, "CONSCIENTIOUS EMPLOYEE PROTECTION ACT"),
+    P("3", "Plaintiff repeats and realleges the preceding paragraphs as if set forth at length herein."),
+    P("4", "CEPA, N.J.S.A. 34:19-3, prohibits an employer from retaliating against an employee who discloses unlawful activity."),
+    P("5", "Plaintiff reported to her supervisor that overtime records were being falsified. The County fired her two weeks later."),
+    P(undefined, "WHEREFORE, plaintiff demands judgment."),
+    P(undefined, "COUNT TWO"), P(undefined, "BREACH OF CONTRACT"),
+    P("6", "Plaintiff repeats the foregoing paragraphs as if set forth herein."),
+    P("7", "The County breached its employment contract with plaintiff by terminating her."),
+  ];
+  const a = answerShell(paras, await mapClaims(paras), "nj-state", "the County");
+  assert.deepEqual(a.counts, { repeat: 2, law: 2, decide: 3, compound: 1 });
+  const byNum = Object.fromEntries(a.lines.filter((l) => l.num).map((l) => [l.num, l]));
+  assert.equal(byNum["3"].kind, "repeat");
+  assert.equal(byNum["4"].kind, "law");
+  assert.match(byNum["4"].text, /conclusion of law to which no response is required/);
+  assert.equal(byNum["5"].kind, "decide");
+  assert.equal(byNum["5"].compound, true); // two assertions: a bare "denied" would deny the report and the firing alike
+  assert.match(byNum["5"].text, /the County is without knowledge or information sufficient to form a belief/);
+  assert.deepEqual(a.lines.filter((l) => l.kind === "heading").map((l) => l.text), ["AS TO COUNT ONE", "AS TO COUNT TWO"]);
+  assert.equal(a.lines.filter((l) => /denies that plaintiff is entitled to the relief demanded/.test(l.text)).length, 2);
+  const text = answerText(a);
+  assert.match(text, /R\. 4:5-5: an allegation, other than one about the amount of damages, is admitted if not denied/);
+  assert.match(text, /more than one year after the retaliatory act\.\s+\[N\.J\.S\.A\. 34:19-5\]/);
+  assert.match(text, /By instituting an action under the Conscientious Employee Protection Act \(COUNT ONE\), plaintiff waived/);
+  assert.match(text, /more than six years after the cause of action accrued\.\s+\[N\.J\.S\.A\. 2A:14-1/); // the sale-of-goods aside stays out of the pleading
+  assert.match(answerText(answerShell(paras, await mapClaims(paras), "dnj")), /Fed\. R\. Civ\. P\. 8\(b\)\(6\)/);
+});

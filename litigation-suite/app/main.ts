@@ -123,8 +123,11 @@ async function mapComplaint() {
     // The same reading drafts the first discovery: questions keyed to the paragraphs, weakest elements first.
     const first = firstSet(m, forumOf(paras));
     if (first.interrogatories.length) await writeFile(join(settings.matter!, "First Set of Discovery (draft).docx"), await firstSetDocx(first));
+    const { answerShell, answerDocx } = await import("../src/answer.ts");
+    const answer = answerShell(paras, m, forumOf(paras));
+    if (answer.lines.length) await writeFile(join(settings.matter!, "Answer (draft shell).docx"), await answerDocx(answer));
     const gaps = m.counts.reduce((n, c) => n + c.elements.filter((e) => !e.alleged.length).length, 0);
-    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.${first.interrogatories.length ? `\n\nAlso drafted: "First Set of Discovery (draft).docx", with ${first.interrogatories.length} interrogatories, ${first.requests.length} document requests and a deposition outline, each keyed to the complaint's paragraphs.` : ""}` });
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.${first.interrogatories.length ? `\n\nAlso drafted: "First Set of Discovery (draft).docx", with ${first.interrogatories.length} interrogatories, ${first.requests.length} document requests and a deposition outline, each keyed to the complaint's paragraphs.` : ""}${answer.lines.length ? `\n\nAnd "Answer (draft shell).docx": a response line for each of the complaint's numbered paragraphs (${answer.counts.decide} need your decision) and ${answer.defenses.length} separate defenses.` : ""}` });
     if (r.response === 0) await shell.openPath(out);
   } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The complaint could not be mapped.", detail: String((e as Error).message ?? e) }); }
 }
