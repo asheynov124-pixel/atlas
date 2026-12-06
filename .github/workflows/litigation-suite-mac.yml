@@ -49,6 +49,7 @@ jobs:
           grep -E "READY|SMOKE|FATAL" smoke.log
           grep -q "SMOKE record=A,B,C" smoke.log
           grep -q "SMOKE notebook=Chronology.docx|Exhibit List.docx" smoke.log
+          grep -q "respond=true letter=true" smoke.log
       - name: Confirm the installer carries this commit's code
         run: |
           B="release/mac-arm64/Litigation Suite.app/Contents/Resources/app/app/build/main.mjs"

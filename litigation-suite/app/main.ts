@@ -159,6 +159,52 @@ async function aiNotebook() {
   } catch (e) { win?.setProgressBar(-1); dialog.showMessageBox(win!, { type: "warning", message: "The AI notebook could not be built.", detail: String((e as Error).message ?? e) }); }
 }
 
+const pickFile = async (title: string, extensions: string[]) => { const r = await dialog.showOpenDialog(win!, { title, properties: ["openFile"], filters: [{ name: title, extensions }], defaultPath: settings.matter }); return r.canceled ? undefined : r.filePaths[0]; };
+const oops = (what: string, e: unknown) => dialog.showMessageBox(win!, { type: "warning", message: what, detail: String((e as Error).message ?? e) });
+const lines = (f: { severity: string; message: string; num?: string }[], label = "No.") => f.filter((x) => x.severity !== "info").slice(0, 14).map((x) => `• ${x.num ? `${label} ${x.num}: ` : ""}${x.message}`).join("\n") + (f.filter((x) => x.severity !== "info").length > 14 ? "\n…and more." : "");
+
+/** Opposing a summary judgment motion: the movant's statement in, a responding statement out with the record quoted under each paragraph. */
+async function respondingStatement() {
+  const file = await pickFile("Choose the movant's statement of material facts", ["docx"]);
+  if (!file) return;
+  try {
+    const [{ readParas }, { draftResponse }, { indexMatter }] = await Promise.all([import("../src/toa.ts"), import("../src/respond.ts"), import("../src/record.ts")]);
+    const out = join(settings.matter!, "Responding Statement (draft shell).docx");
+    await writeFile(out, await draftResponse(await readParas(file), await indexMatter(settings.matter!), "nj-state"));
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: "Responding statement drafted.", detail: `Each of the movant's paragraphs is set out with the passage it cites quoted beneath it, and a response line to complete.\n\nSaved as "Responding Statement (draft shell).docx" in the matter folder.` });
+    if (r.response === 0) await shell.openPath(out);
+  } catch (e) { oops("The responding statement could not be drafted.", e); }
+}
+
+/** The adversary's written discovery responses: boilerplate objections, non-answers and missing certifications, and the deficiency letter. */
+async function discoveryResponses() {
+  const file = await pickFile("Choose the responses you received", ["docx"]);
+  if (!file) return;
+  const k = await dialog.showMessageBox(win!, { buttons: ["Interrogatory answers", "Responses to document requests", "Cancel"], cancelId: 2, message: "What are these?" });
+  if (k.response === 2) return;
+  try {
+    const [{ readParas }, { checkResponses, deficiencyLetter }] = await Promise.all([import("../src/toa.ts"), import("../src/discovery.ts")]);
+    const kind = k.response === 0 ? "rogs" : "rfp", f = checkResponses(await readParas(file), "nj-state", kind);
+    const out = join(settings.matter!, "Deficiency Letter (draft).docx");
+    await writeFile(out, await deficiencyLetter(f, "nj-state", kind));
+    const n = f.filter((x) => x.severity !== "info").length;
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open the Letter", "Close"], defaultId: 0, message: `${n} deficienc${n === 1 ? "y" : "ies"} found.`, detail: `${lines(f)}\n\nSaved as "Deficiency Letter (draft).docx" in the matter folder.` });
+    if (r.response === 0) await shell.openPath(out);
+  } catch (e) { oops("The responses could not be screened.", e); }
+}
+
+/** A privilege log as a spreadsheet export: entries that do not say enough to sustain the claim. */
+async function privilegeLog() {
+  const file = await pickFile("Choose the privilege log (CSV)", ["csv"]);
+  if (!file) return;
+  try {
+    const { checkPrivilegeLog, parseCsv } = await import("../src/discovery.ts");
+    const f = checkPrivilegeLog(parseCsv(await readFile(file, "utf8")), {});
+    const n = f.filter((x) => x.severity !== "info").length;
+    dialog.showMessageBox(win!, { type: n ? "warning" : "info", message: n ? `${n} entr${n === 1 ? "y" : "ies"} to challenge.` : "Nothing flagged.", detail: lines(f, "Entry") });
+  } catch (e) { oops("The privilege log could not be read.", e); }
+}
+
 /** An Appellate Division brief, screened for the point-heading rule and the parts the clerk looks for. */
 async function appellateBrief() {
   const pick = await dialog.showOpenDialog(win!, { title: "Choose the appellate brief", properties: ["openFile"], filters: [{ name: "Brief", extensions: ["docx"] }], defaultPath: settings.matter });
@@ -191,6 +237,13 @@ function menu() {
       { label: "Build the Case Notebook", accelerator: "CmdOrCtrl+B", click: () => void caseNotebook() },
       { label: "Add Digests, Impeachment and Expert Premises (AI)…", click: () => void aiNotebook() },
       { label: "Check an Appellate Brief…", click: () => void appellateBrief() },
+    ] },
+    { label: "Discovery", submenu: [
+      { label: "Screen Responses and Draft a Deficiency Letter…", click: () => void discoveryResponses() },
+      { label: "Screen a Privilege Log…", click: () => void privilegeLog() },
+    ] },
+    { label: "Summary Judgment", submenu: [
+      { label: "Draft a Responding Statement…", click: () => void respondingStatement() },
     ] },
     { label: "Library", submenu: [
       { label: "Build the Case-Law Library…", click: () => void buildLibraryNow() },
@@ -231,7 +284,10 @@ else app.whenReady().then(async () => {
       const [{ indexMatter }, { buildNotebook }, { readParas }, { checkAppellateBrief }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts"), import("../src/toa.ts"), import("../src/appeal.ts")]);
       const nb = await buildNotebook(settings.matter!, await indexMatter(settings.matter!), "nj-state");
       const brief = checkAppellateBrief(await readParas(join(settings.matter!, "Plaintiff SUMF.docx")));
-      console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length}`);
+      const [{ draftResponse }, { checkResponses, deficiencyLetter }] = await Promise.all([import("../src/respond.ts"), import("../src/discovery.ts")]);
+      const sumf = await readParas(join(settings.matter!, "Plaintiff SUMF.docx"));
+      const resp = await draftResponse(sumf, await indexMatter(settings.matter!), "nj-state"), letter = await deficiencyLetter(checkResponses(sumf, "nj-state", "rogs"), "nj-state", "rogs");
+      console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000}`);
       app.quit(); }
   } catch (e) { fatal(e); app.quit(); }
 });
