@@ -80,6 +80,25 @@ export async function makeSample(dir: string) {
     ] }],
   });
   await writeFile(join(dir, "Plaintiff SUMF.docx"), await Packer.toBuffer(doc));
+  // Something to try the Discovery menu on: document responses with the usual vices, and a privilege log with thin entries.
+  const responses = [
+    "PLAINTIFF'S RESPONSES TO DEFENDANT'S FIRST REQUEST FOR PRODUCTION OF DOCUMENTS",
+    "GENERAL OBJECTIONS",
+    "Plaintiff objects to each request to the extent it is overly broad.",
+    "REQUEST NO. 1: All photographs of the scene.",
+    "RESPONSE TO REQUEST NO. 1: Plaintiff objects to this request as overly broad, unduly burdensome and vague. Subject to and without waiving these objections, Plaintiff will produce responsive documents.",
+    "REQUEST NO. 2: All medical records for treatment after March 3, 2023.",
+    "RESPONSE TO REQUEST NO. 2: See documents produced herewith at RIV000001-RIV000212. No documents are being withheld.",
+    "REQUEST NO. 3: All communications with the Township.",
+    "RESPONSE TO REQUEST NO. 3: Plaintiff objects on the basis of attorney-client privilege.",
+  ];
+  await writeFile(join(dir, "Plaintiff Responses to Document Requests (practice).docx"), await Packer.toBuffer(new Document({ sections: [{ children: responses.map((t) => new Paragraph(t)) }] })));
+  await writeFile(join(dir, "Privilege Log (practice).csv"), `Bates,Date,Author,Recipients,Privilege,Description
+RIV-P001,2024-03-01,m.rivera@mail.example,counsel@lawfirm.example,Attorney-Client,"E-mail to counsel requesting legal advice on the notice of claim, with draft response"
+RIV-P002,2024-03-02,m.rivera@mail.example,d.rivera@mail.example,Attorney-Client,Legal advice
+RIV-P003,,m.rivera@mail.example,"counsel@lawfirm.example; adjuster@insurer.example",Work Product,"Memo on the fall, prepared at counsel's request"
+RIV-P004,2024-03-05,counsel@lawfirm.example,m.rivera@mail.example,,Letter
+`);
 }
 
 if (process.argv[1]?.endsWith("make-sample.ts")) {

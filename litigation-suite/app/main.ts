@@ -287,7 +287,10 @@ else app.whenReady().then(async () => {
       const [{ draftResponse }, { checkResponses, deficiencyLetter }] = await Promise.all([import("../src/respond.ts"), import("../src/discovery.ts")]);
       const sumf = await readParas(join(settings.matter!, "Plaintiff SUMF.docx"));
       const resp = await draftResponse(sumf, await indexMatter(settings.matter!), "nj-state"), letter = await deficiencyLetter(checkResponses(sumf, "nj-state", "rogs"), "nj-state", "rogs");
-      console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000}`);
+      const { checkPrivilegeLog, parseCsv } = await import("../src/discovery.ts");
+      const rfp = checkResponses(await readParas(join(settings.matter!, "Plaintiff Responses to Document Requests (practice).docx")), "nj-state", "rfp").filter((x) => x.severity !== "info").length;
+      const priv = checkPrivilegeLog(parseCsv(await readFile(join(settings.matter!, "Privilege Log (practice).csv"), "utf8")), {}).filter((x) => x.severity !== "info").length;
+      console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000} rfp=${rfp} privlog=${priv}`);
       app.quit(); }
   } catch (e) { fatal(e); app.quit(); }
 });
