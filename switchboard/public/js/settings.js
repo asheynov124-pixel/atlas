@@ -86,7 +86,8 @@ async function connections(app, body) {
   const baseUrl = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'off' });
   const type = h('select', null, h('option', { value: 'chat' }, 'OpenAI-style chat completions (most services)'), h('option', { value: 'responses' }, 'OpenAI-style Responses API'), h('option', { value: 'anthropic' }, 'Anthropic Messages API'));
   const keyHint = h('small');
-  const urlField = h('label', { class: 'field' }, h('span', null, 'Base address'), baseUrl, h('small', null, 'Change this only if the service runs somewhere else, such as Ollama on another machine.'));
+  const urlHint = h('small');
+  const urlField = h('label', { class: 'field' }, h('span', null, 'Base address'), baseUrl, urlHint);
   const typeField = h('label', { class: 'field' }, h('span', null, 'API style'), type);
   const submit = h('button', { class: 'btn primary', type: 'submit' }, 'Connect');
   const paint = () => {
@@ -94,7 +95,11 @@ async function connections(app, body) {
     baseUrl.value = p.baseUrl;
     baseUrl.placeholder = p.custom ? 'https://api.example.com/v1' : p.type === 'anthropic' ? 'Leave blank for the official API' : '';
     typeField.hidden = !p.custom;
+    baseUrl.required = Boolean(p.custom);
     urlField.hidden = !(p.custom || p.key === 'ollama' || p.key === 'lmstudio' || p.type === 'anthropic');
+    urlHint.textContent = p.custom
+      ? 'Required. It is the web address in the service’s API documentation, usually ending in /v1. Check the Service list first: listed services fill this in for you.'
+      : 'Change this only if the service runs somewhere else, such as Ollama on another machine.';
     keyHint.textContent = p.keyHint || (p.needsKey ? 'Create a key in that service’s developer console. It is saved on this computer and never shown again.' : 'No key is needed for models running on this computer.');
   };
   preset.addEventListener('change', paint);
@@ -107,7 +112,7 @@ async function connections(app, body) {
       submit.textContent = 'Connecting…';
       try {
         const res = await post('/api/providers', { preset: preset.value, name: name.value, apiKey: key.value, baseUrl: baseUrl.value, type: type.value });
-        toast(res.test.ok ? `Connected: ${res.test.count} ${res.test.count === 1 ? 'model' : 'models'} available.` : `Saved, but the service did not answer: ${res.test.error}`, res.test.ok ? '' : 'bad');
+        toast(res.test.ok ? `Connected: ${res.test.count} ${res.test.count === 1 ? 'model' : 'models'} available.` : `Saved, but the connection test failed: ${res.test.error}`, res.test.ok ? '' : 'bad');
         await reload();
       } catch (err) {
         fail(err);

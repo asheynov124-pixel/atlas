@@ -8,7 +8,7 @@ you open it in a browser, and it does four things:
 | **Chat** | Talk to any connected model, with streaming replies, a model picker, and history saved on your own disk. |
 | **Duet** | Put two models to work at once: answering side by side, arguing with each other while you moderate, or co-writing a document with you. |
 | **Terminal** | A real terminal on the host computer, in your browser. Models may *propose* commands; nothing runs until you approve it. |
-| **Connections** | Plug in Claude, Grok, GPT, Gemini, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |
+| **Connections** | Plug in Claude, Grok, GPT, Gemini, Muse, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |
 
 Think of an old telephone switchboard: the models are the lines, and you hold
 the patch cord.
@@ -77,9 +77,14 @@ update, and you can type a model id by hand for anything unlisted.
 | Grok (xAI) | console.x.ai |
 | OpenAI | platform.openai.com > API keys |
 | Gemini (Google) | aistudio.google.com > Get API key |
+| Muse (Meta) | dev.meta.ai > Model API dashboard > API keys |
 | OpenRouter, Groq, Mistral, DeepSeek, Together | each service's developer console |
 | Ollama, LM Studio | no key; just have the app running on the host |
 | Anything else | choose "Other", give its base address and API style |
+
+A *base address* is the web address a service's API documentation gives,
+usually ending in `/v1` (Meta's, for instance, is `https://api.meta.ai/v1`).
+You only type one for "Other"; every listed service has its own built in.
 
 API usage is billed by each service to your account with them. A ChatGPT,
 Claude or Grok *subscription* does not include API access; the API is a
@@ -220,14 +225,15 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 37 tests, no API keys needed
+npm test              # 38 tests, no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```
 
 Claude is called only through the official `@anthropic-ai/sdk`. xAI and OpenAI
 use the Responses API (xAI has deprecated chat completions). Everything else
-uses OpenAI-style chat completions.
+uses OpenAI-style chat completions, including Meta's Muse: its Responses
+endpoint rejects replayed tool turns that lack Meta's own phase tags.
 
 ### What has and has not been verified
 

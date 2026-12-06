@@ -18,6 +18,11 @@ export const PRESETS = [
   { key: 'xai', label: 'Grok (xAI)', type: 'responses', baseUrl: 'https://api.x.ai/v1', needsKey: true },
   { key: 'openai', label: 'OpenAI', type: 'responses', baseUrl: 'https://api.openai.com/v1', needsKey: true },
   { key: 'gemini', label: 'Gemini (Google)', type: 'chat', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', needsKey: true },
+  // Meta's API also offers a Responses endpoint, but it rejects replayed tool
+  // turns unless each one is tagged the way Meta's own clients tag them. Chat
+  // completions takes the plain history this app keeps.
+  { key: 'meta', label: 'Muse (Meta)', type: 'chat', baseUrl: 'https://api.meta.ai/v1', needsKey: true,
+    keyHint: 'Create a key at dev.meta.ai: Model API dashboard, API keys tab. It starts with LLM_ and is shown only once.' },
   { key: 'openrouter', label: 'OpenRouter', type: 'chat', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true },
   { key: 'groq', label: 'Groq', type: 'chat', baseUrl: 'https://api.groq.com/openai/v1', needsKey: true },
   { key: 'mistral', label: 'Mistral', type: 'chat', baseUrl: 'https://api.mistral.ai/v1', needsKey: true },
@@ -25,7 +30,8 @@ export const PRESETS = [
   { key: 'together', label: 'Together AI', type: 'chat', baseUrl: 'https://api.together.xyz/v1', needsKey: true },
   { key: 'ollama', label: 'Ollama (models on this computer)', type: 'chat', baseUrl: 'http://localhost:11434/v1', needsKey: false },
   { key: 'lmstudio', label: 'LM Studio (models on this computer)', type: 'chat', baseUrl: 'http://localhost:1234/v1', needsKey: false },
-  { key: 'custom', label: 'Other (any compatible API)', type: 'chat', baseUrl: '', needsKey: false, custom: true },
+  { key: 'custom', label: 'Other (any compatible API)', type: 'chat', baseUrl: '', needsKey: false, custom: true,
+    keyHint: 'Paste the key the service gave you, or leave blank if it needs none.' },
 ];
 
 export const PROVIDER_TYPES = ['anthropic', 'responses', 'chat'];
@@ -35,7 +41,7 @@ export const PROVIDER_TYPES = ['anthropic', 'responses', 'chat'];
 const FALLBACK_MODELS = /^claude-(fable-5(-[12])?|opus-5(-5)?|sonnet-5-5)$/;
 
 // Ids that list alongside chat models but cannot hold a conversation.
-const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|transcri|realtime|audio|image|imagen|veo|rerank|aqa|guard|sora|speech|video|babbage|davinci-00)/i;
+const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|transcri|realtime|audio|image|imagen|veo|rerank|aqa|guard|sora|speech|video|babbage|davinci-00|^sam-\d)/i;
 
 export class ProviderError extends Error {
   constructor(message, status = 0) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { streamModel, listModels, forgetModels } from '../server/providers.js';
+import { streamModel, listModels, forgetModels, PRESETS } from '../server/providers.js';
 import { startFakeChat, startFakeResponses, startFakeAnthropic, collect } from './helpers.js';
 
 const TOOL = {
@@ -125,6 +125,23 @@ test('model lists: fetched live, non-chat models filtered, Gemini prefix strippe
   const result = await listModels(provider, { refresh: true });
   assert.equal(result.error, null);
   assert.deepEqual(result.models.map((m) => m.id), ['fake-large', 'fake-small', 'my-private-model']);
+  forgetModels(provider.id);
+});
+
+test('Muse (Meta): listed as a service with its address filled in; only its chat models are offered', async (t) => {
+  const preset = PRESETS.find((p) => p.key === 'meta');
+  assert.equal(preset.label, 'Muse (Meta)');
+  assert.equal(preset.baseUrl, 'https://api.meta.ai/v1');
+  assert.equal(preset.type, 'chat');
+  assert.equal(preset.needsKey, true);
+
+  // The ids Meta's API lists: three chat models, plus image, speech and segmentation models.
+  const fake = await startFakeChat({ models: ['muse-spark-1.3', 'muse-wonder-1.0', 'muse-ember-1.0', 'muse-image-1.0', 'muse-voice-transcribe-1.0', 'sam-3.1'] });
+  t.after(fake.close);
+  const provider = { id: 'p_meta', name: 'Muse', type: preset.type, baseUrl: fake.url, apiKey: 'LLM_1_test' };
+  const result = await listModels(provider, { refresh: true });
+  assert.equal(result.error, null);
+  assert.deepEqual(result.models.map((m) => m.id), ['muse-ember-1.0', 'muse-spark-1.3', 'muse-wonder-1.0']);
   forgetModels(provider.id);
 });
 
