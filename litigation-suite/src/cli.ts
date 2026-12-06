@@ -55,6 +55,7 @@ Authorities
 Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
   lad-timeline --accrual <date of last act> [--suit <date>]
+  notebook --matter <dir> [--party "Defendant Township"]                Case notebook from the record: chronology, exhibit list, in limine issues, deposition index, expert screens
   appeal-timeline --served yyyy-mm-dd [--filed yyyy-mm-dd]             Appeal from a state agency's final decision: the 45 days, the outside date, the standard
   appeal-check <appellate-brief.docx>                                   Appellate Division brief: point headings say where the ruling is, required parts, standard of review
   map <complaint.pdf|docx> [-o map.docx] [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
@@ -261,6 +262,7 @@ async function main() {
       break;
     }
     case "tca-timeline": print(tcaTimeline({ accrual: v.accrual ?? fail("--accrual is required."), noticeServed: v.notice, noticeReceived: v.received, suitFiled: v.suit, lateNoticeMotion: v["late-motion"] }), json, () => ""); break;
+    case "notebook": { const { buildNotebook } = await import("./notebook.ts"); const nb = await buildNotebook(v.matter ?? fail("--matter is required."), await matter(), forum, v.party ?? "Defendant"); console.log(`Case notebook written to ${nb.dir}\n${nb.summary.map((x) => `- ${x}`).join("\n")}\nFiles: ${nb.files.join(", ")}`); break; }
     case "appeal-timeline": print(agencyAppealTimeline({ served: v.served ?? fail("--served is required: the date the agency's decision was served."), filed: v.filed }), json, () => ""); break;
     case "appeal-check": print(checkAppellateBrief(await readParas(a ?? fail())), json, () => ""); break;
     case "lad-timeline": print(ladTimeline(v.accrual ?? fail("--accrual is required."), v.suit), json, () => ""); break;

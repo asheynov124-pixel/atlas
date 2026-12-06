@@ -132,6 +132,27 @@ async function mapComplaint() {
   } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The complaint could not be mapped.", detail: String((e as Error).message ?? e) }); }
 }
 
+/** The working papers, rebuilt from whatever is in the matter folder today. */
+async function caseNotebook() {
+  try {
+    const [{ indexMatter }, { buildNotebook }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts")]);
+    const nb = await buildNotebook(settings.matter!, await indexMatter(settings.matter!), "nj-state");
+    const r = await dialog.showMessageBox(win!, { buttons: ["Show the Notebook", "Close"], defaultId: 0, message: `Case notebook: ${nb.files.length} documents.`, detail: `${nb.summary.join("\n")}\n\nSaved in "Notebook" in the matter folder. Every entry carries its record cite; nothing was sent anywhere.` });
+    if (r.response === 0) await shell.openPath(nb.dir);
+  } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The notebook could not be built.", detail: String((e as Error).message ?? e) }); }
+}
+
+/** An Appellate Division brief, screened for the point-heading rule and the parts the clerk looks for. */
+async function appellateBrief() {
+  const pick = await dialog.showOpenDialog(win!, { title: "Choose the appellate brief", properties: ["openFile"], filters: [{ name: "Brief", extensions: ["docx"] }], defaultPath: settings.matter });
+  if (pick.canceled || !pick.filePaths[0]) return;
+  try {
+    const [{ readParas }, { checkAppellateBrief }] = await Promise.all([import("../src/toa.ts"), import("../src/appeal.ts")]);
+    const f = checkAppellateBrief(await readParas(pick.filePaths[0]));
+    dialog.showMessageBox(win!, { type: f.some((x) => x.severity === "error") ? "warning" : "info", message: f.length ? `${f.length} point${f.length === 1 ? "" : "s"} to fix before filing.` : "Nothing flagged.", detail: f.map((x) => `• ${x.message}`).join("\n\n") || "Every point heading says where the ruling is in the record, the required parts are there, and the standard of review is stated." });
+  } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The brief could not be read.", detail: String((e as Error).message ?? e) }); }
+}
+
 function menu() {
   const word = async () => {
     const ok = await registerWord();
@@ -148,6 +169,10 @@ function menu() {
       { type: "separator" }, { label: "Map a Complaint…", accelerator: "CmdOrCtrl+M", click: () => void mapComplaint() },
       { type: "separator" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: openSettings },
       { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" },
+    ] },
+    { label: "Matter", submenu: [
+      { label: "Build the Case Notebook", accelerator: "CmdOrCtrl+B", click: () => void caseNotebook() },
+      { label: "Check an Appellate Brief…", click: () => void appellateBrief() },
     ] },
     { label: "Library", submenu: [
       { label: "Build the Case-Law Library…", click: () => void buildLibraryNow() },
