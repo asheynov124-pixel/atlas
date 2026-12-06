@@ -1,0 +1,200 @@
+// The claim and defense map for a new matter. It reads the complaint the way a defense lawyer does on day one:
+// what is each count, what must the plaintiff prove on it, where does the complaint say so, what does it never say,
+// which defenses are open, and what to ask for in discovery. Everything shown points at a numbered paragraph of the
+// complaint or a named authority; an element with no paragraph behind it is a pleading gap, flagged for a
+// R. 4:6-2(e) or Rule 12(b)(6) look.
+import { CLAIMS, type Claim, type Element } from "./elements.ts";
+import { ladTimeline, tcaTimeline } from "./strategy.ts";
+import type { Finding } from "./types.ts";
+
+export interface Para { text: string; num?: string }
+export interface Count { label: string; title: string; start: number; paras: (Para & { index: number })[] }
+export interface Allegation { para: string; text: string; common: boolean }
+export interface MappedElement { element: Element; alleged: Allegation[]; conclusory: boolean; ask: string[]; lead?: { cite: string; passage: string; url?: string; flag?: string } }
+export interface MappedDefense { element: Element; facts: Allegation[]; ask: string[] }
+export interface MappedCount { count: Count; claim?: Claim; also: Claim[]; why: string; elements: MappedElement[]; defenses: MappedDefense[] }
+export interface ClaimMap { counts: MappedCount[]; common: number; dates: { date: string; para: string; text: string; event?: boolean }[]; timeline: Finding[]; publicEntity: boolean }
+
+const ORD = "FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH";
+const NUM = "ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\\d{1,2}";
+const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORD}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUM}))\\b[\\s:.–—-]*(.*)$`, "i");
+const END = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR (?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION)\b/i;
+
+/** Split a complaint into its counts. Paragraphs before the first count are the facts every count incorporates. */
+export function splitCounts(paras: Para[]): { common: (Para & { index: number })[]; counts: Count[] } {
+  const common: (Para & { index: number })[] = [], counts: Count[] = [];
+  let cur: Count | undefined, titling = false;
+  paras.forEach((p, index) => {
+    const text = p.text.trim();
+    if (!text) return;
+    const h = !p.num && text.length < 240 ? text.match(HEADING) : null;
+    if (h) { cur = { label: text.slice(0, text.length - h[1].length).replace(/[\s:.–—-]+$/, ""), title: h[1].trim(), start: index, paras: [] }; counts.push(cur); titling = true; return; }
+    // A count's title often runs onto the next line or two, in capitals or parentheses, before its first paragraph.
+    if (cur && titling && !p.num && text.length < 240 && (text === text.toUpperCase() || /^\(.*\)$/.test(text) || (!cur.title && !/[.;]$/.test(text)))) { cur.title = `${cur.title} ${text}`.trim(); return; }
+    titling = false;
+    if (cur && END.test(text) && !p.num) { cur.paras.push({ ...p, index }); return; }
+    (cur ? cur.paras : common).push({ ...p, index });
+  });
+  return { common, counts };
+}
+
+// What tells one claim from another, weighted. A heading names the claim outright; the body often only cites the statute.
+const CLAIM_CUES: Record<string, [RegExp, number][]> = {
+  "tca-dangerous-condition": [[/dangerous condition/i, 4], [/59:4-[1-9]/, 5], [/public property|roadway|sidewalk|pothole|premises/i, 1], [/palpably unreasonable/i, 3]],
+  "lad-hostile-environment": [[/hostile (?:work )?environment/i, 6], [/harass/i, 3], [/severe (?:or|and) pervasive/i, 4], [/10:5-/, 1], [/law against discrimination|\bLAD\b/i, 1]],
+  "lad-retaliation": [[/retaliat/i, 5], [/10:5-12\(?d/i, 5], [/protected activity/i, 3], [/10:5-/, 1], [/law against discrimination|\bLAD\b/i, 1]],
+  "lad-discrimination": [[/(?<!against )discriminat/i, 3], [/10:5-12(?!\(?d)/i, 3], [/law against discrimination|\bLAD\b/i, 2], [/disparate treatment|wrongful (?:discharge|termination)|failure to (?:hire|promote|accommodate)/i, 2], [/terminat|discharg|demot/i, 1]],
+  njcra: [[/10:6-[12]/, 6], [/New Jersey Civil Rights Act|\bNJCRA\b/i, 6], [/under color of (?:state )?law/i, 1], [/New Jersey Constitution/i, 2]],
+  cepa: [[/34:19-/, 6], [/Conscientious Employee Protection|\bCEPA\b/i, 6], [/whistle-?blow/i, 4], [/retaliat/i, 1]],
+  negligence: [[/\bnegligen/i, 4], [/duty of care|breach(?:ed)? (?:of )?(?:that|its|their|the) duty/i, 3], [/reasonable care|carelessly|recklessly/i, 1]],
+  "breach-of-contract": [[/breach of (?:the )?(?:contract|agreement)/i, 6], [/\bcontract\b|\bagreement\b/i, 1], [/breach(?:ed)?\b/i, 1]],
+  cfa: [[/56:8-/, 6], [/Consumer Fraud/i, 6], [/unconscionable commercial practice|ascertainable loss/i, 4]],
+  "section-1983": [[/§\s*1983|section 1983/i, 6], [/under color of (?:state )?law/i, 2], [/Fourth Amendment|Fourteenth Amendment|First Amendment|Eighth Amendment/i, 2], [/United States Constitution/i, 1]],
+};
+
+// Theories a heading names that the suite has no element map for. Saying so beats forcing the count into the nearest map.
+const OTHER = /good faith and fair dealing|family and medical leave|\bFMLA\b|public policy|\bPierce\b|company polic|domestic violence|SAFE Act|defamation|libel|slander|emotional distress|tortious interference|unjust enrichment|quantum meruit|conversion|fiduciary|malicious prosecution|false (?:arrest|imprisonment)|assault|battery|wage|overtime|Title VII|Americans with Disabilities|\bADA\b|\bADEA\b|equal pay|promissory estoppel|negligent (?:hiring|supervision|retention)|punitive damages|loss of consortium|per quod|fictitious|John Doe/i;
+
+// Where a complaint alleges an element, and what to ask for to prove or defeat it. The words are the ones pleaders use.
+const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
+  "dc-condition": { cue: /dangerous(?:ly)? (?:condition|defect)|defect(?:ive)?|hazard|pothole|depression|uneven|crack|broken|disrepair|unsafe/i, ask: ["Photographs and measurements of the condition on the date of loss", "How plaintiff was using the property, and whether with due care"] },
+  "dc-cause": { cue: /proximate(?:ly)? (?:cause|result)|as a (?:direct|proximate)[^.]{0,30}result|caused (?:plaintiff|the|her|his)|was caused by/i, ask: ["Incident and EMS reports; first statements of how the fall or crash happened", "Prior injuries and medical history for the same body part"] },
+  "dc-foreseeable": { cue: /foreseeab|risk of (?:the kind of )?(?:injury|harm)|substantial risk/i, ask: ["Prior accidents at the same location, five years back"] },
+  "dc-notice": { cue: /\bnotice\b|knew or should have known|actual or constructive|prior complaints?|\breported\b|complain(?:ed|ts?) (?:to|about)|created (?:the|said|that) (?:dangerous )?(?:condition|hazard|defect)|aware of/i, ask: ["Complaints, work orders and inspection logs for the location, five years back", "Who inspects, how often, and the last inspection before the loss", "Whether the entity's own work created the condition"] },
+  "dc-palpable": { cue: /palpabl[ey] unreasonable|fail(?:ed|ure) to (?:repair|warn|inspect|maintain|correct|remedy|barricade)/i, ask: ["Repair priorities, budget and staffing when the condition was known", "What was done after any earlier report, and why"] },
+  "tca-notice-of-claim": { cue: /notice of (?:tort )?claim|59:8-[89]|within ninety|90 days/i, ask: ["The notice of claim, its date and proof of service on the right entity", "Any motion for leave to file late"] },
+  "tca-threshold": { cue: /permanent|disfigur|loss of (?:a )?bodily function|59:9-2|medical (?:expenses|bills)/i, ask: ["Objective medical proof of a permanent, substantial loss", "Medical bills, to test the $3,600 threshold"] },
+  "tca-discretion": { cue: /discretion|policy|allocat|budget|priorit/i, ask: ["Who decided what to repair and when, and the criteria used"] },
+  "lad-class": { cue: /\b(?:race|African[- ]American|Black|Hispanic|Latin[oa]|national origin|gender|sex\b|female|woman|pregnan|age\b|years old|disab|handicap|religio|sexual orientation|gender identity|protected class|ancestry|marital)\w*/i, ask: ["Personnel file; who knew of the protected characteristic and when"] },
+  "lad-qualified": { cue: /qualified|perform(?:ed|ing|ance)|satisfactor|positive (?:reviews?|evaluations?)|years of (?:service|experience)|exemplary/i, ask: ["Performance reviews, discipline and commendations for the three years before the action"] },
+  "lad-adverse": { cue: /terminat|discharg|fired|demot|suspend|denied (?:a )?promotion|fail(?:ed|ure) to (?:promote|hire)|constructive(?:ly)? discharg|reduc(?:ed|tion) (?:in|of) (?:pay|hours|salary)/i, ask: ["The decision documents: who decided, when, and the reasons recorded at the time"] },
+  "lad-inference": { cue: /replac|similarly situated|comparator|treated (?:more|less|differently)|younger|outside (?:the|her|his) protected|pretext|because of (?:her|his|their|plaintiff)/i, ask: ["Who replaced plaintiff or took the duties; comparators and how each was treated", "Decision-makers' other comments and decisions"] },
+  "lad-reason": { cue: /pretext|reason (?:given|offered|stated)|purported|false(?:ly)?/i, ask: ["Every reason the employer gave, in order, and who gave it", "Whether the same rule was enforced against others"] },
+  "lad-sol": { cue: /\b(?:19|20)\d{2}\b/, ask: ["Date of each discrete act; the last act of any continuing violation"] },
+  "hwe-butfor": { cue: /because of (?:her|his|their|plaintiff)|based (?:up)?on (?:her|his|their|plaintiff)|sexual(?:ly)?|racial(?:ly)?|slur|epithet|on account of/i, ask: ["Each incident: who, what was said or done, who witnessed it"] },
+  "hwe-severe": { cue: /severe|pervasive|repeated(?:ly)?|continuous|daily|constant|on (?:multiple|numerous|several) occasions|touch|grab|threat/i, ask: ["A dated list of incidents; frequency and whether any was physical or threatening"] },
+  "hwe-reasonable": { cue: /reasonable (?:person|woman|man|employee)|offensive|humiliat|degrad|unwelcome/i, ask: ["How co-workers in the same class perceived the conduct"] },
+  "hwe-altered": { cue: /hostile|abusive|intimidating|altered|conditions of (?:her|his|their|plaintiff'?s?)? ?employment|unable to (?:work|perform)|interfer/i, ask: ["Complaints to supervisors or HR, the anti-harassment policy, and what was done (the Aguas defense)"] },
+  "ret-protected": { cue: /complain(?:ed|t)|report(?:ed)?|object(?:ed)?|oppos(?:ed|ition)|filed (?:a|an) (?:charge|complaint|grievance)|protected activity|requested (?:an )?accommodation/i, ask: ["Each complaint: date, to whom, in what form, and who learned of it"] },
+  "ret-adverse": { cue: /terminat|discharg|fired|demot|suspend|disciplin|written up|reassign|transfer|reduc(?:ed|tion)/i, ask: ["The decision documents and timing against the complaint"] },
+  "ret-causal": { cue: /in retaliation|because (?:she|he|they|plaintiff) (?:complain|report|object|oppos)|shortly after|days after|weeks after|as a result of (?:her|his|their|plaintiff'?s?) complain|causal/i, ask: ["Timeline from complaint to action; decision-maker's knowledge; treatment before and after"] },
+  "cra-right": { cue: /right|Constitution|Article I|Amendment|due process|equal protection|free(?:dom of)? speech|unreasonable (?:search|seizure)/i, ask: ["The specific right and its source; the authority recognizing it at the time"] },
+  "cra-deprived": { cue: /depriv|violat|interfer|threat|intimidat|coerc|arrest|seiz|search|force/i, ask: ["Reports, recordings and body-camera video of the encounter"] },
+  "cra-color": { cue: /color of (?:state )?law|in (?:his|her|their) (?:official )?capacity|police officer|public employee|acting (?:as|within)/i, ask: ["Each defendant's employer, position and duty status at the time"] },
+  "cepa-belief": { cue: /reasonabl[ey] believ|violat(?:ed|ion|es|ing) (?:of )?(?:a |the )?(?:law|statute|regulation|rule|public policy)|illegal|unlawful|fraud/i, ask: ["The law, rule or policy plaintiff says was violated, and the facts plaintiff knew"] },
+  "cepa-activity": { cue: /disclos|report(?:ed)?|object(?:ed)?|refus(?:ed|al) to participate|complain(?:ed|t)|whistle/i, ask: ["Each disclosure or objection: date, recipient, form; whether to a supervisor or a public body"] },
+  "cepa-adverse": { cue: /terminat|discharg|fired|demot|suspend|retaliatory action|disciplin/i, ask: ["The decision documents and who decided"] },
+  "cepa-causal": { cue: /in retaliation|because (?:she|he|they|plaintiff)|as a result of|shortly after|causal/i, ask: ["Timeline and decision-maker's knowledge of the whistle-blowing"] },
+  "cepa-sol": { cue: /\b(?:19|20)\d{2}\b/, ask: ["Date of the retaliatory act against the filing date (one year)"] },
+  "cepa-waiver": { cue: /common law|Pierce|wrongful discharge|public policy/i, ask: ["Which other counts rest on the same retaliation"] },
+  "neg-duty": { cue: /\bduty\b|owed|responsib|owned|operated|controlled|maintained/i, ask: ["Who owned, controlled and maintained the place or instrumentality"] },
+  "neg-breach": { cue: /breach|negligen|careless|reckless|fail(?:ed|ure) to/i, ask: ["Policies, training and what was actually done"] },
+  "neg-cause": { cue: /proximate|as a (?:direct )?(?:and proximate )?result|caus(?:ed|ing)/i, ask: ["Incident reports; medical causation; prior condition"] },
+  "neg-damages": { cue: /injur|damages|pain and suffering|medical (?:expenses|treatment)|lost wages|loss of/i, ask: ["Medical records and bills, wage records, prior claims"] },
+  "neg-comparative": { cue: /fail(?:ed)? to (?:observe|look|watch)|plaintiff'?s? own/i, ask: ["Plaintiff's own account, footwear, lighting, distraction, familiarity with the place"] },
+  "neg-sol": { cue: /\b(?:19|20)\d{2}\b/, ask: ["Date of accrual against the filing date"] },
+  "con-contract": { cue: /entered into|contract|agreement|agreed|executed|purchase order|terms/i, ask: ["The signed contract, amendments and the parties' course of dealing"] },
+  "con-performed": { cue: /plaintiff (?:has )?(?:fully |duly )?perform|performed (?:all|its|his|her)|complied|paid|delivered|conditions precedent/i, ask: ["Plaintiff's own performance: invoices, deliveries, payments, notices"] },
+  "con-breach": { cue: /breach|fail(?:ed|ure) to (?:pay|perform|deliver|comply)|refus(?:ed|al)|default/i, ask: ["What the defendant did against each term claimed to be broken"] },
+  "con-loss": { cue: /damages|loss|owed|unpaid|in the amount of|\$\s?[\d,]+/i, ask: ["How damages are computed; mitigation"] },
+  "con-sol": { cue: /\b(?:19|20)\d{2}\b/, ask: ["Date of breach against the filing date (six years; four for a sale of goods)"] },
+  "cfa-unlawful": { cue: /misrepresent|decepti|fraud|unconscionable|false|conceal|omi(?:t|ssion)|bait/i, ask: ["Every statement relied on: who, when, where, in what document"] },
+  "cfa-loss": { cue: /ascertainable loss|paid|out[- ]of[- ]pocket|\$\s?[\d,]+|loss of money/i, ask: ["Receipts and repair or replacement estimates"] },
+  "cfa-causal": { cue: /as a result|caus|relied|because of/i, ask: ["What plaintiff would have done had the truth been known"] },
+  "s1983-right": { cue: /Amendment|Constitution|due process|equal protection|excessive force|unreasonable (?:search|seizure)|false arrest|malicious prosecution|depriv/i, ask: ["The constitutional right at issue and the law on it at the time"] },
+  "s1983-color": { cue: /color of (?:state )?law|police officer|acting (?:as|within|in (?:his|her|their))|official capacity|individual capacity/i, ask: ["Each defendant's employer, role and duty status"] },
+  "s1983-qi": { cue: /clearly established|individual capacity|officer/i, ask: ["Exactly what each officer knew and did, minute by minute"] },
+  "s1983-monell": { cue: /policy|custom|practice|fail(?:ed|ure) to (?:train|supervise|discipline)|Monell|deliberate indifference/i, ask: ["Written policies, training records and prior similar complaints"] },
+};
+
+// The injury or the adverse act: a date pleaded beside one of these is a candidate accrual date.
+const EVENT = /injur|\bfell\b|\bfall\b|accident|collision|struck|terminat|discharg|\bfired\b|arrest|no shifts|laid off|let go/i;
+const CONCLUSORY = /^(?:(?:plaintiff|defendants?)\s+)?(?:repeats?|realleges?|incorporates?)|(?:^|\s)(?:upon information and belief, )?defendants? (?:is|are|was|were) (?:negligent|liable)\b|in violation of (?:the )?(?:law|N\.J\.S\.A)/i;
+const INCORPORATES = /\b(?:repeats?|re-?alleges?|incorporates?)\b[^.]{0,80}\b(?:as if|herein|above|foregoing|preceding|previous)/i;
+const body = (p: Para) => (p.num ? p.text.replace(new RegExp(`^\\s*${p.num}\\.\\s+`), "") : p.text);
+const label = (p: Para & { index: number }) => (p.num ? `¶ ${p.num}` : `paragraph ${p.index + 1}`);
+
+const MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December";
+const DATE = new RegExp(`\\b(?:(${MONTHS})\\s+(\\d{1,2}),?\\s+((?:19|20)\\d{2})|(\\d{1,2})/(\\d{1,2})/((?:19|20)?\\d{2}))\\b`, "g");
+function datesIn(text: string): { date: string; at: number }[] {
+  return [...text.matchAll(DATE)].map((m) => {
+    const y = m[3] ?? (m[6].length === 2 ? `20${m[6]}` : m[6]), mo = m[1] ? MONTHS.split("|").indexOf(m[1]) + 1 : +m[4], d = +(m[2] ?? m[5]);
+    return { date: `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`, at: m.index! };
+  });
+}
+
+export interface MapOptions { filed?: string; accrual?: string; lead?: (element: Element, claim: Claim) => Promise<MappedElement["lead"] | undefined> }
+
+/** Build the map from the complaint's paragraphs. `lead` (optional) supplies the leading authority for an element from the library. */
+export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<ClaimMap> {
+  const { common, counts } = splitCounts(paras);
+  const all = paras.map((p) => p.text).join("\n");
+  const publicEntity = /\b(?:Township|Borough|City|County|State) of\b|Board of Education|public entity|Tort Claims Act|59:\d/i.test(all);
+  const allege = (list: (Para & { index: number })[], cue: RegExp, isCommon: boolean): Allegation[] => list.filter((p) => cue.test(p.text) && !INCORPORATES.test(p.text)).map((p) => { const t = body(p); return { para: label(p), text: t.length > 320 ? `${t.slice(0, 320)}…` : t, common: isCommon }; });
+  const mapped: MappedCount[] = [];
+  for (const count of counts) {
+    const body = count.paras.map((p) => p.text).join("\n");
+    const strongInTitle = (id: string) => (CLAIM_CUES[id] ?? []).some(([re, w]) => w >= 3 && re.test(count.title));
+    const scores = CLAIMS.map((claim) => ({ claim, score: (CLAIM_CUES[claim.id] ?? []).reduce((n, [re, w]) => n + (re.test(count.title) ? w * 3 : 0) + (re.test(body) ? w : 0), 0) })).filter((s) => s.score >= 5).sort((a, b) => b.score - a.score);
+    // A common-law negligence count against a public entity is really a Tort Claims Act count when it is about property.
+    let best = scores[0]?.claim.id === "negligence" && publicEntity && scores.some((s) => s.claim.id === "tca-dangerous-condition") ? scores.find((s) => s.claim.id === "tca-dangerous-condition")! : scores[0];
+    // The heading governs. If it names a theory with no map on file, and does not also name a mapped claim, the count is left for the lawyer.
+    if (best && count.title && OTHER.test(count.title) && !strongInTitle(best.claim.id)) best = undefined as unknown as typeof best;
+    if (!best) { mapped.push({ count, also: [], why: `${count.title && OTHER.test(count.title) ? "The heading names a theory the suite has no element map for." : "No element map on file matches this count."} Map it by hand; the suite's maps cover the Tort Claims Act, LAD, CEPA, NJCRA, § 1983, negligence, contract and the Consumer Fraud Act.`, elements: [], defenses: [] }); continue; }
+    // One count often pleads two claims ("disability discrimination and hostile work environment"): map each the heading names.
+    const titleCues = (id: string) => (CLAIM_CUES[id] ?? []).filter(([re]) => re.test(count.title));
+    const chosen = [best, ...scores.filter((s) => s !== best && (titleCues(s.claim.id).length >= 2 || titleCues(s.claim.id).some(([, w]) => w >= 6)))].slice(0, 3);
+    for (const pick of chosen) {
+    const claim = pick.claim;
+    const incorporates = count.paras.some((p) => INCORPORATES.test(p.text));
+    const elements: MappedElement[] = [];
+    for (const element of claim.elements) {
+      const e = ELEMENT[element.id];
+      const own = e ? allege(count.paras, e.cue, false) : [];
+      // A count that incorporates the facts relies on them; one that does not stands on its own paragraphs.
+      const alleged = [...own, ...(e && incorporates ? allege(common, e.cue, true) : [])];
+      elements.push({ element, alleged: alleged.slice(0, 4), conclusory: alleged.length > 0 && alleged.every((a) => CONCLUSORY.test(a.text) || a.text.length < 60), ask: e?.ask ?? [], lead: await opts.lead?.(element, claim) });
+    }
+    const defenses = claim.defenses.map((element) => { const e = ELEMENT[element.id]; return { element, facts: e && !/-sol$/.test(element.id) ? [...allege(count.paras, e.cue, false), ...allege(common, e.cue, true)].slice(0, 3) : [], ask: e?.ask ?? [] }; });
+    mapped.push({ count, claim, also: scores.filter((s) => !chosen.includes(s) && s.score >= best.score * 0.6).map((s) => s.claim), why: `Matched on ${(CLAIM_CUES[claim.id] ?? []).filter(([re]) => re.test(count.title) || re.test(body)).map(([re]) => (`${count.title}\n${body}`.match(re)?.[0] ?? "").trim()).filter(Boolean).slice(0, 3).map((w) => `"${w}"`).join(", ")}.`, elements, defenses });
+    }
+  }
+  const dates = [...common, ...counts.flatMap((c) => c.paras)].flatMap((p) => datesIn(p.text).map(({ date, at }) => ({ date, para: label(p), text: body(p).length > 200 ? `${body(p).slice(0, 200)}…` : body(p), event: EVENT.test(p.text.slice(Math.max(0, at - 90), at + 110)) })));
+  // The accrual date is assumed: the first date pleaded beside the injury or the adverse act. The lawyer confirms it.
+  const accrual = opts.accrual ? { date: opts.accrual, para: "given", text: "" } : dates.find((d) => d.event);
+  const timeline: Finding[] = [];
+  const has = (test: (id: string) => boolean) => mapped.some((m) => m.claim && test(m.claim.id));
+  if (accrual) timeline.push({ para: 0, severity: "info", code: "ACCRUAL_ASSUMED", message: opts.accrual ? `Accrual date given: ${accrual.date}.` : `Accrual assumed to be ${accrual.date}, from ${accrual.para}. Confirm it, or give the date with --accrual.` });
+  if (accrual && has((id) => id === "tca-dangerous-condition" || (publicEntity && id === "negligence"))) timeline.push(...tcaTimeline({ accrual: accrual.date, suitFiled: opts.filed }));
+  if (accrual && has((id) => id.startsWith("lad-"))) timeline.push(...ladTimeline(accrual.date, opts.filed));
+  if (opts.filed) {
+    // What the filing date alone settles: anything before the look-back line is outside the limitations period, whatever the accrual date turns out to be.
+    const back = (years: number) => { const d = new Date(`${opts.filed}T12:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() - years); return d.toISOString().slice(0, 10); };
+    const near = (line: string) => { const t = +new Date(line); const hits = [...new Map(dates.filter((d) => Math.abs(+new Date(d.date) - t) <= 45 * 864e5).map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)); return hits.length ? ` Dates pleaded within 45 days of that line: ${hits.map((d) => `${d.date} (${d.para})`).join(", ")}.` : ""; };
+    const periods: [(id: string) => boolean, string, number, string][] = [[(id) => id === "cepa", "CEPA", 1, "N.J.S.A. 34:19-5"], [(id) => id.startsWith("lad-"), "LAD", 2, "Montells v. Haynes, 133 N.J. 282 (1993)"], [(id) => id === "njcra" || id === "section-1983" || id === "negligence" || id === "tca-dangerous-condition", "Personal-injury and civil-rights counts", 2, "N.J.S.A. 2A:14-2; N.J.S.A. 59:8-8"], [(id) => id === "breach-of-contract" || id === "cfa", "Contract and Consumer Fraud Act counts", 6, "N.J.S.A. 2A:14-1"]];
+    for (const [test, name, years, auth] of periods) if (has(test)) timeline.push({ para: 0, severity: "warn", code: "LOOKBACK", message: `${name}: ${years} year${years === 1 ? "" : "s"}. Suit was filed ${opts.filed}; an act before ${back(years)} is outside the period unless tolled or part of a continuing violation (${auth}).${near(back(years))}` });
+  }
+  return { counts: mapped, common: common.length, dates, timeline, publicEntity };
+}
+
+export function claimMapText(m: ClaimMap): string {
+  const out: string[] = [`CLAIM AND DEFENSE MAP: ${m.counts.length} count${m.counts.length === 1 ? "" : "s"}; ${m.common} paragraphs of common facts.`];
+  const gaps = m.counts.flatMap((c) => c.elements.filter((e) => !e.alleged.length).map((e) => `${c.count.label}: ${e.element.text}`));
+  if (gaps.length) out.push(`PLEADING GAPS (no paragraph alleges the element; consider R. 4:6-2(e) or Rule 12(b)(6))\n${gaps.map((g) => `- ${g}`).join("\n")}`);
+  for (const c of m.counts) {
+    const lines = [`${c.count.label.toUpperCase()}${c.count.title ? `: ${c.count.title}` : ""}`, c.claim ? `Read as: ${c.claim.name}. ${c.why}${c.also.length ? ` Could also be: ${c.also.map((a) => a.name).join("; ")}.` : ""}` : c.why];
+    for (const e of c.elements) {
+      lines.push(`  ELEMENT  ${e.element.text}\n           Authority: ${e.element.authority}${e.element.checked ? "" : "  [unverified: check before relying on it]"}`);
+      if (!e.alleged.length) lines.push("           NOT ALLEGED: no paragraph of this count or the incorporated facts speaks to it.");
+      else lines.push(...e.alleged.map((a) => `           ${a.para}${a.common ? " (facts)" : ""}: ${a.text}`), ...(e.conclusory ? ["           Only a conclusion is pleaded; no fact supports it."] : []));
+      if (e.lead) lines.push(`           Leading case: ${e.lead.cite}${e.lead.flag ? `  ** ${e.lead.flag} **` : ""}\n             "${e.lead.passage}"`);
+      if (e.ask.length) lines.push(`           Ask for: ${e.ask.join("; ")}.`);
+    }
+    for (const d of c.defenses) lines.push(`  DEFENSE  ${d.element.text}\n           Authority: ${d.element.authority}${d.element.checked ? "" : "  [unverified: check before relying on it]"}`, ...d.facts.map((a) => `           ${a.para}${a.common ? " (facts)" : ""}: ${a.text}`), ...(d.ask.length ? [`           Pin down: ${d.ask.join("; ")}.`] : []));
+    out.push(lines.join("\n"));
+  }
+  if (m.timeline.length) out.push(`DEADLINES FROM THE DATES PLEADED (confirm the accrual date)\n${m.timeline.map((f) => `- ${f.message}`).join("\n")}`);
+  if (m.dates.length) out.push(`DATES IN THE COMPLAINT\n${[...new Map(m.dates.map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 30).map((d) => `- ${d.date}  ${d.para}: ${d.text}`).join("\n")}`);
+  out.push("A paragraph is matched to an element by the words pleaders use; read each one. A gap means no such words appear, not that the count must fail.");
+  return out.join("\n\n");
+}

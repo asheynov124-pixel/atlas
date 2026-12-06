@@ -20,6 +20,8 @@ import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
 import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
 import { annotateSection, annotationText } from "./annotate.ts";
+import { claimMapText, mapClaims } from "./claimmap.ts";
+import { citeFor } from "./search.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
@@ -49,6 +51,7 @@ Authorities
 Strategy
   tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
   lad-timeline --accrual <date of last act> [--suit <date>]
+  map <complaint.pdf|docx> [--filed yyyy-mm-dd] [--accrual yyyy-mm-dd] [--leading]   Claim and defense map: each count's elements, where the complaint alleges them, the gaps, defenses, deadlines; --leading adds the leading case per element (needs the library)
   assess --matter <dir> --claim <id> --side "<whose case>" --posture "<where the case stands>"   Candid case assessment [AI]
 Discovery
   expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
@@ -95,9 +98,9 @@ async function needSource() {
 
 async function main() {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: { snapshot: { type: "string" }, terms: { type: "string" }, limit: { type: "string" },
-    matter: { type: "string" }, courts: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    matter: { type: "string" }, courts: { type: "string" }, filed: { type: "string" }, accrual: { type: "string" }, leading: { type: "boolean" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
     citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
-    kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
+    kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
   } });
   const [cmd, a, b] = positionals;
   const forum = v.forum as Forum;
@@ -242,6 +245,23 @@ async function main() {
     }
     case "tca-timeline": print(tcaTimeline({ accrual: v.accrual ?? fail("--accrual is required."), noticeServed: v.notice, noticeReceived: v.received, suitFiled: v.suit, lateNoticeMotion: v["late-motion"] }), json, () => ""); break;
     case "lad-timeline": print(ladTimeline(v.accrual ?? fail("--accrual is required."), v.suit), json, () => ""); break;
+    case "map": {
+      // The claim and defense map for a new matter, from the complaint alone. With the library, each element gets its leading case.
+      const paras = await readParas(a ?? fail("Give the complaint: map <complaint.pdf|docx>"));
+      const lib = v.leading && (await libraryMeta()) ? await librarySource(libraryDir()) : undefined;
+      if (v.leading && !lib?.searchable) fail("--leading reads the case-law library on this computer. Run: library build");
+      const m = await mapClaims(paras, { filed: v.filed, accrual: v.accrual, lead: lib && (async (el) => {
+        // The element's own words, searched among published New Jersey decisions; the citator then checks the winner.
+        const r = (await lib.find(el.text, { limit: 12, courts: forum === "dnj" ? undefined : ["nj", "njsuperctappdiv"] }).catch(() => undefined))?.results.find((x) => x.published);
+        if (!r) return undefined;
+        const c = r.decision.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
+        const e = c ? await checkAuthority({ kind: "case", key: r.decision.cite!, display: r.decision.cite!, name: r.decision.name, volume: +c[1], reporter: c[2], page: +c[3], refs: [], pinpoints: [] }, lib) : undefined;
+        const t = e && (e.status === "negative" || e.status === "caution") ? e.treatments[0] : undefined;
+        return { cite: citeFor(r.decision, r.date), passage: r.passage, url: r.decision.url, flag: t ? `${e!.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})` : undefined };
+      }) || undefined });
+      console.log(json ? JSON.stringify(m, null, 2) : claimMapText(m));
+      break;
+    }
     case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }
     case "expert": {
       const record = await matter();

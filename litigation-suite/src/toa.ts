@@ -30,6 +30,9 @@ export const authoritiesOf = async (file: string) => { const { units, refLabel }
  * starts a new numbered paragraph; a filed PDF has lost Word's own numbering, so this is the only signal there is.
  */
 const HEADING_LINE = /^[A-Z][A-Z .,'’&-]{8,}$/;
+/** A complaint's count headings ("COUNT IX", "FIRST COUNT", "(VIOLATION OF THE FAMILY AND MEDICAL LEAVE ACT)") and its demand for judgment. */
+const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b.{0,140}$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/;
+const DEMAND_LINE = /^WHEREFORE\b/;
 /** Lines that open a new unit in a brief or in discovery responses: "POINT II", "INTERROGATORY NO. 4", "RESPONSE:", "DOCUMENT REQUEST 18". */
 const MARKER_LINE = /^(?:POINT\s+[IVXLC\d]+\b|(?:(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)(?:\s+TO)?\s+)?(?:DOCUMENT\s+)?(?:INTERROGATORY|REQUEST|DEMAND)(?:\s+FOR\s+[A-Z]+)?\s*(?:NO\.?|NUMBER|#)?\s*\d+\b|(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)\s*:)/i;
 
@@ -49,8 +52,9 @@ export async function readParas(file: string): Promise<Para[]> {
     // A heading stands alone: the line after it opens a new paragraph instead of running on from the heading.
     // In capitals a marker opens a unit wherever it sits; in ordinary case ("Interrogatory No. 22, Exhibit C") it does only when it is the whole line.
     const mk = t.match(MARKER_LINE);
-    const heading = HEADING_LINE.test(t) || (!!mk && (mk[0] === mk[0].toUpperCase() || /^\s*[:.]?\s*$/.test(t.slice(mk[0].length))));
-    if (numbered || heading || afterHeading || !paras.length) paras.push(t);
+    const demand = DEMAND_LINE.test(t);
+    const heading = HEADING_LINE.test(t) || COUNT_LINE.test(t) || (!!mk && (mk[0] === mk[0].toUpperCase() || /^\s*[:.]?\s*$/.test(t.slice(mk[0].length))));
+    if (numbered || heading || demand || afterHeading || !paras.length) paras.push(t);
     else paras[paras.length - 1] += (/-$/.test(paras[paras.length - 1]) ? "" : " ") + t;
     afterHeading = heading && !numbered;
   });
