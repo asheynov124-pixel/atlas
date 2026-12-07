@@ -496,3 +496,99 @@ test('a second lookup or a redirect to a private address does not connect', asyn
     assert.equal(isPrivateAddress(where), false, target);
   }
 });
+
+test('a discarded page body cannot crash the process', async (t) => {
+  t.mock.method(https, 'request', (_options, callback) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = new Readable({ read() {} });
+      res.statusCode = 302;
+      res.headers = { location: 'https://169.254.169.254/latest' };
+      const resume = res.resume.bind(res);
+      res.resume = () => {
+        resume();
+        res.emit('error', new Error('socket reset'));
+      };
+      process.nextTick(() => callback(res));
+    };
+    req.destroy = () => req;
+    return req;
+  });
+  const crashes = [];
+  const onCrash = (err) => crashes.push(err);
+  process.on('uncaughtException', onCrash);
+  t.after(() => process.off('uncaughtException', onCrash));
+  const text = await fetchPublicPage('https://rebind.example/story', {
+    lookup: async () => [{ address: '203.0.113.40', family: 4 }],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(text, '');
+  assert.equal(crashes.length, 0);
+});
+
+test('a page larger than the cap still finishes', async (t) => {
+  t.mock.method(https, 'request', (_options, callback) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      let sent = false;
+      const res = new Readable({
+        read() {
+          if (sent) return;
+          sent = true;
+          this.push(Buffer.alloc(1_000_001, 0x61));
+        },
+      });
+      res.statusCode = 200;
+      res.headers = { 'content-type': 'text/plain' };
+      process.nextTick(() => callback(res));
+    };
+    req.destroy = () => req;
+    return req;
+  });
+  const text = await Promise.race([
+    fetchPublicPage('https://rebind.example/big', {
+      lookup: async () => [{ address: '203.0.113.40', family: 4 }],
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('capped read did not settle')), 500)),
+  ]);
+  assert.equal(text.length, 80_000);
+  assert.match(text, /^a+$/);
+});
+
+test('a failed save does not leave the finished turn active', async (t) => {
+  const dir = tempDir();
+  const store = new Store(dir);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let writes = 0;
+  const orig = store.write.bind(store);
+  store.write = (rel, data) => {
+    if (String(rel).startsWith('research/')) {
+      writes += 1;
+      if (writes === 2) return Promise.reject(new Error('disk full'));
+    }
+    return orig(rel, data);
+  };
+  const thread = await startResearch(store, null, 'When did the harbour open?', {
+    retrieve: async () => harbourOutput(),
+    fetchPage: async () => HARBOUR,
+    write: async () => memoDraft(),
+  });
+  const started = Date.now();
+  let follow = null;
+  while (!follow) {
+    if (Date.now() - started > 2000) throw new Error('timed out');
+    try {
+      follow = await startResearch(store, thread.id, 'What else is known about the harbour?', {
+        retrieve: async () => harbourOutput(),
+        fetchPage: async () => HARBOUR,
+        write: async () => memoDraft(),
+      });
+    } catch (err) {
+      if (err.status !== 409) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+  assert.equal(follow.id, thread.id);
+  await waitFor(() => getThread(store, thread.id).status !== 'running');
+  await store.flush();
+});

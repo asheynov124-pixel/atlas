@@ -372,18 +372,28 @@ function readNode(res, limit) {
       settled = true;
       resolve(Buffer.concat(chunks).subarray(0, limit));
     };
+    const fail = (err) => {
+      if (settled) return;
+      if (size > 0) finish();
+      else {
+        settled = true;
+        reject(err);
+      }
+    };
+    res.on('error', fail);
+    res.on('end', finish);
+    res.on('close', finish);
     res.on('data', (chunk) => {
-      if (size >= limit) return;
+      if (settled || size >= limit) return;
       const buf = Buffer.from(chunk);
       const room = limit - size;
       chunks.push(buf.subarray(0, room));
       size += Math.min(buf.length, room);
-      if (size >= limit) res.destroy?.();
-    });
-    res.on('end', finish);
-    res.on('error', (err) => {
-      if (size > 0) finish();
-      else reject(err);
+      if (size >= limit) {
+        // destroy() with no error emits close, not end, so settle before that.
+        finish();
+        res.destroy?.();
+      }
     });
   });
 }
@@ -410,7 +420,10 @@ function requestPinned(vetted, { signal, headers }) {
           return value ?? null;
         },
         read: (limit) => readNode(res, limit),
-        dump() { res.resume?.(); },
+        dump() {
+          res.on('error', () => {});
+          res.resume?.();
+        },
       });
     });
     req.on('error', reject);
@@ -771,8 +784,16 @@ async function settle(store, thread) {
   thread.progress = thread.status === 'running' ? '' : thread.progress;
   if (thread.status === 'running') thread.status = 'done';
   thread.updatedAt = Date.now();
-  await saveThread(store, thread);
-  active.delete(thread.id);
+  try {
+    await saveThread(store, thread);
+  } catch (err) {
+    console.error(`[research] could not save ${thread.id}: ${err.message}`);
+  } finally {
+    // A failed save must not leave the finished turn in `active`, or a follow-up
+    // is refused for the life of the process. The poll race stays closed because
+    // this runs only after the write has settled.
+    active.delete(thread.id);
+  }
 }
 
 async function runAgentTurn(store, thread, question, signal, hooks = {}) {
