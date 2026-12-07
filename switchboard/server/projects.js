@@ -412,6 +412,64 @@ export class ProjectStore {
     return name === 'update_project_memory' || name === 'read_library_file' || name === 'save_to_library' || name === 'report_to_coordinator' || name === 'start_thread';
   }
 
+  // A restarted turn must not repeat a project change that is already on disk.
+  // The tool result itself may never have been stored.
+  async alreadyLanded(conv, call) {
+    const project = conv?.projectId ? this.cache.get(conv.projectId) : null;
+    if (!project || !call?.name) return null;
+    const base = { callId: call.id, name: call.name, isError: false };
+    if (call.name === 'update_project_memory') {
+      if (typeof call.input?.memory !== 'string' || call.input.memory.length > MAX_MEMORY) return null;
+      if (project.memory !== call.input.memory) return null;
+      return { ...base, output: 'Memory updated. Every thread will see this version.' };
+    }
+    if (call.name === 'save_to_library') {
+      const text = typeof call.input?.content === 'string' ? call.input.content : '';
+      if (!text.trim()) return null;
+      const name = cleanName(call.input?.name);
+      const file = [...project.library].reverse().find((item) => item.name === name && item.sourceThreadId === conv.id);
+      if (!file) return null;
+      const found = await this.readFile(project, file.id);
+      if (found?.text !== text) return null;
+      return { ...base, output: `Saved "${file.name}" to the project library.` };
+    }
+    if (call.name === 'start_thread') {
+      const title = typeof call.input?.title === 'string' ? cleanTitle(call.input.title, { required: false }) : '';
+      const brief = typeof call.input?.brief === 'string' ? call.input.brief.trim() : '';
+      if (!title || !brief) return null;
+      for (const entry of project.threads) {
+        if (entry.id === conv.id) continue;
+        const thread = await this.store.getConversation(entry.id);
+        if (!thread || thread.title !== title) continue;
+        if (thread.messages.some((message) => message.role === 'user' && message.content === brief)) {
+          return { ...base, output: `Thread "${thread.title}" is running. It shares this project's instructions and memory, and it will report back here.` };
+        }
+      }
+    }
+    if (call.name === 'report_to_coordinator') {
+      if (conv.projectRole !== 'thread') return null;
+      const status = call.input?.status;
+      if (!STATUSES.includes(status)) return null;
+      const summary = typeof call.input?.summary === 'string' ? call.input.summary.trim() : '';
+      if (!summary) return null;
+      const waitingOn = typeof call.input?.waiting_on === 'string' ? call.input.waiting_on.trim() : '';
+      if (status === 'waiting' && !waitingOn) return null;
+      const text = reportBody({
+        threadTitle: conv.title || 'Thread',
+        status,
+        summary: summary.slice(0, MAX_SUMMARY),
+        waitingOn: waitingOn.slice(0, MAX_WAITING),
+      });
+      const same = (item) => item?.report?.threadId === conv.id && item.report.status === status && (item.text === text || item.content === text);
+      if (project.inbox.some(same)) {
+        return { ...base, output: 'Reported. The coordinator is mid-reply, so this will appear there when that reply finishes.' };
+      }
+      const coord = await this.store.getConversation(project.coordinatorId);
+      if (coord?.messages?.some(same)) return { ...base, output: `Reported to the coordinator as ${status}.` };
+    }
+    return null;
+  }
+
   // Called when a user message is stored. Returns text to prepend once per
   // change, and records that this conversation has seen that revision.
   preface(conv) {

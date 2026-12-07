@@ -15,6 +15,7 @@ import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice, documentState } from './engine.js';
 import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
 import { ProjectStore } from './projects.js';
+import { TaskStore } from './tasks.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -48,8 +49,10 @@ export function createApp({ dataDir } = {}) {
   const runs = new RunRegistry();
   const terminal = new TerminalManager(store);
   const projects = new ProjectStore(store);
-  const engine = new Engine({ store, runs, terminal, projects });
+  const tasks = new TaskStore(store);
+  const engine = new Engine({ store, runs, terminal, projects, tasks });
   projects.attach({ engine, runs });
+  tasks.attach({ engine, runs, projects });
 
   // ---------------------------------------------------------------- helpers
 
@@ -399,6 +402,8 @@ export function createApp({ dataDir } = {}) {
       if (event.type === 'done') setImmediate(close);
     }, after);
     if (run.done) setImmediate(close);
+    // The browser going away ends this stream only. The run keeps going in
+    // this process, which the Mac service keeps up after the window closes.
     req.on('close', close);
     return undefined;
   });
@@ -448,7 +453,25 @@ export function createApp({ dataDir } = {}) {
   });
 
   route('DELETE', '/api/projects/:id', async (c) => {
-    await projects.delete(await projectOr404(c.params.id));
+    const project = await projectOr404(c.params.id);
+    await tasks.dropProject(project.id);
+    await projects.delete(project);
+    return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- tasks
+  // Work that keeps going on this computer after the browser closes.
+
+  route('GET', '/api/tasks', () => ({ tasks: tasks.list() }));
+
+  route('POST', '/api/tasks', async (c) => {
+    const body = await c.body();
+    const task = await tasks.start({ projectId: body.projectId, title: body.title, brief: body.brief });
+    return { task: tasks.present(task) };
+  });
+
+  route('POST', '/api/tasks/:id/stop', (c) => {
+    if (!tasks.stop(c.params.id)) throw new HttpError(404, 'That task is no longer listed.');
     return { ok: true };
   });
 
@@ -656,7 +679,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, projects, close };
+  return { server, store, auth, runs, terminal, engine, projects, tasks, close };
 }
 
 // ---------------------------------------------------------------- start
