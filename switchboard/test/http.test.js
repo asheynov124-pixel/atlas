@@ -108,7 +108,7 @@ test('static pages carry a strict content policy and cannot be framed', async (t
   const { call } = await start(t);
   const page = await call('GET', '/');
   assert.equal(page.status, 200);
-  assert.match(page.text, /<title>Switchboard<\/title>/);
+  assert.match(page.text, /<title>Noetic<\/title>/);
   const csp = page.headers.get('content-security-policy');
   assert.match(csp, /default-src 'self'/);
   assert.match(csp, /script-src 'self';/);

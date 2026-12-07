@@ -447,7 +447,7 @@ function commandCard(call) {
         },
       }, 'Edit first');
       const deny = h('button', { class: 'btn danger', type: 'button', onclick: () => answer({ decision: 'deny' }) }, 'Don’t run');
-      actions.replaceChildren(approve, edit, deny, h('span', { class: 'hint' }, 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.'));
+      actions.replaceChildren(approve, edit, deny, h('span', { class: 'hint' }, 'This runs on the computer hosting Noetic, with your user account’s permissions. Read it before you approve.'));
       actions.hidden = false;
     },
     setResolved({ decision, command }) {

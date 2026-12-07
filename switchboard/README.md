@@ -1,4 +1,4 @@
-# Switchboard
+# Noetic
 
 One private console for all your AI models. It runs on a computer you control,
 you open it in a browser, and it does four things:
@@ -13,7 +13,7 @@ you open it in a browser, and it does four things:
 Think of an old telephone switchboard: the models are the lines, and you hold
 the patch cord.
 
-Switchboard is original software. It talks to each service only through that
+Noetic is original software. It talks to each service only through that
 service's official, documented API, using your own API keys. It contains no
 code, branding or private endpoints from any vendor's own chat app.
 
@@ -51,7 +51,7 @@ To remove it: `./scripts/uninstall-mac.sh` (your data stays unless you add
 
 ## Reach it from your phone or another computer
 
-Out of the box Switchboard answers only on the Mac itself. Run
+Out of the box Noetic answers only on the Mac itself. Run
 `./scripts/tunnel-mac.sh` to see the three ways to open a door:
 
 1. **Private and safest: Tailscale.** Install Tailscale on the Mac and on your
@@ -110,7 +110,7 @@ Two ways, either is fine:
 > conversation to your Console organization and bills it there.
 
 **Fallback models are on by default.** Some Claude models occasionally decline
-a request a sibling model will answer. Switchboard asks Anthropic to retry on
+a request a sibling model will answer. Noetic asks Anthropic to retry on
 another Claude model inside the same request, and labels the reply with the
 model that actually answered. Turn this off under Settings > Preferences if you
 would rather see the refusal.
@@ -257,7 +257,7 @@ exactly why the decision stays with you.
 - **Sessions** are cookies the page's scripts cannot read and other sites cannot
   send; they last 30 days. Changing the password signs every other browser out.
 - **Other websites cannot drive it.** Requests that change anything must come
-  from Switchboard's own pages, and the terminal connection checks this too.
+  from Noetic's own pages, and the terminal connection checks this too.
 - **Model output cannot run code in your browser or phone home.** Replies are
   reduced to plain formatting, and the page is forbidden from loading anything
   from another site.
@@ -290,7 +290,7 @@ docker run -d -p 4747:4747 -v switchboard-data:/data \
 On a cloud host the Terminal tab is a shell on *that* machine, not on your Mac.
 
 **Moving house:** everything (chats, connections, settings, logs) lives in one
-folder, `~/.switchboard`. Copy it to the new machine and start Switchboard
+folder, `~/.switchboard`. Copy it to the new machine and start Noetic
 there.
 
 | Setting | Default | Meaning |

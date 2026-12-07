@@ -211,7 +211,7 @@ function ownerNotes(conv) {
 
 function chatSystem(conv, withTerminal, withWeb = false) {
   let text =
-    'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
+    'You are an assistant inside Noetic, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
   if (withWeb) text += WEB_PROMPT;
   if (withTerminal) {
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
@@ -221,7 +221,7 @@ function chatSystem(conv, withTerminal, withWeb = false) {
 
 function cowriteSystem(conv, withWeb = false) {
   return (
-    'You are a writing partner inside Switchboard, a private app. You and the owner are working on one shared document, which they see in an editor beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
+    'You are a writing partner inside Noetic, a private app. You and the owner are working on one shared document, which they see in an editor beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
     (withWeb ? WEB_PROMPT : '') +
     ownerNotes(conv)
   );

@@ -85,7 +85,7 @@ function showLogin(message = '') {
             password.select();
           }
         } },
-        h('div', { class: 'brand', style: 'margin-bottom:1.2rem' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Switchboard')),
+        h('div', { class: 'brand', style: 'margin-bottom:1.2rem' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Noetic')),
         h('h1', null, 'Welcome back'),
         h('p', null, 'One private line to all your models.'),
         h('label', { class: 'field' }, password),
@@ -143,7 +143,7 @@ function showShell() {
     h(
       'aside',
       { class: 'sidebar' },
-      h('div', { class: 'sidebar-head' }, h('a', { class: 'brand', href: '#/chat', style: 'text-decoration:none;color:inherit' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Switchboard'))),
+      h('div', { class: 'sidebar-head' }, h('a', { class: 'brand', href: '#/chat', style: 'text-decoration:none;color:inherit' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Noetic'))),
       nav,
       h('div', { class: 'side-search-wrap' }, search),
       h('div', { class: 'side-section' }, h('span', null, 'Channels'), h('button', { class: 'btn ghost small icon', type: 'button', title: 'New channel', 'aria-label': 'New channel', onclick: () => createChannel(app) }, icon('plus'))),
@@ -156,7 +156,7 @@ function showShell() {
     h(
       'div',
       { class: 'main' },
-      h('div', { class: 'topbar' }, h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'Menu', onclick: () => shell.classList.add('drawer') }, icon('menu')), h('span', { class: 'brand' }, h('span', null, 'Switchboard')), h('span', { class: 'grow' })),
+      h('div', { class: 'topbar' }, h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'Menu', onclick: () => shell.classList.add('drawer') }, icon('menu')), h('span', { class: 'brand' }, h('span', null, 'Noetic')), h('span', { class: 'grow' })),
       main,
     ),
   );
@@ -281,7 +281,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' ? 'Switchboard' : `${{ duet: 'Duet', make: 'Make', channel: 'Channel', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' ? 'Noetic' : `${{ duet: 'Duet', make: 'Make', channel: 'Channel', terminal: 'Terminal', settings: 'Settings' }[section]} · Noetic`;
   return undefined;
 }
 

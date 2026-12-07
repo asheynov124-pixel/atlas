@@ -1,4 +1,4 @@
-// The Terminal screen: real shell sessions on the computer running Switchboard.
+// The Terminal screen: real shell sessions on the computer running Noetic.
 import { get, post, del } from './api.js';
 import { h, fill, fail, confirmBox } from './util.js';
 

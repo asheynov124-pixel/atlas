@@ -23,7 +23,7 @@ const DEFAULT_ENDPOINTS = {
   tavily: 'https://api.tavily.com/search',
 };
 
-const AGENT = 'Mozilla/5.0 (compatible; Switchboard/1.0; personal assistant)';
+const AGENT = 'Mozilla/5.0 (compatible; Noetic/1.0; personal assistant)';
 const MAX_PAGE_BYTES = 3_000_000;
 const MAX_REDIRECTS = 5;
 

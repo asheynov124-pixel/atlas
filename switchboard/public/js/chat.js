@@ -30,7 +30,7 @@ export function needsConnection(what) {
       'div',
       { class: 'empty-inner' },
       h('h1', null, hasConnections() ? 'No models to choose from yet' : 'Plug in your first model'),
-      h('p', null, hasConnections() ? `Your connections did not return any models. Check them in Connections, then come back to ${what}.` : `Switchboard is the board; the models are the lines. Add an API key for Claude, Grok, GPT, Gemini or any other service, or point it at models running on this computer, and you can ${what}.`),
+      h('p', null, hasConnections() ? `Your connections did not return any models. Check them in Connections, then come back to ${what}.` : `Noetic is the board; the models are the lines. Add an API key for Claude, Grok, GPT, Gemini or any other service, or point it at models running on this computer, and you can ${what}.`),
       h('a', { class: 'btn primary', href: '#/settings' }, 'Open Connections'),
     ),
   );
@@ -308,7 +308,7 @@ async function exportWord(conv, speakers, documentOnly) {
       if (fresh.doc?.text) sections = [{ heading: 'Document', markdown: fresh.doc.text }, { heading: 'Conversation' }, ...sections];
     }
     const bytes = buildDocx(
-      { title: fresh.title || 'Conversation', subtitle: documentOnly ? `Exported from Switchboard on ${exportedOn()}` : `${KIND_NAMES[fresh.kind] || 'Conversation'} · exported from Switchboard on ${exportedOn()}`, sections },
+      { title: fresh.title || 'Conversation', subtitle: documentOnly ? `Exported from Noetic on ${exportedOn()}` : `${KIND_NAMES[fresh.kind] || 'Conversation'} · exported from Noetic on ${exportedOn()}`, sections },
       lexer,
     );
     download(`${fileName(fresh)}.docx`, bytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -323,7 +323,7 @@ async function printConversation(conv, speakers) {
   try {
     const fresh = (await get(`/api/conversations/${conv.id}`)).conversation;
     document.querySelector('.print-sheet')?.remove();
-    const sheet = h('div', { class: 'print-sheet' }, h('h1', null, fresh.title || 'Conversation'), h('p', { class: 'print-meta' }, `${KIND_NAMES[fresh.kind] || 'Conversation'} · printed from Switchboard on ${exportedOn()}`));
+    const sheet = h('div', { class: 'print-sheet' }, h('h1', null, fresh.title || 'Conversation'), h('p', { class: 'print-meta' }, `${KIND_NAMES[fresh.kind] || 'Conversation'} · printed from Noetic on ${exportedOn()}`));
     const add = (section) => {
       if (section.heading) sheet.append(h('h2', { class: 'print-part' }, section.heading));
       if (section.label) sheet.append(h('div', { class: 'print-who' }, section.label));

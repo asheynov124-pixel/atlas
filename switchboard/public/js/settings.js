@@ -521,7 +521,7 @@ async function security(app, body) {
   const next = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10 });
   const again = h('input', { type: 'password', autocomplete: 'new-password' });
   const error = h('p', { class: 'form-error' });
-  if (app.me.usingInitialPassword) body.append(h('div', { class: 'banner' }, 'You are still using the password Switchboard generated on first run. It is also sitting in a file on this computer. Choose your own below and that file is deleted.'));
+  if (app.me.usingInitialPassword) body.append(h('div', { class: 'banner' }, 'You are still using the password Noetic generated on first run. It is also sitting in a file on this computer. Choose your own below and that file is deleted.'));
   body.append(
     app.me.passwordManagedByEnv
       ? h('div', { class: 'card' }, h('h3', null, 'Password'), h('p', null, 'The password is set by the SWITCHBOARD_PASSWORD environment variable on the host, so it is changed there.'))
@@ -555,7 +555,7 @@ async function security(app, body) {
       h('p', null, 'A browser stays signed in for 30 days.'),
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => app.signOut() }, 'Sign out here'), h('button', { class: 'btn danger', type: 'button', onclick: () => app.signOut(true) }, 'Sign out everywhere')),
     ),
-    h('div', { class: 'card' }, h('h3', null, 'About'), h('p', null, `Switchboard ${app.me.version}, running on ${app.me.host} (${app.me.platform}). Data folder: ${app.me.dataDir}`)),
+    h('div', { class: 'card' }, h('h3', null, 'About'), h('p', null, `Noetic ${app.me.version}, running on ${app.me.host} (${app.me.platform}). Data folder: ${app.me.dataDir}`)),
   );
 }
 

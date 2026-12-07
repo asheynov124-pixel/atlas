@@ -1,4 +1,4 @@
-// Switchboard web server: sign-in, the JSON API, live event streams, the
+// Noetic web server: sign-in, the JSON API, live event streams, the
 // terminal WebSocket, and the static front end.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -908,13 +908,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   process.on('unhandledRejection', (err) => console.error('[unhandled]', err));
 
   app.server.on('error', (err) => {
-    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is Switchboard already running?` : err.message);
+    console.error(err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is Noetic already running?` : err.message);
     process.exit(1);
   });
 
   app.server.listen(port, host, () => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
-    console.log(`\nSwitchboard ${VERSION} is running.`);
+    console.log(`\nNoetic ${VERSION} is running.`);
     console.log(`  Open:      http://${shown}:${port}`);
     console.log(`  Data:      ${app.store.dir}`);
     if (app.auth.firstRunPassword) {

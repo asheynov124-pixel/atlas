@@ -10,7 +10,7 @@ export async function api(method, url, body) {
       credentials: 'same-origin',
     });
   } catch {
-    throw new Error('Could not reach Switchboard. Is the computer it runs on awake and online?');
+    throw new Error('Could not reach Noetic. Is the computer it runs on awake and online?');
   }
   let data = null;
   try {
