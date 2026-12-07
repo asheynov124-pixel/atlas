@@ -235,3 +235,91 @@ test('a report flushed at the end of the coordinator reply is drawn', async () =
   assert.match(report.textContent, /The date is Friday/);
   view.destroy();
 });
+
+test('a poll that overlaps a new reply leaves the live transcript alone', async () => {
+  const realInterval = globalThis.setInterval;
+  const realSource = globalThis.EventSource;
+  let poll = null;
+  let sources = 0;
+  globalThis.setInterval = (fn, ms) => {
+    if (ms === 4000) poll = fn;
+    return realInterval(fn, 60_000);
+  };
+  globalThis.EventSource = class {
+    static CLOSED = 2;
+    constructor() {
+      sources += 1;
+      this.listeners = {};
+      this.readyState = 0;
+    }
+    addEventListener(type, fn) {
+      (this.listeners[type] ||= []).push(fn);
+    }
+    close() {
+      this.readyState = 2;
+    }
+  };
+  let releasePoll = null;
+  let reads = 0;
+  const conversation = {
+    id: 'c_coord000000000001',
+    title: 'Hearing',
+    kind: 'chat',
+    settings: { model: { id: 'claude-opus-5-5', providerId: 'p_claude0000' }, terminal: false },
+  };
+  try {
+    globalThis.fetch = async (url, opts = {}) => {
+      if (url === '/api/models') return json({ groups: [] });
+      if (opts.method === 'POST') return json({ runId: 'r_live0000000000001' });
+      reads += 1;
+      const messages = [{ id: 'm_user000000000001', role: 'user', content: 'hello' }];
+      if (reads === 1) {
+        return json({
+          conversation: { ...conversation, messages },
+          activeRunId: null,
+          project: { id: PROJECT_ID, title: 'Hearing', role: 'coordinator' },
+        });
+      }
+      return new Promise((resolve) => {
+        releasePoll = () =>
+          resolve(
+            json({
+              conversation: {
+                ...conversation,
+                messages: [
+                  ...messages,
+                  {
+                    id: 'm_report00000000001',
+                    role: 'user',
+                    content: 'Dates · Finished\nThe date is Friday.',
+                    report: { threadId: 'c_thread00000000001', threadTitle: 'Dates', status: 'finished' },
+                  },
+                ],
+              },
+              activeRunId: 'r_live0000000000001',
+              project: { id: PROJECT_ID, title: 'Hearing', role: 'coordinator' },
+            }),
+          );
+      });
+    };
+    const view = await chatView(
+      { me: { settings: { terminal: { aiEnabled: true } } }, refreshList() {}, navigate() {} },
+      'c_coord000000000001',
+    );
+    const pending = poll();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const area = find(view.el, (node) => node.tagName === 'textarea');
+    area.value = 'continue';
+    await find(view.el, (node) => node.tagName === 'button' && node.textContent === 'Send').click();
+    assert.equal(sources, 1);
+    releasePoll();
+    await pending;
+    assert.equal(find(view.el, (node) => node.className === 'msg report'), null);
+    assert.equal(sources, 1);
+    assert.match(view.el.textContent, /hello/);
+    view.destroy();
+  } finally {
+    globalThis.setInterval = realInterval;
+    globalThis.EventSource = realSource;
+  }
+});

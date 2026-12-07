@@ -286,6 +286,48 @@ test('a send that is refused leaves a waiting thread waiting', async (t) => {
   assert.ok(after.json.overview.running.some((thread) => thread.id === threadId));
 });
 
+test('a report queued while the coordinator reply is finishing still reaches the transcript', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  const thread = await app.store.getConversation(started.json.thread.id);
+  const coord = await app.store.getConversation(project.coordinatorId);
+  const original = app.store.saveConversation.bind(app.store);
+  let savesAfterReply = 0;
+  let injected = false;
+  app.store.saveConversation = (conv, opts) => {
+    const writing = original(conv, opts);
+    const finishing = conv.id === coord.id && app.runs.activeFor(coord.id) && conv.messages.some((message) => message.role === 'assistant');
+    if (!finishing) return writing;
+    savesAfterReply += 1;
+    // The first save stores the reply. The next one is the run's own save,
+    // after the inbox was already flushed and before the run is marked done.
+    if (savesAfterReply !== 2) return writing;
+    return writing.then(async () => {
+      injected = true;
+      const result = await app.projects.runTool(thread, { id: 'r_thread' }, {
+        id: 'tool_report',
+        name: 'report_to_coordinator',
+        input: { status: 'finished', summary: 'The date is Friday.' },
+      });
+      assert.equal(result.isError, false);
+      assert.match(result.output, /mid-reply/);
+      assert.equal(app.projects.get(project.id).inbox.length, 1);
+    });
+  };
+
+  const run = await app.engine.send(coord, { text: 'hello' });
+  await waitFor(() => {
+    const fresh = app.store.convCache.get(coord.id);
+    return injected && run.done && fresh?.messages.some((message) => message.report) && app.projects.get(project.id).inbox.length === 0;
+  });
+  const report = app.store.convCache.get(coord.id).messages.find((message) => message.report);
+  assert.equal(report.report.status, 'finished');
+  assert.match(report.content, /The date is Friday/);
+  const view = await call('GET', `/api/projects/${project.id}`);
+  assert.ok(view.json.overview.finished.some((item) => item.id === thread.id));
+});
+
 test('the library accepts a file from the owner and refuses an empty one', async (t) => {
   const { call, dir } = await setup(t);
   const project = await createProject(call);

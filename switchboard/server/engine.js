@@ -491,6 +491,15 @@ export class Engine {
         }
         this.store.unpin(conv.id);
         this.runs.finish(run);
+        // A report can be queued after the flush above, while this run is still
+        // the active one. Once it is finished, that report can join the transcript.
+        if (!this.store.removed.has(conv.id)) {
+          try {
+            await this.projects?.flushInbox(conv);
+          } catch (err) {
+            console.error('[engine] project report:', err.message);
+          }
+        }
       }
     })();
     return run;

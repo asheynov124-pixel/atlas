@@ -191,6 +191,9 @@ async function existingChat(app, id) {
         if (gone || busy || document.hidden) return;
         try {
           const fresh = await get(`/api/conversations/${id}`);
+          // A reply can start while this request is in flight. Drawing it here
+          // would rebuild the transcript and follow the live stream twice.
+          if (gone || busy) return;
           const next = fresh.conversation.messages;
           const changed = next.length !== conv.messages.length || next.some((m, i) => m.id !== conv.messages[i]?.id);
           if (changed) {
