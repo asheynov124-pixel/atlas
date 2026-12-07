@@ -105,7 +105,8 @@ export async function copyText(text, button) {
 }
 
 export function download(filename, text, type = 'text/markdown') {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  // Text gets a charset; binary files (a Word document) are passed through as they are.
+  const url = URL.createObjectURL(new Blob([text], { type: typeof text === 'string' ? `${type};charset=utf-8` : type }));
   const a = h('a', { href: url, download: filename });
   document.body.append(a);
   a.click();
@@ -171,15 +172,105 @@ export function openMenu(anchor, items) {
 }
 
 export function place(floating, anchor, align = 'left') {
+  // On a phone these are sheets pinned to the bottom edge (see the
+  // stylesheet); a dimmed backdrop goes behind them and the keyboard is put
+  // away so it cannot sit on top of the choices.
+  if (window.matchMedia('(max-width: 860px)').matches) {
+    document.activeElement?.blur?.();
+    const scrim = h('div', { class: 'sheet-scrim' });
+    floating.before(scrim);
+    const watch = new MutationObserver(() => {
+      if (!floating.isConnected) {
+        scrim.remove();
+        watch.disconnect();
+      }
+    });
+    watch.observe(document.body, { childList: true });
+    return;
+  }
+  // The visible area: smaller than the window while an on-screen keyboard is up.
+  const vv = window.visualViewport;
+  const viewW = vv?.width || window.innerWidth;
+  const viewH = vv?.height || window.innerHeight;
   const r = anchor.getBoundingClientRect();
   const w = floating.offsetWidth;
   const hgt = floating.offsetHeight;
   let left = align === 'right' ? r.right - w : r.left;
-  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  left = Math.max(8, Math.min(left, viewW - w - 8));
   let top = r.bottom + 6;
-  if (top + hgt > window.innerHeight - 8) top = Math.max(8, r.top - hgt - 6);
+  if (top + hgt > viewH - 8) top = Math.max(8, r.top - hgt - 6);
   floating.style.left = `${left}px`;
   floating.style.top = `${top}px`;
+}
+
+// Keeps the page exactly as tall as what can be seen, so when a phone's
+// keyboard opens the message box rides up with it instead of hiding under it.
+export function watchViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const apply = () => {
+    root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    // iOS scrolls the whole page to reveal a focused field; put it back.
+    if (vv.offsetTop > 0 && window.scrollY) window.scrollTo(0, 0);
+  };
+  vv.addEventListener('resize', apply);
+  vv.addEventListener('scroll', apply);
+  apply();
+}
+
+// A swipe in from the left edge opens the drawer; a swipe left closes it.
+// The drawer follows the finger and settles on release.
+export function swipeDrawer(shell, drawer) {
+  let startX = 0;
+  let startY = 0;
+  let mode = null; // 'open' | 'close' once the gesture is clearly sideways
+  let tracking = false;
+  let width = 0;
+  const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+  shell.addEventListener('touchstart', (e) => {
+    if (!narrow() || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const open = shell.classList.contains('drawer');
+    if (!open && t.clientX > 28) return;
+    // Sideways scrollers (the tool row, tables, code) keep their own swipes.
+    if (!open && e.target.closest?.('.bar-tools, pre, table, .tabs')) return;
+    tracking = true;
+    mode = null;
+    startX = t.clientX;
+    startY = t.clientY;
+    width = drawer.offsetWidth;
+  }, { passive: true });
+  shell.addEventListener('touchmove', (e) => {
+    if (!tracking) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (!mode) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) > Math.abs(dx)) { tracking = false; return; }
+      const open = shell.classList.contains('drawer');
+      if ((open && dx > 0) || (!open && dx < 0)) { tracking = false; return; }
+      mode = open ? 'close' : 'open';
+      shell.classList.add('dragging');
+    }
+    const x = mode === 'open' ? Math.min(0, -width + dx) : Math.max(-width, Math.min(0, dx));
+    drawer.style.transform = `translateX(${x}px)`;
+  }, { passive: true });
+  const end = (e) => {
+    if (!tracking) return;
+    tracking = false;
+    if (!mode) return;
+    const dx = (e.changedTouches?.[0]?.clientX ?? startX) - startX;
+    shell.classList.remove('dragging');
+    drawer.style.transform = '';
+    const far = Math.abs(dx) > Math.min(90, width / 3);
+    if (mode === 'open') shell.classList.toggle('drawer', far);
+    else shell.classList.toggle('drawer', !far);
+    mode = null;
+  };
+  shell.addEventListener('touchend', end);
+  shell.addEventListener('touchcancel', end);
 }
 
 // ---------------------------------------------------------------- misc
@@ -213,6 +304,10 @@ export function duration(ms) {
   return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 
+export function fileSize(n) {
+  return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${Math.round(n / 1000)} KB` : `${n} B`;
+}
+
 export function words(text) {
   const n = (text.trim().match(/\S+/g) || []).length;
   return `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
@@ -235,7 +330,16 @@ export const icons = {
   terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="M7 10c0 5 10-1 10 4"/></svg>',
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="20" height="20"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M20.5 11.5l-8.4 8.4a5 5 0 01-7.1-7.1l8.7-8.7a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="16" height="16"><path d="M12 5v14M5 12h14"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>',
+  prompt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M6 4h12v16l-6-4-6 4z"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg>',
+  make: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
 };
 

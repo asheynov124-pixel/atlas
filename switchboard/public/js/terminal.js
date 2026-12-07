@@ -1,10 +1,10 @@
-// The Terminal screen: real shell sessions on the computer running Switchboard.
+// The Terminal screen: real shell sessions on the computer running Noetic.
 import { get, post, del } from './api.js';
 import { h, fill, fail, confirmBox } from './util.js';
 
 const THEME = {
-  background: '#17171a', foreground: '#e6e3da', cursor: '#d3ad66', cursorAccent: '#17171a', selectionBackground: '#3d4c63',
-  black: '#1d1d20', red: '#e8938b', green: '#8ccfa8', yellow: '#d3ad66', blue: '#a3c0e6', magenta: '#c9a7e0', cyan: '#8fd0d6', white: '#e6e3da',
+  background: '#0b0d11', foreground: '#e4e7ec', cursor: '#ff8a3d', cursorAccent: '#0b0d11', selectionBackground: '#4a2f1c',
+  black: '#1d1d20', red: '#e8938b', green: '#8ccfa8', yellow: '#d3ad66', blue: '#a3c0e6', magenta: '#c9a7e0', cyan: '#8fd0d6', white: '#e4e7ec',
   brightBlack: '#6f6b62', brightRed: '#f2aaa3', brightGreen: '#a6dfbd', brightYellow: '#e6c486', brightBlue: '#bcd3f0', brightMagenta: '#dbc0ee', brightCyan: '#aee0e5', brightWhite: '#ffffff',
 };
 

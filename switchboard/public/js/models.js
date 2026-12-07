@@ -1,6 +1,6 @@
 // The list of models across every connection, and the picker that chooses one.
 import { get } from './api.js';
-import { h, place } from './util.js';
+import { h, place, isCoarse, icon } from './util.js';
 
 let cache = null;
 let pending = null;
@@ -44,20 +44,43 @@ export function toRef(group, model) {
   return { providerId: group.provider.id, id: model.id, label: model.label || model.id };
 }
 
-// The owner's default model if it still exists, else the first one listed.
-export function defaultModel(skip = 0) {
+// Every model on every connection, as references.
+export function allModels() {
+  return cache ? cache.groups.flatMap((g) => g.models.map((m) => ({ ...toRef(g, m), provider: g.provider.name }))) : [];
+}
+
+// The model a kind of work starts with: the owner's choice for that kind
+// if it still exists, else their overall default, else the first one listed.
+// `skip` asks for a second, different voice.
+export function defaultModel(skip = 0, kind = '') {
   if (!cache) return null;
   const all = cache.groups.flatMap((g) => g.models.map((m) => toRef(g, m)));
   if (!all.length) return null;
-  const preferred = cache.defaultModel && all.find((r) => r.providerId === cache.defaultModel.providerId && r.id === cache.defaultModel.id);
+  const same = (a, b) => a && b && a.providerId === b.providerId && a.id === b.id;
+  const forKind = cache.defaults?.[kind]?.model;
+  // A model typed in by hand is not in any list but is still a valid choice.
+  const chosen = forKind && cache.groups.some((g) => g.provider.id === forKind.providerId) ? all.find((r) => same(r, forKind)) || forKind : null;
+  const preferred = chosen || (cache.defaultModel && all.find((r) => same(r, cache.defaultModel)));
   if (skip === 0) return preferred || all[0];
   // For a second voice, prefer a model from a different connection.
   const first = preferred || all[0];
   return all.find((r) => r.providerId !== first.providerId) || all.find((r) => r.id !== first.id) || first;
 }
 
+// The model the owner picked for one kind of work, or null if they left it open.
+export function kindModel(kind) {
+  const ref = cache?.defaults?.[kind]?.model;
+  return ref && cache.groups.some((g) => g.provider.id === ref.providerId) ? ref : null;
+}
+
+export function defaultEffort(kind) {
+  return cache?.defaults?.[kind]?.effort || null;
+}
+
+export const EFFORT_NAMES = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+
 // A button that opens a searchable list of every model.
-export function modelPicker({ value, onChange, small = false }) {
+export function modelPicker({ value, onChange, small = false, emptyLabel = '' }) {
   let current = value;
   const name = h('span', { class: 'name' });
   const prov = h('span', { class: 'prov' });
@@ -66,7 +89,7 @@ export function modelPicker({ value, onChange, small = false }) {
 
   const paint = () => {
     const d = describe(current);
-    name.textContent = d.name;
+    name.textContent = !current && emptyLabel ? emptyLabel : d.name;
     prov.textContent = d.provider ? `· ${d.provider}` : '';
   };
   paint();
@@ -144,7 +167,8 @@ export function modelPicker({ value, onChange, small = false }) {
     document.body.append(pop);
     render();
     place(pop, button);
-    search.focus();
+    // On a phone, focusing would raise the keyboard over the list being chosen from.
+    if (!isCoarse) search.focus();
     setTimeout(() => document.addEventListener('mousedown', outside, true));
     window.addEventListener('resize', close);
     // The list may have been fetched a while ago; freshen it quietly.
@@ -156,5 +180,31 @@ export function modelPicker({ value, onChange, small = false }) {
     paint();
   };
   root.get = () => current;
+  return root;
+}
+
+// The thinking-level control: a pill holding a plain list of levels. It
+// hides itself for a model that has no such setting. `onChange` gets the
+// level, or null for "leave it to the model".
+export function effortControl({ model, value = null, onChange }) {
+  let current = value;
+  const select = h('select', { 'aria-label': 'Thinking level', onchange: () => { current = select.value || null; paint(); onChange?.(current); } });
+  const root = h('label', { class: 'effort', title: 'How hard the model should think before answering' }, icon('spark'), select);
+  let ref = model;
+  function paint() {
+    const levels = modelInfo(ref)?.effort || [];
+    root.hidden = !levels.length;
+    const shown = levels.includes(current) ? current : null;
+    select.replaceChildren(h('option', { value: '', selected: !shown }, 'Auto'), ...levels.map((l) => h('option', { value: l, selected: shown === l }, EFFORT_NAMES[l] || l)));
+    root.dataset.tier = shown || '';
+  }
+  paint();
+  // The level that will actually be used with the model now chosen.
+  root.get = () => ((modelInfo(ref)?.effort || []).includes(current) ? current : null);
+  root.set = (nextModel, nextValue = current) => {
+    ref = nextModel;
+    current = nextValue;
+    paint();
+  };
   return root;
 }

@@ -1,4 +1,4 @@
-# Switchboard
+# Noetic
 
 One private console for all your AI models. It runs on a computer you control,
 you open it in a browser, and it does four things:
@@ -13,7 +13,7 @@ you open it in a browser, and it does four things:
 Think of an old telephone switchboard: the models are the lines, and you hold
 the patch cord.
 
-Switchboard is original software. It talks to each service only through that
+Noetic is original software. It talks to each service only through that
 service's official, documented API, using your own API keys. It contains no
 code, branding or private endpoints from any vendor's own chat app.
 
@@ -51,7 +51,7 @@ To remove it: `./scripts/uninstall-mac.sh` (your data stays unless you add
 
 ## Reach it from your phone or another computer
 
-Out of the box Switchboard answers only on the Mac itself. Run
+Out of the box Noetic answers only on the Mac itself. Run
 `./scripts/tunnel-mac.sh` to see the three ways to open a door:
 
 1. **Private and safest: Tailscale.** Install Tailscale on the Mac and on your
@@ -110,7 +110,7 @@ Two ways, either is fine:
 > conversation to your Console organization and bills it there.
 
 **Fallback models are on by default.** Some Claude models occasionally decline
-a request a sibling model will answer. Switchboard asks Anthropic to retry on
+a request a sibling model will answer. Noetic asks Anthropic to retry on
 another Claude model inside the same request, and labels the reply with the
 model that actually answered. Turn this off under Settings > Preferences if you
 would rather see the refusal.
@@ -120,16 +120,111 @@ would rather see the refusal.
 - **Side by side.** One question, two models, two columns. Each model sees only
   its own earlier answers. "Continue alone" carries one column into a normal
   chat.
-- **Round table.** Two models take turns while you moderate. Formats include
-  moot court (counsel and a skeptical bench), opposing counsel, devil's
-  advocate, and draft-and-critique; or write your own briefs. Add a note
-  between rounds to steer them.
+- **Round table.** Two to six models take turns while you moderate. Formats
+  include build and red-team, interviewer and expert, devil's advocate,
+  draft-and-critique, a panel of three and a four-seat expert council; or
+  write your own briefs. Add a note between rounds to steer them. A seat can
+  join part-way through; one that has spoken stays on the record.
 - **Co-write.** A document on the left, a model on the right. The model edits
   the page itself, each change is shown as a before-and-after, and Undo steps
   back through them. Your typing saves by itself.
 
+The search box in the sidebar looks through every saved chat, duet and
+co-write document, and shows where the words appear.
+
+Any chat or duet can be exported from its **⋯** menu: as a Word file (headings,
+lists, tables and code keep their formatting), as a PDF through the browser's
+print dialog ("Print or save as PDF"), or as Markdown. A co-write document can
+be exported on its own.
+
+**Retry and edit.** Under the newest reply in a chat, Retry asks again; choose
+another model first to hear a second opinion on the same message. Edit, under
+any of your own messages, lets you reword it and send it again. Nothing is
+lost either way: what was replaced is kept as a version, and the arrows
+("2 of 3") bring it back.
+
+**Web search.** With a conversation's Web switch on (it is by default), the
+model can search the web and read pages on its own, and each reply shows what
+it searched for and which pages it read. Both tools only read, so they do not
+ask first; they are listed under Settings > Activity. Choose the search service
+under Settings > Web: DuckDuckGo needs no key but often refuses automated
+searches, especially from cloud servers, so for dependable search add a free
+Brave or Tavily key, or point it at your own SearXNG server. Models cannot read
+addresses on the host's private network unless you allow it there, and are told
+to treat what a page says as information, never as instructions.
+
+**Attach files** with the paperclip, by pasting, or by dragging them onto the
+message box: images (PNG, JPEG, GIF, WebP), PDFs, and text or code files, up to
+eight per message. Images and PDFs go to the model in each service's own
+format; text files are folded into the message, so they work with every model.
+Large photos are scaled down first. If a model turns out not to accept files,
+the message is sent again without them and the reply says so. Files are stored
+beside the conversation and deleted with it. They are sent again with each
+later message in that conversation, which is how these services work, so a big
+PDF costs tokens on every turn.
+
+**Prompts and personas** (Settings > Prompts & personas) keep text you reuse.
+A saved prompt drops into the message box from the Prompts button; a persona
+gives a model a standing role for a whole chat, a co-write, or one seat at the
+round table.
+
+**Usage and cost** (Settings > Usage & cost) counts replies and tokens per
+model, as each service reported them. Enter what you pay per million tokens and
+it estimates the bill. Counting starts with the first reply after this feature
+is installed.
+
 A caution that belongs on the tin: two models agreeing is not proof. They share
-training data and failure modes. Verify citations against the source.
+training data and failure modes. Check anything important against the source.
+
+## Duet recipes and the record
+
+The Duet page opens on a gallery of ready-made sessions, grouped by what you
+want out of them: Decide, Build, Write, Learn, Check. Each recipe has a written
+brief for every seat and an opening message with blanks to fill in. It also
+suggests which of your models should sit where, and says why: the seat that
+judges gets your strongest reasoner, a critic comes from a different service
+than the thing it criticises, light work goes to a quick model. Suggestions go
+by each model's name, so change any of them.
+
+The Record tab lists every session with who took part, how many replies it
+ran to and whether it is open or done. Only you mark a session done. "Write
+outcome" has a model sum up what was settled, what is still open and the next
+step. With "Brief new sessions" switched on, the last five outcomes are given
+to later sessions as background, so work carries forward.
+
+## Channels
+
+A channel keeps one topic's chats and Duet sessions together. Create one with
+the + beside Channels in the sidebar; give it a group name to file it with
+others. Each channel has:
+
+- **Instructions**, told to every model in it on top of your general ones.
+- **Reference files** (PDFs and text). They are kept as text on this computer,
+  and models search and read them when a question calls for it.
+- **Its conversations**. Start one from the channel page, or move an existing
+  one in from its ⋯ menu. Deleting a channel keeps its conversations.
+
+Session outcomes are recalled within a channel: sessions in a channel are
+briefed on that channel's earlier outcomes only.
+
+## Make
+
+The Make page is where finished work lands as files instead of scrolling away in a chat.
+
+- **Ask from the page.** Describe what you want, pick a kind (report, table, web page, dashboard, plan, script, diagram) and press Make it. A tile shows the job as it runs: what the model is searching, reading and writing, with a clock. When the file is delivered it drops onto the shelf marked New. Any chat can also deliver files: ask for a report or a table and the model hands it over.
+- **The shelf.** Each file type has a colour and a thumbnail of what is inside. Filter by type or search by name.
+- **Opening a file.** Documents are shown formatted. Tables sort when you press a heading and narrow as you type. JSON opens as a tree that folds. Web pages and drawings run live in a preview, with Full screen to give them the whole tab.
+- **The live preview is sealed.** A page a model wrote runs in a sandbox with an origin of its own and no network access: it cannot read this app's cookies or pages, and cannot load or send anything. It can only run what is written inside the file.
+
+## Models and thinking levels
+
+**Settings > Models** sets where each kind of work starts: one overall default model, then a model and a thinking level for Chat, Side by side, Round table, Co-write and Helpers. Helpers are jobs done for you behind the scenes; today that is the write-up of what a Duet session came to. Anything left blank falls back to the overall default. These apply to conversations started afterwards.
+
+Thinking levels (Low to Max) are offered for models that report them, which today means Claude models. In a chat, the level sits next to the model picker. The two highest levels are slower and cost more, so the app makes them visible: the message box wears the level before you send, and while the model works a live panel shows a clock and the line it is reasoning about. Extra high is a calm single colour; Max is the full show.
+
+## How replies arrive
+
+Replies are sent to the browser over a WebSocket as the model produces them, and typed out at a steady pace a little behind what has been received. (Some hosting services hold back an ordinary event stream until it ends, which makes a reply land all at once; they pass WebSocket frames straight through. The event stream is still there as a fallback.) A dropped connection resumes where it left off.
 
 ## The terminal, and commands from models
 
@@ -162,7 +257,7 @@ exactly why the decision stays with you.
 - **Sessions** are cookies the page's scripts cannot read and other sites cannot
   send; they last 30 days. Changing the password signs every other browser out.
 - **Other websites cannot drive it.** Requests that change anything must come
-  from Switchboard's own pages, and the terminal connection checks this too.
+  from Noetic's own pages, and the terminal connection checks this too.
 - **Model output cannot run code in your browser or phone home.** Replies are
   reduced to plain formatting, and the page is forbidden from loading anything
   from another site.
@@ -195,7 +290,7 @@ docker run -d -p 4747:4747 -v switchboard-data:/data \
 On a cloud host the Terminal tab is a shell on *that* machine, not on your Mac.
 
 **Moving house:** everything (chats, connections, settings, logs) lives in one
-folder, `~/.switchboard`. Copy it to the new machine and start Switchboard
+folder, `~/.switchboard`. Copy it to the new machine and start Noetic
 there.
 
 | Setting | Default | Meaning |
@@ -217,6 +312,7 @@ server/store.js       JSON files on disk
 server/providers.js   the three API styles: Anthropic SDK, Responses, chat completions
 server/engine.js      chat, the three duet modes, tools and approvals
 server/terminal.js    shell sessions and one-shot approved commands
+server/web.js         web search and the guarded page reader
 server/runs.js        resumable event log for a reply in progress
 public/               the front end
 scripts/              Mac installer, uninstaller, tunnel helper
@@ -225,15 +321,22 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 38 tests, no API keys needed
+npm test              # no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```
 
-Claude is called only through the official `@anthropic-ai/sdk`. xAI and OpenAI
-use the Responses API (xAI has deprecated chat completions). Everything else
-uses OpenAI-style chat completions, including Meta's Muse: its Responses
-endpoint rejects replayed tool turns that lack Meta's own phase tags.
+Claude is called only through the official `@anthropic-ai/sdk`. xAI, OpenAI and
+Meta use the Responses API (xAI has deprecated chat completions). Everything
+else uses OpenAI-style chat completions.
+
+Muse gets extra care on the Responses API, following Meta's documentation: its
+reasoning is requested in sealed form and handed back on the next step, so it
+does not start thinking from scratch after every tool result; text before a
+tool call is labelled the way Meta requires; and if Meta refuses a request in
+both the full and the plain form, the reply comes through chat completions with
+a note saying so. A Muse connection can be switched between the two styles from
+its row under Settings > Connections.
 
 ### What has and has not been verified
 
@@ -244,7 +347,8 @@ commands, the origin checks, resuming a dropped stream, and the phone layout.
 Not verified, because it needs things this build environment did not have:
 
 - **Real model services.** No API keys were available, so the first request to
-  each real provider is yours. Field names follow each provider's current
+  each real provider is yours. Muse's handling was tested against a stand-in
+  that enforces the rules in Meta's documentation, not against Meta itself. Field names follow each provider's current
   documentation; if one rejects a request, the error is shown in the chat.
 - **The Mac scripts.** They were syntax-checked and the service file validated,
   but never run on a Mac. If `install-mac.sh` stops, it says why; the log is at

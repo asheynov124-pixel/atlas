@@ -5,7 +5,11 @@ import { h, fail, toast, icon, debounce, words, copyText, download, renderMarkdo
 import { loadModels, modelPicker, defaultModel, hasModels } from './models.js';
 import { Thread, composer, runSession } from './thread.js';
 import { needsConnection, conversationMenu } from './chat.js';
+import { loadLibrary, promptsButton, personaSelect } from './library.js';
+import { studio } from './studio.js';
 
+const SEATS = ['a', 'b', 'c', 'd', 'e', 'f'];
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
 const PRESETS = {
@@ -14,20 +18,33 @@ const PRESETS = {
     a: { name: 'First voice', role: 'Give your honest analysis of the question. Where you disagree with the other participant, say so and explain why.' },
     b: { name: 'Second voice', role: 'Give your honest analysis of the question, looking for what the other participant has missed or got wrong. Where you agree, say so briefly and then add something new.' },
   },
-  moot: {
-    label: 'Moot court',
-    a: { name: 'Counsel', role: 'You are counsel arguing the position the moderator describes. Present the argument as you would to an appellate bench and answer the court’s questions directly. Cite authority only when you are confident it exists, and say so plainly when you are unsure of a citation.' },
-    b: { name: 'The Court', role: 'You are a skeptical appellate judge hearing argument. Ask what a prepared bench would ask: the standard of review, the weakest link in the reasoning, the best contrary authority, and the limiting principle. Ask one or two pointed questions per turn and follow up on evasive answers.' },
+  redteam: {
+    label: 'Build and red-team',
+    a: { name: 'Builder', role: 'Propose a concrete plan or design for what the moderator asks, with enough detail to act on. After each round of criticism, revise it: fix what was fairly attacked and say briefly which objections you reject and why.' },
+    b: { name: 'Red team', role: 'Find how the proposal fails: wrong assumptions, missing cases, security and cost problems, and anything that will not survive contact with reality. Rank the problems by how much they matter and be specific enough that each can be fixed.' },
   },
-  adversaries: {
-    label: 'Opposing counsel',
-    a: { name: 'Movant', role: 'You represent the party the moderator names first. Argue their position and answer your adversary’s points. Cite authority only when you are confident it exists.' },
-    b: { name: 'Opponent', role: 'You represent the other side. Argue against the position just presented and expose its factual and legal weaknesses. Cite authority only when you are confident it exists.' },
+  interview: {
+    label: 'Interviewer and expert',
+    a: { name: 'Interviewer', role: 'Draw out a clear, complete explanation of the topic. Ask one sharp question at a time, follow up on anything vague or hand-waved, and push for concrete examples and numbers.' },
+    b: { name: 'Expert', role: 'Answer as a deep specialist in the topic. Be precise, give concrete examples, and say plainly when something is uncertain or when you do not know.' },
   },
   devil: {
     label: 'Devil’s advocate',
     a: { name: 'Proponent', role: 'Make the strongest case for the proposition and defend it against attack.' },
     b: { name: 'Devil’s advocate', role: 'Attack the proposition as hard as you fairly can. Find the weakest points in the case just made and press on them. Do not concede merely to be agreeable.' },
+  },
+  panel: {
+    label: 'Panel of three',
+    a: { name: 'Optimist', role: 'Make the best realistic case for the idea: what it gets right, what it could become, and the quickest route to finding out.' },
+    b: { name: 'Skeptic', role: 'Say what is most likely to go wrong and what the others are taking on faith. Be specific; an objection that cannot be tested is not useful.' },
+    c: { name: 'Synthesizer', role: 'Weigh what the others have said. Say where each is right, settle what can be settled, name what remains open, and end each turn with the single most useful next step.' },
+  },
+  council: {
+    label: 'Expert council',
+    a: { name: 'Engineer', role: 'Judge the question as an engineer: how it would be built, what breaks, what it costs to run and maintain.' },
+    b: { name: 'Strategist', role: 'Judge the question as a strategist: who it is for, why now, what the alternatives are, and what would make it not worth doing.' },
+    c: { name: 'User advocate', role: 'Speak for the person who has to use the result. Say what would confuse, annoy or fail them, and what they would actually want instead.' },
+    d: { name: 'Chair', role: 'Keep the council honest. Summarise where it stands, call out anyone talking past another, and push toward a decision with reasons.' },
   },
   critique: {
     label: 'Draft and critique',
@@ -37,7 +54,7 @@ const PRESETS = {
 };
 
 export async function duetView(app, id) {
-  await loadModels().catch(fail);
+  await Promise.all([loadModels().catch(fail), loadLibrary().catch(() => [])]);
   if (!id) return landing(app);
   let data;
   try {
@@ -57,12 +74,12 @@ export async function duetView(app, id) {
 function landing(app) {
   const el = h('div', { class: 'view' });
   if (!hasModels()) {
-    el.append(needsConnection('put two models to work together'));
+    el.append(needsConnection('put several models to work together'));
     return { el };
   }
   const start = async (kind) => {
-    const a = defaultModel(0);
-    const b = defaultModel(1);
+    const a = defaultModel(0, kind);
+    const b = defaultModel(1, kind);
     const settings =
       kind === 'compare'
         ? { lanes: { a: { model: a }, b: { model: b } } }
@@ -70,33 +87,15 @@ function landing(app) {
           ? { preset: 'open', rounds: 2, speakers: { a: { ...PRESETS.open.a, model: a }, b: { ...PRESETS.open.b, model: b } } }
           : { model: a };
     try {
-      const { conversation } = await post('/api/conversations', { kind, settings });
+      const { conversation } = await post('/api/conversations', { kind, settings, ...(app.pendingChannel ? { channelId: app.pendingChannel } : {}) });
+      app.pendingChannel = null;
       app.refreshList();
       app.navigate(`#/duet/${conversation.id}`);
     } catch (err) {
       fail(err);
     }
   };
-  const mode = (kind, glyph, name, text) => h('button', { class: 'mode', type: 'button', onclick: () => start(kind) }, h('span', { class: 'glyph' }, glyph), h('b', null, name), h('span', null, text));
-  el.append(
-    h(
-      'div',
-      { class: 'page' },
-      h(
-        'div',
-        { class: 'page-inner' },
-        h('h1', null, 'Duet'),
-        h('p', { class: 'lede' }, 'One model is an opinion. Two is a second opinion, a cross-examination, or an editor. Pick how you want them to work.'),
-        h(
-          'div',
-          { class: 'modes' },
-          mode('compare', 'A | B', 'Side by side', 'Ask once; two models answer in parallel columns. See where they agree, and where one of them is bluffing.'),
-          mode('debate', 'A ⇄ B', 'Round table', 'Two models talk to each other while you moderate. Moot court, devil’s advocate, or draft and critique.'),
-          mode('cowrite', '¶ + AI', 'Co-write', 'A document on the left, a model on the right. It edits the page itself; you keep the pen and an undo button.'),
-        ),
-      ),
-    ),
-  );
+  el.append(studio(app, { startBlank: start }));
   return { el };
 }
 
@@ -158,7 +157,7 @@ function compareView(app, { conversation: initial, activeRunId }) {
       if (data.activeRunId) session.follow(data.activeRunId);
     }
   }
-  const box = composer({ placeholder: 'Ask both models…', onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
+  const box = composer({ placeholder: 'Ask both models…', left: [promptsButton(() => box)], attach: true, onSend: (text, attachments) => session.send({ text, attachments }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet') }, icon('more'));
   el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, menu)), tabs, lanes, box.el);
 
@@ -190,33 +189,94 @@ function debateView(app, { conversation: initial, activeRunId }) {
   const started = () => conv.messages.length > 0 || session.busy;
 
   // --- setup form (shown until the first message, and on demand after) ---
+  // Seats are kept in speaking order. A seat that has already spoken cannot
+  // be removed, so the record always says who said what.
+  let seats = SEATS.filter((k) => conv.settings.speakers[k]);
+  const removed = new Set();
   const fields = {};
-  const speakerCard = (who) => {
-    const s = conv.settings.speakers[who];
+  const hasSpoken = (who) => conv.messages.some((m) => m.speaker === who);
+  const makeFields = (who, s) => {
     fields[who] = {
       name: h('input', { type: 'text', value: s.name, maxlength: 40 }),
       role: h('textarea', { rows: 4, value: s.role }),
       picker: modelPicker({ value: s.model }),
     };
-    return h('div', { class: `speaker-card ${who}` }, h('label', { class: 'field' }, h('span', null, who === 'a' ? 'Speaks first' : 'Speaks second'), fields[who].name), h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker), h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role));
+  };
+  for (const who of seats) makeFields(who, conv.settings.speakers[who]);
+  const speakerCard = (who, index) => {
+    const saved = personaSelect({
+      emptyLabel: 'Use a saved persona…',
+      title: 'Fill this speaker’s name and brief from a saved persona',
+      onChange: (p, select) => {
+        if (!p) return;
+        fields[who].name.value = p.name.slice(0, 40);
+        fields[who].role.value = p.text;
+        preset.value = 'custom';
+        select.value = '';
+      },
+    });
+    const remove =
+      seats.length > 2 && index > 1 && !hasSpoken(who)
+        ? h('button', { class: 'btn ghost small', type: 'button', title: 'Remove this participant', onclick: () => { seats = seats.filter((k) => k !== who); removed.add(who); delete fields[who]; preset.value = 'custom'; paintSeats(); } }, 'Remove')
+        : null;
+    return h(
+      'div',
+      { class: `speaker-card ${who}` },
+      h('label', { class: 'field' }, h('span', { style: 'display:flex;justify-content:space-between;align-items:center;min-height:1.7rem' }, `Speaks ${ORDINAL[index]}`, remove), fields[who].name),
+      h('div', { class: 'field' }, h('span', null, 'Model'), fields[who].picker),
+      h('label', { class: 'field' }, h('span', null, 'Brief'), fields[who].role),
+      saved,
+    );
+  };
+  const addSeat = (s) => {
+    const who = SEATS.find((k) => !seats.includes(k) && !hasSpoken(k));
+    if (!who) return null;
+    removed.delete(who);
+    seats = SEATS.filter((k) => seats.includes(k) || k === who);
+    const n = seats.indexOf(who);
+    makeFields(who, { name: `Voice ${n + 1}`, role: PRESETS.open.b.role, model: defaultModel(n) || defaultModel(0), ...s });
+    return who;
+  };
+  const seatsEl = h('div', { class: 'speakers' });
+  const addButton = h('button', { class: 'btn small', type: 'button', onclick: () => { if (addSeat()) { preset.value = 'custom'; paintSeats(); } } }, icon('plus'), 'Add a participant');
+  const lede = h('p', { class: 'lede' });
+  const paintSeats = () => {
+    seatsEl.replaceChildren(...seats.map(speakerCard));
+    seatsEl.classList.toggle('many', seats.length > 2);
+    addButton.hidden = seats.length >= SEATS.length || !SEATS.some((k) => !seats.includes(k) && !hasSpoken(k));
+    lede.textContent = `${seats.length === 2 ? 'Two' : seats.length} models take turns while you moderate. Give each a name and a brief, then put a question to them below. You can step in with a note between rounds. Up to six can sit at the table.`;
   };
   const preset = h('select', null, Object.entries(PRESETS).map(([key, p]) => h('option', { value: key, selected: conv.settings.preset === key }, p.label)), h('option', { value: 'custom', selected: !PRESETS[conv.settings.preset] }, 'Custom'));
   preset.addEventListener('change', () => {
     const p = PRESETS[preset.value];
     if (!p) return;
-    for (const who of ['a', 'b']) {
+    // A format with more seats than the table adds them; one with fewer
+    // leaves the extra seats as they are.
+    for (const who of SEATS) {
+      if (!p[who]) continue;
+      if (!fields[who] && seats.length < SEATS.length && !hasSpoken(who)) {
+        removed.delete(who);
+        seats = SEATS.filter((k) => seats.includes(k) || k === who);
+        makeFields(who, { ...p[who], model: defaultModel(seats.indexOf(who)) || defaultModel(0) });
+      }
+      if (!fields[who]) continue;
       fields[who].name.value = p[who].name;
       fields[who].role.value = p[who].role;
     }
+    paintSeats();
   });
   const rounds = h('select', { title: 'One round is one turn each' }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: (conv.settings.rounds || 2) === n }, `${n} ${n === 1 ? 'round' : 'rounds'}`)));
   const collect = () => ({
     preset: preset.value,
     rounds: Number(rounds.value),
-    speakers: Object.fromEntries(['a', 'b'].map((who) => [who, { name: fields[who].name.value, role: fields[who].role.value, model: fields[who].picker.get() }])),
+    speakers: {
+      ...Object.fromEntries([...removed].map((who) => [who, null])),
+      ...Object.fromEntries(seats.map((who) => [who, { name: fields[who].name.value, role: fields[who].role.value, model: fields[who].picker.get() }])),
+    },
   });
   const saveSetup = async () => {
     ({ conversation: conv } = await patch(`/api/conversations/${id}`, { settings: collect() }));
+    removed.clear();
     thread.speakers = conv.settings.speakers;
   };
   const setup = h(
@@ -226,11 +286,13 @@ function debateView(app, { conversation: initial, activeRunId }) {
       'div',
       { class: 'page-inner' },
       h('h1', null, 'Set the table'),
-      h('p', { class: 'lede' }, 'Two models take turns while you moderate. Give each a name and a brief, then put a question to them below. You can step in with a note between rounds.'),
+      lede,
       h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Format'), preset), h('label', { class: 'field' }, h('span', null, 'Length'), rounds)),
-      h('div', { class: 'speakers' }, speakerCard('a'), speakerCard('b')),
+      seatsEl,
+      h('div', { style: 'margin-top:0.9rem' }, addButton),
     ),
   );
+  paintSeats();
 
   const session = runSession({
     convId: id,
@@ -252,13 +314,21 @@ function debateView(app, { conversation: initial, activeRunId }) {
   }
 
   const roundsInline = h('select', { class: 'btn small', title: 'How many rounds to run next' }, [1, 2, 3, 4, 5].map((n) => h('option', { value: n, selected: (conv.settings.rounds || 2) === n }, `${n} ${n === 1 ? 'round' : 'rounds'}`)));
-  const editTable = h('button', { class: 'btn ghost small', type: 'button', onclick: () => { showSetup = !showSetup; paint(); } }, 'Participants');
+  const editTable = h('button', { class: 'btn ghost small', type: 'button', onclick: async () => {
+    showSetup = !showSetup;
+    if (showSetup) {
+      // Refresh first, so seats that have spoken since are known.
+      await reload().catch(() => {});
+      paintSeats();
+    }
+    paint();
+  } }, 'Participants');
   let showSetup = false;
   const box = composer({
     placeholder: 'Put a question to them…',
     allowEmpty: true,
     sendLabel: 'Start',
-    left: [roundsInline, editTable],
+    left: [roundsInline, editTable, promptsButton(() => box)],
     onSend: async (text) => {
       const first = conv.messages.length === 0;
       if (first && !text) throw new Error('Give them a topic or question to start from.');
@@ -277,7 +347,7 @@ function debateView(app, { conversation: initial, activeRunId }) {
     editTable.hidden = !begun || session.busy;
     editTable.textContent = showSetup ? 'Back to the discussion' : 'Participants';
     box.setLabel(begun ? 'Continue' : 'Start');
-    box.area.placeholder = begun ? 'Add a note for both (optional), then Continue…' : 'Put a question to them…';
+    box.area.placeholder = begun ? 'Add a note for the table (optional), then Continue…' : 'Put a question to them…';
   };
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet', conv.settings.speakers) }, icon('more'));
@@ -405,12 +475,13 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
 
   const box = composer({
     placeholder: 'Tell the model what to write or change…',
-    left: [picker],
-    onSend: async (text) => {
+    left: [picker, promptsButton(() => box)],
+    attach: true,
+    onSend: async (text, attachments) => {
       // The model must see what is on the page, so save first.
       saveSoon.cancel();
       await save();
-      await session.send({ text });
+      await session.send({ text, attachments });
     },
     onStop: () => session.stop(),
   });
