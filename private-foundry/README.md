@@ -5,7 +5,7 @@ decide with your thumb, every decision is scored against what actually happened,
 button stops everything — for real, down to the solver process an engine left running.
 
 Gemini designed it and wrote the build prompt. This is that build, run and tested, with the holes
-in the spec patched. Each patch has a check in `verify.py` that fails if you take the patch out.
+in the spec patched. Each patch has its own check in `verify.py`, next to Gemini's original eight.
 
 ```
 cd private-foundry
