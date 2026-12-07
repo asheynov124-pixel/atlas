@@ -75,6 +75,25 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
   if (write && toolNames.includes('write_document')) return { text: '', call: { name: 'write_document', input: { content: write[1].trim() } } };
   const edit = /edit:\s*(.+?)\s*=>\s*(.+)/.exec(lastUser || '');
   if (edit && toolNames.includes('edit_document')) return { text: '', call: { name: 'edit_document', input: { old_text: edit[1], new_text: edit[2] } } };
+  const picture = /(?:^|\n)picture:\s*(.+)/.exec(lastUser || '');
+  if (picture && toolNames.includes('generate_image')) {
+    const prompt = picture[1].trim();
+    return { text: 'Making the image.', call: { name: 'generate_image', input: { prompt, detail: /\bdetail\b/i.test(prompt) } } };
+  }
+  const retouch = /(?:^|\n)retouch:\s*(\S+)\s+([\s\S]+)/.exec(lastUser || '');
+  if (retouch && toolNames.includes('edit_image')) {
+    const prompt = retouch[2].trim();
+    const markup = /markup:(\S+)/.exec(prompt);
+    return {
+      text: 'Editing the image.',
+      call: { name: 'edit_image', input: { image_id: retouch[1], prompt, ...(markup ? { markup_id: markup[1] } : {}), detail: /\bdetail\b/i.test(prompt) } },
+    };
+  }
+  const clip = /(?:^|\n)clip:\s*(.+)/.exec(lastUser || '');
+  if (clip && toolNames.includes('generate_video')) {
+    const prompt = clip[1].trim();
+    return { text: 'Making the clip.', call: { name: 'generate_video', input: { prompt, audio: /\baudio\b/i.test(prompt) } } };
+  }
   if (/demo:/.test(lastUser || '')) return { text: DEMO };
   return { text: `[${name}] You said: ${(lastUser || '').slice(-200)}` };
 }

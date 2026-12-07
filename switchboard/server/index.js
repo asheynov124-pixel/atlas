@@ -13,6 +13,7 @@ import { PRESETS, PROVIDER_TYPES, listModels, forgetModels } from './providers.j
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice } from './engine.js';
+import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -28,6 +29,12 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.ico': 'image/x-icon',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
@@ -454,10 +461,60 @@ export function createApp({ dataDir } = {}) {
     return true;
   }
 
+  // Files this process saved from an image or video call. The name is an id
+  // plus an extension, so a model cannot point the browser at anything else.
+  async function serveMedia(req, res, pathname) {
+    if (!isWorkspaceMediaSrc(pathname)) return false;
+    const name = path.basename(pathname);
+    const file = path.join(store.dir, 'media', name);
+    if (path.dirname(file) !== path.join(store.dir, 'media')) return false;
+    let stat;
+    try {
+      stat = await fsp.stat(file);
+    } catch {
+      return false;
+    }
+    if (!stat.isFile()) return false;
+    const type = MIME[path.extname(file)] || 'application/octet-stream';
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+      const start = match ? Number(match[1]) : NaN;
+      const end = match && match[2] ? Math.min(Number(match[2]), stat.size - 1) : stat.size - 1;
+      if (!match || start >= stat.size || start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+        res.end();
+        return true;
+      }
+      res.writeHead(206, {
+        'Content-Type': type,
+        'Content-Length': end - start + 1,
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, no-store',
+      });
+      if (req.method === 'HEAD') res.end();
+      else fs.createReadStream(file, { start, end }).pipe(res);
+      return true;
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store' });
+    if (req.method === 'HEAD') res.end();
+    else fs.createReadStream(file).pipe(res);
+    return true;
+  }
+
   async function handle(req, res) {
     securityHeaders(req, res);
     const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
+
+    if (pathname.startsWith('/media/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed.' });
+      if (!auth.sessionFromRequest(req)) return sendJson(res, 401, { error: 'Please sign in.' });
+      if (await serveMedia(req, res, pathname)) return undefined;
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not found');
+    }
 
     if (!pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Method not allowed.' });

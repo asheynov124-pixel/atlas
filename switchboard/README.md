@@ -134,6 +134,23 @@ first voice. You choose the other model when you start.
 A caution that belongs on the tin: two models agreeing is not proof. They share
 training data and failure modes. Verify citations against the source.
 
+## Images and video
+
+From the conversation, Claude can make a still image or a short clip. The file
+is saved on this computer and shown in the thread. A picture or clip from
+anywhere else is left out of the page.
+
+| | |
+|---|---|
+| Fast image, or a quick edit | OpenAI `gpt-image-2.6-flare` |
+| A detailed image, or an edit guided by a markup overlay | OpenAI `gpt-image-2.6-sunburst` |
+| Video | xAI `grok-imagine-video-1.5` (the request is sent, then polled, then the file is saved) |
+| A clip that needs generated audio | Gemini Omni 1.2 Flash (`gemini-omni-1.2-flash`) |
+
+OpenAI's video API is retired, so this app does not call Sora. These models do
+not appear in the chat model list. If a service's live list includes the id,
+that listed id is the one called.
+
 ## The terminal, and commands from models
 
 The **Terminal** tab is a live shell on the host, running as your user. Sessions
@@ -167,8 +184,9 @@ exactly why the decision stays with you.
 - **Other websites cannot drive it.** Requests that change anything must come
   from Switchboard's own pages, and the terminal connection checks this too.
 - **Model output cannot run code in your browser or phone home.** Replies are
-  reduced to plain formatting, and the page is forbidden from loading anything
-  from another site.
+  reduced to plain formatting. An image, video or audio element is kept only
+  when this app saved the file and serves it itself. The page is forbidden
+  from loading anything from another site.
 - **API keys** are write-only: saved in a file only your user account can read,
   never returned to the browser, and stripped from the environment of shells.
 

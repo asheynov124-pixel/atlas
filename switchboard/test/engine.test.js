@@ -57,7 +57,7 @@ test('home voice is Claude Opus 5.5 and asks for adaptive thinking', async (t) =
   assert.match(sent.body.system, /^You are Claude\./);
   assert.match(sent.body.system, /search the web, run code, and read and write files/);
   assert.deepEqual(
-    (sent.body.tools || []).map((tool) => tool.type),
+    (sent.body.tools || []).map((tool) => tool.type).filter(Boolean),
     ['web_search_20260318', 'code_execution_20260521'],
   );
 });
@@ -111,7 +111,8 @@ test('Claude home thread shows web search, code, and files, and Anthropic runs t
   assert.equal(assistant.serverTools[2].output, 'Created the file.');
   assert.equal(conv.messages.some((m) => m.role === 'tool'), false);
   const names = fake.requests.filter((r) => r.method === 'POST').at(-1).body.tools.map((tool) => tool.name);
-  assert.deepEqual(names, ['web_search', 'code_execution']);
+  assert.deepEqual(names.slice(0, 3), ['generate_image', 'edit_image', 'generate_video']);
+  assert.deepEqual(names.slice(-2), ['web_search', 'code_execution']);
 });
 
 test('a paused Claude turn continues in the same thread', async (t) => {
@@ -226,15 +227,16 @@ test('terminal: stopping a run while approval is pending denies it', async (t) =
 test('terminal: with the tool off (per chat or globally) the model is not offered it', async (t) => {
   const fake = await startFakeChat();
   const { app, model } = await setup(t, { chat: { fake, type: 'chat' } });
+  const names = () => (fake.requests.at(-1).body.tools || []).map((tool) => tool.function.name);
   const off = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: false });
   await sendAndWait(app, off, { text: 'run: echo nope' });
-  assert.equal(fake.requests.at(-1).body.tools, undefined);
+  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video']);
   assert.equal(off.messages.some((m) => m.role === 'tool'), false);
 
   await app.store.updateSettings({ terminal: { aiEnabled: false } });
   const globallyOff = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: true });
   await sendAndWait(app, globallyOff, { text: 'run: echo nope' });
-  assert.equal(fake.requests.at(-1).body.tools, undefined);
+  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video']);
 });
 
 test('terminal: command output does not leak this app\'s own environment settings', async (t) => {
