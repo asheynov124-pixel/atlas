@@ -45,6 +45,10 @@ To make the Mac a round-the-clock host:
 - **Folder permissions:** the first time a command touches Documents, Desktop
   or Downloads, macOS asks whether "node" may. That prompt appears on the Mac's
   own screen.
+- **Tasks:** a task keeps running after you close the browser, because this
+  service stays up. Open **Tasks** on the Mac, or from your phone at the
+  Tailscale address. When it finishes, the reply is a file in the project
+  library.
 
 To remove it: `./scripts/uninstall-mac.sh` (your data stays unless you add
 `--delete-data`).
@@ -240,6 +244,7 @@ server/providers.js   the three API styles: Anthropic SDK, Responses, chat compl
 server/engine.js      chat, side by side, round table, co-write, tools and approvals
 server/terminal.js    shell sessions and one-shot approved commands
 server/runs.js        resumable event log for a reply in progress
+server/tasks.js       tasks that keep running after the browser closes
 public/               the front end
 scripts/              Mac installer, uninstaller, tunnel helper
 test/                 tests against stand-in model servers; browser walk-through

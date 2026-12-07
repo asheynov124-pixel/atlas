@@ -7,12 +7,14 @@ import { duetView } from './duet.js';
 import { terminalView } from './terminal.js';
 import { settingsView } from './settings.js';
 import { projectsView } from './projects.js';
+import { tasksView } from './tasks.js';
 
 const root = document.getElementById('app');
 let view = null;
 let viewToken = 0;
 let conversations = [];
 let projects = [];
+let tasks = [];
 let ui = null;
 
 const app = {
@@ -26,12 +28,14 @@ const app = {
   },
   async refreshList() {
     try {
-      const [conv, proj] = await Promise.all([
+      const [conv, proj, taskList] = await Promise.all([
         get('/api/conversations'),
         get('/api/projects').catch(() => ({ projects: [] })),
+        get('/api/tasks').catch(() => ({ tasks: [] })),
       ]);
       conversations = conv.conversations;
       projects = proj.projects || [];
+      tasks = taskList.tasks || [];
       paintList();
     } catch {
       // The list is a convenience; the next navigation retries it.
@@ -113,7 +117,7 @@ function showShell() {
   const nav = h(
     'nav',
     { class: 'nav' },
-    [['chat', 'Chat'], ['projects', 'Projects'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
+    [['chat', 'Chat'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
   );
   const shell = h(
     'div',
@@ -143,7 +147,7 @@ function showShell() {
 
 function currentRoute() {
   const [section = 'chat', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { section: ['chat', 'duet', 'projects', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
+  return { section: ['chat', 'duet', 'projects', 'tasks', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
 }
 
 const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
@@ -152,10 +156,11 @@ function paintList() {
   if (!ui) return;
   const { section, arg } = currentRoute();
   const listingProjects = section === 'projects';
-  ui.sectionTitle.textContent = listingProjects ? 'Projects' : 'Conversations';
-  ui.newButton.href = listingProjects ? '#/projects/new' : '#/chat/new';
-  ui.newButton.title = listingProjects ? 'New project' : 'New conversation';
-  ui.newButton.setAttribute('aria-label', listingProjects ? 'New project' : 'New conversation');
+  const listingTasks = section === 'tasks';
+  ui.sectionTitle.textContent = listingProjects ? 'Projects' : listingTasks ? 'Tasks' : 'Conversations';
+  ui.newButton.href = listingProjects ? '#/projects/new' : listingTasks ? '#/tasks/new' : '#/chat/new';
+  ui.newButton.title = listingProjects ? 'New project' : listingTasks ? 'New task' : 'New conversation';
+  ui.newButton.setAttribute('aria-label', listingProjects ? 'New project' : listingTasks ? 'New task' : 'New conversation');
   const loose = conversations.filter((c) => !c.projectId);
   fill(
     ui.list,
@@ -169,7 +174,18 @@ function paintList() {
             ),
           )
         : h('div', { class: 'conv-empty' }, 'No projects yet.')
-      : loose.length
+      : listingTasks
+        ? tasks.length
+          ? tasks.map((t) =>
+              h(
+                'a',
+                { class: `conv-item ${t.convId === arg ? 'active' : ''}`, href: `#/chat/${t.convId}`, title: t.title || '' },
+                t.live ? h('span', { class: 'dot', title: 'Working' }) : null,
+                h('span', { class: 't' }, t.title || 'Task'),
+              ),
+            )
+          : h('div', { class: 'conv-empty' }, 'No tasks yet.')
+        : loose.length
         ? loose.map((c) =>
             h(
               'a',
@@ -217,6 +233,7 @@ async function route() {
     if (section === 'chat') next = await chatView(app, arg);
     else if (section === 'duet') next = await duetView(app, arg);
     else if (section === 'projects') next = await projectsView(app, arg);
+    else if (section === 'tasks') next = await tasksView(app, arg);
     else if (section === 'terminal') next = await terminalView(app);
     else next = await settingsView(app, arg);
   } catch (err) {
@@ -228,7 +245,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', tasks: 'Tasks', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
   return undefined;
 }
 

@@ -163,6 +163,9 @@ Three ways to reach Switchboard from somewhere other than this Mac:
      It prints an https address that only your own devices can open. Nothing
      is exposed to the public internet. This is the one to pick if you are
      the only person who will ever use it.
+     A task keeps running on this Mac after you close the browser. From your
+     phone, open the Tasks list at that address. A finished reply is in the
+     project library.
 
   2. A TEMPORARY PUBLIC LINK, for trying things out (no account needed):
          $0 quick

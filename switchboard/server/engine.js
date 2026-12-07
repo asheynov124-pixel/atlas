@@ -330,11 +330,12 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal, projects = null }) {
+  constructor({ store, runs, terminal, projects = null, tasks = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
     this.projects = projects;
+    this.tasks = tasks;
   }
 
   createConversation(kind, settings) {
@@ -471,8 +472,22 @@ export class Engine {
       : `[The shared document is empty.]\n\n${text}`;
   }
 
-  #launch(conv, work) {
+  // Continues a project chat whose reply was still open when this process
+  // started. The browser closing does not use this: that run is still here.
+  async continue(conv, task = null) {
+    if (!conv || conv.kind !== 'chat') return null;
+    const live = this.runs.activeFor(conv.id);
+    if (live) return live;
+    if (!unfinished(conv)) return null;
+    const target = await this.#resolve(conv.settings.model);
+    const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
+    return this.#launch(conv, (run) => this.#resumeChat(conv, run, target, nativeTools), { task });
+  }
+
+  #launch(conv, work, { task = null } = {}) {
     const run = this.runs.start(conv.id);
+    const bound = task || this.tasks?.open(conv, run) || null;
+    if (task && bound) this.tasks.watch(bound, run);
     this.store.pin(conv.id);
     (async () => {
       try {
@@ -489,6 +504,11 @@ export class Engine {
         if (!this.store.removed.has(conv.id)) {
           await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
         }
+        try {
+          await this.tasks?.settle(conv, run);
+        } catch (err) {
+          console.error('[tasks]', err.message);
+        }
         this.runs.finish(run);
         // A report can be queued after the flush above, while this run is still
         // the active one. Flush it before unpin: once unpinned, a cache miss can
@@ -504,6 +524,31 @@ export class Engine {
       }
     })();
     return run;
+  }
+
+  async #resumeChat(conv, run, target, nativeTools) {
+    const last = conv.messages.at(-1);
+    if (last?.role === 'assistant' && last.stop === 'tool' && Array.isArray(last.toolCalls) && last.toolCalls.length) {
+      const results = [];
+      for (const call of last.toolCalls) {
+        results.push(
+          run.signal.aborted
+            ? { callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true }
+            : await this.#runTool(conv, run, last, call),
+        );
+      }
+      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+      conv.messages.push(toolMessage);
+      run.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+      if (run.signal.aborted) return;
+    }
+    return this.#toolLoop(conv, run, target, {
+      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools) + (this.projects?.systemNote(conv) || ''),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...(this.projects?.toolsFor(conv) || [])],
+      nativeTools,
+      effort: conv.settings.effort,
+    });
   }
 
   #addUserMessage(conv, run, text, extra = {}) {
@@ -993,6 +1038,15 @@ function fileBase(value) {
 function publicArtifact(art) {
   const { key, ...rest } = art;
   return rest;
+}
+
+// A chat still owes a model turn: the last message is the owner's, a tool
+// result, or an assistant turn that asked for a tool and never got one.
+function unfinished(conv) {
+  const last = conv.messages?.at(-1);
+  if (!last) return false;
+  if (last.role === 'user' || last.role === 'tool') return true;
+  return last.role === 'assistant' && (last.stop === 'tool' || last.stop === 'pause');
 }
 
 // Stores a new version of the document, keeping the previous one for undo.

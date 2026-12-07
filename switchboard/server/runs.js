@@ -1,6 +1,11 @@
 // A run is one piece of model work in flight (a reply, a duet round). It
 // keeps a numbered event log so a browser that reloads or loses its
 // connection can pick up exactly where it left off.
+//
+// Closing the browser only drops that listener. It does not stop the run.
+// The process keeps the work going. On a Mac that process is the launchd
+// service from scripts/install-mac.sh. A task record (server/tasks.js) is
+// what the Tasks list reads after the window is gone.
 import { newId } from './store.js';
 
 const KEEP_AFTER_DONE_MS = 3 * 60_000;
@@ -27,6 +32,7 @@ export class Run {
   }
 
   // Replays everything after `afterId`, then delivers new events live.
+  // The returned function drops this listener only. The run keeps going.
   subscribe(listener, afterId = 0) {
     for (const event of this.events) {
       if (event.id > afterId) listener(event);
