@@ -18,7 +18,9 @@ Each one spends extra calls (money and time) to get a better answer than one big
 - `workflows.py` — `chain`, `parallel`, `route`
 - `examples.py` — the cookbook's three examples (Q3 metrics table, stakeholder analysis, support tickets)
 - `legal_examples.py` — the same patterns on a deadline letter, a draft argument, and client intake email
-- `test_workflows.py` — offline tests with a fake model, no key needed
+- `deadline_checker.py` — the Deadline Checker: NJ court-rule deadlines counted in code, and a letter reader where the model only extracts (see below)
+- `nj_court_calendar.json` — the NJ Judiciary's legal holidays and recess days, Jan 2026 to June 2027, with the source orders
+- `test_workflows.py`, `test_deadline_checker.py` — offline tests with a fake model, no key needed
 
 ## Run
 
@@ -31,6 +33,27 @@ python -m unittest -v               # offline
 ```
 
 `WORKFLOW_MODEL` and `WORKFLOW_EFFORT` override the defaults (`claude-opus-5-5`, `medium`).
+
+## Deadline Checker
+
+```bash
+python deadline_checker.py rules                          # the rules it knows, with citations
+python deadline_checker.py rule rogs 2026-12-07 --mail    # interrogatories served by mail on Dec 7
+python deadline_checker.py letter letter.txt              # read a letter (needs a key)
+```
+
+The model never counts days. It lists each obligation with the exact words and the start date; code then
+checks those words and that date actually appear in the letter, and counts:
+
+- **R. 1:3-1.** The start day isn't counted. A last day on a Saturday, Sunday or legal holiday runs to the next open day. Periods under 7 days skip weekends and holidays entirely (so a 4-day reply before a Friday return date is due Monday).
+- **R. 1:3-3.** Ordinary mail adds **5** days (it was 3 until April 1, 2022), and only to periods that run from service.
+- **Counting back from a return date,** a closed last day moves *earlier*. The rule text only addresses forward counts, so this is the reading that can't make you late.
+- **Holidays** come from the Supreme Court's annual orders. Recess days (Dec 28-31, 2026) are flagged rather than assumed closed, because the order doesn't say they count.
+- **Deadlines set by counsel** in a letter aren't rules or orders, so the checker calendars the last business day *before* a weekend or holiday and flags it.
+
+It also flags a start date that falls on a closed day (a "conference held November 3, 2026" was held on Election Day) and anything outside the holiday list's years.
+
+The rule ids and counts match `litigation-suite/src/discovery.ts` (PR 19); given the same holiday list, both give the same dates on every worked example.
 
 ## Changes from the cookbook
 

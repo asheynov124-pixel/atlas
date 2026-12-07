@@ -9,7 +9,8 @@ import sys
 
 from workflows import chain, parallel, route
 
-# 1. Chain: a letter from opposing counsel -> obligations -> dates -> a docket table
+# 1. Chain: a letter from opposing counsel -> obligations -> dates -> a docket table.
+# `run_chain` now uses deadline_checker.py, which takes the arithmetic away from the model.
 DEADLINE_STEPS = [
     """List every obligation, request, or deadline in the text, one per line,
 as 'who: what: when (exactly as written)'. Quote the timing words verbatim; do not compute dates yet.""",
@@ -61,6 +62,13 @@ EMAILS = [
 
 
 def run_chain():
+    """The checked version: the model only extracts, code verifies the quotes and counts the days."""
+    from deadline_checker import read_letter, table
+    print(table(read_letter(LETTER)))
+
+
+def run_chain_unchecked():
+    """The original cookbook-style chain, where the model does the arithmetic. Kept for comparison."""
     chain(LETTER, DEADLINE_STEPS)
 
 
@@ -80,4 +88,4 @@ def run_route():
 if __name__ == "__main__":
     which = sys.argv[1:] or ["chain", "parallel", "route"]
     for name in which:
-        {"chain": run_chain, "parallel": run_parallel, "route": run_route}[name]()
+        {"chain": run_chain, "chain-unchecked": run_chain_unchecked, "parallel": run_parallel, "route": run_route}[name]()
