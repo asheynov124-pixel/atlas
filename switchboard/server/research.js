@@ -12,7 +12,7 @@ import net from 'node:net';
 import Anthropic from '@anthropic-ai/sdk';
 import { newId, isId } from './store.js';
 import { HttpError } from './engine.js';
-import { listModels } from './providers.js';
+import { listModels, rejectPrivateServiceUrl } from './providers.js';
 
 export const OPUS_ID = 'claude-opus-5-5';
 export const PAGE_LIMIT = 8;
@@ -212,6 +212,7 @@ function delay(ms, signal) {
 
 export async function callAgent({ apiKey, baseUrl, question, effort, signal, fetchImpl = globalThis.fetch, sleep = delay }) {
   const origin = agentOrigin(baseUrl);
+  await rejectPrivateServiceUrl(origin);
   const res = await fetchImpl(`${origin}/v1/agent`, {
     method: 'POST',
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
@@ -569,6 +570,7 @@ function anthropicClient(provider) {
 }
 
 export async function writeMemo({ provider, model, question, pages, signal, models = [] }) {
+  if (provider.baseUrl) await rejectPrivateServiceUrl(provider.baseUrl);
   const params = memoRequest({ model, question, pages });
   const info = models.find((item) => item.id === model);
   if (provider.baseUrl && !info?.adaptive) delete params.thinking;

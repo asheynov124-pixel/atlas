@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, newId, isId } from './store.js';
 import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
-import { PRESETS, PROVIDER_TYPES, listModels, forgetModels } from './providers.js';
+import { PRESETS, PROVIDER_TYPES, listModels, forgetModels, rejectPrivateServiceUrl } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice, documentState } from './engine.js';
@@ -48,7 +48,7 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-export function createApp({ dataDir, dispatchDeps } = {}) {
+export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.CURSOR_APP_ID) } = {}) {
   const store = new Store(dataDir);
   const auth = new Auth(store);
   const runs = new RunRegistry();
@@ -136,6 +136,17 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
       keyTail: p.apiKey ? p.apiKey.slice(-4) : '',
       extraModels: p.extraModels || [],
     };
+  }
+
+  async function acceptedBaseUrl(value, fallback = '') {
+    const baseUrl = cleanBaseUrl(value) || fallback;
+    if (!baseUrl) return '';
+    try {
+      await rejectPrivateServiceUrl(baseUrl, { hosted });
+    } catch (err) {
+      throw new HttpError(400, err.message);
+    }
+    return baseUrl;
   }
 
   function cleanBaseUrl(value) {
@@ -254,7 +265,7 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
     if (!preset) throw new HttpError(400, 'Choose which service to connect.');
     const type = preset.custom ? body.type : preset.type;
     if (!PROVIDER_TYPES.includes(type)) throw new HttpError(400, 'Choose how this service talks (its API style).');
-    const baseUrl = cleanBaseUrl(body.baseUrl) || preset.baseUrl;
+    const baseUrl = await acceptedBaseUrl(body.baseUrl, preset.baseUrl);
     if (!baseUrl && type !== 'anthropic') throw new HttpError(400, NEEDS_BASE_ADDRESS);
     const apiKey = cleanKey(body.apiKey);
     if (preset.needsKey && !apiKey) throw new HttpError(400, 'This service needs an API key.');
@@ -280,7 +291,7 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
     const body = await c.body();
     if (typeof body.name === 'string' && body.name.trim()) provider.name = body.name.trim().slice(0, 60);
     if (body.baseUrl !== undefined) {
-      const baseUrl = cleanBaseUrl(body.baseUrl);
+      const baseUrl = await acceptedBaseUrl(body.baseUrl);
       if (!baseUrl && provider.type !== 'anthropic') throw new HttpError(400, NEEDS_BASE_ADDRESS);
       provider.baseUrl = baseUrl;
     }
@@ -606,8 +617,8 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
     const conversationId = typeof body.conversationId === 'string' ? body.conversationId : project.coordinatorId;
     const conv = await store.getConversation(conversationId);
     if (!conv || conv.projectId !== project.id) throw new HttpError(404, 'That conversation is not in this project.');
-    const outcome = await dispatch.start({ projectId: project.id, conversationId: conv.id, worker: body.worker, task: body.task });
-    if (outcome.status === 400) throw new HttpError(400, outcome.output);
+    const outcome = await dispatch.openForSession(conv, { worker: body.worker, task: body.task, hosted });
+    if (outcome.status === 400 || outcome.status === 409) throw new HttpError(outcome.status, outcome.output);
     return { dispatch: outcome.record, output: outcome.output };
   });
 

@@ -14,6 +14,7 @@ import {
   listModels,
   pinListedModel,
   prepareMediaRedirect,
+  rejectPrivateServiceUrl,
   IMAGE_FAST,
   IMAGE_DETAIL,
   VIDEO_MODEL,
@@ -418,4 +419,29 @@ test('a video download does not follow a private redirect or carry the api key d
     }),
     /private address/,
   );
+});
+
+test('a hosted service address cannot point at a private or link-local network', async () => {
+  const noDns = async () => {
+    throw new Error('dns should not run for an address');
+  };
+  for (const url of [
+    'http://10.0.0.8/v1',
+    'http://169.254.169.254/latest',
+    'http://[fe80::1]/v1',
+    'http://localhost:11434/v1',
+    'http://127.0.0.1:9/v1',
+  ]) {
+    await assert.rejects(rejectPrivateServiceUrl(url, { hosted: true, lookup: noDns }), /private or link-local/);
+  }
+  await assert.rejects(
+    rejectPrivateServiceUrl('https://models.example/v1', {
+      hosted: true,
+      lookup: async () => [{ address: '10.1.2.3', family: 4 }],
+    }),
+    /private or link-local/,
+  );
+  await rejectPrivateServiceUrl('https://8.8.8.8/v1', { hosted: true, lookup: noDns });
+  await rejectPrivateServiceUrl('http://127.0.0.1:11434/v1', { hosted: false, lookup: noDns });
+  await rejectPrivateServiceUrl('', { hosted: true, lookup: noDns });
 });

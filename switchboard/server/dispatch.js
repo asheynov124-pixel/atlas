@@ -219,12 +219,83 @@ export class Dispatch {
     return { ok: true, command };
   }
 
+  // The model tool already waits on the approval card. A signed-in request on
+  // the published host has to use that same card before Claude Code or Codex starts.
+  async openForSession(conv, { worker, task, hosted = false } = {}) {
+    const parsed = parseWorkerRequest(worker, task);
+    if (parsed.error) return parsed.error;
+    const spec = WORKERS[parsed.name];
+    if (hosted && spec?.kind === 'cli') return this.#awaitApproval(conv, parsed.name, parsed.prompt, spec);
+    return this.start({ projectId: conv.projectId, conversationId: conv.id, worker: parsed.name, task: parsed.prompt });
+  }
+
+  async #awaitApproval(conv, name, prompt, spec) {
+    if (!this.runs?.waitForApproval || !this.runs.start) {
+      const output = `${spec.product} did not start. It runs only after you approve it.`;
+      const record = await this.#save(blank({ projectId: conv.projectId, conversationId: conv.id, worker: name, task: prompt, product: spec.product, status: 'denied', ran: false, output }));
+      return { isError: true, output, record: publicRecord(record) };
+    }
+    if (this.runs.activeFor?.(conv.id)) {
+      return { isError: true, status: 409, output: 'That conversation is still working. Wait for it to finish.', record: null };
+    }
+    const call = { id: newId('t'), name: 'dispatch_worker', input: { worker: name, task: prompt } };
+    const msg = {
+      id: newId('m'),
+      role: 'assistant',
+      content: `${spec.product} will not start until you approve.`,
+      at: Date.now(),
+      stop: 'tool',
+      toolCalls: [call],
+    };
+    conv.messages.push(msg);
+    await this.store.saveConversation(conv);
+    const run = this.runs.start(conv.id);
+    try {
+      run.emit('message_end', { message: msg });
+      const approval = await this.#approveHost(run, call, spec, prompt);
+      const outcome = approval.ok
+        ? await this.start({ projectId: conv.projectId, conversationId: conv.id, worker: name, task: prompt, signal: run.signal })
+        : await this.#denied(conv, name, prompt, spec, approval);
+      const toolMessage = {
+        id: newId('m'),
+        role: 'tool',
+        results: [{
+          callId: call.id,
+          name: 'dispatch_worker',
+          output: outcome.output,
+          isError: Boolean(outcome.isError),
+          meta: { command: `${spec.product}: ${prompt}`, decision: approval.ok ? 'approved' : 'denied', note: approval.note || '', edited: false, exitCode: outcome.record?.exitCode ?? null },
+        }],
+        at: Date.now(),
+      };
+      conv.messages.push(toolMessage);
+      run.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+      return outcome;
+    } finally {
+      this.runs.finish(run);
+    }
+  }
+
+  async #denied(conv, name, prompt, spec, approval) {
+    const output = approval.output;
+    const record = await this.#save(blank({
+      projectId: conv.projectId,
+      conversationId: conv.id,
+      worker: name,
+      task: prompt,
+      product: spec.product,
+      status: 'denied',
+      ran: false,
+      output,
+    }));
+    return { isError: true, output, record: publicRecord(record) };
+  }
+
   async start({ projectId, conversationId, worker, task, signal }) {
-    const name = typeof worker === 'string' ? worker.trim().toLowerCase() : '';
-    const prompt = typeof task === 'string' ? task.trim() : '';
-    if (!name) return { isError: true, status: 400, output: 'Name the worker: claude-code, codex, or muse-wonder.', record: null };
-    if (!prompt) return { isError: true, status: 400, output: 'Send a task so the worker knows what to do.', record: null };
-    if (prompt.length > MAX_TASK) return { isError: true, status: 400, output: 'That task is too long to send to a worker.', record: null };
+    const parsed = parseWorkerRequest(worker, task);
+    if (parsed.error) return parsed.error;
+    const { name, prompt } = parsed;
     if (signal?.aborted) return { isError: true, output: 'The run was stopped before a worker started.', record: null };
 
     if (isRefused(name)) {
@@ -362,6 +433,15 @@ export class Dispatch {
     await this.store.write('dispatches.json', { records: this.records });
     return record;
   }
+}
+
+function parseWorkerRequest(worker, task) {
+  const name = typeof worker === 'string' ? worker.trim().toLowerCase() : '';
+  const prompt = typeof task === 'string' ? task.trim() : '';
+  if (!name) return { error: { isError: true, status: 400, output: 'Name the worker: claude-code, codex, or muse-wonder.', record: null } };
+  if (!prompt) return { error: { isError: true, status: 400, output: 'Send a task so the worker knows what to do.', record: null } };
+  if (prompt.length > MAX_TASK) return { error: { isError: true, status: 400, output: 'That task is too long to send to a worker.', record: null } };
+  return { name, prompt };
 }
 
 function idOf(spec) {

@@ -68,7 +68,8 @@ export class ProviderError extends Error {
 
 // A plain node:http(s) request. Unlike fetch it has no idle timeout, which
 // matters for reasoning models that stay silent for minutes mid-stream.
-function request(urlString, { method = 'GET', headers = {}, body, signal, timeoutMs } = {}) {
+async function request(urlString, { method = 'GET', headers = {}, body, signal, timeoutMs } = {}) {
+  await rejectPrivateServiceUrl(urlString);
   return new Promise((resolve, reject) => {
     let url;
     try {
@@ -182,9 +183,14 @@ function anthropicClient(provider) {
 const modelCache = new Map();
 const MODEL_TTL_MS = 10 * 60_000;
 
+async function openAnthropic(provider) {
+  if (provider.baseUrl) await rejectPrivateServiceUrl(provider.baseUrl);
+  return anthropicClient(provider);
+}
+
 async function fetchModels(provider) {
   if (provider.type === 'anthropic') {
-    const client = anthropicClient(provider);
+    const client = await openAnthropic(provider);
     const out = [];
     for await (const m of client.models.list()) {
       const caps = m.capabilities || {};
@@ -474,7 +480,7 @@ function finiteTokens(value) {
 async function* streamAnthropic(req, compat) {
   const { provider, model, system, messages, tools, effort, signal, settings } = req;
   const info = modelInfo(provider, model);
-  const client = anthropicClient(provider);
+  const client = await openAnthropic(provider);
   // Newer request fields are only sent to Anthropic's own API; a gateway in
   // front of it may reject them.
   const direct = !provider.baseUrl && !compat;
@@ -1129,6 +1135,29 @@ async function assertPublicDownloadHost(hostname, lookup) {
   const list = Array.isArray(records) ? records : [records];
   if (!list.length || list.some((record) => !record?.address || isPrivateAddress(record.address))) {
     throw new ProviderError('The file address redirected to a private address.');
+  }
+}
+
+// A custom service address on the published host. Private, loopback, and
+// link-local targets are refused, including a name that resolves to one.
+// A Mac or a local test has no CURSOR_APP_ID, so Ollama and LM Studio stay.
+export async function rejectPrivateServiceUrl(urlString, { hosted = Boolean(process.env.CURSOR_APP_ID), lookup = dns.lookup } = {}) {
+  if (!hosted || !urlString) return;
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    throw new ProviderError('That service address is not a valid URL.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new ProviderError('That service address must start with https:// or http://.');
+  }
+  try {
+    await assertPublicDownloadHost(url.hostname, lookup);
+  } catch (err) {
+    if (/private address/.test(err.message)) throw new ProviderError('That service address is on a private or link-local network.');
+    if (/could not be resolved/.test(err.message)) throw new ProviderError('That service address could not be resolved.');
+    throw err;
   }
 }
 
