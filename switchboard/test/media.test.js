@@ -265,6 +265,9 @@ test('a thread saves a fast image, a markup edit, a silent clip and a clip with 
   assert.equal(image.meta.media.kind, 'image');
   assert.equal(image.meta.media.model, IMAGE_FAST);
   assert.match(image.meta.media.url, /^\/media\/med_[a-z0-9]+\.png$/);
+  assert.equal(conv.artifacts.at(-1).kind, 'image');
+  assert.equal(conv.artifacts.at(-1).url, image.meta.media.url);
+  assert.equal(conv.artifacts.at(-1).id, image.meta.artifactId);
   assert.ok(fs.readFileSync(savedFile(dir, image.meta.media.url)).equals(PNG));
   assert.match(conv.messages.at(-1).content, new RegExp(image.meta.media.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   const system = claude.requests.filter((r) => r.method === 'POST').at(-1).body.system;
@@ -288,6 +291,8 @@ test('a thread saves a fast image, a markup edit, a silent clip and a clip with 
   const silent = conv.messages.filter((m) => m.role === 'tool').at(-1).results[0];
   assert.equal(silent.meta.media.kind, 'video');
   assert.equal(silent.meta.media.model, VIDEO_MODEL);
+  assert.equal(conv.artifacts.at(-1).kind, 'video');
+  assert.equal(conv.artifacts.at(-1).id, silent.meta.artifactId);
   assert.match(silent.output, /<video src="\/media\/med_[a-z0-9]+\.mp4" controls><\/video>/);
   assert.ok(fs.readFileSync(savedFile(dir, silent.meta.media.url)).equals(MP4));
 

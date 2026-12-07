@@ -4,6 +4,7 @@ import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon } from '
 import { loadModels, modelInfo, hasConnections, hasClaude } from './models.js';
 import { Thread, composer, runSession, toMarkdown } from './thread.js';
 import { workerMenuButton } from './workers.js';
+import { artifactColumn } from './artifacts.js';
 
 const STARTERS = [
   ['Pressure-test an argument', 'Here is my argument. Give me the three strongest responses an adversary would make, and how I should answer each:\n\n'],
@@ -98,7 +99,8 @@ async function existingChat(app, id) {
   }
 
   const title = h('h2', null, conv.title || 'New chat');
-  const thread = new Thread();
+  const column = artifactColumn({ convId: id, title: () => conv.title });
+  const thread = new Thread({ onOpenArtifact: (artId) => column.open(artId) });
   const effort = h('select', { class: 'btn small', title: 'How hard the model should think', onchange: () => save({ effort: effort.value || null }) });
   const paintEffort = () => {
     const levels = modelInfo(conv.settings.model)?.effort || [];
@@ -118,9 +120,16 @@ async function existingChat(app, id) {
   const session = runSession({
     convId: id,
     threads: [thread],
-    onBusy: (busy) => box.setBusy(busy),
+    onBusy: (busy) => {
+      box.setBusy(busy);
+      column.setBusy(busy);
+    },
     onEvent: async (ev) => {
-      if (ev.type === 'title') {
+      if (ev.type === 'doc_update') {
+        column.showDocument(ev.data, 'Edited by the model');
+      } else if (ev.type === 'artifact') {
+        column.upsert(ev.data.artifact);
+      } else if (ev.type === 'title') {
         conv.title = ev.data.title;
         title.textContent = conv.title;
         app.refreshList();
@@ -128,6 +137,7 @@ async function existingChat(app, id) {
         // Reconcile with what the server stored.
         try {
           ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
+          column.load(conv);
           if (ev.type === 'lost') {
             thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
             if (activeRunId) session.follow(activeRunId);
@@ -143,17 +153,28 @@ async function existingChat(app, id) {
   const box = composer({
     placeholder: 'Reply…',
     left: [voiceChip(conv.settings.model), effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
-    onSend: (text) => session.send({ text }),
+    onSend: async (text) => {
+      await column.flush();
+      await session.send({ text });
+    },
     onStop: () => session.stop(),
   });
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, workerMenuButton(app), menu)), thread.el, box.el);
+  const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-chat' }, thread.el, box.el), column.el);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, column.opener, workerMenuButton(app), menu)), stage);
 
+  column.load(conv, { reveal: true });
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
   setTimeout(box.focus);
-  return { el, destroy: () => session.destroy() };
+  return {
+    el,
+    destroy: () => {
+      column.destroy();
+      session.destroy();
+    },
+  };
 }
 
 // Rename / export / delete, shared by chats and duets.

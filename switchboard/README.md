@@ -5,7 +5,7 @@ you open it in a browser, and it does four things:
 
 | | |
 |---|---|
-| **Chat** | One Claude Opus 5.5 conversation, with adaptive thinking and streaming replies. Web search, code execution, and files run through Anthropic and show up in the thread. No model picker in the way. |
+| **Chat** | One Claude Opus 5.5 conversation, with adaptive thinking and streaming replies. Web search, code execution, and files run through Anthropic and show up in the thread. Documents, images, video, and other files open in a column beside the conversation. No model picker in the way. |
 | **Ask another model** | From inside that conversation: two models side by side, a round table you moderate, or co-writing a document. The other model is a worker. Claude stays the voice you open the app on. |
 | **Terminal** | A real terminal on the host computer, in your browser. Models may *propose* commands; nothing runs until you approve it. |
 | **Connections** | Plug in Claude, Grok, GPT, Gemini, Muse, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |
@@ -127,9 +127,10 @@ first voice. You choose the other model when you start.
   moot court (counsel and a skeptical bench), opposing counsel, devil's
   advocate, and draft-and-critique; or write your own briefs. Add a note
   between rounds to steer them.
-- **Co-write.** A document on the left, a model on the right. The model edits
-  the page itself, each change is shown as a before-and-after, and Undo steps
-  back through them. Your typing saves by itself.
+- **Co-write.** The same conversation, with the document opened beside it.
+  The model edits the page itself. Changes shows the before and the after,
+  and Undo steps back through them. Your typing saves by itself. On a phone
+  the conversation stays one column; the document opens over it.
 
 A caution that belongs on the tin: two models agreeing is not proof. They share
 training data and failure modes. Verify citations against the source.

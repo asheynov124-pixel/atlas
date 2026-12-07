@@ -1,11 +1,12 @@
-// The Duet screens: two models side by side, two models in conversation, and
-// a model co-writing a document with you.
+// Side by side, round table, and a writing conversation whose document opens
+// in the artifact column.
 import { get, post, patch } from './api.js';
-import { h, fail, toast, icon, debounce, words, copyText, download, renderMarkdown } from './util.js';
+import { h, fail, icon } from './util.js';
 import { loadModels, modelPicker } from './models.js';
 import { Thread, composer, runSession } from './thread.js';
 import { conversationMenu } from './chat.js';
 import { workerMenuButton } from './workers.js';
+import { artifactColumn } from './artifacts.js';
 
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
@@ -255,65 +256,11 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
   const id = conv.id;
   const el = h('div', { class: 'view' });
   const title = h('h2', null, conv.title || 'Co-write');
-  const thread = new Thread({ placeholder: h('p', { class: 'muted' }, 'Ask for a first draft, paste your own on the left, or tell the model what to tighten. It edits the document directly, and Undo steps back through its changes.') });
-
-  const status = h('span', { class: 'status' });
-  const count = h('span', { class: 'status' });
-  const editor = h('textarea', { class: 'doc-editor', placeholder: 'Start writing, paste a draft, or ask the model for one…', spellcheck: 'true', value: conv.doc.text });
-  const preview = h('div', { class: 'doc-preview', hidden: true }, h('div', { class: 'prose' }));
-  const undo = h('button', { class: 'btn ghost small', type: 'button', disabled: !conv.doc.history?.length, onclick: () => doUndo() }, 'Undo');
-  let savedText = conv.doc.text;
-  let saving = null;
-
-  const paintCount = () => (count.textContent = words(editor.value));
-  const save = async () => {
-    if (session.busy || editor.value === savedText) return;
-    const text = editor.value;
-    status.textContent = 'Saving…';
-    saving = patch(`/api/conversations/${id}/doc`, { text })
-      .then((res) => {
-        savedText = text;
-        undo.disabled = !res.canUndo;
-        status.textContent = 'Saved';
-      })
-      .catch((err) => {
-        status.textContent = 'Not saved';
-        fail(err);
-      })
-      .finally(() => (saving = null));
-    await saving;
-  };
-  const saveSoon = debounce(save, 1200);
-  editor.addEventListener('input', () => {
-    status.textContent = 'Editing…';
-    paintCount();
-    saveSoon();
+  const column = artifactColumn({ convId: id, title: () => conv.title });
+  const thread = new Thread({
+    onOpenArtifact: (artId) => column.open(artId),
+    placeholder: h('p', { class: 'muted' }, 'Ask for a draft or tell the model what to change. The document opens beside this conversation. Undo steps back through its changes.'),
   });
-  const setDoc = (text, canUndo) => {
-    editor.value = text;
-    savedText = text;
-    undo.disabled = !canUndo;
-    paintCount();
-    if (!preview.hidden) renderMarkdown(preview.firstChild, text);
-  };
-  async function doUndo() {
-    try {
-      saveSoon.cancel();
-      await save();
-      const res = await post(`/api/conversations/${id}/doc/undo`);
-      setDoc(res.text, res.canUndo);
-      status.textContent = 'Undone';
-    } catch (err) {
-      fail(err);
-    }
-  }
-  const previewBtn = h('button', { class: 'btn ghost small', type: 'button', onclick: () => {
-    const show = preview.hidden;
-    preview.hidden = !show;
-    editor.hidden = show;
-    previewBtn.textContent = show ? 'Edit' : 'Preview';
-    if (show) renderMarkdown(preview.firstChild, editor.value);
-  } }, 'Preview');
 
   const picker = modelPicker({
     value: conv.settings.model,
@@ -333,19 +280,18 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
     threads: [thread],
     onBusy: (busy) => {
       box.setBusy(busy);
-      editor.readOnly = busy;
-      undo.disabled = busy || undo.disabled;
-      if (busy) status.textContent = 'The model is working…';
+      column.setBusy(busy);
     },
     onEvent: (ev) => {
       if (ev.type === 'doc_update') {
-        setDoc(ev.data.text, ev.data.canUndo);
-        status.textContent = 'Edited by the model';
+        column.showDocument(ev.data, 'Edited by the model');
+      } else if (ev.type === 'artifact') {
+        column.upsert(ev.data.artifact);
       } else if (ev.type === 'finished' || ev.type === 'lost') {
         get(`/api/conversations/${id}`)
           .then((data) => {
             conv = data.conversation;
-            setDoc(conv.doc.text, conv.doc.history.length > 0);
+            column.load(conv);
             if (ev.type === 'lost') {
               thread.setMessages(conv.messages, { running: Boolean(data.activeRunId) });
               if (data.activeRunId) session.follow(data.activeRunId);
@@ -365,45 +311,24 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
     placeholder: 'Tell the model what to write or change…',
     left: [picker],
     onSend: async (text) => {
-      // The model must see what is on the page, so save first.
-      saveSoon.cancel();
-      await save();
+      await column.flush();
       await session.send({ text });
     },
     onStop: () => session.stop(),
   });
 
-  const docpane = h(
-    'div',
-    { class: 'docpane show' },
-    h('div', { class: 'docbar' }, undo, previewBtn, h('button', { class: 'btn ghost small', type: 'button', onclick: (e) => copyText(editor.value, e.currentTarget) }, 'Copy'), h('button', { class: 'btn ghost small', type: 'button', onclick: () => download(`${(conv.title || 'document').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'document'}.md`, editor.value) }, 'Download'), h('span', { class: 'grow' }), status, count),
-    editor,
-    preview,
-  );
-  const chatpane = h('div', { class: 'chatpane' }, thread.el, box.el);
-  const panes = h('div', { class: 'cowrite' }, docpane, chatpane);
-  const tabs = h('div', { class: 'pane-tabs' }, [['Document', docpane], ['Conversation', chatpane]].map(([label, pane], i) => h('button', { type: 'button', class: i === 0 ? 'active' : '', onclick: (e) => {
-    for (const b of tabs.children) b.classList.toggle('active', b === e.currentTarget);
-    docpane.classList.toggle('show', pane === docpane);
-    chatpane.classList.toggle('show', pane === chatpane);
-  } }, label)));
-
+  const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-chat' }, thread.el, box.el), column.el);
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, workerMenuButton(app), menu)), tabs, panes);
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, column.opener, workerMenuButton(app), menu)), stage);
 
-  paintCount();
+  column.load(conv, { reveal: true });
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
-  const beforeUnload = () => {
-    if (editor.value !== savedText && !session.busy) navigator.sendBeacon?.(`/api/conversations/${id}/doc`, new Blob([JSON.stringify({ text: editor.value })], { type: 'application/json' }));
-  };
-  window.addEventListener('pagehide', beforeUnload);
+  setTimeout(box.focus);
   return {
     el,
     destroy: () => {
-      saveSoon.cancel();
-      if (editor.value !== savedText && !session.busy) save().catch(() => {});
-      window.removeEventListener('pagehide', beforeUnload);
+      column.destroy();
       session.destroy();
     },
   };
