@@ -7,7 +7,7 @@ import path from 'node:path';
 import { newId, isId } from './store.js';
 import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
 import { textTokens } from './spend.js';
-import { ACTION_TOOLS, actionReason, actionText, isAction, validAction } from './actions.js';
+import { ACTION_TOOLS, REMEMBER_TOOL, actionReason, actionText, isAction, validAction } from './actions.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
 export const HOME_MODEL_ID = 'claude-opus-5-5';
@@ -341,13 +341,14 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null }) {
+  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null, bots = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
     this.projects = projects;
     this.tasks = tasks;
     this.spend = spend;
+    this.bots = bots;
   }
 
   createConversation(kind, settings) {
@@ -406,6 +407,15 @@ export class Engine {
         }
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, this.#briefTools(conv));
+      });
+    }
+
+    if (conv.kind === 'chat' && conv.botId) {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        this.#addUserMessage(conv, run, text);
+        return this.#toolLoop(conv, run, target, this.#botTools(conv));
       });
     }
 
@@ -493,6 +503,17 @@ export class Engine {
     return {
       system: () => briefFollowSystem(conv),
       tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...ACTION_TOOLS],
+      nativeTools: false,
+      effort: conv.settings.effort,
+    };
+  }
+
+  // A bot has one job. It can propose a send, a payment, or a delete, and it
+  // can append to its own log. It does not get a shell or the other tools.
+  #botTools(conv) {
+    return {
+      system: () => this.bots?.promptFor(conv.botId) || 'This bot has been removed. Say so, and do not take any action.',
+      tools: () => [REMEMBER_TOOL, ...ACTION_TOOLS],
       nativeTools: false,
       effort: conv.settings.effort,
     };
@@ -597,6 +618,7 @@ export class Engine {
       await this.store.saveConversation(conv);
       if (run.signal.aborted) return;
     }
+    if (conv.botId) return this.#toolLoop(conv, run, target, this.#botTools(conv));
     if (conv.scheduler) return this.#toolLoop(conv, run, target, this.#briefTools(conv));
     return this.#toolLoop(conv, run, target, {
       system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
@@ -760,9 +782,17 @@ export class Engine {
       return this.#runCommand(conv, run, msg, call, command, typeof call.input.reason === 'string' ? call.input.reason.trim() : '');
     }
 
-    if (conv.scheduler && isAction(call.name)) {
+    if ((conv.scheduler || conv.botId) && isAction(call.name)) {
       if (!validAction(call)) return invalid('Send the fields that action requires, including a reason.');
       return this.#runAction(conv, run, msg, call);
+    }
+
+    if (conv.botId && call.name === 'remember') {
+      const note = typeof call.input?.note === 'string' ? call.input.note.trim() : '';
+      if (call.invalid || !note) return invalid('Send an object with a non-empty "note" string.');
+      const line = await this.bots?.remember(conv.botId, note);
+      if (!line) return { ...base, output: 'This bot is gone, so nothing was written to its log.', isError: true };
+      return { ...base, output: 'Saved to this bot\'s work log.', isError: false };
     }
 
     if ((conv.kind === 'cowrite' || conv.kind === 'chat') && call.name === 'edit_document') {
@@ -992,13 +1022,19 @@ export class Engine {
   // A scheduled check writes here only when something needs him. The conversation
   // is not a project task, so closing the browser does not change it: the run
   // stays in this process, the same way any other reply does.
-  async deliverBrief({ voice, content, actions = [], conversationId = null }) {
+  async deliverToBot({ content, actions = [], conversationId }) {
+    const conv = conversationId ? await this.store.getConversation(conversationId) : null;
+    if (!conv?.botId) return null;
+    return this.deliverBrief({ voice: conv.settings?.model, content, actions, conversation: conv });
+  }
+
+  async deliverBrief({ voice, content, actions = [], conversationId = null, conversation = null }) {
     const calls = (actions || []).filter((call) => validAction(call));
     for (const call of calls) if (!call.id) call.id = newId('t');
     const text = typeof content === 'string' ? content.trim() : '';
     const body = text || (calls.length ? 'This needs your approval.' : '');
     if (!body && !calls.length) return null;
-    const conv = await this.#schedulerConversation(voice, conversationId);
+    const conv = conversation || (await this.#schedulerConversation(voice, conversationId));
     if (!conv) return null;
     if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
     const target = await this.#resolve(conv.settings.model);
@@ -1010,7 +1046,9 @@ export class Engine {
       }
       // Claude rejects a thread whose first message is not from the user. The
       // check is stored as his reply, so the turn he can answer has to come first.
-      const prompt = { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
+      const prompt = conv.botId
+        ? { id: newId('m'), role: 'user', content: 'Routine.', bot: true, at: Date.now() }
+        : { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
       conv.messages.push(prompt);
       inner.emit('user_message', { message: prompt });
       const msg = {

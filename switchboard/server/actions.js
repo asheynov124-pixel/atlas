@@ -65,6 +65,39 @@ export const ACTION_TOOLS = [
   },
 ];
 
+// A routine reports once, the way a morning check does. memory is one line
+// for this bot's own dated log. It is not a send.
+export const ROUTINE_TOOL = {
+  name: 'routine_report',
+  description:
+    'Report this routine. Call it once. needs_you is false and message is empty when nothing needs him. memory is one short line for this bot\'s own work log, or empty when there is nothing new to record. Do not use this to send a status update.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      needs_you: { type: 'boolean', description: 'True only when something needs him.' },
+      message: { type: 'string', description: 'What he should read. Empty when needs_you is false.' },
+      memory: { type: 'string', description: 'One line for this bot\'s own dated work log. Empty if nothing changed.' },
+    },
+    required: ['needs_you', 'message'],
+    additionalProperties: false,
+  },
+};
+
+// The bot writes its own log while he is talking to it. Rules stay his.
+export const REMEMBER_TOOL = {
+  name: 'remember',
+  description:
+    'Append one short line to this bot\'s own dated work log. The log is not shared with other bots. This does not change the bot\'s rules, and it does not send, pay, or delete anything.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      note: { type: 'string', description: 'One line to remember.' },
+    },
+    required: ['note'],
+    additionalProperties: false,
+  },
+};
+
 export function isAction(name) {
   return ACTION_NAMES.includes(name);
 }

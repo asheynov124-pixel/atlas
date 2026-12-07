@@ -167,7 +167,8 @@ Three ways to reach Switchboard from somewhere other than this Mac:
      phone, open the Tasks list at that address. A finished reply is in the
      project library. The same Mac also runs the morning check, and the
      checks every few hours after it. A message appears only when something
-     needs you.
+     needs you. A bot is on this same Mac, and you open it at that same
+     address. Each bot has one job, its own rules, and a dated work log.
 
   2. A TEMPORARY PUBLIC LINK, for trying things out (no account needed):
          $0 quick

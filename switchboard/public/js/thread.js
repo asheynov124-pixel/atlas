@@ -231,6 +231,7 @@ export class Thread {
     if (call.name === 'run_terminal_command' || ACTION_SPEC[call.name]) return commandCard(call);
     if (mediaCall(call)) return mediaCard(call, this.onOpenArtifact);
     if (call.name === 'edit_document' || call.name === 'write_document') return docCard(call, this.onOpenArtifact);
+    if (call.name === 'remember') return logCard(call);
     if (PROJECT_LABEL[call.name]) return projectCard(call);
     return docCard(call, null);
   }
@@ -563,6 +564,29 @@ function projectCard(call) {
       chip.textContent = r.isError ? 'Not done' : 'Done';
       chip.className = `chip ${r.isError ? 'bad' : 'ok'}`;
       if (r.output) body.append(h('div', { class: r.isError ? 'msg-error' : 'meta' }, String(r.output).slice(0, 500)));
+    },
+    settleIfOpen() {
+      if (chip.textContent === 'Working…') {
+        chip.textContent = 'Interrupted';
+        chip.className = 'chip bad';
+      }
+    },
+  };
+}
+
+// A line the bot added to its own work log.
+function logCard(call) {
+  const chip = h('span', { class: 'chip' }, 'Working…');
+  const body = h('div', { class: 'tool-body' }, String(call.input?.note || ''));
+  const el = h('div', { class: 'tool' }, h('div', { class: 'tool-head' }, h('span', null, 'Work log'), chip), body);
+  return {
+    el,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput() {},
+    setResult(result) {
+      chip.textContent = result.isError ? 'Not saved' : 'Saved';
+      chip.className = `chip ${result.isError ? 'bad' : 'ok'}`;
     },
     settleIfOpen() {
       if (chip.textContent === 'Working…') {

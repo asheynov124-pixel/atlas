@@ -121,6 +121,17 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
     if (check[1] === 'pay' && toolNames.includes('request_payment')) return { text: '', call: { name: 'request_payment', input: { amount: extra || '$20', payee: 'the filing office', reason: 'A fee is due.' } } };
     if (check[1] === 'delete' && toolNames.includes('request_delete')) return { text: '', call: { name: 'request_delete', input: { what: extra || 'notes.md', reason: 'This file is the one to remove.' } } };
   }
+  const routine = /routine:\s*(quiet|message|send|pay|delete)\b(?:\s*\|\s*([^\n]+))?/.exec(lastUser || '');
+  if (routine && toolNames.includes('routine_report')) {
+    const extra = (routine[2] || '').trim();
+    if (routine[1] === 'quiet') return { text: '', call: { name: 'routine_report', input: { needs_you: false, message: '', memory: extra } } };
+    if (routine[1] === 'message') return { text: '', call: { name: 'routine_report', input: { needs_you: true, message: extra || 'This needs you.', memory: '' } } };
+    if (routine[1] === 'send') return { text: '', call: { name: 'request_send', input: { to: 'the client', what: extra || 'the note', reason: 'The routine found something to send.' } } };
+    if (routine[1] === 'pay') return { text: '', call: { name: 'request_payment', input: { amount: extra || '$20', payee: 'the filing office', reason: 'A fee is due.' } } };
+    if (routine[1] === 'delete') return { text: '', call: { name: 'request_delete', input: { what: extra || 'notes.md', reason: 'This file is the one to remove.' } } };
+  }
+  const note = /(?:^|\n)remember:\s*(.+)/.exec(lastUser || '');
+  if (note && toolNames.includes('remember')) return { text: 'Noted.', call: { name: 'remember', input: { note: note[1].trim() } } };
   const thread = /(?:^|\n)thread:\s*([^|\n]+)\|\s*([\s\S]+)/.exec(lastUser || '');
   if (thread && toolNames.includes('start_thread')) {
     return { text: 'Starting a thread.', call: { name: 'start_thread', input: { title: thread[1].trim(), brief: thread[2].trim() } } };

@@ -18,6 +18,7 @@ import { ProjectStore } from './projects.js';
 import { TaskStore } from './tasks.js';
 import { SpendLedger } from './spend.js';
 import { Scheduler } from './scheduler.js';
+import { BotStore } from './bots.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -53,10 +54,12 @@ export function createApp({ dataDir } = {}) {
   const projects = new ProjectStore(store);
   const tasks = new TaskStore(store);
   const spend = new SpendLedger(store);
-  const engine = new Engine({ store, runs, terminal, projects, tasks, spend });
-  const scheduler = new Scheduler({ store, engine, tasks, projects, spend });
+  const bots = new BotStore(store);
+  const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots });
+  const scheduler = new Scheduler({ store, engine, tasks, projects, spend, bots });
   projects.attach({ engine, runs });
   tasks.attach({ engine, runs, projects });
+  bots.attach({ runs, scheduler, tasks });
 
   // ---------------------------------------------------------------- helpers
 
@@ -341,10 +344,14 @@ export function createApp({ dataDir } = {}) {
   route('PATCH', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
     const body = await c.body();
-    if (typeof body.title === 'string') conv.title = body.title.trim().slice(0, 120);
+    if (typeof body.title === 'string') {
+      conv.title = body.title.trim().slice(0, conv.botId ? 80 : 120);
+      if (conv.botId) await bots.syncName(conv.botId, conv.title);
+    }
     if (body.settings !== undefined) {
       if (runs.activeFor(conv.id)) throw new HttpError(409, 'Wait for the current reply to finish before changing this.');
-      conv.settings = cleanSettings(conv.kind, body.settings, conv.settings);
+      const settings = conv.botId ? { ...body.settings, terminal: false } : body.settings;
+      conv.settings = cleanSettings(conv.kind, settings, conv.settings);
     }
     await store.saveConversation(conv, { touch: false });
     return { conversation: publicConversation(conv) };
@@ -352,6 +359,7 @@ export function createApp({ dataDir } = {}) {
 
   route('DELETE', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
+    await bots.dropConversation(conv);
     await projects.onConversationDeleted(conv);
     runs.activeFor(conv.id)?.stop();
     await store.deleteConversation(conv.id);
@@ -485,6 +493,70 @@ export function createApp({ dataDir } = {}) {
   route('POST', '/api/tasks/:id/stop', (c) => {
     if (!tasks.stop(c.params.id)) throw new HttpError(404, 'That task is no longer listed.');
     return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- bots
+  // One job each, on this same computer. Routines are scheduled tasks.
+
+  function botOr404(id) {
+    const bot = bots.get(id);
+    if (!bot) throw new HttpError(404, 'That bot no longer exists.');
+    return bot;
+  }
+
+  route('GET', '/api/bots', () => ({ bots: bots.list().map((bot) => bots.present(bot)), about: bots.about() }));
+
+  route('POST', '/api/bots', async (c) => {
+    const bot = await bots.create(await c.body());
+    store.appendAudit({ kind: 'bot_added', name: bot.name });
+    return { bot: bots.present(bot) };
+  });
+
+  route('GET', '/api/bots/:id', (c) => ({ bot: bots.present(botOr404(c.params.id)), about: bots.about() }));
+
+  route('PATCH', '/api/bots/:id', async (c) => {
+    const bot = await bots.update(botOr404(c.params.id), await c.body());
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id', async (c) => {
+    const bot = botOr404(c.params.id);
+    const name = bot.name;
+    await bots.delete(bot);
+    store.appendAudit({ kind: 'bot_removed', name });
+    return { ok: true };
+  });
+
+  route('POST', '/api/bots/:id/log', async (c) => {
+    const bot = botOr404(c.params.id);
+    const line = await bots.remember(bot, (await c.body()).text);
+    if (!line) throw new HttpError(400, 'Write a line to remember.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id/log/:entryId', async (c) => {
+    const bot = botOr404(c.params.id);
+    if (!(await bots.forget(bot, c.params.entryId))) throw new HttpError(404, 'That line is no longer in the log.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('POST', '/api/bots/:id/routines', async (c) => {
+    const bot = botOr404(c.params.id);
+    await bots.addRoutine(bot, await c.body());
+    return { bot: bots.present(bot) };
+  });
+
+  route('PATCH', '/api/bots/:id/routines/:routineId', async (c) => {
+    const bot = botOr404(c.params.id);
+    const routine = await bots.updateRoutine(bot, c.params.routineId, await c.body());
+    if (!routine) throw new HttpError(404, 'That routine is no longer on this bot.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id/routines/:routineId', async (c) => {
+    const bot = botOr404(c.params.id);
+    if (!(await bots.removeRoutine(bot, c.params.routineId))) throw new HttpError(404, 'That routine is no longer on this bot.');
+    return { bot: bots.present(bot) };
   });
 
   route('POST', '/api/projects/:id/threads', async (c) => {
@@ -692,7 +764,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, close };
+  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, bots, close };
 }
 
 // ---------------------------------------------------------------- start
