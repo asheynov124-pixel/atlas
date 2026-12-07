@@ -13,6 +13,7 @@ import {
   generateVideo,
   listModels,
   pinListedModel,
+  prepareMediaRedirect,
   IMAGE_FAST,
   IMAGE_DETAIL,
   VIDEO_MODEL,
@@ -63,7 +64,7 @@ function startMedia() {
     if (req.method === 'POST' && url.endsWith('/images/edits')) return send(200, { data: [{ b64_json: PNG.toString('base64') }] });
     if (req.method === 'POST' && url.endsWith('/videos/generations')) {
       const id = `req_${++n}`;
-      jobs.set(id, { waits: json?.prompt?.includes('wait') ? 1 : 0 });
+      jobs.set(id, { waits: json?.prompt?.includes('wait') ? 1 : 0, prompt: json?.prompt || '' });
       return send(200, { request_id: id });
     }
     const videoGet = /^\/videos\/(req_\d+)$/.exec(url);
@@ -73,9 +74,26 @@ function startMedia() {
         job.waits -= 1;
         return send(200, { status: 'pending' });
       }
-      return send(200, { status: 'done', model: 'grok-imagine-video-1.5', video: { url: `http://127.0.0.1:${server.address().port}/download/clip.mp4`, duration: 8 } });
+      const port = server.address().port;
+      const prompt = job?.prompt || '';
+      let file = `http://127.0.0.1:${port}/download/clip.mp4`;
+      if (prompt.includes('redirect-loopback')) file = `http://127.0.0.1:${port}/download/to-loopback`;
+      else if (prompt.includes('redirect-link-local')) file = `http://127.0.0.1:${port}/download/to-link-local`;
+      else if (prompt.includes('redirect-lan')) file = `http://127.0.0.1:${port}/download/to-lan`;
+      return send(200, { status: 'done', model: 'grok-imagine-video-1.5', video: { url: file, duration: 8 } });
     }
     if (req.method === 'GET' && url === '/download/clip.mp4') return send(200, MP4, 'video/mp4');
+    if (req.method === 'GET' && url === '/download/secret') return send(200, Buffer.from('secret-bytes'), 'video/mp4');
+    if (req.method === 'GET' && (url === '/download/to-loopback' || url === '/download/to-link-local' || url === '/download/to-lan')) {
+      const port = server.address().port;
+      const location = {
+        '/download/to-loopback': `http://127.0.0.1:${port}/download/secret`,
+        '/download/to-link-local': 'http://169.254.169.254/latest/meta-data',
+        '/download/to-lan': 'http://10.1.2.3/secret',
+      }[url];
+      res.writeHead(302, { location, 'content-length': 0 });
+      return res.end();
+    }
     if (req.method === 'POST' && url.endsWith('/interactions')) {
       if (String(json?.input || '').includes('wait')) return send(200, { id: 'v1_wait', status: 'in_progress', model: json.model });
       return send(200, {
@@ -157,9 +175,13 @@ function savedFile(dir, url) {
   return path.join(dir, 'media', path.basename(url));
 }
 
-test('a listed model id wins, and a dated snapshot is used when the plain id is absent', () => {
+test('a listed model id wins, and only a dated snapshot stands in for a missing id', () => {
   assert.equal(pinListedModel(['sora-2', IMAGE_FAST, `${IMAGE_FAST}-2026-12-01`], IMAGE_FAST), IMAGE_FAST);
   assert.equal(pinListedModel([`${VIDEO_MODEL}-2026-11-02`, `${VIDEO_MODEL}-2026-12-01`, 'sora-2'], VIDEO_MODEL), `${VIDEO_MODEL}-2026-12-01`);
+  assert.equal(pinListedModel([`${VIDEO_MODEL}-lite`, `${VIDEO_MODEL}-2026-11-02`], VIDEO_MODEL), `${VIDEO_MODEL}-2026-11-02`);
+  assert.equal(pinListedModel([`${VIDEO_MODEL}-lite`, `${VIDEO_MODEL}-ultra`], VIDEO_MODEL), VIDEO_MODEL);
+  assert.equal(pinListedModel([`${VIDEO_MODEL}-lite-2026-12-01`], VIDEO_MODEL), VIDEO_MODEL);
+  assert.equal(pinListedModel([`${IMAGE_FAST}.2026-12-01`, `${IMAGE_FAST}-mini`], IMAGE_FAST), `${IMAGE_FAST}.2026-12-01`);
   assert.equal(pinListedModel([], VIDEO_AUDIO_MODEL), VIDEO_AUDIO_MODEL);
   assert.equal(isWorkspaceMediaSrc('/media/med_0123456789abcdef.png'), true);
   assert.equal(isWorkspaceMediaSrc('/media/med_0123456789abcdef.mp4'), true);
@@ -315,9 +337,80 @@ test('saved media is served only to a signed-in browser', async (t) => {
   assert.equal(range.status, 206);
   assert.equal(range.headers.get('content-type'), 'image/png');
   assert.equal((await range.arrayBuffer()).byteLength, 4);
+  const videoName = 'med_0123456789abcdef.mp4';
+  fs.writeFileSync(path.join(dir, 'media', videoName), MP4);
+  const video = await fetch(`${base}/media/${videoName}`, { headers: { cookie } });
+  assert.equal(video.status, 200);
+  assert.equal(video.headers.get('content-type'), 'video/mp4');
+  assert.equal(video.headers.get('cache-control'), 'private');
+  assert.equal(video.headers.get('accept-ranges'), 'bytes');
+  assert.ok(Buffer.from(await video.arrayBuffer()).equals(MP4));
+  const videoRange = await fetch(`${base}/media/${videoName}`, { headers: { cookie, range: 'bytes=4-7' } });
+  assert.equal(videoRange.status, 206);
+  assert.equal(videoRange.headers.get('cache-control'), 'private');
+  assert.equal(videoRange.headers.get('content-range'), `bytes 4-7/${MP4.length}`);
+  assert.equal((await videoRange.arrayBuffer()).byteLength, 4);
+  assert.equal(authed.headers.get('cache-control'), 'private, no-store');
+  assert.equal(range.headers.get('cache-control'), 'private, no-store');
   const escaped = await fetch(`${base}/media/../config.json`, { headers: { cookie } });
   assert.notEqual(escaped.headers.get('content-type'), 'application/json');
   const text = await escaped.text();
   assert.doesNotMatch(text, /scrypt\$/);
   assert.equal((await fetch(`${base}/media/not-a-file.png`, { headers: { cookie } })).status, 404);
+});
+
+test('a video download does not follow a private redirect or carry the api key downhill', async (t) => {
+  const media = await startMedia();
+  t.after(media.close);
+  const xai = provider(media, 'xai', `p_redir${crypto.randomBytes(3).toString('hex')}`);
+  t.after(() => forgetModels(xai.id));
+  const refuse = async (prompt) => {
+    await assert.rejects(
+      generateVideo({ provider: xai, prompt, pollMs: 0, signal: AbortSignal.timeout(3000) }),
+      /private address/,
+    );
+  };
+  await refuse('redirect-loopback');
+  await refuse('redirect-link-local');
+  await refuse('redirect-lan');
+  assert.equal(media.requests.some((r) => r.url === '/download/secret'), false);
+  assert.equal(media.requests.some((r) => r.url === '/latest/meta-data'), false);
+
+  const noDns = async () => {
+    throw new Error('dns should not run for an address');
+  };
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://127.0.0.1/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://2130706433/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://169.254.169.254/latest', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://10.0.0.8/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://192.168.1.20/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://172.16.5.5/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://[::1]/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://[fe80::1]/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://[fd00::1]/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://[::ffff:10.1.2.3]/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'http://localhost/x', { lookup: noDns }), /private address/);
+  await assert.rejects(prepareMediaRedirect('https://8.8.8.8/a', 'file:///etc/passwd', { lookup: noDns }), /unsupported/);
+  const outside = await prepareMediaRedirect('https://8.8.8.8/a', 'https://172.32.0.1/b', { lookup: noDns });
+  assert.equal(outside.forwardHeaders, false);
+  const same = await prepareMediaRedirect('https://8.8.8.8/a', 'https://8.8.8.8/b', { lookup: noDns });
+  assert.equal(same.forwardHeaders, true);
+  const downgrade = await prepareMediaRedirect('https://8.8.8.8/a', 'http://8.8.8.8/b', { lookup: noDns });
+  assert.equal(downgrade.forwardHeaders, false);
+  const otherPort = await prepareMediaRedirect('https://8.8.8.8/a', 'https://8.8.8.8:8443/b', { lookup: noDns });
+  assert.equal(otherPort.forwardHeaders, false);
+
+  const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+  const kept = await prepareMediaRedirect('https://cdn.example/a', 'https://cdn.example/b', { lookup });
+  assert.equal(kept.forwardHeaders, true);
+  const clear = await prepareMediaRedirect('https://cdn.example/a', 'http://cdn.example/b', { lookup });
+  assert.equal(clear.forwardHeaders, false);
+  const otherHost = await prepareMediaRedirect('https://api.x.ai/a', 'https://cdn.example/b', { lookup });
+  assert.equal(otherHost.forwardHeaders, false);
+  await assert.rejects(
+    prepareMediaRedirect('https://cdn.example/a', 'https://files.example/b', {
+      lookup: async () => [{ address: '8.8.8.8', family: 4 }, { address: '169.254.169.254', family: 4 }],
+    }),
+    /private address/,
+  );
 });

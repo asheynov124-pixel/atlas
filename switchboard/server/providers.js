@@ -11,6 +11,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import Anthropic from '@anthropic-ai/sdk';
 
 export const PRESETS = [
@@ -834,12 +836,16 @@ const MEDIA_FILE_LIMIT = 80_000_000;
 const MEDIA_WAIT_MS = 10 * 60_000;
 const IMAGE_SIZES = new Set(['auto', '1024x1024', '1536x1024', '1024x1536']);
 
+// A dated snapshot is the pinned id plus a calendar suffix, such as
+// grok-imagine-video-1.5-2026-12-01. A sibling name (…-lite) is a different model.
+const DATED_SNAPSHOT = /^[-.](?:\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|\d{8})(?:[-.][A-Za-z0-9]+)*$/;
+
 // The live list wins: an exact listed id, otherwise a dated snapshot of that
 // same model. The default is used when the list has neither.
 export function pinListedModel(ids, preferred) {
-  const list = Array.isArray(ids) ? ids : [];
+  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
   if (list.includes(preferred)) return preferred;
-  const snapshots = list.filter((id) => id.startsWith(`${preferred}-`) || id.startsWith(`${preferred}.`));
+  const snapshots = list.filter((id) => id.startsWith(preferred) && DATED_SNAPSHOT.test(id.slice(preferred.length)));
   if (snapshots.length) return snapshots.sort().at(-1);
   return preferred;
 }
@@ -1017,14 +1023,112 @@ function sleep(ms, signal) {
   });
 }
 
+function addressFromHostname(hostname) {
+  let host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  const zone = host.indexOf('%');
+  return zone === -1 ? host : host.slice(0, zone);
+}
+
+function expandIPv6(ip) {
+  const lower = ip.toLowerCase();
+  if (lower.includes('.')) return null;
+  const halves = lower.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0) return null;
+  const groups = halves.length === 1 ? head : [...head, ...Array(missing).fill('0'), ...tail];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{0,4}$/.test(group))) return null;
+  return groups.map((group) => (group ? Number.parseInt(group, 16) : 0));
+}
+
+function isPrivateIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  // 0.0.0.0/8 is "this host", 10/8, 127/8, 169.254/16, 172.16/12, and 192.168/16.
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+// Private, loopback, and link-local addresses, including the IPv6 forms of each.
+function isPrivateAddress(ip) {
+  const bare = addressFromHostname(ip);
+  const mappedDots = bare.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mappedDots) return isPrivateIpv4(mappedDots[1]);
+  if (net.isIP(bare) === 4) return isPrivateIpv4(bare);
+  if (net.isIP(bare) !== 6) return false;
+  const groups = expandIPv6(bare);
+  if (!groups) return true;
+  if (groups.every((n) => n === 0) || (groups.slice(0, 7).every((n) => n === 0) && groups[7] === 1)) return true;
+  if (groups.slice(0, 5).every((n) => n === 0) && groups[5] === 0xffff) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+    return isPrivateIpv4(v4);
+  }
+  const first = groups[0];
+  if ((first & 0xffc0) === 0xfe80) return true;
+  if ((first & 0xfe00) === 0xfc00) return true;
+  return false;
+}
+
+function isLocalHostname(hostname) {
+  const host = addressFromHostname(hostname);
+  return host === 'localhost' || host.endsWith('.localhost');
+}
+
+async function assertPublicDownloadHost(hostname, lookup) {
+  const host = addressFromHostname(hostname);
+  if (!host || isLocalHostname(host)) throw new ProviderError('The file address redirected to a private address.');
+  if (net.isIP(host)) {
+    if (isPrivateAddress(host)) throw new ProviderError('The file address redirected to a private address.');
+    return;
+  }
+  let records;
+  try {
+    records = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new ProviderError('The file address redirected to a host that could not be resolved.');
+  }
+  const list = Array.isArray(records) ? records : [records];
+  if (!list.length || list.some((record) => !record?.address || isPrivateAddress(record.address))) {
+    throw new ProviderError('The file address redirected to a private address.');
+  }
+}
+
+// Where a video file redirect may go, and whether the provider API key may
+// travel with it. The key stays only on the same host and the same or a
+// stronger scheme. A private, loopback, or link-local target is refused.
+export async function prepareMediaRedirect(fromUrl, location, { lookup = dns.lookup } = {}) {
+  if (typeof location !== 'string' || !location.trim()) throw new ProviderError('The file address redirected to an unsupported address.');
+  let from;
+  let next;
+  try {
+    from = new URL(fromUrl);
+    next = new URL(location, from);
+  } catch {
+    throw new ProviderError('The video file address was not valid.');
+  }
+  if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+    throw new ProviderError('The file address redirected to an unsupported address.');
+  }
+  await assertPublicDownloadHost(next.hostname, lookup);
+  const downgrade = from.protocol === 'https:' && next.protocol === 'http:';
+  return { url: next.href, forwardHeaders: next.host === from.host && !downgrade };
+}
+
 async function downloadBytes(urlString, signal, { headers = {}, limit = MEDIA_FILE_LIMIT, redirects = 0 } = {}) {
   if (redirects > 3) throw new ProviderError('The file address redirected too many times.');
   const res = await request(urlString, { headers, signal, timeoutMs: MEDIA_WAIT_MS });
   if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
     res.resume();
-    const next = new URL(res.headers.location, urlString);
-    const sameHost = next.host === new URL(urlString).host;
-    return downloadBytes(next.href, signal, { headers: sameHost ? headers : {}, limit, redirects: redirects + 1 });
+    const next = await prepareMediaRedirect(urlString, res.headers.location);
+    return downloadBytes(next.url, signal, { headers: next.forwardHeaders ? headers : {}, limit, redirects: redirects + 1 });
   }
   const bytes = await readBuffer(res, limit);
   if (res.statusCode < 200 || res.statusCode >= 300) throw new ProviderError(errorMessageFrom(bytes.toString('utf8'), res.statusCode), res.statusCode);

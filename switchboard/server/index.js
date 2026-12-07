@@ -476,6 +476,10 @@ export function createApp({ dataDir } = {}) {
     }
     if (!stat.isFile()) return false;
     const type = MIME[path.extname(file)] || 'application/octet-stream';
+    // Safari and iOS will not play or seek a video marked no-store. private
+    // keeps the file out of shared caches; the session still gates the route.
+    // Pictures stay uncached.
+    const cache = type.startsWith('video/') ? 'private' : 'private, no-store';
     const range = req.headers.range;
     if (range) {
       const match = /^bytes=(\d+)-(\d*)$/.exec(range);
@@ -491,13 +495,13 @@ export function createApp({ dataDir } = {}) {
         'Content-Length': end - start + 1,
         'Content-Range': `bytes ${start}-${end}/${stat.size}`,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'private, no-store',
+        'Cache-Control': cache,
       });
       if (req.method === 'HEAD') res.end();
       else fs.createReadStream(file, { start, end }).pipe(res);
       return true;
     }
-    res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store' });
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': stat.size, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
     if (req.method === 'HEAD') res.end();
     else fs.createReadStream(file).pipe(res);
     return true;
