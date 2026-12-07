@@ -7,7 +7,7 @@ import path from 'node:path';
 import { streamModel } from './providers.js';
 import { resolveHomeVoice } from './engine.js';
 import { ACTION_TOOLS, REPORT_TOOL, validAction } from './actions.js';
-import { SpendCeilingError } from './spend.js';
+import { SpendCeilingError, textTokens } from './spend.js';
 
 export const DAY_LAST_HOUR = 20;
 const MIN_EVERY_HOURS = 3;
@@ -51,13 +51,14 @@ export class Scheduler {
     this.timer = null;
     this.armedFor = 0;
     this.checking = false;
-    this.state = { lastCheckAt: null, conversationId: null, ceilingNotedOn: '' };
+    this.state = { lastCheckAt: null, conversationId: null, ceilingNotedOn: '', pending: null };
     try {
       const parsed = JSON.parse(fs.readFileSync(path.join(store.dir, 'scheduler.json'), 'utf8'));
       if (parsed && typeof parsed === 'object') {
         this.state.lastCheckAt = Number(parsed.lastCheckAt) || null;
         this.state.conversationId = typeof parsed.conversationId === 'string' ? parsed.conversationId : null;
         this.state.ceilingNotedOn = typeof parsed.ceilingNotedOn === 'string' ? parsed.ceilingNotedOn : '';
+        this.state.pending = pendingOf(parsed.pending);
       }
     } catch (err) {
       if (err.code !== 'ENOENT') console.error('[scheduler] could not read its state:', err.message);
@@ -128,11 +129,24 @@ export class Scheduler {
     }
   }
 
+  // An open approval keeps this thread's run alive. A check must not call the
+  // model until that run can accept the message, or the call is paid for and
+  // then dropped.
+  threadBusy() {
+    const id = this.state.conversationId;
+    return Boolean(id && this.engine.runs.activeFor(id));
+  }
+
   async check() {
     this.state.lastCheckAt = this.now();
     await this.saveState();
     const voice = await this.voice();
     if (!voice) return { status: 'no-claude' };
+    if (this.threadBusy()) return { status: 'waiting' };
+    if (this.state.pending) {
+      const posted = await this.deliverPending(voice);
+      if (!posted) return { status: 'waiting' };
+    }
     if (this.spend.blocked()) {
       await this.noteCeiling(voice);
       return { status: 'ceiling' };
@@ -150,8 +164,28 @@ export class Scheduler {
     }
     const decision = decisionFrom(done);
     if (!decision.message && !decision.actions.length) return { status: 'quiet' };
-    await this.deliver(voice, decision.message, decision.actions);
+    if (this.threadBusy()) {
+      this.state.pending = { message: decision.message, actions: decision.actions };
+      await this.saveState();
+      return { status: 'waiting' };
+    }
+    const delivered = await this.deliver(voice, decision.message, decision.actions);
+    if (delivered?.busy) {
+      this.state.pending = { message: decision.message, actions: decision.actions };
+      await this.saveState();
+      return { status: 'waiting' };
+    }
     return { status: 'sent', message: decision.message, actions: decision.actions.length };
+  }
+
+  async deliverPending(voice) {
+    const pending = this.state.pending;
+    if (!pending) return true;
+    const delivered = await this.deliver(voice, pending.message, pending.actions);
+    if (!delivered || delivered.busy) return false;
+    this.state.pending = null;
+    await this.saveState();
+    return true;
   }
 
   async deliver(voice, content, actions) {
@@ -179,28 +213,42 @@ export class Scheduler {
   async ask(voice) {
     const provider = this.store.config.providers.find((item) => item.id === voice.providerId);
     if (!provider) throw new Error('The Claude connection this check would use is gone.');
-    this.spend.assertRoom(this.now());
     const messages = [{ role: 'user', content: await this.context() }];
-    let done = null;
-    for await (const ev of streamModel({
-      provider,
+    const tools = [REPORT_TOOL, ...ACTION_TOOLS];
+    const hold = this.spend.beginCall({
       model: voice.id,
-      system: CHECK_SYSTEM,
-      messages,
-      tools: [REPORT_TOOL, ...ACTION_TOOLS],
-      nativeTools: false,
-      signal: undefined,
-      settings: this.store.settings,
-    })) {
-      if (ev.type === 'done') done = ev.message;
+      inputTokens: textTokens({ system: CHECK_SYSTEM, messages, tools }),
+      at: this.now(),
+    });
+    let done = null;
+    try {
+      for await (const ev of streamModel({
+        provider,
+        model: voice.id,
+        system: CHECK_SYSTEM,
+        messages,
+        tools,
+        nativeTools: false,
+        signal: undefined,
+        settings: this.store.settings,
+      })) {
+        if (ev.type === 'done') done = ev.message;
+      }
+    } catch (err) {
+      this.spend.release(hold);
+      throw err;
     }
     if (done?.usage) {
-      await this.spend.record({
+      await this.spend.settle(hold, {
         model: done.servedBy || voice.id,
         provider: provider.name,
         usage: done.usage,
         at: this.now(),
+      }).catch((err) => {
+        console.error('[spend]', err.message);
       });
+    } else {
+      this.spend.release(hold);
     }
     return done;
   }
@@ -245,15 +293,29 @@ export class Scheduler {
   async noteCeiling(voice) {
     const day = this.spend.dayKey(this.now());
     if (this.state.ceilingNotedOn === day) return;
+    if (this.threadBusy()) return;
+    const ceiling = this.spend.ceiling();
+    const delivered = await this.deliver(
+      voice,
+      `Today's API spend has reached the ceiling ($${ceiling.toFixed(2)}), so I did not run this check. You can raise it in Settings.`,
+      [],
+    );
+    if (!delivered?.conversation || delivered.busy) return;
     this.state.ceilingNotedOn = day;
     await this.saveState();
-    const ceiling = this.spend.ceiling();
-    await this.deliver(voice, `Today's API spend has reached the ceiling ($${ceiling.toFixed(2)}), so I did not run this check. You can raise it in Settings.`, []);
   }
 
   saveState() {
     return this.store.write('scheduler.json', this.state);
   }
+}
+
+function pendingOf(value) {
+  if (!value || typeof value !== 'object') return null;
+  const message = typeof value.message === 'string' ? value.message : '';
+  const actions = Array.isArray(value.actions) ? value.actions : [];
+  if (!message && !actions.length) return null;
+  return { message, actions };
 }
 
 function decisionFrom(done) {

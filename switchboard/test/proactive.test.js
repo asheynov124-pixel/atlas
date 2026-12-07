@@ -5,12 +5,13 @@ import { createApp } from '../server/index.js';
 import { resolveHomeVoice } from '../server/engine.js';
 import { Store } from '../server/store.js';
 import { slotHours, nextSlot } from '../server/scheduler.js';
-import { forgetModels } from '../server/providers.js';
+import { forgetModels, usageFromAnthropic } from '../server/providers.js';
+import { estimateUsd } from '../server/spend.js';
 import { startFakeAnthropic, tempDir, waitFor } from './helpers.js';
 
-async function setup(t) {
+async function setup(t, { hold } = {}) {
   const dir = tempDir();
-  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'], hold });
   const app = createApp({ dataDir: dir });
   const provider = {
     id: 'p_claude0000',
@@ -148,7 +149,7 @@ test('a check messages him only when something needs him, and does not repeat it
   const task = plant(app, 'check: message | The brief is waiting on you.');
   const first = await app.scheduler.check();
   assert.equal(first.status, 'sent');
-  await waitFor(() => briefs(app).length === 1);
+  await waitFor(() => briefs(app).length === 1 && !app.runs.activeFor(briefs(app)[0].id));
   const conv = await app.store.getConversation(briefs(app)[0].id);
   assert.equal(conv.scheduler, true);
   assert.equal(conv.projectId, undefined);
@@ -230,13 +231,151 @@ test('a ceiling that is already spent skips the model and says so once that day'
   const first = await app.scheduler.check();
   assert.equal(first.status, 'ceiling');
   assert.equal(posts(fake).length, 0);
-  await waitFor(() => briefs(app).length === 1);
+  await waitFor(() => briefs(app).length === 1 && !app.runs.activeFor(briefs(app)[0].id));
   const conv = await app.store.getConversation(briefs(app)[0].id);
-  assert.match(conv.messages[0].content, /ceiling/);
+  const note = conv.messages.find((message) => message.role === 'assistant');
+  assert.match(note.content, /ceiling/);
+  assert.equal(conv.messages[0].role, 'user');
   const second = await app.scheduler.check();
   assert.equal(second.status, 'ceiling');
   const again = await app.store.getConversation(conv.id);
-  assert.equal(again.messages.length, 1);
+  assert.equal(again.messages.length, conv.messages.length);
+});
+
+test('a check thread starts with a user turn and accepts a reply', async (t) => {
+  const { app, fake } = await setup(t);
+  plant(app, 'check: message | The brief is waiting on you.');
+  await app.scheduler.check();
+  await waitFor(() => briefs(app).length === 1 && !app.runs.activeFor(briefs(app)[0].id));
+  const conv = await app.store.getConversation(briefs(app)[0].id);
+  assert.equal(conv.messages[0].role, 'user');
+  assert.equal(conv.messages[0].scheduler, true);
+  const before = posts(fake).length;
+  const run = await app.engine.send(conv, { text: 'What should I do?' });
+  await waitFor(() => run.done);
+  const sent = posts(fake).slice(before);
+  assert.ok(sent.length >= 1);
+  assert.equal(sent[0].body.messages[0].role, 'user');
+  assert.match(JSON.stringify(sent[0].body.messages[0].content), /Scheduled check/);
+  const saved = await app.store.getConversation(conv.id);
+  const reply = [...saved.messages].reverse().find((message) => message.role === 'assistant');
+  assert.equal(reply.error, undefined);
+  assert.match(reply.content, /What should I do/);
+
+  const voice = await resolveHomeVoice(app.store);
+  const older = app.engine.createConversation('chat', { model: voice });
+  older.scheduler = true;
+  older.messages.push({ id: 'm_oldbrief', role: 'assistant', content: 'The brief is waiting on you.', at: Date.now() });
+  const follow = await app.engine.send(older, { text: 'And this one?' });
+  await waitFor(() => follow.done);
+  const repair = posts(fake).at(-1);
+  assert.equal(repair.body.messages[0].role, 'user');
+  const repaired = await app.store.getConversation(older.id);
+  assert.equal(repaired.messages[0].role, 'user');
+  assert.equal(repaired.messages.find((message) => message.role === 'assistant' && message.error), undefined);
+});
+
+test('an open approval does not spend another check, and a missed ceiling note is tried again', async (t) => {
+  const { app, fake } = await setup(t);
+  plant(app, 'check: send | the draft letter');
+  const first = await app.scheduler.check();
+  assert.equal(first.status, 'sent');
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(posts(fake).length, 1);
+  const second = await app.scheduler.check();
+  assert.equal(second.status, 'waiting');
+  assert.equal(posts(fake).length, 1);
+
+  await app.spend.record({ model: 'claude-opus-5-5', usage: { input: 1_000_000, output: 0 } });
+  await app.store.updateSettings({ spend: { dailyUsd: 4 } });
+  const whileBusy = await app.scheduler.check();
+  assert.equal(whileBusy.status, 'waiting');
+  assert.equal(app.scheduler.state.ceilingNotedOn, '');
+  assert.equal(posts(fake).length, 1);
+
+  await decide(app, { decision: 'deny' });
+  const noted = await app.scheduler.check();
+  assert.equal(noted.status, 'ceiling');
+  assert.equal(posts(fake).length, 1);
+  const id = briefs(app)[0].id;
+  await waitFor(() => !app.runs.activeFor(id));
+  assert.equal(app.scheduler.state.ceilingNotedOn, app.spend.dayKey());
+  const conv = await app.store.getConversation(id);
+  assert.match(conv.messages.map((message) => message.content).join('\n'), /ceiling/);
+});
+
+test('a check that could not be posted is delivered later instead of being asked again', async (t) => {
+  const { app, fake } = await setup(t);
+  plant(app, 'check: quiet');
+  const voice = await resolveHomeVoice(app.store);
+  const conv = app.engine.createConversation('chat', { model: voice });
+  conv.scheduler = true;
+  app.scheduler.state.conversationId = conv.id;
+  app.scheduler.state.pending = { message: 'The filing still needs you.', actions: [] };
+  const result = await app.scheduler.check();
+  assert.equal(result.status, 'quiet');
+  assert.equal(app.scheduler.state.pending, null);
+  assert.equal(posts(fake).length, 1);
+  await waitFor(() => !app.runs.activeFor(conv.id));
+  const saved = await app.store.getConversation(conv.id);
+  assert.match(saved.messages.map((message) => message.content).join('\n'), /The filing still needs you/);
+});
+
+test('an in-flight call counts toward the ceiling before it finishes', async (t) => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { app, fake } = await setup(t, { hold: () => gate });
+  await app.store.updateSettings({ spend: { dailyUsd: 0.01 } });
+  const voice = await resolveHomeVoice(app.store);
+  const firstConv = app.engine.createConversation('chat', { model: voice });
+  const first = await app.engine.send(firstConv, { text: 'hello' });
+  await waitFor(() => posts(fake).length === 1);
+  const secondConv = app.engine.createConversation('chat', { model: voice });
+  const second = await app.engine.send(secondConv, { text: 'again' });
+  await waitFor(() => second.done);
+  const blocked = await app.store.getConversation(secondConv.id);
+  assert.match(blocked.messages.find((message) => message.role === 'assistant').error, /ceiling/);
+  assert.equal(posts(fake).length, 1);
+  release();
+  await waitFor(() => first.done);
+  const third = await app.engine.send(firstConv, { text: 'third' });
+  await waitFor(() => third.done);
+  assert.equal(posts(fake).length, 2);
+  const saved = await app.store.getConversation(firstConv.id);
+  const last = [...saved.messages].reverse().find((message) => message.role === 'assistant');
+  assert.equal(last.error, undefined);
+});
+
+test('cache creation and cache read tokens count toward the ceiling', async () => {
+  const plain = estimateUsd('claude-opus-5-5', { input: 100, output: 100 });
+  const cached = estimateUsd('claude-opus-5-5', { input: 100, output: 100, cacheWrite5m: 1_000_000, cacheRead: 1_000_000 });
+  assert.ok(plain < 0.01);
+  assert.ok(cached > 0.01);
+  assert.equal(estimateUsd('claude-opus-5-5', { cacheWrite5m: 1_000_000 }), 5);
+  assert.equal(estimateUsd('claude-opus-5-5', { cacheCreation: 1_000_000 }), 5);
+  assert.equal(estimateUsd('claude-opus-5-5', { cacheWrite1h: 1_000_000 }), 8);
+  assert.equal(estimateUsd('claude-opus-5-5', { cacheRead: 1_000_000 }), 0.4);
+  const mapped = usageFromAnthropic({
+    input_tokens: 10,
+    output_tokens: 4,
+    cache_creation_input_tokens: 100,
+    cache_read_input_tokens: 50,
+    cache_creation: { ephemeral_5m_input_tokens: 80, ephemeral_1h_input_tokens: 20 },
+  });
+  assert.deepEqual(mapped, { input: 10, output: 4, cacheWrite5m: 80, cacheWrite1h: 20, cacheRead: 50 });
+  const onlyTotal = usageFromAnthropic({ cache_creation_input_tokens: 100, cache_read_input_tokens: 5 });
+  assert.equal(onlyTotal.cacheWrite5m, 100);
+  assert.equal(onlyTotal.cacheRead, 5);
+
+  const dir = tempDir();
+  const app = createApp({ dataDir: dir });
+  await app.store.updateSettings({ timezone: 'UTC', spend: { dailyUsd: 0.01 } });
+  await app.spend.record({ model: 'claude-opus-5-5', usage: { input: 100, output: 100, cacheRead: 1_000_000 } });
+  assert.equal(app.spend.blocked(), true);
+  await app.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('checks run at the morning slot and then every few hours, never as a poll', async (t) => {

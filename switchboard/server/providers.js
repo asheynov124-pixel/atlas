@@ -440,6 +440,37 @@ export function toAnthropicMessages(messages, { plain = false } = {}) {
   return out;
 }
 
+// input_tokens leaves out cache creation and cache reads. Those are billed
+// on their own, so they have to travel with the usage the ledger prices.
+export function usageFromAnthropic(usage) {
+  const raw = usage || {};
+  const created = finiteTokens(raw.cache_creation_input_tokens);
+  const five = finiteTokens(raw.cache_creation?.ephemeral_5m_input_tokens);
+  const hour = finiteTokens(raw.cache_creation?.ephemeral_1h_input_tokens);
+  let cacheWrite5m = five;
+  let cacheWrite1h = hour;
+  if (cacheWrite5m == null && cacheWrite1h == null) cacheWrite5m = created;
+  else if (created != null) {
+    const split = (cacheWrite5m || 0) + (cacheWrite1h || 0);
+    if (created > split) cacheWrite5m = (cacheWrite5m || 0) + (created - split);
+  }
+  const out = {
+    input: raw.input_tokens ?? null,
+    output: raw.output_tokens ?? null,
+  };
+  if (cacheWrite5m != null) out.cacheWrite5m = cacheWrite5m;
+  if (cacheWrite1h != null) out.cacheWrite1h = cacheWrite1h;
+  const cacheRead = finiteTokens(raw.cache_read_input_tokens);
+  if (cacheRead != null) out.cacheRead = cacheRead;
+  return out;
+}
+
+function finiteTokens(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 async function* streamAnthropic(req, compat) {
   const { provider, model, system, messages, tools, effort, signal, settings } = req;
   const info = modelInfo(provider, model);
@@ -559,7 +590,7 @@ async function* streamAnthropic(req, compat) {
         stop: refused ? 'refusal' : truncated ? 'max_tokens' : toolCalls.length ? 'tool' : paused ? 'pause' : 'end',
         truncatedToolCall: truncated && toolBlocks.length > 0,
         refusal: refused ? { category: message.stop_details?.category || null, explanation: message.stop_details?.explanation || null } : null,
-        usage: { input: message.usage?.input_tokens ?? null, output: message.usage?.output_tokens ?? null },
+        usage: usageFromAnthropic(message.usage),
         servedBy: message.model && message.model !== ctx.model ? message.model : null,
       },
     };

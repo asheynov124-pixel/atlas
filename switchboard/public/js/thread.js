@@ -65,6 +65,10 @@ export class Thread {
     }
     if (this.lane && m.lane && m.lane !== this.lane) return;
     if (m.role === 'user') {
+      if (m.scheduler) {
+        this.#place(m.id, h('div', { class: 'msg report' }, h('div', { class: 'who' }, 'Scheduled check')));
+        return;
+      }
       if (m.report) {
         const label = { finished: 'Finished', running: 'Still running', waiting: 'Waiting on you' }[m.report.status] || 'Report';
         this.#place(m.id, h('div', { class: 'msg report' }, h('div', { class: 'who' }, `Thread · ${label}`), h('div', { class: 'bubble' }, m.content)));
@@ -669,7 +673,7 @@ export function toMarkdown(conv, speakers) {
   const lines = [`# ${conv.title || 'Conversation'}`, ''];
   for (const m of conv.messages) {
     if (m.role === 'user') {
-      const who = m.report ? 'Thread report' : m.speaker === 'mod' ? 'Moderator' : 'You';
+      const who = m.scheduler ? 'Scheduled check' : m.report ? 'Thread report' : m.speaker === 'mod' ? 'Moderator' : 'You';
       lines.push(`**${who}**`, '', m.content, '');
     } else if (m.role === 'assistant') {
       const who = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newId, isId } from './store.js';
 import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
+import { textTokens } from './spend.js';
 import { ACTION_TOOLS, actionReason, actionText, isAction, validAction } from './actions.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
@@ -398,6 +399,11 @@ export class Engine {
       if (!text) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
       return this.#launch(conv, (run) => {
+        if (!conv.messages.some((message) => message.role === 'user')) {
+          const prompt = { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
+          conv.messages.unshift(prompt);
+          run.emit('user_message', { message: prompt });
+        }
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, this.#briefTools(conv));
       });
@@ -633,8 +639,15 @@ export class Engine {
       run.emit('notice', { ...tag, text });
     };
 
+    let hold = null;
+    let settled = false;
     try {
-      this.spend?.assertRoom();
+      if (this.spend) {
+        hold = this.spend.beginCall({
+          model: target.model,
+          inputTokens: textTokens({ system, messages: history, tools }),
+        });
+      }
       const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings });
       for await (const ev of stream) {
         if (ev.type === 'text') {
@@ -662,10 +675,11 @@ export class Engine {
           msg.stop = d.stop;
           msg.usage = d.usage;
           if (d.servedBy) msg.servedBy = d.servedBy;
-          if (d.usage) {
-            await this.spend?.record({ model: d.servedBy || target.model, provider: target.provider.name, usage: d.usage }).catch((err) => {
+          if (d.usage && hold != null) {
+            await this.spend.settle(hold, { model: d.servedBy || target.model, provider: target.provider.name, usage: d.usage }).catch((err) => {
               console.error('[spend]', err.message);
             });
+            settled = true;
           }
           if (d.stop === 'refusal') addNotice(`The model declined this request.${d.refusal?.explanation ? ` ${d.refusal.explanation}` : ''}`);
           else if (d.stop === 'max_tokens') addNotice(d.truncatedToolCall ? 'The reply was cut off at the model\'s length limit before it finished an action, so the action was not carried out.' : 'The reply was cut off at the model\'s length limit.');
@@ -680,6 +694,8 @@ export class Engine {
         msg.error = friendlyError(err);
         console.warn(`[engine] ${target.provider.name}/${target.model}: ${msg.error}`);
       }
+    } finally {
+      if (hold != null && !settled) this.spend.release(hold);
     }
 
     if (msg.serverTools?.length) this.#collectFiles(conv, run, msg.serverTools);
@@ -992,6 +1008,11 @@ export class Engine {
         conv.title = line.trim().length > 60 ? `${line.trim().slice(0, 57)}...` : line.trim();
         inner.emit('title', { title: conv.title });
       }
+      // Claude rejects a thread whose first message is not from the user. The
+      // check is stored as his reply, so the turn he can answer has to come first.
+      const prompt = { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
+      conv.messages.push(prompt);
+      inner.emit('user_message', { message: prompt });
       const msg = {
         id: newId('m'),
         role: 'assistant',

@@ -1,7 +1,13 @@
-// Daily API spend. The ceiling is checked before a call is sent, and the
-// call that crosses it is the last one that day. Prices for Claude are the
-// list prices cached on 3 Nov 2026. Anything else uses a high fallback so an
-// unlisted model cannot hide under the ceiling.
+// Daily API spend. A call reserves its upper bound before it is sent, so
+// overlapping chats, tasks, and a check cannot all pass a ceiling that only
+// one of them would fit under. The reservation is replaced by the real cost
+// when the call finishes. Prices for Claude are the list prices cached on
+// 3 Nov 2026. Anything else uses a high fallback so an unlisted model cannot
+// hide under the ceiling.
+//
+// Prompt-cache tokens are billed apart from input_tokens. A 5-minute cache
+// write is 1.25× the input price, a 1-hour write is 2×, and a cache read is
+// 0.1×. This server asks for the 5-minute cache.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -14,6 +20,12 @@ const PRICES = {
 };
 const FALLBACK = [15, 75];
 const KEEP_DAYS = 14;
+const CACHE_WRITE_5M = 1.25;
+const CACHE_WRITE_1H = 2;
+const CACHE_READ = 0.1;
+// The same output cap the Anthropic adapter sends. The reservation uses it
+// because the real output length is not known until the call returns.
+export const RESERVE_OUTPUT_TOKENS = 64000;
 
 export class SpendCeilingError extends Error {
   constructor(ceiling) {
@@ -36,7 +48,30 @@ export function estimateUsd(model, usage) {
   const [inputPrice, outputPrice] = priceFor(model);
   const input = number(usage?.input);
   const output = number(usage?.output);
-  return (input * inputPrice + output * outputPrice) / 1_000_000;
+  let write5 = number(usage?.cacheWrite5m);
+  const write1h = number(usage?.cacheWrite1h);
+  if (!write5 && !write1h) write5 = number(usage?.cacheCreation);
+  const read = number(usage?.cacheRead);
+  return (
+    input * inputPrice +
+    output * outputPrice +
+    write5 * inputPrice * CACHE_WRITE_5M +
+    write1h * inputPrice * CACHE_WRITE_1H +
+    read * inputPrice * CACHE_READ
+  ) / 1_000_000;
+}
+
+// Characters stand in for tokens only for the reservation. The ledger uses
+// the provider's own counts once the call finishes.
+export function textTokens(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  return Math.ceil((text || '').length / 3);
+}
+
+export function reserveUsd(model, { inputTokens = 0, maxOutputTokens = RESERVE_OUTPUT_TOKENS } = {}) {
+  const [inputPrice, outputPrice] = priceFor(model);
+  const write = String(model || '').includes('claude') ? CACHE_WRITE_5M : 1;
+  return (number(inputTokens) * inputPrice * write + number(maxOutputTokens) * outputPrice) / 1_000_000;
 }
 
 export function timeZoneOf(settings) {
@@ -78,6 +113,8 @@ export class SpendLedger {
     this.store = store;
     this.now = now;
     this.data = { days: {} };
+    this.holds = new Map();
+    this.#holdSeq = 1;
     try {
       const parsed = JSON.parse(fs.readFileSync(path.join(store.dir, 'spend.json'), 'utf8'));
       if (parsed && typeof parsed === 'object' && parsed.days && typeof parsed.days === 'object') this.data = parsed;
@@ -100,7 +137,7 @@ export class SpendLedger {
   }
 
   todayUsd(at = this.now()) {
-    return number(this.data.days[this.dayKey(at)]?.usd);
+    return number(this.data.days[this.dayKey(at)]?.usd) + this.#heldUsd(at);
   }
 
   blocked(at = this.now()) {
@@ -109,6 +146,25 @@ export class SpendLedger {
 
   assertRoom(at = this.now()) {
     if (this.blocked(at)) throw new SpendCeilingError(this.ceiling());
+  }
+
+  // Holds the most this call can cost, synchronously, before the request is
+  // sent. A second call sees it even if the first has not written the ledger.
+  beginCall({ model, inputTokens = 0, maxOutputTokens = RESERVE_OUTPUT_TOKENS, at = this.now() } = {}) {
+    if (this.blocked(at)) throw new SpendCeilingError(this.ceiling());
+    const usd = reserveUsd(model, { inputTokens, maxOutputTokens });
+    const id = this.#holdSeq++;
+    this.holds.set(id, { usd, at });
+    return id;
+  }
+
+  release(id) {
+    this.holds.delete(id);
+  }
+
+  async settle(id, args) {
+    this.release(id);
+    return this.record(args);
   }
 
   summary(at = this.now()) {
@@ -136,6 +192,17 @@ export class SpendLedger {
     await this.store.write('spend.json', this.data);
     return this.summary(at);
   }
+
+  #heldUsd(at) {
+    const key = this.dayKey(at);
+    let usd = 0;
+    for (const hold of this.holds.values()) {
+      if (this.dayKey(hold.at) === key) usd += number(hold.usd);
+    }
+    return usd;
+  }
+
+  #holdSeq = 1;
 
   #prune(at) {
     const keys = Object.keys(this.data.days).sort();
