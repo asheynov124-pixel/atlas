@@ -1,0 +1,36 @@
+{
+  "source": [
+    "https://www.njcourts.gov/court-holidays-and-recesses-2025-2026",
+    "https://njcourts.gov/notices/order-schedule-of-2026-2027-legal-holidays-and-court-recesses"
+  ],
+  "checked": "2026-12-07",
+  "covers": ["2026-01-01", "2027-06-30"],
+  "note": "Legal holidays are closed days under R. 1:3-1. Recess days are listed separately: the orders call them 'emergent matters only' but do not say they count as legal holidays, so the checker calendars the earlier date and flags them. Add the next order (July 2027 - June 2028) when the Supreme Court issues it, and any one-off order such as the day after Thanksgiving.",
+  "holidays": {
+    "2026-01-01": "New Year's Day",
+    "2026-01-19": "Martin Luther King Jr. Day",
+    "2026-02-16": "Presidents' Day",
+    "2026-04-03": "Good Friday",
+    "2026-05-25": "Memorial Day",
+    "2026-06-19": "Juneteenth",
+    "2026-07-03": "Independence Day (observed)",
+    "2026-09-07": "Labor Day",
+    "2026-10-12": "Columbus Day",
+    "2026-11-03": "Election Day",
+    "2026-11-11": "Veterans Day",
+    "2026-11-26": "Thanksgiving",
+    "2026-12-25": "Christmas",
+    "2027-01-01": "New Year's Day",
+    "2027-01-18": "Martin Luther King Jr. Day",
+    "2027-02-15": "Presidents' Day",
+    "2027-03-26": "Good Friday",
+    "2027-05-31": "Memorial Day",
+    "2027-06-18": "Juneteenth (observed)"
+  },
+  "recess": {
+    "2026-12-28": "Court recess",
+    "2026-12-29": "Court recess",
+    "2026-12-30": "Court recess",
+    "2026-12-31": "Court recess"
+  }
+}
