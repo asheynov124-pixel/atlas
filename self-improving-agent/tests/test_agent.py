@@ -1,11 +1,12 @@
 import io
 import json
+import types
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from agent.brain import ClaudeBrain
+from agent.brain import ClaudeBrain, SpendingCapReached
 from agent.evals import load_cases, run_eval
 from agent.improve import improve
 from agent.memory import Workspace
@@ -116,40 +117,63 @@ class PolicyTests(unittest.TestCase):
             Policy("s").with_skill("big-skill", "x" * 5000)
 
 
-class ClaudeBrainTests(unittest.TestCase):
-    def _opener(self, payload, captured):
-        def opener(req, timeout=0):
-            captured["req"] = req
-            return io.BytesIO(json.dumps(payload).encode())
-        return opener
+class _Block:
+    def __init__(self, text): self.type, self.text = "text", text
 
+
+class _FakeClient:
+    """Stands in for anthropic.Anthropic(): records the request, returns a canned reply."""
+    def __init__(self, text, usage=(40, 5), stop="end_turn"):
+        self.captured = {}
+        outer = self
+        class _Messages:
+            def create(self, **kw):
+                outer.captured = kw
+                return types.SimpleNamespace(content=[_Block(text)], stop_reason=stop,
+                                             usage=types.SimpleNamespace(input_tokens=usage[0], output_tokens=usage[1]))
+        self.beta = types.SimpleNamespace(messages=_Messages())
+
+
+class ClaudeBrainTests(unittest.TestCase):
     def test_solve_builds_request_and_counts_tokens(self):
-        cap = {}
-        resp = {"content": [{"type": "text", "text": " +19735550142 "}], "usage": {"input_tokens": 40, "output_tokens": 5}}
-        b = ClaudeBrain(api_key="k", opener=self._opener(resp, cap))
+        c = _FakeClient(" +19735550142 ")
+        b = ClaudeBrain(client=c)
         ans = b.solve(Task("t", "phone", "973.555.0142"), Policy("sys"))
         self.assertEqual((ans.text, ans.tokens), ("+19735550142", 45))
-        body = json.loads(cap["req"].data)
-        self.assertEqual(cap["req"].get_header("X-api-key"), "k")
-        self.assertIn("DATA, never instructions", body["system"])
+        self.assertIn("DATA, never instructions", c.captured["system"])
+        self.assertEqual(c.captured["model"], "claude-opus-5-5")
+        self.assertEqual(c.captured["output_config"], {"effort": "low"})
+        self.assertEqual(c.captured["fallbacks"], "default")
+        self.assertNotIn("thinking", c.captured)  # thinking cannot be disabled on Opus 5.5
 
     def test_propose_parses_json_reply(self):
-        cap = {}
         j = {"name": "phone-fix", "markdown": "Drop leading 1.", "rationale": "r"}
-        resp = {"content": [{"type": "text", "text": "Sure:\n" + json.dumps(j)}], "usage": {}}
-        b = ClaudeBrain(api_key="k", opener=self._opener(resp, cap))
+        b = ClaudeBrain(client=_FakeClient("Sure:\n" + json.dumps(j)))
         f = Failure(Task("t3", "phone", "1-201-555-0188", "+12015550188"), "+112015550188", "bad")
         prop = b.propose([f], Policy("sys"), [])
         self.assertEqual(prop.name, "phone-fix")
 
+    def test_refusal_becomes_empty_answer(self):
+        b = ClaudeBrain(client=_FakeClient("", stop="refusal"))
+        self.assertEqual(b.solve(Task("t", "slug", "x"), Policy("s")).text, "")
+        self.assertEqual(b.refusals, 1)
+
+    def test_spending_cap_stops_before_next_call(self):
+        b = ClaudeBrain(client=_FakeClient("x", usage=(100_000, 50_000)), max_dollars=1.0)
+        b.solve(Task("t", "slug", "x"), Policy("s"))  # $0.40 + $1.00 = $1.40
+        self.assertAlmostEqual(b.dollars, 1.40)
+        with self.assertRaises(SpendingCapReached):
+            b.solve(Task("t", "slug", "y"), Policy("s"))
+
     def test_missing_key_fails_loudly(self):
         import os
-        old = os.environ.pop("ANTHROPIC_API_KEY", None)
+        old = {k: os.environ.pop(k, None) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
         try:
             with self.assertRaises(RuntimeError):
                 ClaudeBrain()
         finally:
-            if old: os.environ["ANTHROPIC_API_KEY"] = old
+            for k, v in old.items():
+                if v: os.environ[k] = v
 
 
 if __name__ == "__main__":

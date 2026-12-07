@@ -1,0 +1,110 @@
+# One-tap runner for self-improving-agent/. Start it from GitHub:
+# Actions tab -> "Self-improving agent" -> Run workflow. Results appear on the run's Summary page.
+name: Self-improving agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "What to do"
+        type: choice
+        default: "demo (free, no Claude)"
+        options:
+          - "demo (free, no Claude)"
+          - "clean my list"
+          - "learn from mistakes"
+      items:
+        description: "For 'clean my list': items separated by ;  e.g.  phone: (973) 555-0142; date: March 4, 2024; money: (45.00)"
+        type: string
+        default: ""
+      model:
+        description: "Claude model"
+        type: choice
+        default: claude-opus-5-5
+        options:
+          - claude-opus-5-5
+          - claude-sonnet-5-5
+          - claude-haiku-5-5
+      max_dollars:
+        description: "Spending cap in US dollars (the run stops before going past it)"
+        type: string
+        default: "2"
+
+permissions:
+  contents: write        # 'learn' pushes its new skills to a branch
+  pull-requests: write   # ...and opens a pull request for you to review and merge
+
+concurrency:
+  group: self-improving-agent
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: self-improving-agent
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      JOB: ${{ inputs.job }}
+      ITEMS: ${{ inputs.items }}
+      MODEL: ${{ inputs.model }}
+      MAX_DOLLARS: ${{ inputs.max_dollars }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the Claude library
+        run: pip install "anthropic==2.17.0"
+      - name: Check the key is set
+        if: ${{ !startsWith(inputs.job, 'demo') }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "### Missing Claude key" >> "$GITHUB_STEP_SUMMARY"
+            echo "Add a repository secret named ANTHROPIC_API_KEY (Settings -> Secrets and variables -> Actions), then run again." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Run
+        id: run
+        run: |
+          set +e
+          case "$JOB" in
+            demo*)  python -m agent demo ;;
+            clean*) python -m agent --brain claude --model "$MODEL" --max-dollars "$MAX_DOLLARS" clean "$ITEMS" ;;
+            learn*) python -m agent --brain claude --model "$MODEL" --max-dollars "$MAX_DOLLARS" improve ;;
+          esac > out.txt 2>&1
+          rc=$?
+          cat out.txt
+          {
+            echo "## Self-improving agent: $JOB"
+            echo '```'
+            cat out.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 1 = some items failed their check: a result, not a crash
+          [ $rc -le 2 ] || exit $rc
+      - name: Propose what it learned
+        if: ${{ startsWith(inputs.job, 'learn') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- policy && [ -z "$(git ls-files --others --exclude-standard policy)" ]; then
+            echo "No new skill passed the tests, so nothing to review." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="agent-learning/run-${GITHUB_RUN_ID}"
+          git config user.name "self-improving-agent"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add policy
+          for f in knowledge.md FAILURE.md; do [ -f "$f" ] && git add "$f"; done
+          git commit -m "Agent learned new skills (run ${GITHUB_RUN_ID})"
+          git push -u origin "$branch"
+          body="The agent found these skills fixed its mistakes without breaking any test case. Merge to keep them; close to throw them away."
+          if url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" --title "Agent learned new skills (run ${GITHUB_RUN_ID})" --body "$body" 2>/dev/null); then
+            echo "Review what it learned: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Review what it learned: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${GITHUB_REF_NAME}...${branch}?expand=1" >> "$GITHUB_STEP_SUMMARY"
+          fi
