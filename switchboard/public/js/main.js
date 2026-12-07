@@ -19,6 +19,9 @@ let projects = [];
 let tasks = [];
 let bots = [];
 let researchThreads = [];
+// False until the first successful read, so a research URL does not flash
+// "No research yet" while the list is still on its way.
+let researchLoaded = false;
 let ui = null;
 
 const app = {
@@ -56,10 +59,11 @@ const app = {
   },
   async refreshResearch() {
     try {
-      researchThreads = (await get('/api/research')).threads;
-      if (currentRoute().section === 'research') paintList();
+      researchThreads = (await get('/api/research')).threads || [];
+      researchLoaded = true;
+      if (ui && currentRoute().section === 'research') paintList();
     } catch {
-      // The list is a convenience; the open thread still loads on its own.
+      // The list is a convenience. A 401 has already signed the user out.
     }
   },
   setTheme(value) {
@@ -176,16 +180,18 @@ function paintList() {
     ui.newButton.setAttribute('aria-label', 'New research');
     fill(
       ui.list,
-      researchThreads.length
-        ? researchThreads.map((t) =>
-            h(
-              'a',
-              { class: `conv-item ${t.id === arg ? 'active' : ''}`, href: `#/research/${t.id}`, title: t.title || '' },
-              t.status === 'running' ? h('span', { class: 'dot', title: 'Working' }) : null,
-              h('span', { class: 't' }, t.title || 'Research'),
-            ),
-          )
-        : h('div', { class: 'conv-empty' }, 'No research yet.'),
+      !researchLoaded
+        ? null
+        : researchThreads.length
+          ? researchThreads.map((t) =>
+              h(
+                'a',
+                { class: `conv-item ${t.id === arg ? 'active' : ''}`, href: `#/research/${t.id}`, title: t.title || '' },
+                t.status === 'running' ? h('span', { class: 'dot', title: 'Working' }) : null,
+                h('span', { class: 't' }, t.title || 'Research'),
+              ),
+            )
+          : h('div', { class: 'conv-empty' }, 'No research yet.'),
     );
     for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === 'research');
     return;
@@ -275,6 +281,9 @@ async function route() {
   view?.destroy?.();
   view = null;
   if (section === 'research') await app.refreshResearch();
+  // A 401 signs the user out and clears the shell before this returns.
+  // The login screen is already up; touching ui.main would throw.
+  if (!ui || token !== viewToken) return;
   paintList();
   let next;
   try {
@@ -290,8 +299,8 @@ async function route() {
     if (err.status === 401) return;
     next = { el: h('div', { class: 'view' }, h('div', { class: 'empty' }, h('div', { class: 'empty-inner' }, h('h1', null, 'That did not load'), h('p', null, err.message), h('button', { class: 'btn', type: 'button', onclick: () => route() }, 'Try again')))) };
   }
-  // The user may have moved on while this screen was loading.
-  if (token !== viewToken) return next.destroy?.();
+  // The user may have moved on, or been signed out, while this screen was loading.
+  if (token !== viewToken || !ui) return next?.destroy?.();
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
