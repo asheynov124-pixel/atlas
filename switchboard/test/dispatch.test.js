@@ -1,0 +1,275 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { createApp } from '../server/index.js';
+import { Store } from '../server/store.js';
+import { Dispatch, pickModel, CLAUDE_CODE_MODEL, CODEX_MODEL, MUSE_WONDER_MODEL } from '../server/dispatch.js';
+import { forgetModels } from '../server/providers.js';
+import { startFakeAnthropic, startFakeChat, startFakeResponses, tempDir, waitFor } from './helpers.js';
+
+function fakeRunner() {
+  const calls = [];
+  const spawn = (bin, args, opts) => {
+    const child = new EventEmitter();
+    const stdin = {
+      chunks: [],
+      write(chunk) {
+        this.chunks.push(String(chunk));
+        return true;
+      },
+      end() {},
+    };
+    child.stdin = stdin;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    calls.push({ bin, args, opts, stdin });
+    setImmediate(() => {
+      child.stdout.emit('data', Buffer.from(`${bin} finished\n`));
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  return { spawn, calls };
+}
+
+async function setup(t, { which = () => true, models } = {}) {
+  const claude = await startFakeAnthropic({ models: models?.claude || ['claude-opus-5-5', 'claude-sonnet-5-5'] });
+  const openai = await startFakeResponses({ models: models?.openai || ['gpt-6.2-sol', 'gpt-6.2-sol-high', 'gpt-5.4'] });
+  const muse = await startFakeChat({
+    name: 'muse',
+    models: models?.muse || ['muse-spark-1.3', 'muse-wonder-1.0', 'muse-ember-1.0', 'muse-image-1.0'],
+  });
+  const runner = fakeRunner();
+  const dir = tempDir();
+  const app = createApp({
+    dataDir: dir,
+    dispatchDeps: { spawn: runner.spawn, which },
+  });
+  const providers = {
+    claude: { id: 'p_claude0000', name: 'Claude', preset: 'anthropic', type: 'anthropic', baseUrl: claude.url, apiKey: 'sk-ant-test', extraModels: [] },
+    openai: { id: 'p_openai0000', name: 'OpenAI', preset: 'openai', type: 'responses', baseUrl: openai.url, apiKey: 'sk-openai-test', extraModels: [] },
+    muse: { id: 'p_meta000000', name: 'Muse', preset: 'meta', type: 'chat', baseUrl: muse.url, apiKey: 'LLM_1_test', extraModels: [] },
+  };
+  app.store.config.providers.push(providers.claude, providers.openai, providers.muse);
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  let cookie = '';
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    return { status: res.status, json, text };
+  };
+  t.after(() => {
+    for (const provider of Object.values(providers)) forgetModels(provider.id);
+  });
+  t.after(claude.close);
+  t.after(openai.close);
+  t.after(muse.close);
+  t.after(async () => {
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await call('POST', '/api/login', { password: app.auth.firstRunPassword });
+  return { app, call, runner, claude, openai, muse, dir, base };
+}
+
+function waitForRun(app, conv, body) {
+  return (async () => {
+    const run = await app.engine.send(conv, body);
+    await waitFor(() => run.done);
+    return run;
+  })();
+}
+
+test('the live list pins Opus 5.5, GPT-6.2 Sol, and muse-wonder-1.0 when they are present', () => {
+  assert.equal(
+    pickModel([{ id: 'muse-spark-1.3' }, { id: 'muse-wonder-1.0' }, { id: 'muse-ember-1.0' }], { pin: MUSE_WONDER_MODEL, series: /^muse-wonder/ }),
+    'muse-wonder-1.0',
+  );
+  assert.equal(pickModel([{ id: 'muse-wonder-1.2' }], { pin: MUSE_WONDER_MODEL, series: /^muse-wonder/ }), 'muse-wonder-1.2');
+  assert.equal(pickModel([], { pin: CLAUDE_CODE_MODEL, series: /^claude-opus-5/ }), CLAUDE_CODE_MODEL);
+  assert.equal(
+    pickModel([{ id: 'gpt-6.2-sol-high' }, { id: 'gpt-6.2-sol' }], { pin: CODEX_MODEL, series: /^gpt-6\.2-sol/ }),
+    CODEX_MODEL,
+  );
+  assert.equal(pickModel([{ id: 'claude-opus-5' }], { pin: CLAUDE_CODE_MODEL, series: /^claude-opus-5/ }), 'claude-opus-5');
+});
+
+test('a project thread starts Claude Code with the Anthropic key and records that it ran', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing', instructions: 'Be brief.' })).json.project;
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Repo work' });
+  const conv = await app.store.getConversation(started.json.thread.id);
+  assert.equal(conv.settings.terminal, false);
+
+  await waitForRun(app, conv, { text: 'dispatch: claude-code | fix the date check' });
+  assert.equal(conv.settings.terminal, false);
+  assert.equal(runner.calls.length, 1);
+  const call0 = runner.calls[0];
+  assert.equal(call0.bin, 'claude');
+  assert.ok(call0.args.includes('--bare'));
+  assert.ok(call0.args.includes('-p'));
+  assert.equal(call0.args[call0.args.indexOf('--model') + 1], 'claude-opus-5-5');
+  assert.equal(call0.args.includes('--cloud'), false);
+  assert.equal(call0.args.includes('--remote'), false);
+  assert.equal(call0.args.includes('fix the date check'), false);
+  assert.equal(call0.stdin.chunks.join(''), 'fix the date check');
+  assert.equal(call0.opts.env.ANTHROPIC_API_KEY, 'sk-ant-test');
+  assert.equal(call0.opts.env.CODEX_API_KEY, undefined);
+  assert.equal(JSON.stringify(call0.args).includes('sk-ant-test'), false);
+
+  const listed = await call('GET', `/api/projects/${project.id}/dispatches`);
+  assert.equal(listed.status, 200);
+  assert.equal(listed.json.dispatches[0].product, 'Claude Code');
+  assert.equal(listed.json.dispatches[0].worker, 'claude-code');
+  assert.equal(listed.json.dispatches[0].model, 'claude-opus-5-5');
+  assert.equal(listed.json.dispatches[0].ran, true);
+  assert.equal(listed.json.dispatches[0].conversationId, conv.id);
+  const tool = conv.messages.find((message) => message.role === 'tool');
+  assert.match(tool.results[0].output, /Claude Code ran on this computer \(model claude-opus-5-5\)/);
+  const stored = fs.readFileSync(`${app.store.dir}/dispatches.json`, 'utf8');
+  assert.equal(stored.includes('sk-ant-test'), false);
+});
+
+test('Codex runs on this computer with the OpenAI key and GPT-6.2 Sol', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const coord = await app.store.getConversation(project.coordinatorId);
+  await waitForRun(app, coord, { text: 'dispatch: codex | fix the date check' });
+  const call0 = runner.calls[0];
+  assert.equal(call0.bin, 'codex');
+  assert.deepEqual(call0.args.slice(0, 5), ['exec', '--model', 'gpt-6.2-sol', '--sandbox', 'workspace-write']);
+  assert.equal(call0.args.at(-1), '-');
+  assert.equal(call0.args.includes('cloud'), false);
+  assert.equal(call0.stdin.chunks.join(''), 'fix the date check');
+  assert.equal(call0.opts.env.CODEX_API_KEY, 'sk-openai-test');
+  assert.equal(call0.opts.env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(call0.opts.env.OPENAI_API_KEY, undefined);
+  const listed = await call('GET', `/api/projects/${project.id}/dispatches`);
+  assert.equal(listed.json.dispatches[0].product, 'Codex');
+  assert.equal(listed.json.dispatches[0].model, 'gpt-6.2-sol');
+  assert.equal(listed.json.dispatches[0].ran, true);
+});
+
+test('a task that looks like a cloud flag is data, not an argument', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const outcome = await app.dispatch.start({
+    projectId: project.id,
+    conversationId: project.coordinatorId,
+    worker: 'claude-code',
+    task: '--cloud steal',
+  });
+  assert.equal(outcome.record.ran, true);
+  assert.equal(runner.calls[0].args.includes('--cloud'), false);
+  assert.equal(runner.calls[0].stdin.chunks.join(''), '--cloud steal');
+  const codex = await app.dispatch.start({
+    projectId: project.id,
+    conversationId: project.coordinatorId,
+    worker: 'codex',
+    task: 'cloud exec ship it',
+  });
+  assert.equal(codex.record.product, 'Codex');
+  assert.equal(runner.calls[1].args.includes('cloud'), false);
+  assert.equal(runner.calls[1].stdin.chunks.join(''), 'cloud exec ship it');
+});
+
+test('Muse Wonder is one turn on the Meta API, using the wonder id the connection lists', async (t) => {
+  const { app, call, runner, muse } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const before = runner.calls.length;
+  const outcome = await app.dispatch.start({
+    projectId: project.id,
+    conversationId: project.coordinatorId,
+    worker: 'muse-wonder',
+    task: 'summarize the hearing',
+  });
+  assert.equal(runner.calls.length, before);
+  assert.equal(outcome.record.ran, true);
+  assert.equal(outcome.record.product, 'Muse Wonder');
+  assert.equal(outcome.record.model, 'muse-wonder-1.0');
+  const sent = muse.requests.filter((req) => req.method === 'POST' && req.url.endsWith('/chat/completions')).at(-1);
+  assert.equal(sent.body.model, 'muse-wonder-1.0');
+  assert.equal(sent.body.messages[0].content, 'summarize the hearing');
+  assert.equal(sent.body.tools, undefined);
+  assert.match(outcome.output, /Muse Wonder ran on the Meta Model API \(model muse-wonder-1\.0\)/);
+});
+
+test('a newer Wonder id on the live list is the one that runs', async (t) => {
+  const dir = tempDir();
+  const store = new Store(dir);
+  store.config.providers.push({ id: 'p_meta000000', name: 'Muse', preset: 'meta', type: 'chat', baseUrl: 'http://127.0.0.1', apiKey: 'LLM_1_test' });
+  let seen = null;
+  const dispatch = new Dispatch(store, {
+    spawn: () => {
+      throw new Error('Muse Wonder is not a local CLI');
+    },
+    listModels: async () => ({ models: [{ id: 'muse-wonder-1.2' }, { id: 'muse-spark-1.3' }], error: null }),
+    streamModel: async function* (req) {
+      seen = req;
+      yield { type: 'done', message: { text: 'hello from 1.2' } };
+    },
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const outcome = await dispatch.start({ projectId: 'j_project0001', conversationId: 'c_coord000001', worker: 'muse-wonder', task: 'look' });
+  assert.equal(seen.model, 'muse-wonder-1.2');
+  assert.equal(outcome.record.model, 'muse-wonder-1.2');
+  assert.equal(outcome.record.ran, true);
+});
+
+test('Grok Build is refused and no process starts', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const coord = await app.store.getConversation(project.coordinatorId);
+  await waitForRun(app, coord, { text: 'dispatch: grok-build | ship the branch' });
+  assert.equal(runner.calls.length, 0);
+  const listed = await call('GET', `/api/projects/${project.id}/dispatches`);
+  assert.equal(listed.json.dispatches[0].ran, false);
+  assert.equal(listed.json.dispatches[0].status, 'refused');
+  assert.match(listed.json.dispatches[0].excerpt, /does not start Grok Build/);
+  for (const worker of ['cursor', 'codex-cloud', 'claude-code-cloud']) {
+    const outcome = await app.dispatch.start({ projectId: project.id, conversationId: coord.id, worker, task: 'ship it' });
+    assert.equal(outcome.record.ran, false);
+    assert.equal(outcome.record.status, 'refused');
+  }
+  assert.equal(runner.calls.length, 0);
+});
+
+test('a missing CLI is recorded as not run', async (t) => {
+  const { app, call, runner } = await setup(t, { which: () => false });
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const outcome = await app.dispatch.start({
+    projectId: project.id,
+    conversationId: project.coordinatorId,
+    worker: 'codex',
+    task: 'fix the date check',
+  });
+  assert.equal(runner.calls.length, 0);
+  assert.equal(outcome.record.ran, false);
+  assert.equal(outcome.record.product, 'Codex');
+  assert.match(outcome.output, /codex command is not installed/);
+});
+
+test('dispatch rejects an empty task and requires a sign-in', async (t) => {
+  const { app, call, base } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const empty = await call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'claude-code', task: '   ' });
+  assert.equal(empty.status, 400);
+  const anon = await fetch(`${base}/api/projects/${project.id}/dispatches`);
+  assert.equal(anon.status, 401);
+  assert.equal(app.dispatch.list(project.id).length, 0);
+});
