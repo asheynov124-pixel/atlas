@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import dns from 'node:dns/promises';
+import https from 'node:https';
 import net from 'node:net';
 import Anthropic from '@anthropic-ai/sdk';
 import { newId, isId } from './store.js';
@@ -331,7 +332,7 @@ export async function vetUrl(raw, lookup = dns.lookup) {
   }
   if (net.isIP(host)) {
     if (isPrivateAddress(host)) throw new Error('That page address is not public.');
-    return url.href;
+    return { href: url.href, address: host, family: net.isIP(host) };
   }
   let records;
   try {
@@ -339,9 +340,82 @@ export async function vetUrl(raw, lookup = dns.lookup) {
   } catch {
     throw new Error('That page address did not resolve.');
   }
-  const list = Array.isArray(records) ? records : [records];
+  const list = (Array.isArray(records) ? records : [records]).map((record) => {
+    const address = typeof record === 'string' ? record : record?.address;
+    return { address, family: record?.family || net.isIP(address) };
+  });
   if (!list.length || list.some((record) => isPrivateAddress(record.address))) throw new Error('That page address is not public.');
-  return url.href;
+  return { href: url.href, address: list[0].address, family: list[0].family === 6 ? 6 : 4 };
+}
+
+// The connection uses this lookup and no other, so a later answer for the same
+// name cannot move the socket onto a private or metadata address.
+function pinLookup(address, family) {
+  const pinnedFamily = family === 6 ? 6 : 4;
+  return function lookupPinned(_hostname, options, callback) {
+    if (typeof options === 'function') {
+      callback = options;
+      options = {};
+    }
+    if (options?.all) callback(null, [{ address, family: pinnedFamily }]);
+    else callback(null, address, pinnedFamily);
+  };
+}
+
+function readNode(res, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).subarray(0, limit));
+    };
+    res.on('data', (chunk) => {
+      if (size >= limit) return;
+      const buf = Buffer.from(chunk);
+      const room = limit - size;
+      chunks.push(buf.subarray(0, room));
+      size += Math.min(buf.length, room);
+      if (size >= limit) res.destroy?.();
+    });
+    res.on('end', finish);
+    res.on('error', (err) => {
+      if (size > 0) finish();
+      else reject(err);
+    });
+  });
+}
+
+function requestPinned(vetted, { signal, headers }) {
+  if (isPrivateAddress(vetted.address)) return Promise.reject(new Error('That page address is not public.'));
+  const url = new URL(vetted.href);
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: url.hostname,
+      servername: url.hostname,
+      port: url.port || 443,
+      method: 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers,
+      lookup: pinLookup(vetted.address, vetted.family),
+      signal,
+    }, (res) => {
+      resolve({
+        status: res.statusCode || 0,
+        header(name) {
+          const value = res.headers?.[String(name).toLowerCase()];
+          if (Array.isArray(value)) return value[0] ?? null;
+          return value ?? null;
+        },
+        read: (limit) => readNode(res, limit),
+        dump() { res.resume?.(); },
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 export function htmlToText(html) {
@@ -368,43 +442,41 @@ function charOf(n) {
   return String.fromCodePoint(n);
 }
 
-async function readLimited(res, limit) {
-  if (!res.body?.getReader) {
-    const buf = Buffer.from(await res.arrayBuffer());
-    return buf.subarray(0, limit);
-  }
-  const reader = res.body.getReader();
-  const chunks = [];
-  let size = 0;
-  while (size < limit) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    chunks.push(Buffer.from(value));
-  }
-  reader.cancel().catch(() => {});
-  return Buffer.concat(chunks).subarray(0, limit);
+const PAGE_HEADERS = { accept: 'text/html, text/plain;q=0.9', 'user-agent': 'SwitchboardResearch/0.1' };
+
+function stopped() {
+  const err = new Error('The run was stopped.');
+  err.name = 'AbortError';
+  return err;
 }
 
-export async function fetchPublicPage(pageUrl, { signal, fetchImpl = globalThis.fetch, lookup } = {}) {
+export async function fetchPublicPage(pageUrl, { signal, lookup } = {}) {
   let current = await vetUrl(pageUrl, lookup);
   for (let hop = 0; hop < 3; hop++) {
+    if (signal?.aborted) throw stopped();
     const hopSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000);
-    const res = await fetchImpl(current, {
-      redirect: 'manual',
-      signal: hopSignal,
-      headers: { accept: 'text/html, text/plain;q=0.9', 'user-agent': 'SwitchboardResearch/0.1' },
-    });
+    const res = await requestPinned(current, { signal: hopSignal, headers: PAGE_HEADERS });
     if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get('location');
+      const loc = res.header('location');
+      res.dump();
       if (!loc) return '';
-      current = await vetUrl(new URL(loc, current).href, lookup);
+      try {
+        current = await vetUrl(new URL(loc, current.href).href, lookup);
+      } catch {
+        return '';
+      }
       continue;
     }
-    if (!res.ok) return '';
-    const type = res.headers.get('content-type') || '';
-    if (!/text\/html|text\/plain|application\/xhtml/i.test(type)) return '';
-    const text = new TextDecoder().decode(await readLimited(res, 1_000_000));
+    if (res.status < 200 || res.status >= 300) {
+      res.dump();
+      return '';
+    }
+    const type = res.header('content-type') || '';
+    if (!/text\/html|text\/plain|application\/xhtml/i.test(type)) {
+      res.dump();
+      return '';
+    }
+    const text = new TextDecoder().decode(await res.read(1_000_000));
     return /html/i.test(type) ? htmlToText(text) : text.replace(/\s+/g, ' ').trim().slice(0, 80_000);
   }
   return '';
@@ -419,15 +491,17 @@ export async function fetchPages(candidates, { signal, fetchPage } = {}) {
   }
   const out = [];
   for (const page of picked) {
-    if (signal?.aborted) break;
+    if (signal?.aborted) throw stopped();
     let body = '';
     if (fetchPage) {
       try {
         body = String((await fetchPage(page.url, { signal })) || '');
-      } catch {
+      } catch (err) {
+        if (signal?.aborted) throw err?.name === 'AbortError' ? err : stopped();
         body = '';
       }
     }
+    if (signal?.aborted) throw stopped();
     const ours = body.trim();
     const fromTool = String(page.fetched || '').trim();
     // A short fetch is often a block page. Keep it when it is real text, and
@@ -556,7 +630,9 @@ export async function conductResearch(question, hooks = {}) {
     throw new Error('Research is missing its retrieval or its writer.');
   }
   const retrieved = await hooks.retrieve(question, decision.effort, hooks.signal);
+  if (hooks.signal?.aborted) throw stopped();
   const pages = await fetchPages(pagesFromAgent(retrieved?.output), { signal: hooks.signal, fetchPage: hooks.fetchPage });
+  if (hooks.signal?.aborted) throw stopped();
   const draft = pages.length ? await hooks.write({ question, pages, effort: decision.effort, signal: hooks.signal }) : { sentences: [] };
   const checked = verifyMemo(draft, pages);
   return {
@@ -684,31 +760,39 @@ function blankThread(question) {
 }
 
 async function settle(store, thread) {
-  active.delete(thread.id);
-  if (retired.has(thread.id)) return;
+  if (retired.has(thread.id)) {
+    active.delete(thread.id);
+    return;
+  }
+  // Stay in `active` until the finished thread is on disk. A poll in between
+  // must read this object, not the running copy, or it would save a restart
+  // error over the memo.
   thread.pendingQuestion = '';
   thread.progress = thread.status === 'running' ? '' : thread.progress;
   if (thread.status === 'running') thread.status = 'done';
   thread.updatedAt = Date.now();
   await saveThread(store, thread);
+  active.delete(thread.id);
 }
 
-async function runAgentTurn(store, thread, question, signal) {
+async function runAgentTurn(store, thread, question, signal, hooks = {}) {
   const decision = researchRoute(question);
   thread.progress = `Retrieving sources at effort ${decision.effort}…`;
-  const perplexity = findPerplexity(store.config.providers);
-  const claude = findClaude(store.config.providers);
   const result = await conductResearch(question, {
     signal,
-    retrieve: (q, effort, sig) => callAgent({ apiKey: perplexity.apiKey, baseUrl: perplexity.baseUrl, question: q, effort, signal: sig }),
-    fetchPage: (url, opts) => fetchPublicPage(url, opts),
-    write: async ({ question: q, pages, signal: sig }) => {
+    retrieve: hooks.retrieve || ((q, effort, sig) => {
+      const perplexity = findPerplexity(store.config.providers);
+      return callAgent({ apiKey: perplexity.apiKey, baseUrl: perplexity.baseUrl, question: q, effort, signal: sig });
+    }),
+    fetchPage: hooks.fetchPage || ((url, opts) => fetchPublicPage(url, opts)),
+    write: hooks.write || (async ({ question: q, pages, signal: sig }) => {
       thread.progress = 'Writing the memo…';
+      const claude = findClaude(store.config.providers);
       const listed = await listModels(claude).catch(() => ({ models: [] }));
       const models = listed.models || [];
       const model = chooseOpus(models);
       return writeMemo({ provider: claude, model, question: q, pages, signal: sig, models });
-    },
+    }),
   });
   thread.turns.push({
     id: newId('t'),
@@ -725,7 +809,7 @@ async function runAgentTurn(store, thread, question, signal) {
   thread.progress = '';
 }
 
-export async function startResearch(store, threadId, rawQuestion) {
+export async function startResearch(store, threadId, rawQuestion, hooks = {}) {
   const question = cleanQuestion(rawQuestion);
   const decision = researchRoute(question);
   let thread = threadId ? getThread(store, threadId) : null;
@@ -753,9 +837,11 @@ export async function startResearch(store, threadId, rawQuestion) {
     store.appendAudit({ kind: 'research', path: 'computer' });
     return thread;
   }
-  const perplexity = findPerplexity(store.config.providers);
-  if (!perplexity?.apiKey) throw new HttpError(400, PERPLEXITY_MISSING);
-  if (!findClaude(store.config.providers)) throw new HttpError(400, CLAUDE_MISSING);
+  if (typeof hooks.retrieve !== 'function') {
+    const perplexity = findPerplexity(store.config.providers);
+    if (!perplexity?.apiKey) throw new HttpError(400, PERPLEXITY_MISSING);
+    if (!findClaude(store.config.providers)) throw new HttpError(400, CLAUDE_MISSING);
+  }
   if (!thread) thread = blankThread(question);
   else {
     thread.status = 'running';
@@ -767,7 +853,7 @@ export async function startResearch(store, threadId, rawQuestion) {
   const controller = new AbortController();
   const job = { controller, thread, done: null };
   active.set(thread.id, job);
-  job.done = runAgentTurn(store, thread, question, controller.signal)
+  job.done = runAgentTurn(store, thread, question, controller.signal, hooks)
     .catch((err) => {
       const stopped = controller.signal.aborted || err?.name === 'AbortError';
       thread.turns.push({

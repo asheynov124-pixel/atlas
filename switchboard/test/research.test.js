@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import fs from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { Readable } from 'node:stream';
 import { createApp } from '../server/index.js';
+import { Store } from '../server/store.js';
 import { tempDir } from './helpers.js';
 import {
   quoteAppears,
@@ -14,6 +20,7 @@ import {
   memoText,
   pagesFromAgent,
   fetchPages,
+  fetchPublicPage,
   chooseOpus,
   agentRequest,
   callAgent,
@@ -21,6 +28,9 @@ import {
   isPrivateAddress,
   htmlToText,
   memoRequest,
+  startResearch,
+  getThread,
+  stopResearch,
   OPUS_ID,
 } from '../server/research.js';
 
@@ -188,7 +198,10 @@ test('page fetches stay on public https addresses', async () => {
   await assert.rejects(vetUrl('http://example.com/a', async () => [{ address: '8.8.8.8' }]), /https/);
   await assert.rejects(vetUrl('https://169.254.169.254/latest', async () => [{ address: '169.254.169.254' }]), /not public/);
   await assert.rejects(vetUrl('https://intranet.example', async () => [{ address: '10.0.0.5' }]), /not public/);
-  assert.equal(await vetUrl('https://example.com/a', async () => [{ address: '93.184.216.34' }]), 'https://example.com/a');
+  const vetted = await vetUrl('https://example.com/a', async () => [{ address: '93.184.216.34', family: 4 }]);
+  assert.equal(vetted.href, 'https://example.com/a');
+  assert.equal(vetted.address, '93.184.216.34');
+  assert.equal(vetted.family, 4);
   const text = htmlToText('<p>The harbour opened in <b>1921</b>.</p><script>alert(1)</script>');
   assert.equal(quoteAppears('The harbour opened in 1921', text), true);
   assert.equal(text.includes('alert'), false);
@@ -232,4 +245,254 @@ test('the research route answers, and Computer does not call a provider', async 
   const removed = await call('DELETE', `/api/research/${computer.json.thread.id}`);
   assert.equal(removed.status, 200);
   assert.equal((await call('GET', '/api/research')).json.threads.length, 0);
+});
+
+const HARBOUR = 'The harbour opened in 1921 and still stands on the same quay.';
+
+function harbourOutput() {
+  return {
+    output: [{
+      type: 'fetch_url_results',
+      contents: [
+        { url: 'https://example.com/a', title: 'Harbour', snippet: HARBOUR },
+        { url: 'https://example.com/b', title: 'Quay', snippet: HARBOUR },
+      ],
+    }],
+  };
+}
+
+function memoDraft() {
+  return {
+    model: OPUS_ID,
+    sentences: [{ text: 'The harbour opened in 1921.', citations: [{ pageId: 'p1', quote: 'The harbour opened in 1921' }] }],
+  };
+}
+
+async function waitFor(pred) {
+  const start = Date.now();
+  while (!pred()) {
+    if (Date.now() - start > 2000) throw new Error('timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test('stopping while pages download does not save an empty memo', async (t) => {
+  const dir = tempDir();
+  const store = new Store(dir);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let wrote = false;
+  const box = { id: '' };
+  const thread = await startResearch(store, null, 'When did the harbour open?', {
+    retrieve: async () => harbourOutput(),
+    fetchPage: async (url) => {
+      if (url.endsWith('/b')) {
+        while (!box.id) await new Promise((resolve) => setTimeout(resolve, 5));
+        stopResearch(box.id);
+        const err = new Error('The operation was aborted');
+        err.name = 'AbortError';
+        throw err;
+      }
+      return HARBOUR;
+    },
+    write: async () => {
+      wrote = true;
+      return memoDraft();
+    },
+  });
+  box.id = thread.id;
+  await waitFor(() => getThread(store, thread.id).status !== 'running');
+  const saved = getThread(store, thread.id);
+  assert.equal(wrote, false);
+  assert.equal(saved.status, 'error');
+  assert.match(saved.error, /stopped/);
+  assert.equal(saved.turns.at(-1).memo, null);
+  await assert.rejects(
+    () => conductResearch('When did the harbour open?', {
+      signal: AbortSignal.abort(),
+      retrieve: async () => harbourOutput(),
+      fetchPage: async () => HARBOUR,
+      write: async () => memoDraft(),
+    }),
+    (err) => err.name === 'AbortError',
+  );
+});
+
+test('a poll during finish cannot replace the memo with a restart error', async (t) => {
+  const dir = tempDir();
+  const store = new Store(dir);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let releaseWrite;
+  const writeGate = new Promise((resolve) => { releaseWrite = resolve; });
+  let writes = 0;
+  const orig = store.write.bind(store);
+  store.write = (rel, data) => {
+    if (String(rel).startsWith('research/')) writes += 1;
+    return orig(rel, data);
+  };
+  const thread = await startResearch(store, null, 'When did the harbour open?', {
+    retrieve: async () => harbourOutput(),
+    fetchPage: async () => HARBOUR,
+    write: () => writeGate.then(() => memoDraft()),
+  });
+  await store.flush();
+  const file = path.join(store.dir, 'research', `${thread.id}.json`);
+  let releaseHold;
+  const hold = new Promise((resolve) => { releaseHold = resolve; });
+  store.queues.set(file, hold);
+  releaseWrite();
+  await waitFor(() => writes >= 2);
+  const mid = getThread(store, thread.id);
+  assert.equal(writes, 2);
+  assert.equal(mid.status, 'done');
+  assert.equal(mid.error, '');
+  assert.match(mid.turns[0].memo.sentences[0].text, /1921/);
+  releaseHold();
+  await store.flush();
+  const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(disk.status, 'done');
+  assert.equal(disk.error, '');
+  assert.match(disk.turns[0].memo.sentences[0].text, /1921/);
+});
+
+test('one failed refresh does not end polling', async () => {
+  globalThis.window = globalThis.window || { matchMedia: () => ({ matches: false }) };
+  const { startResearchPoll } = await import('../public/js/research.js');
+  const seen = [];
+  const queued = [];
+  let reads = 0;
+  const poll = startResearchPoll({
+    getThread: async () => {
+      reads += 1;
+      if (reads === 1) throw new Error('The refresh failed.');
+      if (reads === 2) return { status: 'running', progress: 'Writing the memo…' };
+      return { status: 'done', turns: [{ memo: { sentences: [{ text: 'The harbour opened in 1921.' }] } }] };
+    },
+    onThread: (thread) => {
+      seen.push(thread.status);
+      return thread.status;
+    },
+    onError: () => {
+      seen.push('error');
+      return 'running';
+    },
+    isGone: () => false,
+    schedule: (fn) => queued.push(fn),
+  });
+  poll();
+  assert.equal(queued.length, 1);
+  await queued.shift()();
+  assert.deepEqual(seen, ['error']);
+  assert.equal(queued.length, 1);
+  await queued.shift()();
+  assert.deepEqual(seen, ['error', 'running']);
+  assert.equal(queued.length, 1);
+  await queued.shift()();
+  assert.equal(seen.at(-1), 'done');
+  assert.equal(queued.length, 0);
+});
+
+test('a second lookup or a redirect to a private address does not connect', async (t) => {
+  const calls = [];
+  let location = '/latest';
+  let status = 302;
+  let body = '';
+  let type = 'text/plain';
+  t.mock.method(https, 'request', (options, callback) => {
+    calls.push(options);
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = Readable.from(body ? [Buffer.from(body)] : []);
+      res.statusCode = status;
+      res.headers = { location, 'content-type': type };
+      process.nextTick(() => callback(res));
+    };
+    req.destroy = () => req;
+    return req;
+  });
+
+  let lookups = 0;
+  const lookup = async (host) => {
+    if (host === 'rebind.example') {
+      lookups += 1;
+      const address = lookups === 1 ? '203.0.113.40' : '127.0.0.1';
+      return [{ address, family: 4 }];
+    }
+    if (host === 'metadata.example' || host === 'link.example') return [{ address: '169.254.169.254', family: 4 }];
+    if (host === 'loop.example') return [{ address: '127.0.0.1', family: 4 }];
+    if (host === 'lan.example') return [{ address: '10.1.2.3', family: 4 }];
+    if (host === 'ula.example') return [{ address: 'fd00::1', family: 6 }];
+    return [{ address: '10.0.0.8', family: 4 }];
+  };
+
+  status = 200;
+  body = 'The harbour opened in 1921.';
+  const page = await fetchPublicPage('https://rebind.example/story', { lookup });
+  assert.equal(page, 'The harbour opened in 1921.');
+  assert.equal(calls[0].hostname, 'rebind.example');
+  assert.equal(calls[0].servername, 'rebind.example');
+  const pinned = await new Promise((resolve, reject) => {
+    calls[0].lookup('rebind.example', { all: true }, (err, rows) => (err ? reject(err) : resolve(rows[0].address)));
+  });
+  assert.equal(pinned, '203.0.113.40');
+
+  const hits = [];
+  const server = net.createServer((socket) => {
+    hits.push(socket.remoteAddress);
+    socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const outcome = await new Promise((resolve) => {
+    const socket = net.connect({ host: 'rebind.example', port: server.address().port, lookup: calls[0].lookup });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve('timeout');
+    }, 300);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve('connected');
+    });
+    socket.once('error', () => {
+      clearTimeout(timer);
+      resolve('error');
+    });
+  });
+  assert.equal(hits.length, 0);
+  assert.notEqual(outcome, 'connected');
+
+  calls.length = 0;
+  lookups = 0;
+  status = 302;
+  body = '';
+  location = '/latest';
+  const redirected = await fetchPublicPage('https://rebind.example/story', { lookup });
+  assert.equal(redirected, '');
+  assert.equal(calls.length, 1);
+  const flipped = await lookup('rebind.example');
+  assert.equal(flipped[0].address, '127.0.0.1');
+
+  for (const target of [
+    'https://127.0.0.1/secret',
+    'https://10.1.2.3/secret',
+    'https://169.254.169.254/latest/meta-data',
+    'https://[::1]/secret',
+    'https://[fe80::1]/secret',
+    'https://metadata.example/latest',
+    'https://loop.example/secret',
+    'https://lan.example/secret',
+    'https://link.example/secret',
+    'https://ula.example/secret',
+  ]) {
+    calls.length = 0;
+    lookups = 0;
+    location = target;
+    const text = await fetchPublicPage('https://rebind.example/story', { lookup });
+    assert.equal(text, '');
+    assert.equal(calls.length, 1, target);
+    const where = await new Promise((resolve, reject) => {
+      calls[0].lookup(target, { all: true }, (err, rows) => (err ? reject(err) : resolve(rows[0].address)));
+    });
+    assert.equal(isPrivateAddress(where), false, target);
+  }
 });

@@ -129,6 +129,27 @@ function newThread(app) {
   return { el };
 }
 
+// One failed refresh must not end the watch. The last status stays running,
+// so the next tick still picks up the memo.
+export function startResearchPoll({ getThread, onThread, onError, isGone, schedule }) {
+  const step = () => {
+    schedule(async () => {
+      if (isGone()) return;
+      try {
+        const fresh = await getThread();
+        if (isGone()) return;
+        const status = await onThread(fresh);
+        if (status === 'running') step();
+      } catch (err) {
+        if (isGone()) return;
+        const status = await onError(err);
+        if (status === 'running') step();
+      }
+    });
+  };
+  return step;
+}
+
 async function openThread(app, id) {
   const el = h('div', { class: 'view' });
   let thread;
@@ -163,19 +184,22 @@ async function openThread(app, id) {
     box.setBusy(thread.status === 'running');
   };
 
-  const poll = () => {
-    timer = window.setTimeout(async () => {
-      if (gone) return;
-      try {
-        const fresh = (await get(`/api/research/${id}`)).thread;
-        paint(fresh);
-        app.refreshResearch();
-        if (fresh.status === 'running') poll();
-      } catch (err) {
-        if (!gone) fail(err);
-      }
-    }, 1500);
-  };
+  const poll = startResearchPoll({
+    getThread: async () => (await get(`/api/research/${id}`)).thread,
+    onThread: async (fresh) => {
+      paint(fresh);
+      await app.refreshResearch();
+      return fresh.status;
+    },
+    onError: (err) => {
+      fail(err);
+      return thread.status;
+    },
+    isGone: () => gone,
+    schedule: (fn) => {
+      timer = window.setTimeout(fn, 1500);
+    },
+  });
 
   const box = composer({
     placeholder: 'Ask a follow-up…',
