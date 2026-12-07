@@ -87,7 +87,12 @@ function nodeRequest(urlString, { method = 'GET', headers, body, signal, timeout
     const lib = url.protocol === 'http:' ? http : https;
     const options = { method, headers: plainHeaders(headers), signal };
     if (pin) options.lookup = pinLookup(pin.address, pin.family);
-    if (pin && url.protocol === 'https:') options.servername = addressFromHostname(url.hostname);
+    if (pin && url.protocol === 'https:') {
+      const name = addressFromHostname(url.hostname);
+      // SNI is a hostname. Node rejects an IP literal here, and an address
+      // does not need a server name. The lookup above still pins the socket.
+      if (name && !net.isIP(name)) options.servername = name;
+    }
     const req = lib.request(url, options, (res) => resolve(res));
     if (timeoutMs) req.setTimeout(timeoutMs, () => req.destroy(new ProviderError(`${url.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`)));
     req.on('error', (err) => {
@@ -166,8 +171,11 @@ async function followService(urlString, init = {}, { redirects, lookup }) {
       throw new ProviderError('That service address redirected to an unsupported address.');
     }
     await rejectPrivateServiceUrl(next.href, { hosted: true, lookup });
+    const from = new URL(current);
     const headers = new Headers(init.headers || {});
-    if (next.host !== new URL(current).host) {
+    // Same rule as a media download: the key stays on this host only, and
+    // never rides an HTTPS response down to HTTP.
+    if (next.host !== from.host || (from.protocol === 'https:' && next.protocol === 'http:')) {
       headers.delete('authorization');
       headers.delete('x-api-key');
     }
