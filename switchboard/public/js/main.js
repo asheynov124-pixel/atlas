@@ -3,7 +3,7 @@ import { get, post } from './api.js';
 import { h, clear, fill, fail, icon } from './util.js';
 import { forgetModels } from './models.js';
 import { chatView } from './chat.js';
-import { duetView, KIND_LABEL } from './duet.js';
+import { duetView } from './duet.js';
 import { terminalView } from './terminal.js';
 import { settingsView } from './settings.js';
 
@@ -79,7 +79,7 @@ function showLogin(message = '') {
         } },
         h('div', { class: 'brand', style: 'margin-bottom:1.2rem' }, h('img', { src: '/icon.svg', alt: '' }), h('span', null, 'Switchboard')),
         h('h1', null, 'Welcome back'),
-        h('p', null, 'One private line to all your models.'),
+        h('p', null, 'A private conversation with Claude.'),
         h('label', { class: 'field' }, password),
         button,
         error,
@@ -99,7 +99,7 @@ function showShell() {
   const nav = h(
     'nav',
     { class: 'nav' },
-    [['chat', 'Chat'], ['duet', 'Duet'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
+    [['chat', 'Chat'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
   );
   const shell = h(
     'div',
@@ -124,8 +124,7 @@ function showShell() {
   ui = { shell, list, sectionTitle, newButton, main, nav };
   clear(root).append(shell);
   if (!location.hash || location.hash === '#') location.hash = '#/chat';
-  app.refreshList();
-  route();
+  app.refreshList().then(() => route());
 }
 
 function currentRoute() {
@@ -133,33 +132,46 @@ function currentRoute() {
   return { section: ['chat', 'duet', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
 }
 
+const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
+
 function paintList() {
   if (!ui) return;
   const { section, arg } = currentRoute();
-  const duet = section === 'duet';
-  ui.sectionTitle.textContent = duet ? 'Duets' : 'Chats';
-  ui.newButton.href = duet ? '#/duet' : '#/chat';
-  const items = conversations.filter((c) => (duet ? c.kind !== 'chat' : c.kind === 'chat'));
+  ui.sectionTitle.textContent = 'Conversations';
+  ui.newButton.href = '#/chat/new';
   fill(
     ui.list,
-    items.length
-      ? items.map((c) =>
+    conversations.length
+      ? conversations.map((c) =>
           h(
             'a',
-            { class: `conv-item ${c.id === arg ? 'active' : ''}`, href: `#/${duet ? 'duet' : 'chat'}/${c.id}`, title: c.title || '' },
+            { class: `conv-item ${c.id === arg ? 'active' : ''}`, href: c.kind === 'chat' ? `#/chat/${c.id}` : `#/duet/${c.id}`, title: c.title || '' },
             c.busy ? h('span', { class: 'dot', title: 'Working' }) : null,
-            h('span', { class: 't' }, c.title || (duet ? 'Untitled duet' : 'New chat')),
-            duet ? h('span', { class: 'k' }, { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' }[c.kind] || '') : null,
+            h('span', { class: 't' }, c.title || (c.kind === 'chat' ? 'New chat' : 'Untitled')),
+            KIND_MARK[c.kind] ? h('span', { class: 'k' }, KIND_MARK[c.kind]) : null,
           ),
         )
-      : h('div', { class: 'conv-empty' }, duet ? 'No duets yet.' : 'No chats yet.'),
+      : h('div', { class: 'conv-empty' }, 'No conversations yet.'),
   );
-  for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === section);
+  const navKey = section === 'duet' ? 'chat' : section;
+  for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === navKey);
 }
 
 async function route() {
   if (!ui) return;
   const { section, arg } = currentRoute();
+  if (section === 'duet' && !arg) {
+    app.navigate('#/chat');
+    return;
+  }
+  // Opening the app, or the Chat tab, resumes the latest Claude conversation.
+  if (section === 'chat' && !arg) {
+    const latest = conversations.find((c) => c.kind === 'chat');
+    if (latest) {
+      app.navigate(`#/chat/${latest.id}`);
+      return;
+    }
+  }
   const token = ++viewToken;
   ui.shell.classList.remove('drawer');
   document.querySelector('.popover')?.remove();
@@ -182,7 +194,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' ? 'Switchboard' : `${{ duet: 'Duet', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
   return undefined;
 }
 
@@ -207,4 +219,3 @@ applyTheme();
   }
 })();
 
-export { KIND_LABEL };

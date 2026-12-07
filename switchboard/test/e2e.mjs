@@ -15,7 +15,7 @@ fs.mkdirSync(shots, { recursive: true });
 const dir = tempDir();
 const fakeA = await startFakeChat({ name: 'atlas', models: ['atlas-large', 'atlas-small'] });
 const fakeB = await startFakeResponses({ name: 'grok', models: ['grok-test'] });
-const fakeC = await startFakeAnthropic({ models: ['claude-test-1'] });
+const fakeC = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
 const app = createApp({ dataDir: dir });
 await app.store.updateSettings({ terminal: { cwd: dir, shell: '/bin/bash' } });
 await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
@@ -82,21 +82,15 @@ try {
   await page.fill('.composer textarea', 'demo: what standard of review applies?');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.msg.assistant:not(.live) .prose table');
+  await page.waitForSelector('.msg.assistant:not(.live) .thinking');
   await page.waitForSelector('.conv-item');
   await shot(page, '05-chat');
   const title = await page.textContent('.view-head h2');
   if (!title.startsWith('demo: what standard')) throw new Error(`unexpected title: ${title}`);
-  step('chat streams a Markdown reply and titles the conversation');
-
-  // --- model picker ---
-  await page.click('.composer .picker-btn');
-  await page.waitForSelector('.popover .opt');
-  await page.fill('.popover input', 'claude');
-  await page.waitForFunction(() => document.querySelectorAll('.popover .opt').length === 1);
-  await shot(page, '06-picker');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelector('.composer .picker-btn .name').textContent.includes('claude-test-1'));
-  step('model picker searches and switches model mid-conversation');
+  if ((await page.locator('.composer .picker-btn').count()) !== 0) throw new Error('the home composer still asks for a model');
+  const voice = await page.textContent('.composer .voice');
+  if (!voice.includes('Claude Opus 5.5')) throw new Error(`voice chip: ${voice}`);
+  step('home is Claude Opus 5.5, streams a reply with thinking, and has no model picker');
 
   // --- terminal approval ---
   await page.click('.composer .switch');
@@ -128,11 +122,12 @@ try {
   if ((await page.locator('.msg').count()) < 6) throw new Error('messages missing after reload');
   step('reload restores the conversation from disk');
 
-  // --- duet: side by side ---
-  await page.click('a[data-nav=duet]');
-  await page.waitForSelector('.modes');
-  await shot(page, '09-duet');
-  await page.click('.mode >> nth=0');
+  // --- side by side, started from the thread ---
+  await page.click('button[data-action=workers]');
+  await page.click('.menu >> text=Side by side');
+  await page.waitForSelector('.modal');
+  await shot(page, '09-worker');
+  await page.click('.modal .btn.primary');
   await page.waitForSelector('.lanes');
   await page.fill('.composer textarea', 'demo: compare');
   await page.keyboard.press('Enter');
@@ -140,9 +135,10 @@ try {
   await shot(page, '10-side-by-side');
   step('side by side: two models answer in parallel');
 
-  // --- duet: round table ---
-  await page.click('a[data-nav=duet]');
-  await page.click('.mode >> nth=1');
+  // --- round table, started from the thread ---
+  await page.click('button[data-action=workers]');
+  await page.click('.menu >> text=Round table');
+  await page.click('.modal .btn.primary');
   await page.waitForSelector('.speakers');
   await page.selectOption('.page select >> nth=0', 'moot');
   await page.selectOption('.page select >> nth=1', '1');
@@ -158,9 +154,9 @@ try {
   await shot(page, '12-round-table');
   step('round table: named speakers alternate; moderator note continues it');
 
-  // --- duet: co-write ---
-  await page.click('a[data-nav=duet]');
-  await page.click('.mode >> nth=2');
+  // --- co-write, started from the thread ---
+  await page.click('button[data-action=workers]');
+  await page.click('.menu >> text=Co-write');
   await page.waitForSelector('.doc-editor');
   await page.fill('.composer textarea', 'write: # Statement of Facts\n\nThe parties signed the agreement on March 3.');
   await page.click('.composer .btn.primary');

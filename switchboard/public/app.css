@@ -297,6 +297,7 @@ select.btn.small { padding-right: 1.6rem; }
 
 /* ---------- model picker ---------- */
 
+.voice { font-weight: 600; }
 .picker { position: relative; display: inline-block; max-width: 100%; }
 .picker-btn { max-width: 100%; }
 .picker-btn .name { overflow: hidden; text-overflow: ellipsis; }

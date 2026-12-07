@@ -1,8 +1,9 @@
-// The Chat screen: one model, streaming replies, optional terminal access.
+// The home conversation: Claude Opus 5.5, streaming, adaptive thinking.
 import { get, post, patch, del } from './api.js';
 import { h, fill, fail, confirmBox, promptBox, openMenu, download, icon } from './util.js';
-import { loadModels, modelPicker, defaultModel, modelInfo, hasModels, hasConnections } from './models.js';
+import { loadModels, modelInfo, hasConnections, hasClaude } from './models.js';
 import { Thread, composer, runSession, toMarkdown } from './thread.js';
+import { workerMenuButton } from './workers.js';
 
 const STARTERS = [
   ['Pressure-test an argument', 'Here is my argument. Give me the three strongest responses an adversary would make, and how I should answer each:\n\n'],
@@ -13,39 +14,44 @@ const STARTERS = [
 
 export async function chatView(app, id) {
   await loadModels().catch(fail);
-  return id ? existingChat(app, id) : newChat(app);
+  if (!id || id === 'new') return newChat(app);
+  return existingChat(app, id);
 }
 
-export function needsConnection(what) {
-  return h(
-    'div',
-    { class: 'empty' },
-    h(
-      'div',
-      { class: 'empty-inner' },
-      h('h1', null, hasConnections() ? 'No models to choose from yet' : 'Plug in your first model'),
-      h('p', null, hasConnections() ? `Your connections did not return any models. Check them in Connections, then come back to ${what}.` : `Switchboard is the board; the models are the lines. Add an API key for Claude, Grok, GPT, Gemini or any other service, or point it at models running on this computer, and you can ${what}.`),
-      h('a', { class: 'btn primary', href: '#/settings' }, 'Open Connections'),
-    ),
-  );
+function voiceChip(ref) {
+  const home = !ref || ref.id === 'claude-opus-5-5' || /^claude-opus-5/.test(ref.id || '');
+  const label = home ? 'Claude Opus 5.5' : ref.label || ref.id;
+  return h('span', { class: 'chip voice', title: home ? 'This conversation is Claude Opus 5.5. Other models are asked from Ask another model.' : label }, label);
 }
 
 function newChat(app) {
   const el = h('div', { class: 'view' });
-  if (!hasModels()) {
-    el.append(needsConnection('start chatting'));
+  if (!hasClaude()) {
+    el.append(
+      h(
+        'div',
+        { class: 'empty' },
+        h(
+          'div',
+          { class: 'empty-inner' },
+          h('h1', null, hasConnections() ? 'Add Claude to start' : 'Plug in Claude'),
+          h('p', null, hasConnections()
+            ? 'This conversation is Claude Opus 5.5. Add a Claude connection, then come back.'
+            : 'This conversation is Claude Opus 5.5, with adaptive thinking. Add a Claude API key under Connections. Other models can be asked from inside a thread once Claude is connected.'),
+          h('a', { class: 'btn primary', href: '#/settings' }, 'Open Connections'),
+        ),
+      ),
+    );
     return { el };
   }
-  let model = defaultModel();
   let terminal = false;
-  const picker = modelPicker({ value: model, onChange: (ref) => (model = ref), small: true });
   const termToggle = terminalToggle(app, false, (on) => (terminal = on));
   const box = composer({
     placeholder: 'Ask anything…',
-    left: [picker, termToggle],
-    note: 'Models can be confidently wrong. Check anything that matters, especially citations.',
+    left: [voiceChip(), termToggle, workerMenuButton(app)],
+    note: 'Claude can be wrong. Check anything that matters, especially citations.',
     onSend: async (text) => {
-      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { model, terminal } });
+      const { conversation } = await post('/api/conversations', { kind: 'chat', settings: { voice: 'claude', terminal } });
       await post(`/api/conversations/${conversation.id}/send`, { text });
       app.refreshList();
       app.navigate(`#/chat/${conversation.id}`);
@@ -59,7 +65,7 @@ function newChat(app) {
         'div',
         { class: 'empty-inner' },
         h('h1', null, 'What are we working on?'),
-        h('p', null, 'Pick a model below and ask. Every conversation is saved on this computer, not in someone else’s cloud.'),
+        h('p', null, 'Claude Opus 5.5 answers here. The conversation is saved on this computer.'),
         h('div', { class: 'starters' }, STARTERS.map(([title, text]) => h('button', { class: 'starter', type: 'button', onclick: () => box.setText(text) }, h('b', null, title), h('span', null, text.split('\n')[0].slice(0, 70))))),
       ),
     ),
@@ -104,11 +110,9 @@ async function existingChat(app, id) {
       ({ conversation: conv } = await patch(`/api/conversations/${id}`, { settings }));
     } catch (err) {
       fail(err);
-      picker.set(conv.settings.model);
     }
     paintEffort();
   };
-  const picker = modelPicker({ value: conv.settings.model, onChange: (ref) => save({ model: ref }), small: true });
   paintEffort();
 
   const session = runSession({
@@ -138,13 +142,13 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [picker, effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
+    left: [voiceChip(conv.settings.model), effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
     onSend: (text) => session.send({ text }),
     onStop: () => session.stop(),
   });
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, menu)), thread.el, box.el);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.model), menu)), thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);

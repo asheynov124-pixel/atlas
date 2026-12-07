@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
-import { buildHistory } from '../server/engine.js';
+import { buildHistory, resolveHomeVoice } from '../server/engine.js';
 import { forgetModels } from '../server/providers.js';
 import { startFakeChat, startFakeAnthropic, startFakeResponses, tempDir, waitFor } from './helpers.js';
 
@@ -39,6 +39,36 @@ async function sendAndWait(app, conv, body, decide = () => ({ decision: 'approve
   await waitFor(() => run.done, { timeout: 15_000 });
   return { run, events, types: events.map((e) => e.type) };
 }
+
+test('home voice is Claude Opus 5.5 and asks for adaptive thinking', async (t) => {
+  const fake = await startFakeAnthropic({ models: ['claude-sonnet-5-5', 'claude-opus-5-5'] });
+  const { app, providers } = await setup(t, {
+    other: { fake: await startFakeChat({ models: ['other-model'] }), type: 'chat' },
+    claude: { fake, type: 'anthropic' },
+  });
+  const voice = await resolveHomeVoice(app.store);
+  assert.equal(voice.providerId, providers.claude.id);
+  assert.equal(voice.id, 'claude-opus-5-5');
+  const conv = app.engine.createConversation('chat', { model: voice });
+  await sendAndWait(app, conv, { text: 'hello' });
+  const sent = fake.requests.filter((r) => r.method === 'POST').at(-1);
+  assert.equal(sent.body.model, 'claude-opus-5-5');
+  assert.deepEqual(sent.body.thinking, { type: 'adaptive', display: 'summarized' });
+  assert.match(sent.body.system, /^You are Claude\./);
+});
+
+test('home voice is pinned to Opus 5.5 when the live list has not caught up', async (t) => {
+  const fake = await startFakeAnthropic({ models: ['claude-test-1'] });
+  const { app } = await setup(t, { claude: { fake, type: 'anthropic' } });
+  const voice = await resolveHomeVoice(app.store);
+  assert.equal(voice.id, 'claude-opus-5-5');
+  assert.equal(voice.label, 'Claude Opus 5.5');
+});
+
+test('home voice refuses to start without a Claude connection', async (t) => {
+  const { app } = await setup(t, { chat: { fake: await startFakeChat(), type: 'chat' } });
+  await assert.rejects(resolveHomeVoice(app.store), (err) => err.status === 400 && /Claude Opus 5\.5/.test(err.message));
+});
 
 test('chat: streams a reply, stores it, and titles the conversation', async (t) => {
   const { app, model } = await setup(t, { chat: { fake: await startFakeChat(), type: 'chat' } });
