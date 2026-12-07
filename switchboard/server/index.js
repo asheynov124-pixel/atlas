@@ -19,6 +19,7 @@ import { TaskStore } from './tasks.js';
 import { SpendLedger } from './spend.js';
 import { Scheduler } from './scheduler.js';
 import { BotStore } from './bots.js';
+import { Dispatch } from './dispatch.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -46,7 +47,7 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-export function createApp({ dataDir } = {}) {
+export function createApp({ dataDir, dispatchDeps } = {}) {
   const store = new Store(dataDir);
   const auth = new Auth(store);
   const runs = new RunRegistry();
@@ -55,7 +56,8 @@ export function createApp({ dataDir } = {}) {
   const tasks = new TaskStore(store);
   const spend = new SpendLedger(store);
   const bots = new BotStore(store);
-  const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots });
+  const dispatch = new Dispatch(store, { runs, ...dispatchDeps });
+  const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots, dispatch });
   const scheduler = new Scheduler({ store, engine, tasks, projects, spend, bots });
   projects.attach({ engine, runs });
   tasks.attach({ engine, runs, projects });
@@ -588,6 +590,24 @@ export function createApp({ dataDir } = {}) {
     return { ok: true };
   });
 
+  // ---------------------------------------------------------------- dispatch
+
+  route('GET', '/api/projects/:id/dispatches', async (c) => {
+    await projectOr404(c.params.id);
+    return { dispatches: dispatch.list(c.params.id) };
+  });
+
+  route('POST', '/api/projects/:id/dispatches', async (c) => {
+    const project = await projectOr404(c.params.id);
+    const body = await c.body();
+    const conversationId = typeof body.conversationId === 'string' ? body.conversationId : project.coordinatorId;
+    const conv = await store.getConversation(conversationId);
+    if (!conv || conv.projectId !== project.id) throw new HttpError(404, 'That conversation is not in this project.');
+    const outcome = await dispatch.start({ projectId: project.id, conversationId: conv.id, worker: body.worker, task: body.task });
+    if (outcome.status === 400) throw new HttpError(400, outcome.output);
+    return { dispatch: outcome.record, output: outcome.output };
+  });
+
   // ---------------------------------------------------------------- terminal
 
   route('GET', '/api/terminals', () => ({ sessions: terminal.list() }));
@@ -764,7 +784,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, bots, close };
+  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, bots, dispatch, close };
 }
 
 // ---------------------------------------------------------------- start
