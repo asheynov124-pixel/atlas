@@ -792,8 +792,18 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
 
 // ---------------------------------------------------------------- start
 
+// Loopback unless this process is the published copy. The Mac service sets
+// HOST itself, and a local `npm start` stays on this machine only. The
+// published host connects on the port it assigns, so that process must
+// accept connections from outside the loopback interface.
+function listenHost() {
+  if (process.env.HOST) return process.env.HOST;
+  if (process.env.CURSOR_APP_ID) return '0.0.0.0';
+  return '127.0.0.1';
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const host = process.env.HOST || '127.0.0.1';
+  const host = listenHost();
   const port = Number(process.env.PORT) || 4747;
   const app = createApp();
 
@@ -811,8 +821,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`  Open:      http://${shown}:${port}`);
     console.log(`  Data:      ${app.store.dir}`);
     if (app.auth.firstRunPassword) {
-      console.log(`  Password:  ${app.auth.firstRunPassword}`);
-      console.log(`             (also saved in ${app.auth.initialPasswordFile}; change it in Settings)`);
+      console.log(`  Password:  saved in ${app.auth.initialPasswordFile}`);
+      console.log('             Change it in Settings; that file is then erased.');
     } else if (app.auth.managedByEnv) {
       console.log('  Password:  set by SWITCHBOARD_PASSWORD');
     }
