@@ -51,19 +51,24 @@ export function hasClaude() {
   return Boolean(cache?.groups.some((g) => g.provider.type === 'anthropic'));
 }
 
-// Claude Opus 5.5 on the first Claude connection that lists it. If the live
-// list has not caught up, the id is still pinned so a worker session can start.
-export function homeModel() {
-  if (!cache) return null;
-  for (const group of cache.groups) {
-    if (group.provider.type !== 'anthropic') continue;
-    const exact = group.models.find((m) => m.id === HOME_MODEL_ID);
-    const series = group.models.find((m) => /^claude-opus-5/.test(m.id));
+// Claude Opus 5.5 on the Claude connection that lists it. Every Claude
+// connection is checked. The id is pinned to the first one only when none of
+// them list it yet, which is the same rule as resolveHomeVoice on the server.
+export function selectHomeModel(groups) {
+  let pin = null;
+  for (const group of groups || []) {
+    if (group.provider?.type !== 'anthropic') continue;
+    const exact = group.models?.find((m) => m.id === HOME_MODEL_ID);
+    const series = group.models?.find((m) => /^claude-opus-5/.test(m.id));
     const model = exact || series;
     if (model) return toRef(group, model);
-    return { providerId: group.provider.id, id: HOME_MODEL_ID, label: 'Claude Opus 5.5' };
+    if (!pin) pin = { providerId: group.provider.id, id: HOME_MODEL_ID, label: 'Claude Opus 5.5' };
   }
-  return null;
+  return pin;
+}
+
+export function homeModel() {
+  return cache ? selectHomeModel(cache.groups) : null;
 }
 
 // A model to put beside Claude. The saved default wins when it is not Claude itself.

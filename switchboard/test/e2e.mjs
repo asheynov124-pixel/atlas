@@ -92,6 +92,14 @@ try {
   if (!voice.includes('Claude Opus 5.5')) throw new Error(`voice chip: ${voice}`);
   step('home is Claude Opus 5.5, streams a reply with thinking, and has no model picker');
 
+  await page.fill('.composer textarea', 'search: adaptive thinking');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.tool.native .chip.ok');
+  const searchHead = await page.textContent('.tool.native .tool-head');
+  if (!searchHead.includes('Web search')) throw new Error(`search card: ${searchHead}`);
+  if (!searchHead.includes('Done')) throw new Error(`search card did not finish: ${searchHead}`);
+  step('web search shows in the thread');
+
   // --- terminal approval ---
   await page.click('.composer .switch');
   await page.fill('.composer textarea', 'run: echo "approved by a human" && uname -s');
@@ -101,9 +109,9 @@ try {
   const before = (await app.store.readAudit()).filter((e) => e.kind === 'ai_command').length;
   if (before !== 0) throw new Error('a command was logged before approval');
   await page.click('.tool.awaiting .btn.primary');
-  await page.waitForSelector('.tool .chip.ok');
+  await page.waitForSelector('.tool:not(.native) .chip.ok');
   await page.waitForFunction(() => document.querySelectorAll('.msg.assistant:not(.live)').length >= 3 && !document.querySelector('.msg.live'));
-  const out = await page.textContent('.tool pre.out');
+  const out = await page.textContent('.tool:not(.native) pre.out');
   if (!out.includes('approved by a human')) throw new Error(`command output missing: ${out}`);
   await shot(page, '08-approved');
   step('a proposed command waits for approval, then runs and reports back (Claude adapter)');
@@ -118,7 +126,7 @@ try {
 
   // --- reload mid-conversation keeps everything ---
   await page.reload();
-  await page.waitForSelector('.tool .chip.ok');
+  await page.waitForSelector('.tool:not(.native) .chip.ok');
   if ((await page.locator('.msg').count()) < 6) throw new Error('messages missing after reload');
   step('reload restores the conversation from disk');
 
@@ -225,6 +233,19 @@ try {
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   if (overflow) throw new Error('the phone layout scrolls sideways');
   step('phone layout: drawer navigation, no sideways scroll');
+
+  // --- deleting the open chat must not load it again ---
+  await page.goto(`${base}/#/chat/${chatId}`);
+  await page.waitForSelector('button[aria-label=More]');
+  const doomed = await page.textContent('.view-head h2');
+  await page.click('button[aria-label=More]');
+  await page.click('.menu button.danger');
+  await page.click('.modal .btn.danger');
+  await page.waitForFunction((title) => {
+    const heading = document.querySelector('.view-head h2, .empty h1');
+    return heading && heading.textContent !== title && !document.body.textContent.includes('That conversation is gone');
+  }, doomed);
+  step('deleting a chat does not reopen it');
 
   // --- sign out ---
   await page.goto(`${base}/#/settings/security`);
