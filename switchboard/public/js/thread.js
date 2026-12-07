@@ -93,6 +93,11 @@ export class Thread {
     for (const line of (m.notice || '').split('\n').filter(Boolean)) el.append(h('div', { class: 'msg-notice' }, line));
     if (m.error) el.append(h('div', { class: 'msg-error' }, m.error));
     else if (m.stop === 'stopped') el.append(h('div', { class: 'msg-notice' }, 'You stopped this reply.'));
+    for (const call of m.serverTools || []) {
+      const card = nativeCard(call);
+      this.cards.set(call.id, card);
+      el.append(card.el);
+    }
     for (const call of m.toolCalls || []) {
       const card = call.name === 'run_terminal_command' ? commandCard(call) : docCard(call);
       this.cards.set(call.id, card);
@@ -135,6 +140,18 @@ export class Thread {
       }
     };
     state.notice = (text) => notices.append(h('div', { class: 'msg-notice' }, text));
+    state.server = (call) => {
+      waiting.remove();
+      const existing = this.cards.get(call.id);
+      if (existing?.update) {
+        existing.update(call);
+      } else {
+        const card = nativeCard(call);
+        this.cards.set(call.id, card);
+        prose.before(card.el);
+      }
+      this.#scroll();
+    };
     return state;
   }
 
@@ -167,6 +184,10 @@ export class Thread {
       case 'notice':
         if (item?.live) item.notice(data.text);
         break;
+      case 'server_tool':
+        if (item?.live) item.server(data.call);
+        else this.cards.get(data.call.id)?.update?.(data.call);
+        break;
       case 'message_end':
         this.#place(data.message.id, this.#assistant(data.message));
         break;
@@ -198,6 +219,79 @@ export class Thread {
 }
 
 // ---------------------------------------------------------------- cards
+
+const NATIVE_TITLE = {
+  web_search: 'Web search',
+  web_fetch: 'Web page',
+  code_execution: 'Code',
+  bash_code_execution: 'Code',
+  text_editor_code_execution: 'File',
+};
+
+function snippetOf(call) {
+  const input = call.input || {};
+  if (call.name === 'web_search' || call.name === 'web_fetch') return String(input.query || input.url || '');
+  if (call.name === 'code_execution') return String(input.code || '');
+  if (call.name === 'bash_code_execution') return String(input.command || '');
+  if (call.name === 'text_editor_code_execution') {
+    const head = [input.command || 'file', input.path].filter(Boolean).join(' ');
+    const body = input.file_text || input.new_str || input.old_str || '';
+    return body ? `${head}\n${String(body).slice(0, 4000)}` : head;
+  }
+  return '';
+}
+
+// A tool Anthropic ran itself: web search, code execution, or a file.
+function nativeCard(call) {
+  const chip = h('span', { class: 'chip' });
+  const snippet = h('pre', { class: 'snippet', hidden: true });
+  const out = h('pre', { class: 'out', hidden: true });
+  const files = h('div');
+  const body = h('div', { class: 'tool-body' }, snippet, out, files);
+  const title = h('span', null, NATIVE_TITLE[call.name] || 'Tool');
+  const el = h('div', { class: 'tool native' }, h('div', { class: 'tool-head' }, title, chip), body);
+
+  const paint = (next) => {
+    title.textContent = NATIVE_TITLE[next.name] || title.textContent;
+    const text = snippetOf(next);
+    snippet.hidden = !text;
+    snippet.textContent = text;
+    out.hidden = !next.output;
+    out.textContent = next.output || '';
+    files.replaceChildren(
+      ...(next.files || []).map((file) => {
+        const name = file.filename || file.id;
+        const size = typeof file.sizeBytes === 'number' ? ` · ${file.sizeBytes.toLocaleString()} bytes` : '';
+        return h('div', { class: 'file' }, h('div', { class: 'meta' }, `${name}${size}`), file.preview ? h('pre', { class: 'out' }, file.preview) : null);
+      }),
+    );
+    if (next.pending) {
+      chip.textContent = 'Running…';
+      chip.className = 'chip accent';
+    } else if (next.isError) {
+      chip.textContent = 'Failed';
+      chip.className = 'chip bad';
+    } else {
+      chip.textContent = 'Done';
+      chip.className = 'chip ok';
+    }
+  };
+  paint(call);
+  return {
+    el,
+    update: paint,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput() {},
+    setResult() {},
+    settleIfOpen() {
+      if (chip.textContent === 'Running…') {
+        chip.textContent = 'Interrupted';
+        chip.className = 'chip bad';
+      }
+    },
+  };
+}
 
 // A command a model wants to run. Nothing happens until the owner presses
 // Approve; the server enforces that, this card is only the front door.
@@ -412,6 +506,10 @@ export function toMarkdown(conv, speakers) {
       const who = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;
       lines.push(`**${who}**`, '');
       if (m.content) lines.push(m.content, '');
+      for (const call of m.serverTools || []) {
+        const title = NATIVE_TITLE[call.name] || 'Tool';
+        lines.push(`**${title}**`, '', snippetOf(call) || call.output || '', '');
+      }
       for (const call of m.toolCalls || []) {
         if (call.name === 'run_terminal_command') lines.push('Proposed command:', '', '```sh', String(call.input?.command ?? ''), '```', '');
       }

@@ -148,7 +148,7 @@ async function existingChat(app, id) {
   });
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.model), menu)), thread.el, box.el);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, workerMenuButton(app), menu)), thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
@@ -194,7 +194,8 @@ export function conversationMenu(app, anchor, conv, titleEl, home, speakers) {
         if (!(await confirmBox('Delete this conversation?', 'It is removed from this computer for good.', 'Delete', true))) return;
         try {
           await del(`/api/conversations/${conv.id}`);
-          app.refreshList();
+          app.forgetConversation(conv.id);
+          await app.refreshList();
           app.navigate(home);
         } catch (err) {
           fail(err);

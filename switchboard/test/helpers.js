@@ -202,6 +202,15 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
         }),
       );
     }
+    if (req.method === 'GET' && pathname.startsWith('/v1/files/')) {
+      const id = pathname.split('/')[3];
+      if (pathname.endsWith('/content')) {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        return res.end('notes file');
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ id, type: 'file', filename: 'notes.txt', mime_type: 'text/plain', size_bytes: 10, created_at: '2026-12-06T00:00:00Z', downloadable: true }));
+    }
     if (req.method === 'POST' && pathname === '/v1/messages') {
       const rejection = reject?.(body);
       if (rejection) {
@@ -215,12 +224,42 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
         .reverse()
         .map((m) => (m.role !== 'user' ? null : typeof m.content === 'string' ? m.content : m.content.find((b) => b.type === 'text')?.text))
         .find(Boolean);
+      const toolNames = (body.tools || []).map((t) => t.name);
       const reply = scriptedReply({
         lastUser: lastUserText,
         lastToolResult: toolResult ? (typeof toolResult.content === 'string' ? toolResult.content : JSON.stringify(toolResult.content)) : null,
-        toolNames: (body.tools || []).map((t) => t.name),
+        toolNames,
         name: `claude:${body.model}`,
       });
+      const native = [];
+      const search = /(?:^|\n)search:\s*(.+)/.exec(lastUserText || '');
+      if (search && toolNames.includes('web_search')) {
+        native.push({
+          name: 'web_search',
+          input: { query: search[1].trim() },
+          result: { type: 'web_search_tool_result', content: [{ type: 'web_search_result', title: 'A page', url: 'https://example.test/search', encrypted_content: 'enc', page_age: null }] },
+        });
+      }
+      const code = /(?:^|\n)code:\s*(.+)/.exec(lastUserText || '');
+      if (code && toolNames.includes('code_execution')) {
+        native.push({
+          name: 'code_execution',
+          input: { code: code[1].trim() },
+          result: {
+            type: 'code_execution_tool_result',
+            content: { type: 'code_execution_result', stdout: '1\n', stderr: '', return_code: 0, content: [{ type: 'code_execution_output', file_id: 'file_notes' }] },
+          },
+        });
+      }
+      const file = /(?:^|\n)file:\s*(.+)/.exec(lastUserText || '');
+      if (file && toolNames.includes('code_execution')) {
+        native.push({
+          name: 'text_editor_code_execution',
+          input: { command: 'create', path: file[1].trim(), file_text: 'hello' },
+          result: { type: 'text_editor_code_execution_tool_result', content: { type: 'text_editor_code_execution_create_result', is_file_update: false } },
+        });
+      }
+      const pausing = body.messages.at(-1)?.role !== 'assistant' && /(?:^|\n)pause:/.test(lastUserText || '') && toolNames.includes('code_execution');
 
       const out = sse(res);
       const served = fallbackTo && body.fallbacks ? fallbackTo : body.model;
@@ -245,6 +284,12 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
           { type: 'signature_delta', signature: `signed-${counter}` },
         ]);
       }
+      for (const [i, call] of native.entries()) {
+        const id = `srvtoolu_${counter}_${i}`;
+        const json = JSON.stringify(call.input);
+        block({ type: 'server_tool_use', id, name: call.name, caller: { type: 'direct' }, input: {} }, [{ type: 'input_json_delta', partial_json: json }]);
+        block({ ...call.result, tool_use_id: id }, []);
+      }
       if (reply.text) block({ type: 'text', text: '' }, words(reply.text).map((w) => ({ type: 'text_delta', text: w })));
       if (reply.call) {
         const json = JSON.stringify(reply.call.input);
@@ -253,7 +298,15 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
           { type: 'input_json_delta', partial_json: json.slice(4) },
         ]);
       }
-      out.event('message_delta', { type: 'message_delta', delta: { stop_reason: reply.call ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 17 } });
+      out.event('message_delta', {
+        type: 'message_delta',
+        delta: {
+          stop_reason: reply.call ? 'tool_use' : pausing ? 'pause_turn' : 'end_turn',
+          stop_sequence: null,
+          ...(pausing ? { container: { id: 'ctr_test', expires_at: '2026-12-07T00:00:00Z' } } : {}),
+        },
+        usage: { output_tokens: 17 },
+      });
       out.event('message_stop', { type: 'message_stop' });
       return out.end();
     }

@@ -30,6 +30,13 @@ const app = {
       // The list is a convenience; the next navigation retries it.
     }
   },
+  // Drops a conversation from the sidebar immediately. Deleting one and then
+  // opening #/chat must not treat the deleted row, still in the old list, as
+  // the conversation to resume.
+  forgetConversation(id) {
+    conversations = conversations.filter((c) => c.id !== id);
+    paintList();
+  },
   setTheme(value) {
     if (value) localStorage.setItem('theme', value);
     else localStorage.removeItem('theme');

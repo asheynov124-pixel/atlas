@@ -34,7 +34,7 @@ export const del = (url) => api('DELETE', url);
 
 const EVENT_TYPES = [
   'user_message', 'title', 'message_start', 'delta', 'thinking', 'notice', 'message_end', 'message_drop',
-  'approval_request', 'approval_resolved', 'tool_output', 'tool_message', 'doc_update', 'run_error', 'done',
+  'approval_request', 'approval_resolved', 'tool_output', 'tool_message', 'server_tool', 'doc_update', 'run_error', 'done',
 ];
 
 // Follows a run. The browser reconnects by itself after a dropped connection

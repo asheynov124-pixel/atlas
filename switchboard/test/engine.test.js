@@ -55,6 +55,36 @@ test('home voice is Claude Opus 5.5 and asks for adaptive thinking', async (t) =
   assert.equal(sent.body.model, 'claude-opus-5-5');
   assert.deepEqual(sent.body.thinking, { type: 'adaptive', display: 'summarized' });
   assert.match(sent.body.system, /^You are Claude\./);
+  assert.match(sent.body.system, /search the web, run code, and read and write files/);
+  assert.deepEqual(
+    (sent.body.tools || []).map((tool) => tool.type),
+    ['web_search_20260318', 'code_execution_20260521'],
+  );
+});
+
+test('home voice keeps looking when an earlier Claude connection does not list Opus', async (t) => {
+  const early = await startFakeAnthropic({ models: ['claude-test-1'] });
+  const later = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const { app, providers } = await setup(t, {
+    early: { fake: early, type: 'anthropic' },
+    later: { fake: later, type: 'anthropic' },
+  });
+  const voice = await resolveHomeVoice(app.store);
+  assert.equal(voice.providerId, providers.later.id);
+  assert.equal(voice.id, 'claude-opus-5-5');
+});
+
+test('home voice pins Opus 5.5 to the first Claude connection only after every list misses it', async (t) => {
+  const early = await startFakeAnthropic({ models: ['claude-test-1'] });
+  const later = await startFakeAnthropic({ models: ['claude-sonnet-5-5'] });
+  const { app, providers } = await setup(t, {
+    early: { fake: early, type: 'anthropic' },
+    later: { fake: later, type: 'anthropic' },
+  });
+  const voice = await resolveHomeVoice(app.store);
+  assert.equal(voice.providerId, providers.early.id);
+  assert.equal(voice.id, 'claude-opus-5-5');
+  assert.equal(voice.label, 'Claude Opus 5.5');
 });
 
 test('home voice is pinned to Opus 5.5 when the live list has not caught up', async (t) => {
@@ -63,6 +93,38 @@ test('home voice is pinned to Opus 5.5 when the live list has not caught up', as
   const voice = await resolveHomeVoice(app.store);
   assert.equal(voice.id, 'claude-opus-5-5');
   assert.equal(voice.label, 'Claude Opus 5.5');
+});
+
+test('Claude home thread shows web search, code, and files, and Anthropic runs them', async (t) => {
+  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const { app } = await setup(t, { claude: { fake, type: 'anthropic' } });
+  const voice = await resolveHomeVoice(app.store);
+  const conv = app.engine.createConversation('chat', { model: voice });
+  const { types } = await sendAndWait(app, conv, { text: 'search: opus\ncode: print(1)\nfile: notes.txt' });
+  assert.ok(types.includes('server_tool'));
+  const assistant = conv.messages.find((m) => m.role === 'assistant');
+  assert.deepEqual(assistant.serverTools.map((call) => call.name), ['web_search', 'code_execution', 'text_editor_code_execution']);
+  assert.match(assistant.serverTools[0].output, /https:\/\/example\.test\/search/);
+  assert.match(assistant.serverTools[1].output, /exit code 0/);
+  assert.equal(assistant.serverTools[1].files[0].filename, 'notes.txt');
+  assert.equal(assistant.serverTools[1].files[0].preview, 'notes file');
+  assert.equal(assistant.serverTools[2].output, 'Created the file.');
+  assert.equal(conv.messages.some((m) => m.role === 'tool'), false);
+  const names = fake.requests.filter((r) => r.method === 'POST').at(-1).body.tools.map((tool) => tool.name);
+  assert.deepEqual(names, ['web_search', 'code_execution']);
+});
+
+test('a paused Claude turn continues in the same thread', async (t) => {
+  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const { app } = await setup(t, { claude: { fake, type: 'anthropic' } });
+  const voice = await resolveHomeVoice(app.store);
+  const conv = app.engine.createConversation('chat', { model: voice });
+  await sendAndWait(app, conv, { text: 'pause: keep going' });
+  const posts = fake.requests.filter((r) => r.method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].body.container, 'ctr_test');
+  assert.equal(conv.messages.filter((m) => m.role === 'assistant').length, 2);
+  assert.equal(conv.messages.at(-1).stop, 'end');
 });
 
 test('home voice refuses to start without a Claude connection', async (t) => {

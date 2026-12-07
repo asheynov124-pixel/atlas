@@ -238,3 +238,20 @@ test('Claude on the official API: fallbacks, caching and eager tool input are re
   assert.equal(fake.requests.at(-1).headers['anthropic-beta'], undefined);
   forgetModels(provider.id);
 });
+
+test('Claude home tools are Anthropic server tools, and a worker request does not gain them', async (t) => {
+  const claude = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const chat = await startFakeChat();
+  t.after(claude.close);
+  t.after(chat.close);
+  const anthropic = { id: 'p_native', name: 'Claude', type: 'anthropic', baseUrl: claude.url, apiKey: 'sk-ant-test' };
+  const worker = { id: 'p_worker', name: 'Worker', type: 'chat', baseUrl: chat.url, apiKey: 'test' };
+  const done = await collect(streamModel({ provider: anthropic, model: 'claude-opus-5-5', nativeTools: true, messages: [{ role: 'user', content: 'search: tide tables\ncode: print(1)\nfile: notes.txt' }] }));
+  assert.deepEqual(done.done.serverTools.map((call) => call.name), ['web_search', 'code_execution', 'text_editor_code_execution']);
+  assert.equal(done.done.toolCalls.length, 0);
+  assert.equal(done.done.stop, 'end');
+  const sent = claude.requests.filter((r) => r.method === 'POST').at(-1).body.tools.map((tool) => tool.type || tool.name);
+  assert.deepEqual(sent, ['web_search_20260318', 'code_execution_20260521']);
+  await collect(streamModel({ provider: worker, model: 'fake-small', nativeTools: true, messages: [{ role: 'user', content: 'search: tide tables' }] }));
+  assert.equal(chat.requests.filter((r) => r.method === 'POST').at(-1).body.tools, undefined);
+});

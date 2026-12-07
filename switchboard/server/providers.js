@@ -5,8 +5,9 @@
 //
 // Each adapter is an async generator that yields
 //   { type: 'text' | 'thinking' | 'notice', text }
+//   { type: 'server_tool', call }   Anthropic-run tools on the Claude thread
 // and finishes with one
-//   { type: 'done', message: { text, thinking, toolCalls, raw, stop, usage, servedBy, refusal } }
+//   { type: 'done', message: { text, thinking, toolCalls, serverTools, raw, stop, usage, servedBy, refusal } }
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
@@ -272,6 +273,102 @@ function safeId(id) {
   return String(id || 'call').replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+// Tools Anthropic runs itself. Code execution at this version also reads and
+// writes files (those calls come back as text_editor_code_execution). Files
+// the run produces are read back through the SDK's Files API.
+export const ANTHROPIC_NATIVE_TOOLS = [
+  { type: 'web_search_20260318', name: 'web_search' },
+  { type: 'code_execution_20260521', name: 'code_execution' },
+];
+
+const SERVER_RESULT = {
+  web_search_tool_result: true,
+  code_execution_tool_result: true,
+  bash_code_execution_tool_result: true,
+  text_editor_code_execution_tool_result: true,
+};
+
+const OUTPUT_CAP = 20_000;
+
+function clip(value) {
+  const text = String(value ?? '');
+  return text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n…` : text;
+}
+
+function plainObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function fileRefs(content) {
+  const rows = Array.isArray(content?.content) ? content.content : [];
+  return rows.filter((row) => row?.file_id).map((row) => ({ id: row.file_id }));
+}
+
+function describeServerResult(block) {
+  const content = block.content;
+  if (!content || typeof content !== 'object' || content.error_code || String(content.type || '').endsWith('_error')) {
+    const code = content?.error_code || 'error';
+    return { output: content?.error_message ? `${code}: ${content.error_message}` : String(code), isError: true, files: [] };
+  }
+  if (block.type === 'web_search_tool_result') {
+    const rows = Array.isArray(content) ? content : [];
+    const lines = rows.map((row) => [row.title, row.url].filter(Boolean).join(' — ')).filter(Boolean);
+    return { output: lines.join('\n') || 'No results.', isError: false, files: [] };
+  }
+  if (block.type === 'code_execution_tool_result' || block.type === 'bash_code_execution_tool_result') {
+    const files = fileRefs(content);
+    const lines = [content.stdout, content.stderr, typeof content.return_code === 'number' ? `[exit code ${content.return_code}]` : ''].filter((line) => line && String(line).trim());
+    const encrypted = content.type === 'encrypted_code_execution_result';
+    const output = lines.join('\n').trim() || (encrypted ? 'Ran. The output is stored with Anthropic.' : files.length ? 'Produced a file.' : 'No output.');
+    return { output: clip(output), isError: typeof content.return_code === 'number' && content.return_code !== 0, files };
+  }
+  if (content.type === 'text_editor_code_execution_view_result') return { output: clip(content.content || ''), isError: false, files: [] };
+  if (content.type === 'text_editor_code_execution_create_result') return { output: content.is_file_update ? 'Updated the file.' : 'Created the file.', isError: false, files: [] };
+  if (content.type === 'text_editor_code_execution_str_replace_result') return { output: 'Edited the file.', isError: false, files: [] };
+  return { output: '', isError: false, files: [] };
+}
+
+function serverCallsFromBlocks(blocks) {
+  const calls = [];
+  const byId = new Map();
+  for (const block of blocks || []) {
+    if (block.type === 'server_tool_use') {
+      const call = { id: block.id, name: block.name, input: plainObject(block.input), output: '', isError: false, files: [], pending: true };
+      calls.push(call);
+      if (block.id) byId.set(block.id, call);
+    } else if (SERVER_RESULT[block.type]) {
+      const call = byId.get(block.tool_use_id);
+      if (!call) continue;
+      Object.assign(call, describeServerResult(block), { pending: false });
+    }
+  }
+  return calls;
+}
+
+const TEXT_FILE = /^(text\/|application\/(json|xml|javascript|yaml|x-yaml)|application\/.*\+json)/i;
+
+async function attachFileDetails(client, calls, signal) {
+  const seen = new Set();
+  for (const call of calls) {
+    for (const file of call.files || []) {
+      if (!file.id || seen.has(file.id)) continue;
+      seen.add(file.id);
+      try {
+        const meta = await client.files.retrieveMetadata(file.id, { signal });
+        file.filename = meta.filename;
+        file.mimeType = meta.mime_type;
+        file.sizeBytes = meta.size_bytes;
+        if (meta.downloadable !== false && TEXT_FILE.test(meta.mime_type || '') && (meta.size_bytes == null || meta.size_bytes <= 100_000)) {
+          const response = await client.files.download(file.id, { signal });
+          file.preview = (await response.text()).slice(0, 8000);
+        }
+      } catch {
+        // The call is still shown. A file Anthropic will not hand back does not fail the reply.
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- Anthropic
 
 // When a fallback model takes over mid-reply, only the text written before
@@ -333,71 +430,116 @@ async function* streamAnthropic(req, compat) {
     messages: toAnthropicMessages(messages, { plain: compat }),
   };
   if (system) params.system = system;
-  if (tools?.length) {
-    params.tools = tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      input_schema: t.input_schema,
-      ...(direct ? { eager_input_streaming: true } : {}),
-    }));
-  }
+  const clientTools = (tools || []).map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.input_schema,
+    ...(direct ? { eager_input_streaming: true } : {}),
+  }));
+  // Native tools stay off the compatibility retry, which exists for gateways
+  // that reject fields they do not know. Worker models never set the flag.
+  const native = req.nativeTools && !compat ? ANTHROPIC_NATIVE_TOOLS : [];
+  if (clientTools.length || native.length) params.tools = [...clientTools, ...native];
   // Opus 5.5 is the home voice, so adaptive thinking is requested even when the
   // model list has not reported the capability yet.
   if (info?.adaptive || model === 'claude-opus-5-5') params.thinking = { type: 'adaptive', display: 'summarized' };
   if (effort && info?.effort?.includes(effort)) params.output_config = { effort };
   if (direct) params.cache_control = { type: 'ephemeral' };
-
-  const useFallback = direct && settings?.claudeFallback !== false && FALLBACK_MODELS.test(model);
-  const stream = useFallback
-    ? client.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal })
-    : client.messages.stream(params, { signal });
-
-  let thinking = '';
-  for await (const event of stream) {
-    if (event.type === 'content_block_delta') {
-      if (event.delta.type === 'text_delta') yield { type: 'text', text: event.delta.text };
-      else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
-        thinking += event.delta.thinking;
-        yield { type: 'thinking', text: event.delta.thinking };
-      }
-    } else if (event.type === 'content_block_start' && event.content_block.type === 'fallback') {
-      const from = event.content_block.from?.model;
-      const to = event.content_block.to?.model;
-      yield { type: 'notice', text: `${from || 'The selected model'} declined this request, so ${to || 'a fallback Claude model'} answered instead.` };
-    }
+  if (native.length) {
+    const prior = [...messages].reverse().find((m) => m.raw?.kind === 'anthropic' && m.raw.container);
+    if (prior) params.container = prior.raw.container;
   }
-  const message = await stream.finalMessage();
 
-  const { blocks, firstLive } = sanitizeFallbackBlocks(message.content);
-  const live = blocks.slice(firstLive);
-  const text = live.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const refused = message.stop_reason === 'refusal';
-  const truncated = message.stop_reason === 'max_tokens';
-  const toolBlocks = live.filter((b) => b.type === 'tool_use');
-  // A refusal or a cut-off reply can leave a half-written tool call behind;
-  // those must never run, so they are not offered for execution or replayed.
-  const runTools = !refused && !truncated;
-  const toolCalls = runTools
-    ? toolBlocks.map((b) => {
-        const ok = b.input && typeof b.input === 'object' && !Array.isArray(b.input);
-        return { id: b.id, name: b.name, input: ok ? b.input : {}, invalid: !ok, ...(ok ? {} : { rawInput: JSON.stringify(b.input) }) };
-      })
-    : [];
+  let started = false;
+  try {
+    yield* consumeAnthropic(client, params, { model, direct, settings, signal, compat });
+  } catch (err) {
+    // An expired code-execution container should not throw away the thread.
+    if (started || !params.container || !isBadRequest(err) || !/container/i.test(err.message || '')) throw err;
+    delete params.container;
+    yield* consumeAnthropic(client, params, { model, direct, settings, signal, compat });
+  }
 
-  yield {
-    type: 'done',
-    message: {
-      text,
-      thinking,
-      toolCalls,
-      raw: { kind: 'anthropic', blocks: runTools ? blocks : blocks.filter((b) => b.type !== 'tool_use') },
-      stop: refused ? 'refusal' : truncated ? 'max_tokens' : toolCalls.length ? 'tool' : 'end',
-      truncatedToolCall: truncated && toolBlocks.length > 0,
-      refusal: refused ? { category: message.stop_details?.category || null, explanation: message.stop_details?.explanation || null } : null,
-      usage: { input: message.usage?.input_tokens ?? null, output: message.usage?.output_tokens ?? null },
-      servedBy: message.model && message.model !== model ? message.model : null,
-    },
-  };
+  async function* consumeAnthropic(anthropic, body, ctx) {
+    const useFallback = ctx.direct && ctx.settings?.claudeFallback !== false && FALLBACK_MODELS.test(ctx.model);
+    const stream = useFallback
+      ? anthropic.beta.messages.stream({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: ctx.signal })
+      : anthropic.messages.stream(body, { signal: ctx.signal });
+
+    let thinking = '';
+    const open = new Map();
+    for await (const event of stream) {
+      started = true;
+      if (event.type === 'content_block_delta') {
+        if (event.delta.type === 'text_delta') yield { type: 'text', text: event.delta.text };
+        else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
+          thinking += event.delta.thinking;
+          yield { type: 'thinking', text: event.delta.thinking };
+        } else if (event.delta.type === 'input_json_delta' && open.has(event.index)) {
+          open.get(event.index).json += event.delta.partial_json || '';
+        }
+      } else if (event.type === 'content_block_start' && event.content_block.type === 'server_tool_use') {
+        open.set(event.index, { id: event.content_block.id, name: event.content_block.name, json: '' });
+      } else if (event.type === 'content_block_stop' && open.has(event.index)) {
+        const startedCall = open.get(event.index);
+        open.delete(event.index);
+        let input = {};
+        try {
+          input = plainObject(JSON.parse(startedCall.json || '{}'));
+        } catch {
+          input = {};
+        }
+        yield { type: 'server_tool', call: { id: startedCall.id, name: startedCall.name, input, output: '', isError: false, files: [], pending: true } };
+      } else if (event.type === 'content_block_start' && SERVER_RESULT[event.content_block.type]) {
+        yield { type: 'server_tool', call: { id: event.content_block.tool_use_id, name: '', input: {}, pending: false, ...describeServerResult(event.content_block) } };
+      } else if (event.type === 'content_block_start' && event.content_block.type === 'fallback') {
+        const from = event.content_block.from?.model;
+        const to = event.content_block.to?.model;
+        yield { type: 'notice', text: `${from || 'The selected model'} declined this request, so ${to || 'a fallback Claude model'} answered instead.` };
+      }
+    }
+    const message = await stream.finalMessage();
+
+    const { blocks, firstLive } = sanitizeFallbackBlocks(message.content);
+    const live = blocks.slice(firstLive);
+    const text = live.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const refused = message.stop_reason === 'refusal';
+    const truncated = message.stop_reason === 'max_tokens';
+    const paused = message.stop_reason === 'pause_turn';
+    const toolBlocks = live.filter((b) => b.type === 'tool_use');
+    // A refusal or a cut-off reply can leave a half-written tool call behind;
+    // those must never run, so they are not offered for execution or replayed.
+    const runTools = !refused && !truncated;
+    const toolCalls = runTools
+      ? toolBlocks.map((b) => {
+          const ok = b.input && typeof b.input === 'object' && !Array.isArray(b.input);
+          return { id: b.id, name: b.name, input: ok ? b.input : {}, invalid: !ok, ...(ok ? {} : { rawInput: JSON.stringify(b.input) }) };
+        })
+      : [];
+    let serverTools = serverCallsFromBlocks(live);
+    if (!runTools) serverTools = serverTools.filter((call) => !call.pending);
+    if (serverTools.some((call) => call.files?.length)) await attachFileDetails(anthropic, serverTools, ctx.signal);
+
+    yield {
+      type: 'done',
+      message: {
+        text,
+        thinking,
+        toolCalls,
+        serverTools,
+        raw: {
+          kind: 'anthropic',
+          blocks: runTools ? blocks : blocks.filter((b) => b.type !== 'tool_use'),
+          container: message.container?.id || null,
+        },
+        stop: refused ? 'refusal' : truncated ? 'max_tokens' : toolCalls.length ? 'tool' : paused ? 'pause' : 'end',
+        truncatedToolCall: truncated && toolBlocks.length > 0,
+        refusal: refused ? { category: message.stop_details?.category || null, explanation: message.stop_details?.explanation || null } : null,
+        usage: { input: message.usage?.input_tokens ?? null, output: message.usage?.output_tokens ?? null },
+        servedBy: message.model && message.model !== ctx.model ? message.model : null,
+      },
+    };
+  }
 }
 
 // ---------------------------------------------------------------- chat completions

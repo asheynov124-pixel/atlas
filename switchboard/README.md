@@ -5,7 +5,7 @@ you open it in a browser, and it does four things:
 
 | | |
 |---|---|
-| **Chat** | One Claude Opus 5.5 conversation, with adaptive thinking, streaming replies, and history saved on your own disk. No model picker in the way. |
+| **Chat** | One Claude Opus 5.5 conversation, with adaptive thinking and streaming replies. Web search, code execution, and files run through Anthropic and show up in the thread. No model picker in the way. |
 | **Ask another model** | From inside that conversation: two models side by side, a round table you moderate, or co-writing a document. The other model is a worker. Claude stays the voice you open the app on. |
 | **Terminal** | A real terminal on the host computer, in your browser. Models may *propose* commands; nothing runs until you approve it. |
 | **Connections** | Plug in Claude, Grok, GPT, Gemini, Muse, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |

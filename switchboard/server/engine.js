@@ -81,11 +81,14 @@ function ownerNotes(conv) {
   return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
 }
 
-function chatSystem(conv, withTerminal, modelId) {
+function chatSystem(conv, withTerminal, modelId, withNative = false) {
   const claude = typeof modelId === 'string' && modelId.startsWith('claude-');
   let text = claude
     ? 'You are Claude. This is a private conversation on the owner\'s own computer. Answer directly and use Markdown where it helps the reader.'
     : 'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
+  if (withNative) {
+    text += '\n\nYou can search the web, run code, and read and write files. Anthropic runs those, and each one is shown in this conversation. Use them when they answer the question better than a guess.';
+  }
   if (withTerminal) {
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
   }
@@ -123,7 +126,8 @@ export function buildHistory(messages) {
       out.push({ role: 'user', content: m.sent || m.content });
     } else if (m.role === 'assistant') {
       const calls = m.toolCalls || [];
-      if (!m.content && !calls.length) continue;
+      const replay = m.raw?.kind === 'anthropic' && Array.isArray(m.raw.blocks) && m.raw.blocks.length;
+      if (!m.content && !calls.length && !replay) continue;
       out.push({ role: 'assistant', content: m.content, toolCalls: calls, raw: m.raw || null });
       if (calls.length) {
         const next = messages[i + 1];
@@ -163,6 +167,23 @@ function debateHistory(conv, who) {
   }
   if (out[out.length - 1]?.role !== 'user') pushUser('[Moderator]: Please continue.');
   return out;
+}
+
+function mergeServerCall(list, call) {
+  const calls = list ? [...list] : [];
+  const at = calls.findIndex((item) => item.id === call.id);
+  if (at === -1) {
+    calls.push(call);
+    return calls;
+  }
+  const prev = calls[at];
+  calls[at] = {
+    ...prev,
+    ...call,
+    name: call.name || prev.name,
+    input: call.input && Object.keys(call.input).length ? call.input : prev.input,
+  };
+  return calls;
 }
 
 export function publicMessage(m) {
@@ -293,11 +314,13 @@ export class Engine {
     if (conv.kind === 'chat') {
       if (!text) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
+      const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
       return this.#launch(conv, (run) => {
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model),
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools),
           tools: () => (this.#terminalOn(conv) ? [TERMINAL_TOOL] : []),
+          nativeTools,
           effort: conv.settings.effort,
         });
       });
@@ -400,7 +423,7 @@ export class Engine {
   }
 
   // One model reply, streamed to the browser and then stored.
-  async #streamTurn(conv, run, target, { system, source, history, tools = [], effort, extra = {} }) {
+  async #streamTurn(conv, run, target, { system, source, history, tools = [], effort, nativeTools = false, extra = {} }) {
     const msg = {
       id: newId('m'),
       role: 'assistant',
@@ -418,7 +441,7 @@ export class Engine {
     };
 
     try {
-      const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, signal: run.signal, settings: this.store.settings });
+      const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings });
       for await (const ev of stream) {
         if (ev.type === 'text') {
           msg.content += ev.text;
@@ -426,6 +449,9 @@ export class Engine {
         } else if (ev.type === 'thinking') {
           msg.thinking += ev.text;
           run.emit('thinking', { ...tag, text: ev.text });
+        } else if (ev.type === 'server_tool') {
+          msg.serverTools = mergeServerCall(msg.serverTools, ev.call);
+          run.emit('server_tool', { ...tag, call: ev.call });
         } else if (ev.type === 'notice') {
           addNotice(ev.text);
         } else if (ev.type === 'compat') {
@@ -437,6 +463,7 @@ export class Engine {
           msg.content = d.text;
           msg.thinking = d.thinking || msg.thinking;
           if (d.toolCalls.length) msg.toolCalls = d.toolCalls;
+          if (d.serverTools?.length) msg.serverTools = d.serverTools;
           msg.raw = d.raw;
           msg.stop = d.stop;
           msg.usage = d.usage;
@@ -469,16 +496,20 @@ export class Engine {
 
   // Reply, run any tools it asked for, feed the results back, and repeat
   // until the model answers without asking for more.
-  async #toolLoop(conv, run, target, { system, tools, effort }) {
+  async #toolLoop(conv, run, target, { system, tools, effort, nativeTools = false }) {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const msg = await this.#streamTurn(conv, run, target, {
         system: system(),
         tools: tools(),
         effort,
+        nativeTools,
         source: conv.messages,
         history: buildHistory(conv.messages),
       });
-      if (!msg || msg.stop !== 'tool' || run.signal.aborted) return;
+      if (!msg || run.signal.aborted) return;
+      // Anthropic paused a long tool turn and will continue it in the same thread.
+      if (msg.stop === 'pause') continue;
+      if (msg.stop !== 'tool') return;
 
       const results = [];
       for (const call of msg.toolCalls) {

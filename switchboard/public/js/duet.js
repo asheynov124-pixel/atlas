@@ -118,7 +118,7 @@ function compareView(app, { conversation: initial, activeRunId }) {
   }
   const box = composer({ placeholder: 'Ask both models…', onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.lanes.a.model), menu)), tabs, lanes, box.el);
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, workerMenuButton(app), menu)), tabs, lanes, box.el);
 
   for (const t of Object.values(threads)) t.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
@@ -239,7 +239,7 @@ function debateView(app, { conversation: initial, activeRunId }) {
   };
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat', conv.settings.speakers) }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.debate), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.speakers.a.model), menu)), setup, thread.el, box.el);
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.debate), h('div', { class: 'tools' }, workerMenuButton(app), menu)), setup, thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
@@ -389,7 +389,7 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
   } }, label)));
 
   const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.model), menu)), tabs, panes);
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, workerMenuButton(app), menu)), tabs, panes);
 
   paintCount();
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });

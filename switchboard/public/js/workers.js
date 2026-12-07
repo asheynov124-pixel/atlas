@@ -9,7 +9,7 @@ const OPEN = {
   b: { name: 'Second voice', role: 'Give your honest analysis of the question, looking for what the other participant has missed or got wrong. Where you agree, say so briefly and then add something new.' },
 };
 
-export function workerMenuButton(app, claudeRef) {
+export function workerMenuButton(app) {
   const button = h('button', {
     class: 'btn ghost small',
     type: 'button',
@@ -18,16 +18,18 @@ export function workerMenuButton(app, claudeRef) {
   }, 'Ask another model');
   button.addEventListener('click', () => {
     openMenu(button, [
-      { label: 'Side by side', run: () => askWorker(app, claudeRef || homeModel(), 'compare') },
-      { label: 'Round table', run: () => askWorker(app, claudeRef || homeModel(), 'debate') },
+      { label: 'Side by side', run: () => askWorker(app, 'compare') },
+      { label: 'Round table', run: () => askWorker(app, 'debate') },
       { label: 'Co-write', run: () => startCowrite(app) },
     ]);
   });
   return button;
 }
 
-async function askWorker(app, claude, kind) {
+async function askWorker(app, kind) {
   await loadModels().catch(fail);
+  // Claude's seat is the home voice, never whatever model this thread last saved.
+  const claude = homeModel();
   if (!claude) {
     fail(new Error('Add a Claude connection to start. This conversation is Claude Opus 5.5.'));
     return;
