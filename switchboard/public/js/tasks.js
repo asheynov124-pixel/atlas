@@ -110,7 +110,7 @@ async function taskList(app) {
   function paint() {
     const grouped = { running: [], waiting: [], finished: [] };
     for (const task of tasks) {
-      if (task.status === 'stopped') grouped.finished.push(task);
+      if (task.status === 'stopped' || task.status === 'failed') grouped.finished.push(task);
       else (grouped[task.status] || grouped.running).push(task);
     }
     fill(
@@ -129,6 +129,8 @@ async function taskList(app) {
 
   function taskRow(task) {
     const stopped = task.status === 'stopped';
+    const failed = task.status === 'failed';
+    const note = failed ? `Failed. ${task.summary || 'The reply failed.'}` : stopped && task.summary ? `Stopped. ${task.summary}` : task.summary;
     return h(
       'div',
       { class: 'thread-row' },
@@ -163,7 +165,7 @@ async function taskList(app) {
           : null,
       ),
       task.projectTitle ? h('p', { class: 'muted' }, task.projectTitle) : null,
-      task.summary ? h('p', null, stopped ? `Stopped. ${task.summary}` : task.summary) : null,
+      note ? h('p', null, note) : null,
       task.waitingOn ? h('p', { class: 'waiting-on' }, task.waitingOn) : null,
       task.fileId
         ? h('p', null, h('a', { href: `#/projects/${task.projectId}` }, task.fileName || 'Library file'))

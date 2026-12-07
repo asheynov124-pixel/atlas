@@ -9,7 +9,7 @@ import path from 'node:path';
 import { newId, isId } from './store.js';
 import { HttpError } from './engine.js';
 
-const STATUSES = ['running', 'waiting', 'finished', 'stopped'];
+const STATUSES = ['running', 'waiting', 'finished', 'stopped', 'failed'];
 const MAX_TITLE = 120;
 const MAX_SUMMARY = 200;
 const MAX_WAITING = 1_000;
@@ -71,7 +71,8 @@ export class TaskStore {
   present(task) {
     const project = this.projects?.get(task.projectId);
     const file = task.fileId ? project?.library?.find((item) => item.id === task.fileId) : null;
-    const live = Boolean(this.runs?.activeFor?.(task.convId));
+    const own = task.runId ? this.runs?.get?.(task.runId) : null;
+    const live = Boolean(own && !own.done);
     return {
       id: task.id,
       title: task.title,
@@ -127,7 +128,7 @@ export class TaskStore {
   }
 
   #onEvent(task, event) {
-    if (task.dropped || task.status === 'finished' || task.status === 'stopped') return;
+    if (task.dropped || task.status === 'finished' || task.status === 'stopped' || task.status === 'failed') return;
     if (event.type === 'user_message' && !event.data.message?.report) {
       const line = firstLine(event.data.message?.content);
       if (line && !task.summary) task.summary = line.slice(0, MAX_SUMMARY);
@@ -156,17 +157,24 @@ export class TaskStore {
   async settle(conv, run) {
     const task = this.forRun(run?.id);
     if (!task || task.dropped) return;
-    await this.#complete(task, conv, { stopped: Boolean(run?.signal?.aborted) });
+    await this.#complete(task, conv, { stopped: Boolean(run?.signal?.aborted), failed: failureOf(conv, run) });
   }
 
-  async #complete(task, conv, { stopped }) {
-    if (task.dropped || task.status === 'finished' || task.status === 'stopped') return;
+  async #complete(task, conv, { stopped, failed = null } = {}) {
+    if (task.dropped || task.status === 'finished' || task.status === 'stopped' || task.status === 'failed') return;
     task.approvalId = null;
-    task.waitingOn = stopped ? '' : task.waitingOn;
+    const failure = stopped ? null : failed || failureOf(conv, null);
     if (stopped) {
       task.status = 'stopped';
       task.waitingOn = '';
       if (!task.summary) task.summary = 'Stopped.';
+      await this.save(task);
+      return;
+    }
+    if (failure) {
+      task.status = 'failed';
+      task.waitingOn = '';
+      task.summary = String(failure).slice(0, MAX_SUMMARY);
       await this.save(task);
       return;
     }
@@ -178,6 +186,8 @@ export class TaskStore {
     const project = conv?.projectId ? this.projects?.get(conv.projectId) : null;
     if (text && project) {
       try {
+        const seen = conv.projectSeen;
+        const before = project.revision;
         const file = await this.projects.addFile(project, {
           name: fileName(task.title),
           text: text.length > MAX_FILE ? text.slice(0, MAX_FILE) : text,
@@ -185,10 +195,10 @@ export class TaskStore {
           sourceThreadId: conv.id,
         });
         task.fileId = file.id;
-        // This thread already knows the work it just finished. Remember the
-        // new library revision here so its next message is not rewritten.
-        // Other threads still see the file the next time they are sent one.
-        if (conv.projectSeen !== project.revision) {
+        // Filing this reply is not news to the thread that wrote it. A memory,
+        // instruction, or library change from another thread during the run
+        // is still unseen, and the next message has to include it.
+        if (seen === before) {
           conv.projectSeen = project.revision;
           await this.store.saveConversation(conv);
         }
@@ -214,7 +224,7 @@ export class TaskStore {
   stop(id) {
     const task = this.cache.get(id);
     if (!task || task.dropped) return false;
-    const run = this.runs?.activeFor?.(task.convId) || (task.runId ? this.runs?.get(task.runId) : null);
+    const run = task.runId ? this.runs?.get(task.runId) : null;
     if (run && !run.done) {
       run.stop();
       return true;
@@ -280,6 +290,16 @@ export class TaskStore {
         await this.save(task);
         continue;
       }
+      // A message that started while the model list was loading owns the
+      // conversation. This task does not take that run, and it does not start another.
+      if (resumed && resumed.taskId !== task.id && resumed.id !== task.runId) {
+        task.status = 'stopped';
+        task.waitingOn = '';
+        task.approvalId = null;
+        if (!task.summary) task.summary = 'A newer reply is already running in this conversation.';
+        await this.save(task);
+        continue;
+      }
       if (!resumed) await this.#complete(task, conv, { stopped: false });
     }
   }
@@ -342,6 +362,14 @@ function cleanTitle(value) {
 
 function firstLine(value) {
   return String(value || '').split('\n').find((line) => line.trim())?.trim() || '';
+}
+
+function failureOf(conv, run) {
+  if (run?.signal?.aborted) return null;
+  if (run?.failed) return run.failMessage || 'The reply failed.';
+  const last = [...(conv?.messages || [])].reverse().find((item) => item.role === 'assistant');
+  if (last?.stop === 'error' || last?.error) return last.error || 'The reply failed.';
+  return null;
 }
 
 function replyText(conv) {

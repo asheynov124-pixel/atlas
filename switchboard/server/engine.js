@@ -480,11 +480,20 @@ export class Engine {
     if (live) return live;
     if (!unfinished(conv)) return null;
     const target = await this.#resolve(conv.settings.model);
+    // A message can start a run while the model list is loading. That run
+    // keeps the conversation. This one does not start a second.
+    const begun = this.runs.activeFor(conv.id);
+    if (begun) return begun;
     const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
     return this.#launch(conv, (run) => this.#resumeChat(conv, run, target, nativeTools), { task });
   }
 
   #launch(conv, work, { task = null } = {}) {
+    const existing = this.runs.activeFor(conv.id);
+    if (existing) {
+      if (!task) throw new HttpError(409, 'This conversation is still working on the last message.');
+      return existing;
+    }
     const run = this.runs.start(conv.id);
     const bound = task || this.tasks?.open(conv, run) || null;
     if (task && bound) this.tasks.watch(bound, run);
@@ -494,7 +503,11 @@ export class Engine {
         await work(run);
       } catch (err) {
         console.error('[engine]', err);
-        run.emit('run_error', { message: friendlyError(err) });
+        if (!run.signal.aborted) {
+          run.failed = true;
+          run.failMessage = friendlyError(err);
+          run.emit('run_error', { message: run.failMessage });
+        }
       } finally {
         try {
           await this.projects?.flushInbox(conv, { exceptRun: run });
@@ -531,11 +544,12 @@ export class Engine {
     if (last?.role === 'assistant' && last.stop === 'tool' && Array.isArray(last.toolCalls) && last.toolCalls.length) {
       const results = [];
       for (const call of last.toolCalls) {
-        results.push(
-          run.signal.aborted
-            ? { callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true }
-            : await this.#runTool(conv, run, last, call),
-        );
+        if (run.signal.aborted) {
+          results.push({ callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true });
+          continue;
+        }
+        const landed = landedDocument(conv, call) || (await this.projects?.alreadyLanded(conv, call)) || null;
+        results.push(landed || (await this.#runTool(conv, run, last, call)));
       }
       const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
       conv.messages.push(toolMessage);
@@ -544,8 +558,8 @@ export class Engine {
       if (run.signal.aborted) return;
     }
     return this.#toolLoop(conv, run, target, {
-      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools) + (this.projects?.systemNote(conv) || ''),
-      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...(this.projects?.toolsFor(conv) || [])],
+      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
       nativeTools,
       effort: conv.settings.effort,
     });
@@ -670,7 +684,9 @@ export class Engine {
       await this.store.saveConversation(conv);
       if (run.signal.aborted) return;
     }
-    run.emit('run_error', { message: `Stopped after ${MAX_TOOL_ROUNDS} rounds of actions in one reply. Send another message to let the model carry on.` });
+    run.failed = true;
+    run.failMessage = `Stopped after ${MAX_TOOL_ROUNDS} rounds of actions in one reply. Send another message to let the model carry on.`;
+    run.emit('run_error', { message: run.failMessage });
   }
 
   async #runTool(conv, run, msg, call) {
@@ -1042,6 +1058,22 @@ function publicArtifact(art) {
 
 // A chat still owes a model turn: the last message is the owner's, a tool
 // result, or an assistant turn that asked for a tool and never got one.
+// The document already shows this edit, so a restarted turn must not apply it again.
+function landedDocument(conv, call) {
+  if (!conv?.doc || !call?.name) return null;
+  const base = { callId: call.id, name: call.name, isError: false };
+  if (call.name === 'write_document' && typeof call.input?.content === 'string' && conv.doc.text === call.input.content) {
+    return { ...base, output: 'Document replaced.' };
+  }
+  if (call.name === 'edit_document') {
+    const oldText = call.input?.old_text;
+    const newText = call.input?.new_text;
+    if (typeof oldText !== 'string' || !oldText || typeof newText !== 'string') return null;
+    if (!conv.doc.text.includes(oldText) && (newText === '' || conv.doc.text.includes(newText))) return { ...base, output: 'Edit applied.' };
+  }
+  return null;
+}
+
 function unfinished(conv) {
   const last = conv.messages?.at(-1);
   if (!last) return false;

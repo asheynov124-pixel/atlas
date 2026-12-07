@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
 import { forgetModels } from '../server/providers.js';
 import { startFakeAnthropic, tempDir, waitFor } from './helpers.js';
 
-async function setup(t, { hold } = {}) {
-  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5', 'claude-sonnet-5-5'], hold });
+async function setup(t, { hold, reject } = {}) {
+  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5', 'claude-sonnet-5-5'], hold, reject });
   const dir = tempDir();
   const app = createApp({ dataDir: dir });
   const provider = { id: 'p_claude0000', name: 'Claude', preset: 'custom', type: 'anthropic', baseUrl: fake.url, apiKey: 'test-key', extraModels: [] };
@@ -190,6 +191,250 @@ test('deleting a project drops its tasks', async (t) => {
   assert.equal(app.tasks.get(started.json.task.id), null);
 });
 
+test('stopping an older task does not cancel the newer run', async (t) => {
+  let calls = 0;
+  let releaseSecond = () => {};
+  let secondHeld = false;
+  const { app, call } = await setup(t, {
+    hold: () => {
+      calls += 1;
+      if (calls === 1) return undefined;
+      secondHeld = true;
+      return new Promise((resolve) => {
+        releaseSecond = resolve;
+      });
+    },
+  });
+  t.after(() => releaseSecond());
+  const project = await createProject(call);
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'First', brief: 'FIRST-TASK' });
+  assert.equal(started.status, 200, started.text);
+  const firstId = started.json.task.id;
+  const convId = started.json.task.convId;
+  await waitFor(() => app.tasks.get(firstId).status === 'finished' && app.tasks.get(firstId).fileId);
+  const follow = await call('POST', `/api/conversations/${convId}/send`, { text: 'SECOND-TASK' });
+  assert.equal(follow.status, 200, follow.text);
+  await waitFor(() => secondHeld && app.runs.activeFor(convId));
+  const listed = await call('GET', '/api/tasks');
+  const first = listed.json.tasks.find((task) => task.id === firstId);
+  const second = listed.json.tasks.find((task) => task.id !== firstId && task.convId === convId);
+  assert.equal(first.live, false);
+  assert.equal(first.status, 'finished');
+  assert.equal(second.live, true);
+  assert.equal((await call('POST', `/api/tasks/${firstId}/stop`)).status, 200);
+  const newer = app.runs.activeFor(convId);
+  assert.ok(newer);
+  assert.equal(newer.signal.aborted, false);
+  assert.equal(app.tasks.get(second.id).status, 'running');
+  releaseSecond();
+  await waitFor(() => app.tasks.get(second.id).status === 'finished' && app.tasks.get(second.id).fileId);
+  assert.equal(app.tasks.get(firstId).status, 'finished');
+  assert.ok(app.tasks.get(firstId).fileId);
+});
+
+test('a model error is a failed task and is not filed', async (t) => {
+  const { app, call } = await setup(t, { reject: () => ({ status: 500, message: 'boom-failure' }) });
+  const project = await createProject(call);
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Broken', brief: 'PROMPT-SHOULD-NOT-BE-THE-FAILURE' });
+  assert.equal(started.status, 200, started.text);
+  const taskId = started.json.task.id;
+  await waitFor(() => app.tasks.get(taskId).status === 'failed');
+  const task = app.tasks.get(taskId);
+  assert.match(task.summary, /boom-failure/);
+  assert.equal(task.summary.includes('PROMPT-SHOULD-NOT-BE-THE-FAILURE'), false);
+  assert.equal(task.fileId, null);
+  const view = await call('GET', `/api/projects/${project.id}`);
+  assert.equal(view.json.project.library.length, 0);
+});
+
+test('filing a reply does not hide project changes that landed during the run', async (t) => {
+  let release = () => {};
+  let held = false;
+  const { app, fake, call } = await setup(t, {
+    hold: () => {
+      if (held) return undefined;
+      held = true;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  t.after(() => release());
+  const project = await createProject(call);
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Brief', brief: 'HOST-SEEN-TOKEN' });
+  assert.equal(started.status, 200, started.text);
+  await waitFor(() => held);
+  const patched = await call('PATCH', `/api/projects/${project.id}`, { memory: 'MEMORY-DURING-RUN' });
+  assert.equal(patched.status, 200, patched.text);
+  release();
+  await waitFor(() => app.tasks.get(started.json.task.id).status === 'finished');
+  const conv = await app.store.getConversation(started.json.task.convId);
+  const before = messageRequests(fake).length;
+  const again = await app.engine.send(conv, { text: 'again' });
+  await waitFor(() => again.done);
+  const text = userTexts(messageRequests(fake)[before].body).at(-1);
+  assert.match(text, /MEMORY-DURING-RUN/);
+  assert.match(text, /again/);
+});
+
+test('a restarted turn keeps its tools and does not repeat work that already landed', async (t) => {
+  const { app, fake, call } = await setup(t);
+  const project = await createProject(call);
+  const born = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Follow up', brief: 'Check the date.' });
+  assert.equal(born.status, 200, born.text);
+  await waitFor(() => !app.runs.activeFor(born.json.thread.id) && app.store.convCache.get(born.json.thread.id)?.messages.some((m) => m.role === 'assistant'));
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  const conv = await app.store.getConversation(host.json.thread.id);
+  const current = app.projects.get(project.id);
+  await app.projects.update(current, { memory: 'MEMORY-ALREADY' });
+  await app.projects.addFile(current, { name: 'memo.md', text: 'The hearing is Friday.', kind: 'file', sourceThreadId: conv.id });
+  conv.doc = { text: 'Already written.', version: 3, history: [], savedAt: Date.now(), lastBy: 'model' };
+  conv.messages.push(
+    { id: 'm_userlanded0000001', role: 'user', content: 'Do the landed work.', at: Date.now() },
+    {
+      id: 'm_assistantlanded01',
+      role: 'assistant',
+      content: '',
+      stop: 'tool',
+      at: Date.now(),
+      toolCalls: [
+        { id: 'toolu_mem', name: 'update_project_memory', input: { memory: 'MEMORY-ALREADY' } },
+        { id: 'toolu_lib', name: 'save_to_library', input: { name: 'memo.md', content: 'The hearing is Friday.', kind: 'file' } },
+        { id: 'toolu_th', name: 'start_thread', input: { title: 'Follow up', brief: 'Check the date.' } },
+        { id: 'toolu_doc', name: 'write_document', input: { content: 'Already written.' } },
+        { id: 'toolu_edit', name: 'edit_document', input: { old_text: 'Gone line', new_text: 'Already written.' } },
+      ],
+    },
+  );
+  await app.store.saveConversation(conv);
+  const threadsBefore = app.projects.get(project.id).threads.length;
+  const memosBefore = app.projects.get(project.id).library.filter((file) => file.name === 'memo.md').length;
+  const revisionBefore = app.projects.get(project.id).revision;
+  const task = {
+    id: 'k_landed000000000001',
+    title: 'Dates',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: 'Do the landed work.',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  app.tasks.cache.set(task.id, task);
+  const before = messageRequests(fake).length;
+  const resumed = await app.engine.continue(conv, task);
+  await waitFor(() => resumed.done);
+  const request = messageRequests(fake)[before];
+  const names = (request.body.tools || []).map((tool) => tool.name);
+  assert.ok(names.includes('write_document'));
+  assert.ok(names.includes('edit_document'));
+  assert.ok(names.includes('generate_image'));
+  assert.ok(names.includes('generate_video'));
+  assert.match(JSON.stringify(request.body.system || ''), /write_document/);
+  assert.match(JSON.stringify(request.body.system || ''), /generate_image/);
+  assert.equal(app.projects.get(project.id).threads.length, threadsBefore);
+  assert.equal(app.projects.get(project.id).library.filter((file) => file.name === 'memo.md').length, memosBefore);
+  assert.equal(app.projects.get(project.id).memory, 'MEMORY-ALREADY');
+  assert.equal(conv.doc.version, 3);
+  assert.equal(conv.doc.text, 'Already written.');
+  assert.equal(app.projects.get(project.id).revision, revisionBefore + 1);
+});
+
+test('a resume does not start a second run if a message began while the model list loaded', async (t) => {
+  const { app, call, provider } = await setup(t);
+  const project = await createProject(call);
+  const born = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  const conv = await app.store.getConversation(born.json.thread.id);
+  conv.messages.push({ id: 'm_resumeoverlap0001', role: 'user', content: 'Still open.', at: Date.now() });
+  await app.store.saveConversation(conv);
+  const task = {
+    id: 'k_overlap00000000001',
+    title: 'Dates',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: 'Still open.',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  app.tasks.cache.set(task.id, task);
+
+  let releaseModels = () => {};
+  let releaseMessages = () => {};
+  let modelHits = 0;
+  const gated = await new Promise((resolve) => {
+    const server = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const pathName = req.url.split('?')[0];
+      if (req.method === 'GET' && pathName === '/v1/models') {
+        modelHits += 1;
+        if (modelHits === 1) await new Promise((release) => {
+          releaseModels = release;
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          data: [{ id: 'claude-opus-5-5', type: 'model', display_name: 'Opus', max_tokens: 32000, capabilities: { thinking: { types: { adaptive: { supported: true } } }, effort: { low: { supported: true }, high: { supported: true } } } }],
+          has_more: false,
+        }));
+        return;
+      }
+      if (req.method === 'POST' && pathName === '/v1/messages') {
+        await new Promise((release) => {
+          releaseMessages = release;
+        });
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        send('message_start', { type: 'message_start', message: { id: 'msg_overlap', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } });
+        send('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        send('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'done' } });
+        send('content_block_stop', { type: 'content_block_stop', index: 0 });
+        send('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
+        send('message_stop', { type: 'message_stop' });
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+  t.after(() => {
+    releaseModels();
+    releaseMessages();
+    gated.close();
+  });
+  provider.baseUrl = `http://127.0.0.1:${gated.address().port}`;
+  forgetModels(provider.id);
+
+  const recovering = app.tasks.recover();
+  await waitFor(() => modelHits >= 1);
+  const sending = app.engine.send(conv, { text: 'NEWER-MESSAGE' });
+  await waitFor(() => app.runs.activeFor(conv.id));
+  const active = app.runs.activeFor(conv.id);
+  releaseModels();
+  await recovering;
+  let running = 0;
+  for (const run of app.runs.runs.values()) if (!run.done) running += 1;
+  assert.equal(running, 1);
+  assert.equal(app.runs.activeFor(conv.id).id, active.id);
+  assert.equal(active.signal.aborted, false);
+  assert.equal(app.tasks.get(task.id).status, 'stopped');
+  releaseMessages();
+  await waitFor(() => active.done);
+  await sending;
+});
+
 test('the Mac service is what keeps a task running after the browser closes', () => {
   const root = path.join(import.meta.dirname, '..');
   const install = fs.readFileSync(path.join(root, 'scripts', 'install-mac.sh'), 'utf8');
@@ -199,3 +444,15 @@ test('the Mac service is what keeps a task running after the browser closes', ()
   assert.match(tunnel, /tailscale serve --bg/);
   assert.match(tunnel, /A task keeps running on this Mac after you close the browser/);
 });
+
+function messageRequests(fake) {
+  return fake.requests.filter((req) => req.method === 'POST' && req.url.split('?')[0] === '/v1/messages');
+}
+
+function userTexts(body) {
+  return (body.messages || []).filter((message) => message.role === 'user').map((message) => {
+    if (typeof message.content === 'string') return message.content;
+    if (Array.isArray(message.content)) return message.content.map((block) => block.text || '').join('\n');
+    return '';
+  });
+}
