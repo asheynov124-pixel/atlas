@@ -684,6 +684,105 @@ test('a restarted turn does not generate another image or video, or run a shell 
   assert.equal(byId.toolu_cmd.isError, false);
 });
 
+test('a library read failure fails that task and recovery continues', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Brief', brief: 'HOST-TASK-TOKEN' });
+  assert.equal(started.status, 200, started.text);
+  const taskId = started.json.task.id;
+  await waitFor(() => app.tasks.get(taskId).status === 'finished' && app.tasks.get(taskId).fileId);
+  const first = app.tasks.get(taskId);
+  const conv = await app.store.getConversation(first.convId);
+  const original = app.projects.readFile.bind(app.projects);
+  app.projects.readFile = async (record, fileId) => {
+    if (fileId === first.fileId) throw new Error('library unreadable');
+    return original(record, fileId);
+  };
+  const broken = {
+    id: 'k_readfail0000000001',
+    title: 'Brief',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: '',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    replyFrom: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  const later = {
+    id: 'k_latertask000000001',
+    title: 'Later',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: '',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    replyFrom: conv.messages.length,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  app.tasks.cache.set(broken.id, broken);
+  app.tasks.cache.set(later.id, later);
+  await app.tasks.recover();
+  assert.equal(app.tasks.get(broken.id).status, 'failed');
+  assert.match(app.tasks.get(broken.id).summary, /library unreadable/);
+  assert.equal(app.tasks.get(broken.id).fileId, null);
+  assert.equal(app.tasks.get(later.id).status, 'stopped');
+  assert.equal(app.runs.activeFor(conv.id), null);
+});
+
+test('a resumed command with no exit code is a failure', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  assert.equal(host.status, 200, host.text);
+  await waitFor(() => !app.runs.activeFor(host.json.thread.id));
+  const conv = await app.store.getConversation(host.json.thread.id);
+  conv.messages.push(
+    { id: 'm_usercmd0000000001', role: 'user', content: 'Check the clock.', at: Date.now() },
+    {
+      id: 'm_assistantcmd00001',
+      role: 'assistant',
+      content: '',
+      stop: 'tool',
+      at: Date.now(),
+      toolCalls: [{ id: 'toolu_cmd', name: 'run_terminal_command', input: { command: 'date', reason: 'Check the clock.' } }],
+    },
+  );
+  await app.store.saveConversation(conv);
+  await app.store.appendAudit({
+    kind: 'ai_command',
+    conversation: conv.id,
+    callId: 'toolu_cmd',
+    decision: 'approved',
+    proposed: 'date',
+    ran: 'date',
+    exitCode: null,
+    timedOut: true,
+  });
+  let commands = 0;
+  app.terminal.runOnce = async () => {
+    commands += 1;
+    return { output: 'should not run', exitCode: 0, timedOut: false, stopped: false, durationMs: 0, cwd: '/' };
+  };
+  const resumed = await app.engine.continue(conv);
+  await waitFor(() => resumed.done);
+  assert.equal(commands, 0);
+  assert.equal(app.runs.approvals.size, 0);
+  const result = conv.messages.find((message) => message.role === 'tool')?.results?.find((item) => item.callId === 'toolu_cmd');
+  assert.match(result?.output || '', /already ran/);
+  assert.equal(result?.isError, true);
+});
+
 test('the Mac service is what keeps a task running after the browser closes', () => {
   const root = path.join(import.meta.dirname, '..');
   const install = fs.readFileSync(path.join(root, 'scripts', 'install-mac.sh'), 'utf8');

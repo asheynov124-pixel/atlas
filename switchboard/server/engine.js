@@ -1113,7 +1113,7 @@ async function landedCommand(store, conv, call) {
   return {
     callId: call.id,
     name: call.name,
-    isError: hit.exitCode != null && hit.exitCode !== 0,
+    isError: hit.exitCode !== 0,
     output: `This command already ran.\n${ran}\n${status}`,
   };
 }

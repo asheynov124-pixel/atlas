@@ -296,7 +296,24 @@ export class TaskStore {
         await this.save(task);
         continue;
       }
-      if (!resumed) await this.#finishSavedRun(task, conv);
+      if (!resumed) {
+        try {
+          await this.#finishSavedRun(task, conv);
+        } catch (err) {
+          console.error('[tasks] recover:', err.message);
+          if (task.status === 'running' || task.status === 'waiting') {
+            task.status = 'failed';
+            task.waitingOn = '';
+            task.approvalId = null;
+            task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
+          }
+          try {
+            await this.save(task);
+          } catch (saveErr) {
+            console.error('[tasks] recover:', saveErr.message);
+          }
+        }
+      }
     }
   }
 
@@ -327,8 +344,22 @@ export class TaskStore {
     }
     const prior = [...project.library].reverse().find((item) => item.name === name && item.sourceThreadId === conv.id && item.id !== task.fileId);
     if (prior) candidates.push(prior);
+    const fail = async (err) => {
+      console.error('[tasks] library:', err.message);
+      task.status = 'failed';
+      task.waitingOn = '';
+      task.fileId = null;
+      task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
+      await this.save(task);
+      return null;
+    };
     for (const item of candidates) {
-      const found = await this.projects.readFile(project, item.id);
+      let found = null;
+      try {
+        found = await this.projects.readFile(project, item.id);
+      } catch (err) {
+        return fail(err);
+      }
       if (found?.text === body) return item;
     }
     try {
@@ -339,13 +370,7 @@ export class TaskStore {
         sourceThreadId: conv.id,
       });
     } catch (err) {
-      console.error('[tasks] library:', err.message);
-      task.status = 'failed';
-      task.waitingOn = '';
-      task.fileId = null;
-      task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
-      await this.save(task);
-      return null;
+      return fail(err);
     }
   }
 
