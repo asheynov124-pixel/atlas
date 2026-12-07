@@ -5,8 +5,8 @@ you open it in a browser, and it does four things:
 
 | | |
 |---|---|
-| **Chat** | Talk to any connected model, with streaming replies, a model picker, and history saved on your own disk. |
-| **Duet** | Put two models to work at once: answering side by side, arguing with each other while you moderate, or co-writing a document with you. |
+| **Chat** | One Claude Opus 5.5 conversation, with adaptive thinking, streaming replies, and history saved on your own disk. No model picker in the way. |
+| **Ask another model** | From inside that conversation: two models side by side, a round table you moderate, or co-writing a document. The other model is a worker. Claude stays the voice you open the app on. |
 | **Terminal** | A real terminal on the host computer, in your browser. Models may *propose* commands; nothing runs until you approve it. |
 | **Connections** | Plug in Claude, Grok, GPT, Gemini, Muse, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |
 
@@ -115,7 +115,10 @@ another Claude model inside the same request, and labels the reply with the
 model that actually answered. Turn this off under Settings > Preferences if you
 would rather see the refusal.
 
-## Duet
+## Ask another model
+
+These are actions inside a conversation, not a separate tab. Claude is the
+first voice. You choose the other model when you start.
 
 - **Side by side.** One question, two models, two columns. Each model sees only
   its own earlier answers. "Continue alone" carries one column into a normal
@@ -215,7 +218,7 @@ server/index.js       web server, routes, live event streams, terminal socket
 server/auth.js        password, sessions, lockout
 server/store.js       JSON files on disk
 server/providers.js   the three API styles: Anthropic SDK, Responses, chat completions
-server/engine.js      chat, the three duet modes, tools and approvals
+server/engine.js      chat, side by side, round table, co-write, tools and approvals
 server/terminal.js    shell sessions and one-shot approved commands
 server/runs.js        resumable event log for a reply in progress
 public/               the front end

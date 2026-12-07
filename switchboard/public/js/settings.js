@@ -1,7 +1,7 @@
 // Connections and settings.
 import { get, post, patch, del } from './api.js';
 import { h, fail, toast, confirmBox, dialog, when, duration } from './util.js';
-import { loadModels, forgetModels, modelPicker, describe } from './models.js';
+import { loadModels, forgetModels, modelPicker } from './models.js';
 
 const TABS = [
   ['connections', 'Connections'],
@@ -170,7 +170,7 @@ async function preferences(app, body) {
   const fallback = h('input', { type: 'checkbox', checked: s.claudeFallback, onchange: () => saveSettings(app, { claudeFallback: fallback.checked }) });
   const theme = h('select', { onchange: () => app.setTheme(theme.value) }, [['', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (localStorage.getItem('theme') || '') === v }, l)));
   body.append(
-    h('div', { class: 'card' }, h('h3', null, 'Default model'), h('p', null, 'New chats and duets start with this model. You can switch in any conversation.'), picker, s.defaultModel ? null : h('small', { class: 'hint' }, `Currently the first model listed (${describe(null).name === 'Choose a model' ? 'none chosen' : ''}).`)),
+    h('div', { class: 'card' }, h('h3', null, 'Other model'), h('p', null, 'The conversation itself is Claude Opus 5.5. Side by side and round table start the other voice with this model.'), picker, s.defaultModel ? null : h('small', { class: 'hint' }, 'Until you choose one, the other voice is the first model that is not Claude.')),
     h(
       'div',
       { class: 'card' },

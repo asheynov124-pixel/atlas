@@ -44,6 +44,39 @@ export function toRef(group, model) {
   return { providerId: group.provider.id, id: model.id, label: model.label || model.id };
 }
 
+// The home conversation. Kept in step with HOME_MODEL_ID in server/engine.js.
+export const HOME_MODEL_ID = 'claude-opus-5-5';
+
+export function hasClaude() {
+  return Boolean(cache?.groups.some((g) => g.provider.type === 'anthropic'));
+}
+
+// Claude Opus 5.5 on the first Claude connection that lists it. If the live
+// list has not caught up, the id is still pinned so a worker session can start.
+export function homeModel() {
+  if (!cache) return null;
+  for (const group of cache.groups) {
+    if (group.provider.type !== 'anthropic') continue;
+    const exact = group.models.find((m) => m.id === HOME_MODEL_ID);
+    const series = group.models.find((m) => /^claude-opus-5/.test(m.id));
+    const model = exact || series;
+    if (model) return toRef(group, model);
+    return { providerId: group.provider.id, id: HOME_MODEL_ID, label: 'Claude Opus 5.5' };
+  }
+  return null;
+}
+
+// A model to put beside Claude. The saved default wins when it is not Claude itself.
+export function workerDefault() {
+  if (!cache) return null;
+  const all = cache.groups.flatMap((g) => g.models.map((m) => toRef(g, m)));
+  const home = homeModel();
+  const preferred = cache.defaultModel && all.find((r) => r.providerId === cache.defaultModel.providerId && r.id === cache.defaultModel.id);
+  if (preferred && !(preferred.providerId === home?.providerId && preferred.id === home?.id)) return preferred;
+  const other = all.find((r) => cache.groups.find((g) => g.provider.id === r.providerId)?.provider.type !== 'anthropic');
+  return other || all.find((r) => r.id !== home?.id) || all[0] || null;
+}
+
 // The owner's default model if it still exists, else the first one listed.
 export function defaultModel(skip = 0) {
   if (!cache) return null;

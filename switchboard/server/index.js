@@ -12,7 +12,7 @@ import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
 import { PRESETS, PROVIDER_TYPES, listModels, forgetModels } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
-import { Engine, HttpError, publicConversation, cleanSettings } from './engine.js';
+import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice } from './engine.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -295,7 +295,14 @@ export function createApp({ dataDir } = {}) {
 
   route('POST', '/api/conversations', async (c) => {
     const body = await c.body();
-    return { conversation: publicConversation(engine.createConversation(body.kind, body.settings)) };
+    const kind = typeof body.kind === 'string' ? body.kind : 'chat';
+    const settings = body.settings && typeof body.settings === 'object' ? { ...body.settings } : {};
+    // The home conversation does not ask the browser to pick a model.
+    if (settings.voice === 'claude' && (kind === 'chat' || kind === 'cowrite')) {
+      delete settings.voice;
+      settings.model = await resolveHomeVoice(store);
+    }
+    return { conversation: publicConversation(engine.createConversation(kind, settings)) };
   });
 
   route('GET', '/api/conversations/:id', async (c) => {

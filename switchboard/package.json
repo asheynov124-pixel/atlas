@@ -2,7 +2,7 @@
   "name": "switchboard",
   "version": "0.1.0",
   "private": true,
-  "description": "One private console for all your AI models: chat, duet, and an approval-gated terminal.",
+  "description": "A private Claude conversation, with other models as workers and an approval-gated terminal.",
   "type": "module",
   "engines": {
     "node": ">=20"

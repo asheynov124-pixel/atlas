@@ -4,6 +4,9 @@ import os from 'node:os';
 import { newId } from './store.js';
 import { streamModel, friendlyError, listModels, modelInfo } from './providers.js';
 
+// The conversation the app opens on. Other models are workers inside a thread.
+export const HOME_MODEL_ID = 'claude-opus-5-5';
+
 const MAX_TOOL_ROUNDS = 15;
 const MAX_TEXT = 400_000;
 const MAX_DOC = 600_000;
@@ -78,9 +81,11 @@ function ownerNotes(conv) {
   return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
 }
 
-function chatSystem(conv, withTerminal) {
-  let text =
-    'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
+function chatSystem(conv, withTerminal, modelId) {
+  const claude = typeof modelId === 'string' && modelId.startsWith('claude-');
+  let text = claude
+    ? 'You are Claude. This is a private conversation on the owner\'s own computer. Answer directly and use Markdown where it helps the reader.'
+    : 'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
   if (withTerminal) {
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
   }
@@ -216,6 +221,22 @@ export function cleanSettings(kind, input, previous = {}) {
   return s;
 }
 
+// The home conversation is Claude Opus 5.5 on whichever Claude connection is
+// present. The id is pinned when the live list has not caught up yet, so the
+// request still asks Anthropic for that model.
+export async function resolveHomeVoice(store) {
+  const anthropic = store.config.providers.filter((p) => p.type === 'anthropic');
+  if (!anthropic.length) throw new HttpError(400, 'Add a Claude connection to start. This conversation is Claude Opus 5.5.');
+  for (const provider of anthropic) {
+    const listed = (await listModels(provider)).models;
+    const exact = listed.find((m) => m.id === HOME_MODEL_ID);
+    const series = listed.find((m) => /^claude-opus-5/.test(m.id));
+    const model = exact || series;
+    if (model) return { providerId: provider.id, id: model.id, label: model.label || 'Claude Opus 5.5' };
+  }
+  return { providerId: anthropic[0].id, id: HOME_MODEL_ID, label: 'Claude Opus 5.5' };
+}
+
 // ---------------------------------------------------------------- engine
 
 export class Engine {
@@ -275,7 +296,7 @@ export class Engine {
       return this.#launch(conv, (run) => {
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv)),
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model),
           tools: () => (this.#terminalOn(conv) ? [TERMINAL_TOOL] : []),
           effort: conv.settings.effort,
         });
@@ -303,11 +324,15 @@ export class Engine {
       const lanes = { a: await this.#resolve(conv.settings.lanes.a.model), b: await this.#resolve(conv.settings.lanes.b.model) };
       return this.#launch(conv, async (run) => {
         this.#addUserMessage(conv, run, text);
-        const system = chatSystem(conv, false);
         await Promise.all(
           ['a', 'b'].map((lane) => {
             const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
-            return this.#streamTurn(conv, run, lanes[lane], { system, source, history: buildHistory(source), extra: { lane } });
+            return this.#streamTurn(conv, run, lanes[lane], {
+              system: chatSystem(conv, false, lanes[lane].model),
+              source,
+              history: buildHistory(source),
+              extra: { lane },
+            });
           }),
         );
       });

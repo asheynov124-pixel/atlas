@@ -2,9 +2,10 @@
 // a model co-writing a document with you.
 import { get, post, patch } from './api.js';
 import { h, fail, toast, icon, debounce, words, copyText, download, renderMarkdown } from './util.js';
-import { loadModels, modelPicker, defaultModel, hasModels } from './models.js';
+import { loadModels, modelPicker } from './models.js';
 import { Thread, composer, runSession } from './thread.js';
-import { needsConnection, conversationMenu } from './chat.js';
+import { conversationMenu } from './chat.js';
+import { workerMenuButton } from './workers.js';
 
 const KIND_LABEL = { compare: 'Side by side', debate: 'Round table', cowrite: 'Co-write' };
 
@@ -38,12 +39,15 @@ const PRESETS = {
 
 export async function duetView(app, id) {
   await loadModels().catch(fail);
-  if (!id) return landing(app);
+  if (!id) {
+    app.navigate('#/chat');
+    return { el: h('div', { class: 'view' }) };
+  }
   let data;
   try {
     data = await get(`/api/conversations/${id}`);
   } catch (err) {
-    const el = h('div', { class: 'view' }, h('div', { class: 'empty' }, h('div', { class: 'empty-inner' }, h('h1', null, 'That duet is gone'), h('p', null, err.message), h('a', { class: 'btn', href: '#/duet' }, 'Back to Duet'))));
+    const el = h('div', { class: 'view' }, h('div', { class: 'empty' }, h('div', { class: 'empty-inner' }, h('h1', null, 'That conversation is gone'), h('p', null, err.message), h('a', { class: 'btn', href: '#/chat' }, 'Back'))));
     return { el };
   }
   const kind = data.conversation.kind;
@@ -52,52 +56,6 @@ export async function duetView(app, id) {
   if (kind === 'cowrite') return cowriteView(app, data);
   app.navigate(`#/chat/${id}`);
   return { el: h('div') };
-}
-
-function landing(app) {
-  const el = h('div', { class: 'view' });
-  if (!hasModels()) {
-    el.append(needsConnection('put two models to work together'));
-    return { el };
-  }
-  const start = async (kind) => {
-    const a = defaultModel(0);
-    const b = defaultModel(1);
-    const settings =
-      kind === 'compare'
-        ? { lanes: { a: { model: a }, b: { model: b } } }
-        : kind === 'debate'
-          ? { preset: 'open', rounds: 2, speakers: { a: { ...PRESETS.open.a, model: a }, b: { ...PRESETS.open.b, model: b } } }
-          : { model: a };
-    try {
-      const { conversation } = await post('/api/conversations', { kind, settings });
-      app.refreshList();
-      app.navigate(`#/duet/${conversation.id}`);
-    } catch (err) {
-      fail(err);
-    }
-  };
-  const mode = (kind, glyph, name, text) => h('button', { class: 'mode', type: 'button', onclick: () => start(kind) }, h('span', { class: 'glyph' }, glyph), h('b', null, name), h('span', null, text));
-  el.append(
-    h(
-      'div',
-      { class: 'page' },
-      h(
-        'div',
-        { class: 'page-inner' },
-        h('h1', null, 'Duet'),
-        h('p', { class: 'lede' }, 'One model is an opinion. Two is a second opinion, a cross-examination, or an editor. Pick how you want them to work.'),
-        h(
-          'div',
-          { class: 'modes' },
-          mode('compare', 'A | B', 'Side by side', 'Ask once; two models answer in parallel columns. See where they agree, and where one of them is bluffing.'),
-          mode('debate', 'A ⇄ B', 'Round table', 'Two models talk to each other while you moderate. Moot court, devil’s advocate, or draft and critique.'),
-          mode('cowrite', '¶ + AI', 'Co-write', 'A document on the left, a model on the right. It edits the page itself; you keep the pen and an undo button.'),
-        ),
-      ),
-    ),
-  );
-  return { el };
 }
 
 // ---------------------------------------------------------------- side by side
@@ -159,8 +117,8 @@ function compareView(app, { conversation: initial, activeRunId }) {
     }
   }
   const box = composer({ placeholder: 'Ask both models…', onSend: (text) => session.send({ text }), onStop: () => session.stop(), note: 'Both models get the same question. Each sees only its own earlier answers.' });
-  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, menu)), tabs, lanes, box.el);
+  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.compare), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.lanes.a.model), menu)), tabs, lanes, box.el);
 
   for (const t of Object.values(threads)) t.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
@@ -280,8 +238,8 @@ function debateView(app, { conversation: initial, activeRunId }) {
     box.area.placeholder = begun ? 'Add a note for both (optional), then Continue…' : 'Put a question to them…';
   };
 
-  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet', conv.settings.speakers) }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.debate), h('div', { class: 'tools' }, menu)), setup, thread.el, box.el);
+  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat', conv.settings.speakers) }, icon('more'));
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.debate), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.speakers.a.model), menu)), setup, thread.el, box.el);
 
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
@@ -430,8 +388,8 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
     chatpane.classList.toggle('show', pane === chatpane);
   } }, label)));
 
-  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/duet') }, icon('more'));
-  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, menu)), tabs, panes);
+  const menu = h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
+  el.append(h('div', { class: 'view-head' }, title, h('span', { class: 'chip accent' }, KIND_LABEL.cowrite), h('div', { class: 'tools' }, workerMenuButton(app, conv.settings.model), menu)), tabs, panes);
 
   paintCount();
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });

@@ -341,7 +341,9 @@ async function* streamAnthropic(req, compat) {
       ...(direct ? { eager_input_streaming: true } : {}),
     }));
   }
-  if (info?.adaptive) params.thinking = { type: 'adaptive', display: 'summarized' };
+  // Opus 5.5 is the home voice, so adaptive thinking is requested even when the
+  // model list has not reported the capability yet.
+  if (info?.adaptive || model === 'claude-opus-5-5') params.thinking = { type: 'adaptive', display: 'summarized' };
   if (effort && info?.effort?.includes(effort)) params.output_config = { effort };
   if (direct) params.cache_control = { type: 'ephemeral' };
 
