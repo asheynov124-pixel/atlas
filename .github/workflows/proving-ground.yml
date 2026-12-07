@@ -1,0 +1,42 @@
+# Tests for proving-ground/. Runs on every push or pull request that touches it.
+# To run by hand from your phone: Actions tab -> "Proving ground" -> Run workflow.
+# The demos' output appears on the run's Summary page.
+name: Proving ground
+
+on:
+  push:
+    paths: ["proving-ground/**", ".github/workflows/proving-ground.yml"]
+  pull_request:
+    paths: ["proving-ground/**", ".github/workflows/proving-ground.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Trade governor tests
+        working-directory: proving-ground/schwab-copilot
+        run: python -m unittest -v
+      - name: ICM trainer tests
+        working-directory: proving-ground/wsop-coach
+        run: python -m unittest -v
+      - name: Put the demos on the Summary page
+        run: |
+          {
+            echo '## Trade governor demo'
+            echo '```'
+            (cd proving-ground/schwab-copilot && python governor.py demo)
+            echo '```'
+            echo '## ICM: four left, three paid, chip leader shoves'
+            echo '```'
+            (cd proving-ground/wsop-coach && python icm.py call --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,25 @@
+{
+  "_what_this_is": "Your trading constitution. The governor blocks any order that breaks a rule here. Change rules on a quiet Sunday, never mid-trade.",
+  "_percent_note": "All *_pct values are percent of account equity.",
+
+  "max_order_pct": 5,
+  "max_position_pct": 10,
+  "max_daily_loss_pct": 2,
+  "max_orders_per_day": 6,
+  "cooldown_after_loss_minutes": 30,
+
+  "require_limit_orders": true,
+  "allow_short": false,
+  "allow_options": false,
+
+  "cash_account": true,
+  "wash_sale_guard": true,
+
+  "trading_window": {"start": "09:45", "end": "15:45"},
+
+  "_allowed_symbols_note": "Empty list = any symbol. Put tickers here to trade only a short list.",
+  "allowed_symbols": [],
+
+  "_restricted_note": "Firm clients, adversaries in your matters, anything you might know inside information about. ACME is a placeholder; replace it. Load your firm's restricted list here if it has one.",
+  "restricted_symbols": ["ACME"]
+}

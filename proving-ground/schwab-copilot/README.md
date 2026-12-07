@@ -1,0 +1,104 @@
+# Mission 1: Schwab Copilot
+
+**Grow the account by making fewer, better, cheaper decisions, with a system that never gets
+bored, never revenge-trades, and never forgets a wash sale.**
+
+## The honest premise
+
+Trading alpha is scarce, and the evidence is not subtle. Of Brazilians who day-traded futures for
+more than 300 days, 97% lost money (Chague, De-Losso & Giovannetti, *Day Trading for a Living?*,
+2019). In Taiwan, fewer than 1% of day traders could predictably profit net of fees (Barber, Lee,
+Liu & Odean, *J. Fin. Markets*, 2014).
+
+So the copilot's edge is the unglamorous one: position sizing, settlement rules, tax lots, and
+the discipline to do nothing. The benchmark is a total-market fund held after tax. If six months
+of shadow trading cannot beat it, the answer is the index fund, and the mission still won: you
+learned it for free instead of for tuition.
+
+## The Loop
+
+| | |
+|---|---|
+| **Sense** | Schwab Trader API, read-only first: positions, balances, settlement, transactions. Plus your watchlist and thesis notes. |
+| **Decide** | Claude proposes in a fixed format: symbol, side, size, limit, thesis, exit, and the line it must not skip: *what would prove this wrong*. |
+| **Act** | L1: you place orders by hand, or not at all (shadow). L2 and up: governor-approved orders go through the API under a hard cap. |
+| **Score** | After-tax return against VTI; proposals blocked and whether the block was right; rule breaches (must be zero); losses harvested and kept. |
+| **Guard** | [`governor.py`](governor.py). Code that can say no, checked before anything reaches a broker. |
+
+## What is built: the governor
+
+`governor.py` takes a proposed order, your constitution and your account, and returns APPROVE or
+BLOCK with every reason. It never talks to a broker. Standard library only.
+
+| Check | What it stops |
+|---|---|
+| restricted list | trading a firm client, an adversary, anything you might know from the inside |
+| universe, instrument, no shorts | options, shorts and tickers you never chose, until you choose them on purpose |
+| limit orders only | a fast market filling you at a price you never agreed to |
+| order size, position size | one idea quietly becoming a third of the account |
+| daily loss stop | after the stop, only orders that reduce risk pass until tomorrow |
+| tilt cooldown | new risk within N minutes of closing a loser |
+| order throttle, trading window | overtrading; the opening and closing scramble |
+| buying power, good-faith | cash-account trades that break settlement rules |
+| wash sales | rebuying inside the 61-day window; rebuying in an IRA (the loss is deleted, Rev. Rul. 2008-5) |
+
+```
+python governor.py demo
+python governor.py check '{"symbol":"VTI","side":"buy","qty":4,"limit_price":300}'
+python -m unittest -v
+```
+
+A few lines of the demo:
+
+```
+-- Restricted name
+BLOCK    buy 2 ACME @ 50
+   [BLOCK] restricted-list: ACME is on your restricted list (firm clients, adversaries, ...).
+   United States v. O'Hagan, 521 U.S. 642 (1997), was a law-firm partner trading on a firm
+   client's deal. A bot does not know who your clients are unless you tell it here.
+
+-- Rebuy after a loss (IRA)
+BLOCK    buy 1 TSLA @ 400
+   [BLOCK] wash-sale-ira: You sold TSLA at a $640 loss on 2026-11-20. Buying it back in a
+   retirement account inside 30 days does not defer the loss, it deletes it (Rev. Rul. 2008-5).
+```
+
+Your real `constitution.json` and `account.json` are git-ignored (this repository is public) and
+win over the `*.example.json` files when present. Every `check` is appended to `journal.jsonl`,
+also ignored.
+
+## Three things that changed in 2026
+
+1. **The pattern-day-trader rule is gone.** The SEC approved FINRA's amendments to Rule 4210 on
+   April 14, 2026, effective June 4, 2026: the $25,000 minimum and the "pattern day trader" label
+   are replaced by intraday margin standards. Brokers have until October 20, 2027 to finish
+   implementing; Schwab published its updated rules in July 2026. Two consequences. In a margin
+   account the old wall is down. In a cash account, T+1 settlement still governs, which is why the
+   governor checks good-faith violations. And when regulators remove a guardrail, you need your
+   own more, not less.
+2. **The API logs you out weekly.** Access tokens last 30 minutes; the refresh token lasts 7 days,
+   and only a browser login issues a new one. A bot that "just runs" dies silently every week.
+   Design for it: fail closed, and re-authorize on Scoreboard Sunday.
+3. **Access takes days.** Individual developers register an app at developer.schwab.com and wait
+   for approval. Apply first; build while you wait.
+
+## Roadmap
+
+| When | Rung | Work | Exit test |
+|---|---|---|---|
+| This week | L0 | Copy `constitution.example.json` to `constitution.json`; set caps; load any firm restricted list. Apply for API access. | constitution written; application in |
+| Weeks 1–4 | L1 | Every idea, yours or Claude's, goes through `governor.py check` before you place it by hand. The journal records verdicts next to what you did. | 4 weeks, zero breaches |
+| After approval | L1 | A read-only connector writes `account.json` from Schwab (positions, balances, settlement dates, lots) via `schwab-py` or `schwabdev`. No order endpoints imported, so it cannot trade even by accident. | snapshot matches the Schwab site to the cent |
+| Months 2–3 | L1 | The proposal step: Claude reads `account.json`, your watchlist and notes, and proposes orders in JSON; the governor rules; you decide. | proposals scored against VTI |
+| Month 4+ | L2 | Governor-approved orders go out by API, one confirmation tap each, under a hard notional cap. Shorts, options and margin stay off. | a quarter beating the benchmark |
+
+## Tripwires a lawyer should not trip
+
+- **Inside information.** *O'Hagan* upheld the misappropriation theory against a partner whose firm
+  represented a client in a tender offer. If your firm has a restricted list or pre-clearance
+  policy, the governor enforces it in code, and the list stays out of this public repository.
+- **Tax.** The wash-sale window runs 30 days on either side of a loss sale and reaches your IRA and
+  your spouse's purchases. New Jersey allows no capital-loss carryover at all (see
+  [Tax Alpha Desk](../MISSIONS.md#3-tax-alpha-desk)).
+- **This is a seatbelt, not advice.** The governor enforces rules you wrote. Whether the rules are
+  any good is what the scoreboard is for.
