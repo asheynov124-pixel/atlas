@@ -20,6 +20,7 @@ import { SpendLedger } from './spend.js';
 import { Scheduler } from './scheduler.js';
 import { BotStore } from './bots.js';
 import { Dispatch } from './dispatch.js';
+import { mountResearch } from './research.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -589,6 +590,8 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
     if (!ok) throw new HttpError(404, 'That file is no longer in the library.');
     return { ok: true };
   });
+
+  mountResearch(route, { store });
 
   // ---------------------------------------------------------------- dispatch
 
