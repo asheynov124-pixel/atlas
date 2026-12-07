@@ -9,6 +9,7 @@ import { settingsView } from './settings.js';
 import { projectsView } from './projects.js';
 import { tasksView } from './tasks.js';
 import { botsView } from './bots.js';
+import { researchView } from './research.js';
 
 const root = document.getElementById('app');
 let view = null;
@@ -17,6 +18,7 @@ let conversations = [];
 let projects = [];
 let tasks = [];
 let bots = [];
+let researchThreads = [];
 let ui = null;
 
 const app = {
@@ -51,6 +53,14 @@ const app = {
   forgetConversation(id) {
     conversations = conversations.filter((c) => c.id !== id);
     paintList();
+  },
+  async refreshResearch() {
+    try {
+      researchThreads = (await get('/api/research')).threads;
+      if (currentRoute().section === 'research') paintList();
+    } catch {
+      // The list is a convenience; the open thread still loads on its own.
+    }
   },
   setTheme(value) {
     if (value) localStorage.setItem('theme', value);
@@ -121,7 +131,7 @@ function showShell() {
   const nav = h(
     'nav',
     { class: 'nav' },
-    [['chat', 'Chat'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['bots', 'Bots'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
+    [['chat', 'Chat'], ['research', 'Research'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['bots', 'Bots'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
   );
   const shell = h(
     'div',
@@ -151,7 +161,7 @@ function showShell() {
 
 function currentRoute() {
   const [section = 'chat', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { section: ['chat', 'duet', 'projects', 'tasks', 'bots', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
+  return { section: ['chat', 'duet', 'projects', 'tasks', 'bots', 'terminal', 'settings', 'research'].includes(section) ? section : 'chat', arg };
 }
 
 const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
@@ -159,6 +169,27 @@ const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
 function paintList() {
   if (!ui) return;
   const { section, arg } = currentRoute();
+  if (section === 'research') {
+    ui.sectionTitle.textContent = 'Research';
+    ui.newButton.href = '#/research';
+    ui.newButton.title = 'New research';
+    ui.newButton.setAttribute('aria-label', 'New research');
+    fill(
+      ui.list,
+      researchThreads.length
+        ? researchThreads.map((t) =>
+            h(
+              'a',
+              { class: `conv-item ${t.id === arg ? 'active' : ''}`, href: `#/research/${t.id}`, title: t.title || '' },
+              t.status === 'running' ? h('span', { class: 'dot', title: 'Working' }) : null,
+              h('span', { class: 't' }, t.title || 'Research'),
+            ),
+          )
+        : h('div', { class: 'conv-empty' }, 'No research yet.'),
+    );
+    for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === 'research');
+    return;
+  }
   const listingProjects = section === 'projects';
   const listingTasks = section === 'tasks';
   const listingBots = section === 'bots';
@@ -243,6 +274,7 @@ async function route() {
   document.querySelector('.menu')?.remove();
   view?.destroy?.();
   view = null;
+  if (section === 'research') await app.refreshResearch();
   paintList();
   let next;
   try {
@@ -251,6 +283,7 @@ async function route() {
     else if (section === 'projects') next = await projectsView(app, arg);
     else if (section === 'tasks') next = await tasksView(app, arg);
     else if (section === 'bots') next = await botsView(app, arg);
+    else if (section === 'research') next = await researchView(app, arg);
     else if (section === 'terminal') next = await terminalView(app);
     else next = await settingsView(app, arg);
   } catch (err) {
@@ -262,7 +295,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', tasks: 'Tasks', bots: 'Bots', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', tasks: 'Tasks', bots: 'Bots', terminal: 'Terminal', settings: 'Settings', research: 'Research' }[section]} · Switchboard`;
   return undefined;
 }
 
