@@ -328,6 +328,61 @@ test('a report queued while the coordinator reply is finishing still reaches the
   assert.ok(view.json.overview.finished.some((item) => item.id === thread.id));
 });
 
+test('a cache miss after the coordinator is unpinned still has the flushed report', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  const thread = await app.store.getConversation(started.json.thread.id);
+  const coord = await app.store.getConversation(project.coordinatorId);
+  const originalSave = app.store.saveConversation.bind(app.store);
+  const originalProjectSave = app.projects.save.bind(app.projects);
+  let savesAfterReply = 0;
+  let injected = false;
+  let seenDuringFlush = null;
+  app.store.saveConversation = (conv, opts) => {
+    const writing = originalSave(conv, opts);
+    const finishing = conv.id === coord.id && app.runs.activeFor(coord.id) && conv.messages.some((message) => message.role === 'assistant');
+    if (!finishing) return writing;
+    savesAfterReply += 1;
+    if (savesAfterReply !== 2) return writing;
+    return writing.then(async () => {
+      injected = true;
+      const result = await app.projects.runTool(thread, { id: 'r_thread' }, {
+        id: 'tool_report',
+        name: 'report_to_coordinator',
+        input: { status: 'finished', summary: 'The date is Friday.' },
+      });
+      assert.equal(result.isError, false);
+      assert.equal(app.projects.get(project.id).inbox.length, 1);
+    });
+  };
+  app.projects.save = (record) => {
+    const writing = originalProjectSave(record);
+    if (!injected || record.id !== project.id || record.inbox.length !== 0 || seenDuringFlush) return writing;
+    return writing.then(async () => {
+      while (app.store.convCache.size <= 200) app.store.createConversation({ kind: 'chat', title: 'pad' });
+      const pad = app.store.createConversation({ kind: 'chat', title: 'pad-disk' });
+      await originalSave(pad);
+      app.store.convCache.delete(pad.id);
+      await app.store.getConversation(pad.id);
+      seenDuringFlush = await app.store.getConversation(coord.id);
+    });
+  };
+
+  const run = await app.engine.send(coord, { text: 'hello' });
+  await waitFor(() => run.done && seenDuringFlush && !app.store.pinned?.has(coord.id));
+  assert.ok(seenDuringFlush.messages.some((message) => message.report));
+  await app.store.saveConversation(seenDuringFlush);
+  await app.store.flush();
+  app.store.convCache.delete(coord.id);
+  const reloaded = await app.store.getConversation(coord.id);
+  const report = reloaded.messages.find((message) => message.report);
+  assert.ok(report);
+  assert.match(report.content, /The date is Friday/);
+  const view = await call('GET', `/api/projects/${project.id}`);
+  assert.ok(view.json.overview.finished.some((item) => item.id === thread.id));
+});
+
 test('the library accepts a file from the owner and refuses an empty one', async (t) => {
   const { call, dir } = await setup(t);
   const project = await createProject(call);

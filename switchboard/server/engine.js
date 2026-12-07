@@ -489,10 +489,10 @@ export class Engine {
         if (!this.store.removed.has(conv.id)) {
           await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
         }
-        this.store.unpin(conv.id);
         this.runs.finish(run);
         // A report can be queued after the flush above, while this run is still
-        // the active one. Once it is finished, that report can join the transcript.
+        // the active one. Flush it before unpin: once unpinned, a cache miss can
+        // evict this object and load an older copy from disk.
         if (!this.store.removed.has(conv.id)) {
           try {
             await this.projects?.flushInbox(conv);
@@ -500,6 +500,7 @@ export class Engine {
             console.error('[engine] project report:', err.message);
           }
         }
+        this.store.unpin(conv.id);
       }
     })();
     return run;

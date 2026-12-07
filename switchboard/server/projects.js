@@ -500,8 +500,11 @@ export class ProjectStore {
     if (active && active !== exceptRun) return;
     for (const item of project.inbox) this.#appendReport(conv, item);
     project.inbox = [];
-    await this.save(project);
+    // The transcript has to reach disk before the project file forgets the
+    // inbox. A cache miss in between would otherwise reload a copy without
+    // the report, and the next save would wipe it.
     await this.store.saveConversation(conv);
+    await this.save(project);
   }
 
   async #report(project, conv, { status, summary, waitingOn }) {
