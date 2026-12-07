@@ -428,7 +428,13 @@ test('a hosted service address cannot point at a private or link-local network',
   for (const url of [
     'http://10.0.0.8/v1',
     'http://169.254.169.254/latest',
+    'http://100.64.0.1/v1',
+    'http://100.127.255.255/latest',
+    'http://224.0.0.1/v1',
+    'http://255.255.255.255/v1',
     'http://[fe80::1]/v1',
+    'http://[ff02::1]/v1',
+    'http://[::ffff:100.64.0.1]/v1',
     'http://localhost:11434/v1',
     'http://127.0.0.1:9/v1',
   ]) {
@@ -441,7 +447,12 @@ test('a hosted service address cannot point at a private or link-local network',
     }),
     /private or link-local/,
   );
-  await rejectPrivateServiceUrl('https://8.8.8.8/v1', { hosted: true, lookup: noDns });
+  const pinned = await rejectPrivateServiceUrl('https://8.8.8.8/v1', { hosted: true, lookup: noDns });
+  assert.equal(pinned.address, '8.8.8.8');
+  await rejectPrivateServiceUrl('http://100.63.255.255/v1', { hosted: true, lookup: noDns });
+  await rejectPrivateServiceUrl('http://100.128.0.1/v1', { hosted: true, lookup: noDns });
+  await rejectPrivateServiceUrl('http://223.255.255.255/v1', { hosted: true, lookup: noDns });
   await rejectPrivateServiceUrl('http://127.0.0.1:11434/v1', { hosted: false, lookup: noDns });
+  await rejectPrivateServiceUrl('http://100.64.0.1/v1', { hosted: false, lookup: noDns });
   await rejectPrivateServiceUrl('', { hosted: true, lookup: noDns });
 });

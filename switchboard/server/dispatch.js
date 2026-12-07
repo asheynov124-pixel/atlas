@@ -238,6 +238,10 @@ export class Dispatch {
     if (this.runs.activeFor?.(conv.id)) {
       return { isError: true, status: 409, output: 'That conversation is still working. Wait for it to finish.', record: null };
     }
+    // Claim the conversation before the save yields. A second dispatch or a
+    // chat turn in that gap must not start another run that this one can
+    // still approve and launch.
+    const run = this.runs.start(conv.id);
     const call = { id: newId('t'), name: 'dispatch_worker', input: { worker: name, task: prompt } };
     const msg = {
       id: newId('m'),
@@ -247,10 +251,9 @@ export class Dispatch {
       stop: 'tool',
       toolCalls: [call],
     };
-    conv.messages.push(msg);
-    await this.store.saveConversation(conv);
-    const run = this.runs.start(conv.id);
     try {
+      conv.messages.push(msg);
+      await this.store.saveConversation(conv);
       run.emit('message_end', { message: msg });
       const approval = await this.#approveHost(run, call, spec, prompt);
       const outcome = approval.ok

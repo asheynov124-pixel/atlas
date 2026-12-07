@@ -488,6 +488,32 @@ test('a hosted session keeps the approval card before Claude Code or Codex start
   assert.equal(runner.calls.length, 1);
 });
 
+test('a hosted dispatch holds the conversation across the save', async (t) => {
+  const { app, call, runner } = await setup(t, { hosted: true });
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const original = app.store.saveConversation.bind(app.store);
+  let blocked = null;
+  app.store.saveConversation = async (conv) => {
+    const proposal = conv.messages.some((message) => message.toolCalls?.some((item) => item.name === 'dispatch_worker'));
+    if (proposal && blocked == null) {
+      blocked = 'pending';
+      const res = await call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'codex', task: 'a second task' });
+      blocked = res.status;
+    }
+    return original(conv);
+  };
+  const first = call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'claude-code', task: 'fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(blocked, 409);
+  assert.equal(runner.calls.length, 0);
+  assert.equal(app.runs.approvals.size, 1);
+  app.runs.resolveApproval([...app.runs.approvals.keys()][0], { decision: 'deny' });
+  const denied = await first;
+  assert.equal(denied.json.dispatch.status, 'denied');
+  assert.equal(denied.json.dispatch.ran, false);
+  assert.equal(runner.calls.length, 0);
+});
+
 test('dispatch rejects an empty task and requires a sign-in', async (t) => {
   const { app, call, base } = await setup(t);
   const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;

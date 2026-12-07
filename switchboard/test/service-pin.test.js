@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import https from 'node:https';
+import { Readable } from 'node:stream';
+import { hostedServiceFetch } from '../server/providers.js';
+
+test('a hosted connection stays on the address it checked and skips a private redirect', async (t) => {
+  const calls = [];
+  let location = '';
+  let redirectOnce = false;
+  t.mock.method(https, 'request', (url, options, callback) => {
+    calls.push({ href: String(url), options });
+    const redirecting = redirectOnce;
+    redirectOnce = false;
+    const req = {
+      write() { return true; },
+      destroy() { return this; },
+      setTimeout() { return this; },
+      on() { return this; },
+      end() {
+        const res = Readable.from([Buffer.from('ok')]);
+        res.statusCode = redirecting ? 302 : 200;
+        res.headers = { location };
+        process.nextTick(() => callback(res));
+      },
+    };
+    return req;
+  });
+
+  let lookups = 0;
+  const lookup = async (host) => {
+    if (host === 'rebind.example') {
+      lookups += 1;
+      return [{ address: '203.0.113.40', family: 4 }];
+    }
+    if (host === 'metadata.example') return [{ address: '169.254.169.254', family: 4 }];
+    if (host === 'cdn.example') return [{ address: '198.51.100.10', family: 4 }];
+    return [{ address: '10.0.0.8', family: 4 }];
+  };
+
+  const res = await hostedServiceFetch('https://rebind.example/v1/models', { method: 'GET' }, { lookup });
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), 'ok');
+  assert.equal(lookups, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.servername, 'rebind.example');
+  const answered = await new Promise((resolve, reject) => {
+    calls[0].options.lookup('rebind.example', { all: true }, (err, rows) => (err ? reject(err) : resolve(rows[0].address)));
+  });
+  assert.equal(answered, '203.0.113.40');
+  assert.equal(lookups, 1);
+
+  calls.length = 0;
+  location = 'https://metadata.example/latest';
+  redirectOnce = true;
+  lookups = 0;
+  await assert.rejects(
+    hostedServiceFetch('https://rebind.example/v1/models', { method: 'POST', body: '{}', headers: { authorization: 'Bearer secret' } }, { lookup }),
+    /private or link-local/,
+  );
+  assert.equal(calls.length, 1);
+
+  calls.length = 0;
+  location = 'http://100.64.1.8/v1';
+  redirectOnce = true;
+  await assert.rejects(
+    hostedServiceFetch('https://rebind.example/v1/models', { method: 'GET' }, { lookup }),
+    /private or link-local/,
+  );
+  assert.equal(calls.length, 1);
+
+  calls.length = 0;
+  location = 'https://cdn.example/v1';
+  redirectOnce = true;
+  lookups = 0;
+  const followed = await hostedServiceFetch('https://rebind.example/v1/models', { method: 'GET' }, { lookup });
+  assert.equal(followed.status, 200);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].options.servername, 'cdn.example');
+  const next = await new Promise((resolve, reject) => {
+    calls[1].options.lookup('cdn.example', { all: true }, (err, rows) => (err ? reject(err) : resolve(rows[0].address)));
+  });
+  assert.equal(next, '198.51.100.10');
+});

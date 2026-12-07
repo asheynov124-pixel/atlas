@@ -104,7 +104,7 @@ test('a lockout holds when the next guess comes from another address', async (t)
 test('a hosted server refuses a private or link-local service address', async (t) => {
   const { call, login } = await start(t, { hosted: true });
   await login();
-  for (const baseUrl of ['http://10.0.0.8/v1', 'http://169.254.169.254/latest', 'http://[fe80::1]/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:9/v1']) {
+  for (const baseUrl of ['http://10.0.0.8/v1', 'http://169.254.169.254/latest', 'http://100.64.0.1/v1', 'http://224.0.0.1/v1', 'http://[ff02::1]/v1', 'http://[fe80::1]/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:9/v1']) {
     const res = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl });
     assert.equal(res.status, 400, baseUrl);
     assert.match(res.json.error, /private or link-local/);

@@ -9,10 +9,9 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import https from 'node:https';
 import net from 'node:net';
-import Anthropic from '@anthropic-ai/sdk';
 import { newId, isId } from './store.js';
 import { HttpError } from './engine.js';
-import { listModels, rejectPrivateServiceUrl } from './providers.js';
+import { listModels, rejectPrivateServiceUrl, anthropicClientFor, hostedServiceFetch } from './providers.js';
 
 export const OPUS_ID = 'claude-opus-5-5';
 export const PAGE_LIMIT = 8;
@@ -212,8 +211,9 @@ function delay(ms, signal) {
 
 export async function callAgent({ apiKey, baseUrl, question, effort, signal, fetchImpl = globalThis.fetch, sleep = delay }) {
   const origin = agentOrigin(baseUrl);
-  await rejectPrivateServiceUrl(origin);
-  const res = await fetchImpl(`${origin}/v1/agent`, {
+  const pin = await rejectPrivateServiceUrl(origin);
+  const send = pin ? hostedServiceFetch : fetchImpl;
+  const res = await send(`${origin}/v1/agent`, {
     method: 'POST',
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify(agentRequest(question, effort)),
@@ -226,7 +226,7 @@ export async function callAgent({ apiKey, baseUrl, question, effort, signal, fet
     if (Date.now() > deadline) throw new Error('Perplexity was still working when the time limit ran out.');
     if (!current.id) throw new Error('Perplexity did not return a response id to check.');
     await sleep(2000, signal);
-    const poll = await fetchImpl(`${origin}/v1/responses/${encodeURIComponent(current.id)}`, {
+    const poll = await send(`${origin}/v1/responses/${encodeURIComponent(current.id)}`, {
       headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' },
       signal,
     });
@@ -562,19 +562,11 @@ export function draftFromMessage(message) {
   }
 }
 
-function anthropicClient(provider) {
-  const options = {};
-  if (provider.apiKey) options.apiKey = provider.apiKey;
-  if (provider.baseUrl) options.baseURL = provider.baseUrl;
-  return new Anthropic(options);
-}
-
 export async function writeMemo({ provider, model, question, pages, signal, models = [] }) {
-  if (provider.baseUrl) await rejectPrivateServiceUrl(provider.baseUrl);
   const params = memoRequest({ model, question, pages });
   const info = models.find((item) => item.id === model);
   if (provider.baseUrl && !info?.adaptive) delete params.thinking;
-  const message = await anthropicClient(provider).messages.create(params, { signal });
+  const message = await (await anthropicClientFor(provider)).messages.create(params, { signal });
   if (message.stop_reason === 'refusal') throw new Error('Claude declined to write this memo.');
   return { ...draftFromMessage(message), model: message.model || model };
 }
