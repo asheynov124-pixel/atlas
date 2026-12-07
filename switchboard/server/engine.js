@@ -549,7 +549,11 @@ export class Engine {
           results.push({ callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true });
           continue;
         }
-        const landed = landedDocument(conv, call) || (await this.projects?.alreadyLanded(conv, call)) || null;
+        const landed = landedDocument(conv, call)
+          || (await this.projects?.alreadyLanded(conv, call))
+          || landedMedia(conv, call)
+          || (await landedCommand(this.store, conv, call))
+          || null;
         results.push(landed || (await this.#runTool(conv, run, last, call)));
       }
       const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
@@ -795,7 +799,8 @@ export class Engine {
         const saved = this.saveMedia(video.bytes, video.ext);
         const tag = `<video src="${saved.url}" controls></video>`;
         const artifact = this.#addFileArtifact(conv, {
-          key: `media:${saved.id}`,
+          key: `call:${call.id}`,
+          callId: call.id,
           kind: 'video',
           title: prompt.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Video',
           url: saved.url,
@@ -805,6 +810,7 @@ export class Engine {
           mime: video.mime,
         });
         run.emit('artifact', { artifact });
+        await this.store.saveConversation(conv);
         return {
           ...base,
           output: `Saved with ${video.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the clip stays visible:\n\n${tag}`,
@@ -833,7 +839,8 @@ export class Engine {
       const alt = prompt.replace(/[\[\]\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'image';
       const markdown = `![${alt}](${saved.url})`;
       const artifact = this.#addFileArtifact(conv, {
-        key: `media:${saved.id}`,
+        key: `call:${call.id}`,
+        callId: call.id,
         kind: 'image',
         title: alt.slice(0, 80) || 'Image',
         url: saved.url,
@@ -843,6 +850,7 @@ export class Engine {
         mime: image.mime,
       });
       run.emit('artifact', { artifact });
+      await this.store.saveConversation(conv);
       return {
         ...base,
         output: `Saved with ${image.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the image stays visible:\n\n${markdown}`,
@@ -925,7 +933,7 @@ export class Engine {
 
   async #runCommand(conv, run, msg, call, command, reason) {
     const base = { callId: call.id, name: call.name };
-    const audit = { kind: 'ai_command', conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
+    const audit = { kind: 'ai_command', conversation: conv.id, callId: call.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
 
     const approvalId = newId('a');
     run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command, reason });
@@ -1075,6 +1083,41 @@ function landedDocument(conv, call) {
 
 // The previous document text, with this one passage replaced, is the document now.
 // A missing passage, or new text that merely appears somewhere else, is not proof.
+function landedMedia(conv, call) {
+  if (!call?.id || (call.name !== 'generate_image' && call.name !== 'edit_image' && call.name !== 'generate_video')) return null;
+  const art = (conv.artifacts || []).find((item) => item.callId === call.id || item.key === `call:${call.id}`);
+  if (!art?.url || !art.mediaId) return null;
+  const base = { callId: call.id, name: call.name, isError: false };
+  if (art.kind === 'video') {
+    return {
+      ...base,
+      output: `Saved with ${art.model}.\nMedia id: ${art.mediaId}\nInclude this in your reply so the clip stays visible:\n\n<video src="${art.url}" controls></video>`,
+      meta: { media: { kind: 'video', url: art.url, alt: art.alt, model: art.model }, artifactId: art.id },
+    };
+  }
+  const alt = art.alt || 'image';
+  return {
+    ...base,
+    output: `Saved with ${art.model}.\nMedia id: ${art.mediaId}\nInclude this in your reply so the image stays visible:\n\n![${alt}](${art.url})`,
+    meta: { media: { kind: 'image', url: art.url, alt, model: art.model }, artifactId: art.id },
+  };
+}
+
+async function landedCommand(store, conv, call) {
+  if (call?.name !== 'run_terminal_command' || !call.id) return null;
+  const entries = await store.readAudit(500);
+  const hit = entries.find((entry) => entry.kind === 'ai_command' && entry.callId === call.id && entry.conversation === conv.id && entry.decision === 'approved');
+  if (!hit) return null;
+  const ran = hit.ran || hit.proposed || '';
+  const status = hit.timedOut ? '[stopped: timed out]' : hit.stopped ? '[stopped by the owner]' : `[exit code ${hit.exitCode ?? 'unknown'}]`;
+  return {
+    callId: call.id,
+    name: call.name,
+    isError: hit.exitCode != null && hit.exitCode !== 0,
+    output: `This command already ran.\n${ran}\n${status}`,
+  };
+}
+
 function editAlreadyLanded(doc, oldText, newText) {
   const history = Array.isArray(doc?.history) ? doc.history : [];
   for (let i = history.length - 1; i >= 0; i -= 1) {

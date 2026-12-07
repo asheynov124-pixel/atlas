@@ -109,6 +109,7 @@ export class TaskStore {
       waitingOn: '',
       approvalId: null,
       fileId: null,
+      replyFrom: Number.isInteger(run.replyFrom) ? run.replyFrom : null,
       createdAt: now,
       updatedAt: now,
       dropped: false,
@@ -123,6 +124,7 @@ export class TaskStore {
     this.watched.add(run.id);
     task.runId = run.id;
     run.taskId = task.id;
+    if (Number.isInteger(run.replyFrom)) task.replyFrom = run.replyFrom;
     void this.save(task);
     run.subscribe((event) => this.#onEvent(task, event));
   }
@@ -178,29 +180,16 @@ export class TaskStore {
       await this.save(task);
       return;
     }
-    const text = replyText(conv, replyFrom);
+    const from = Number.isInteger(replyFrom) ? replyFrom : task.replyFrom;
+    const text = replyText(conv, from);
     const line = firstLine(text);
     const project = conv?.projectId ? this.projects?.get(conv.projectId) : null;
     if (text && project) {
       const seen = conv.projectSeen;
       const before = project.revision;
-      let file;
-      try {
-        file = await this.projects.addFile(project, {
-          name: fileName(task.title),
-          text: text.length > MAX_FILE ? text.slice(0, MAX_FILE) : text,
-          kind: 'artifact',
-          sourceThreadId: conv.id,
-        });
-      } catch (err) {
-        console.error('[tasks] library:', err.message);
-        task.status = 'failed';
-        task.waitingOn = '';
-        task.fileId = null;
-        task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
-        await this.save(task);
-        return;
-      }
+      const body = text.length > MAX_FILE ? text.slice(0, MAX_FILE) : text;
+      const file = await this.#libraryFile(project, conv, task, body);
+      if (!file) return;
       task.fileId = file.id;
       // Filing this reply is not news to the thread that wrote it. A memory,
       // instruction, or library change from another thread during the run
@@ -307,7 +296,56 @@ export class TaskStore {
         await this.save(task);
         continue;
       }
-      if (!resumed) await this.#complete(task, conv, { stopped: false });
+      if (!resumed) await this.#finishSavedRun(task, conv);
+    }
+  }
+
+  // continue() returns null when the saved chat is not waiting on the model.
+  // That is not proof this task's reply finished. File only an assistant
+  // message from this run, and do not write the library file a second time.
+  async #finishSavedRun(task, conv) {
+    const from = Number.isInteger(task.replyFrom) ? task.replyFrom : null;
+    const own = from === null ? null : [...(conv.messages || []).slice(from)].reverse().find((item) => item.role === 'assistant');
+    if (!own) {
+      task.status = 'stopped';
+      task.waitingOn = '';
+      task.approvalId = null;
+      if (!task.summary) task.summary = 'This computer restarted before that reply was saved.';
+      await this.save(task);
+      return;
+    }
+    await this.#complete(task, conv, { stopped: false, replyFrom: from });
+  }
+
+  // The library file may already be on disk from a task whose status never got saved.
+  async #libraryFile(project, conv, task, body) {
+    const name = fileName(task.title);
+    const candidates = [];
+    if (task.fileId) {
+      const known = project.library.find((item) => item.id === task.fileId);
+      if (known) candidates.push(known);
+    }
+    const prior = [...project.library].reverse().find((item) => item.name === name && item.sourceThreadId === conv.id && item.id !== task.fileId);
+    if (prior) candidates.push(prior);
+    for (const item of candidates) {
+      const found = await this.projects.readFile(project, item.id);
+      if (found?.text === body) return item;
+    }
+    try {
+      return await this.projects.addFile(project, {
+        name,
+        text: body,
+        kind: 'artifact',
+        sourceThreadId: conv.id,
+      });
+    } catch (err) {
+      console.error('[tasks] library:', err.message);
+      task.status = 'failed';
+      task.waitingOn = '';
+      task.fileId = null;
+      task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
+      await this.save(task);
+      return null;
     }
   }
 
@@ -344,6 +382,7 @@ function publicRecord(task) {
     waitingOn: task.waitingOn || '',
     approvalId: task.approvalId || null,
     fileId: task.fileId || null,
+    replyFrom: Number.isInteger(task.replyFrom) ? task.replyFrom : null,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
@@ -357,6 +396,7 @@ function normalize(task) {
   task.approvalId = task.approvalId || null;
   task.fileId = task.fileId || null;
   task.runId = task.runId || null;
+  task.replyFrom = Number.isInteger(task.replyFrom) ? task.replyFrom : null;
   task.createdAt = Number(task.createdAt) || Date.now();
   task.updatedAt = Number(task.updatedAt) || task.createdAt;
   task.dropped = false;
@@ -380,9 +420,9 @@ function failureOf(conv, run) {
 }
 
 function replyText(conv, replyFrom) {
+  if (!Number.isInteger(replyFrom)) return '';
   const messages = conv?.messages || [];
-  const start = Number.isInteger(replyFrom) ? replyFrom : 0;
-  const message = [...messages.slice(Math.max(0, start))].reverse().find((item) => item.role === 'assistant');
+  const message = [...messages.slice(Math.max(0, replyFrom))].reverse().find((item) => item.role === 'assistant');
   if (!message || typeof message.content !== 'string') return '';
   return message.content.trim();
 }

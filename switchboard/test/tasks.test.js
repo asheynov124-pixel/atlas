@@ -579,6 +579,111 @@ test('a restart skips an edit only when that edit already landed', async (t) => 
   assert.equal(conv.doc.version, 2);
 });
 
+test('a restart does not finish a follow-up that was never saved, and does not file the same reply twice', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Brief', brief: 'HOST-TASK-TOKEN' });
+  assert.equal(started.status, 200, started.text);
+  const taskId = started.json.task.id;
+  await waitFor(() => app.tasks.get(taskId).status === 'finished' && app.tasks.get(taskId).fileId);
+  const first = app.tasks.get(taskId);
+  const conv = await app.store.getConversation(first.convId);
+  const libraryBefore = app.projects.get(project.id).library.length;
+  const follow = {
+    id: 'k_followup0000000001',
+    title: 'Follow up',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: '',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    replyFrom: conv.messages.length,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  app.tasks.cache.set(follow.id, follow);
+  await app.tasks.recover();
+  assert.equal(app.tasks.get(follow.id).status, 'stopped');
+  assert.equal(app.tasks.get(follow.id).fileId, null);
+  assert.match(app.tasks.get(follow.id).summary, /before that reply was saved/);
+  assert.equal(app.projects.get(project.id).library.length, libraryBefore);
+  assert.equal(app.tasks.get(taskId).fileId, first.fileId);
+
+  const again = {
+    id: 'k_filedagain00000001',
+    title: 'Brief',
+    projectId: project.id,
+    convId: conv.id,
+    runId: null,
+    status: 'running',
+    summary: '',
+    waitingOn: '',
+    approvalId: null,
+    fileId: null,
+    replyFrom: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    dropped: false,
+  };
+  app.tasks.cache.set(again.id, again);
+  await app.tasks.recover();
+  assert.equal(app.tasks.get(again.id).status, 'finished');
+  assert.equal(app.tasks.get(again.id).fileId, first.fileId);
+  assert.equal(app.projects.get(project.id).library.length, libraryBefore);
+});
+
+test('a restarted turn does not generate another image or video, or run a shell command that already ran', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  assert.equal(host.status, 200, host.text);
+  await waitFor(() => !app.runs.activeFor(host.json.thread.id));
+  const conv = await app.store.getConversation(host.json.thread.id);
+  conv.artifacts = [
+    { id: 'art_img0000000000001', callId: 'toolu_img', key: 'call:toolu_img', kind: 'image', url: '/media/med_already.png', mediaId: 'med_already', alt: 'a hearing room', model: 'gpt-image-test', title: 'a hearing room' },
+    { id: 'art_vid0000000000001', callId: 'toolu_vid', key: 'call:toolu_vid', kind: 'video', url: '/media/med_clip.mp4', mediaId: 'med_clip', alt: 'a hearing', model: 'grok-test', title: 'a hearing' },
+  ];
+  conv.messages.push(
+    { id: 'm_usermedia00000001', role: 'user', content: 'Make the picture.', at: Date.now() },
+    {
+      id: 'm_assistmedia000001',
+      role: 'assistant',
+      content: '',
+      stop: 'tool',
+      at: Date.now(),
+      toolCalls: [
+        { id: 'toolu_img', name: 'generate_image', input: { prompt: 'a hearing room' } },
+        { id: 'toolu_vid', name: 'generate_video', input: { prompt: 'a hearing' } },
+        { id: 'toolu_cmd', name: 'run_terminal_command', input: { command: 'date', reason: 'Check the clock.' } },
+      ],
+    },
+  );
+  await app.store.saveConversation(conv);
+  await app.store.appendAudit({ kind: 'ai_command', conversation: conv.id, callId: 'toolu_cmd', decision: 'approved', proposed: 'date', ran: 'date', exitCode: 0 });
+  let commands = 0;
+  app.terminal.runOnce = async () => {
+    commands += 1;
+    return { output: 'should not run', exitCode: 0, timedOut: false, stopped: false, durationMs: 0, cwd: '/' };
+  };
+  const resumed = await app.engine.continue(conv);
+  await waitFor(() => resumed.done);
+  assert.equal(commands, 0);
+  assert.equal(app.runs.approvals.size, 0);
+  assert.equal(conv.artifacts.length, 2);
+  const results = conv.messages.find((message) => message.role === 'tool')?.results || [];
+  const byId = Object.fromEntries(results.map((result) => [result.callId, result]));
+  assert.match(byId.toolu_img.output, /med_already/);
+  assert.equal(byId.toolu_img.isError, false);
+  assert.match(byId.toolu_vid.output, /med_clip/);
+  assert.equal(byId.toolu_vid.isError, false);
+  assert.match(byId.toolu_cmd.output, /already ran/);
+  assert.equal(byId.toolu_cmd.isError, false);
+});
+
 test('the Mac service is what keeps a task running after the browser closes', () => {
   const root = path.join(import.meta.dirname, '..');
   const install = fs.readFileSync(path.join(root, 'scripts', 'install-mac.sh'), 'utf8');
