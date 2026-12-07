@@ -1,0 +1,21 @@
+{
+  "_what_this_is": "A made-up snapshot of a cash account, in the shape the governor reads. Later, a read-only Schwab connection fills this in for real.",
+  "as_of": "2026-12-07T10:15:00",
+  "equity": 30000,
+  "start_of_day_equity": 30200,
+  "settled_cash": 4000,
+  "unsettled_cash": 2500,
+  "orders_today": 2,
+  "last_loss_closed_at": "2026-12-07T09:20:00",
+  "positions": {
+    "VTI":  {"qty": 5,  "price": 300, "cost_basis": 280},
+    "AAPL": {"qty": 5,  "price": 230, "cost_basis": 210, "funds_settle_on": "2026-12-08"},
+    "MSFT": {"qty": 10, "price": 400, "cost_basis": 420}
+  },
+  "recent_loss_sales": [
+    {"symbol": "TSLA", "date": "2026-11-20", "loss": 640, "account": "taxable"}
+  ],
+  "recent_buys": [
+    {"symbol": "MSFT", "date": "2026-11-25", "account": "taxable"}
+  ]
+}

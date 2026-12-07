@@ -1,0 +1,16 @@
+# This repository is public. Anything about your real money, your firm, or your hands stays local.
+
+# Trading: your real rules (they hold your firm's restricted list), account snapshots, the journal
+schwab-copilot/constitution.json
+schwab-copilot/account.json
+schwab-copilot/journal.jsonl
+schwab-copilot/*.token*
+schwab-copilot/.env
+
+# Poker: hand histories, session notes, the leak ledger with real results
+wsop-coach/hands/
+wsop-coach/sessions/
+wsop-coach/*.private.md
+
+# Anything you mark private, anywhere in the space
+*.private.*
