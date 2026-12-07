@@ -12,7 +12,7 @@ import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
 import { PRESETS, PROVIDER_TYPES, listModels, forgetModels } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
-import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice } from './engine.js';
+import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice, documentState } from './engine.js';
 import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -351,7 +351,7 @@ export function createApp({ dataDir } = {}) {
   const saveDocument = async (c) => {
     const conv = await conversationOr404(c.params.id);
     await engine.editDocument(conv, (await c.body()).text);
-    return { version: conv.doc.version, canUndo: conv.doc.history.length > 0 };
+    return documentState(conv);
   };
   route('PATCH', '/api/conversations/:id/doc', saveDocument);
   // The same save by POST: the only method a browser can use for the
@@ -361,7 +361,7 @@ export function createApp({ dataDir } = {}) {
   route('POST', '/api/conversations/:id/doc/undo', async (c) => {
     const conv = await conversationOr404(c.params.id);
     await engine.undoDocument(conv);
-    return { text: conv.doc.text, version: conv.doc.version, canUndo: conv.doc.history.length > 0 };
+    return documentState(conv);
   });
 
   // ---------------------------------------------------------------- runs

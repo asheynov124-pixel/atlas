@@ -6,9 +6,10 @@ import { post, followRun } from './api.js';
 const SHOWN_OUTPUT_LIMIT = 120_000;
 
 export class Thread {
-  constructor({ lane = null, speakers = null, placeholder = null } = {}) {
+  constructor({ lane = null, speakers = null, placeholder = null, onOpenArtifact = null } = {}) {
     this.lane = lane;
     this.speakers = speakers;
+    this.onOpenArtifact = onOpenArtifact;
     this.items = new Map(); // message id -> { el, live? }
     this.cards = new Map(); // tool call id -> card
     this.stick = true;
@@ -94,12 +95,12 @@ export class Thread {
     if (m.error) el.append(h('div', { class: 'msg-error' }, m.error));
     else if (m.stop === 'stopped') el.append(h('div', { class: 'msg-notice' }, 'You stopped this reply.'));
     for (const call of m.serverTools || []) {
-      const card = nativeCard(call);
+      const card = nativeCard(call, this.onOpenArtifact);
       this.cards.set(call.id, card);
       el.append(card.el);
     }
     for (const call of m.toolCalls || []) {
-      const card = call.name === 'run_terminal_command' ? commandCard(call) : mediaCall(call) ? mediaCard(call) : docCard(call);
+      const card = this.#toolCard(call);
       this.cards.set(call.id, card);
       el.append(card.el);
     }
@@ -146,7 +147,7 @@ export class Thread {
       if (existing?.update) {
         existing.update(call);
       } else {
-        const card = nativeCard(call);
+        const card = nativeCard(call, this.onOpenArtifact);
         this.cards.set(call.id, card);
         prose.before(card.el);
       }
@@ -216,6 +217,13 @@ export class Thread {
     }
     this.#scroll();
   }
+
+  #toolCard(call) {
+    if (call.name === 'run_terminal_command') return commandCard(call);
+    if (mediaCall(call)) return mediaCard(call, this.onOpenArtifact);
+    if (call.name === 'edit_document' || call.name === 'write_document') return docCard(call, this.onOpenArtifact);
+    return docCard(call, null);
+  }
 }
 
 // ---------------------------------------------------------------- cards
@@ -242,7 +250,7 @@ function snippetOf(call) {
 }
 
 // A tool Anthropic ran itself: web search, code execution, or a file.
-function nativeCard(call) {
+function nativeCard(call, onOpen) {
   const chip = h('span', { class: 'chip' });
   const snippet = h('pre', { class: 'snippet', hidden: true });
   const out = h('pre', { class: 'out', hidden: true });
@@ -262,9 +270,17 @@ function nativeCard(call) {
       ...(next.files || []).map((file) => {
         const name = file.filename || file.id;
         const size = typeof file.sizeBytes === 'number' ? ` · ${file.sizeBytes.toLocaleString()} bytes` : '';
-        return h('div', { class: 'file' }, h('div', { class: 'meta' }, `${name}${size}`), file.preview ? h('pre', { class: 'out' }, file.preview) : null);
+        const label = h('div', { class: 'meta' }, `${name}${size}`);
+        const preview = file.preview ? h('pre', { class: 'out' }, file.preview) : null;
+        if (file.artifactId && onOpen) {
+          return h('button', { class: 'file-link', type: 'button', onclick: () => onOpen(file.artifactId) }, label, preview);
+        }
+        return h('div', { class: 'file' }, label, preview);
       }),
     );
+    if (next.artifactId && onOpen && !(next.files || []).some((file) => file.artifactId === next.artifactId)) {
+      files.append(h('button', { class: 'file-link', type: 'button', onclick: () => onOpen(next.artifactId) }, 'Open'));
+    }
     if (next.pending) {
       chip.textContent = 'Running…';
       chip.className = 'chip accent';
@@ -412,7 +428,7 @@ function mediaCall(call) {
 
 // An image or video this workspace saved. The element is built here, not from
 // the model's HTML, and the address is one this server serves.
-function mediaCard(call) {
+function mediaCard(call, onOpen) {
   const titles = { generate_image: 'Image', edit_image: 'Image edit', generate_video: 'Video' };
   const chip = h('span', { class: 'chip accent' }, 'Working…');
   const prompt = String(call.input?.prompt || '');
@@ -440,8 +456,11 @@ function mediaCard(call) {
       }
       chip.textContent = 'Done';
       chip.className = 'chip ok';
+      const open = r.meta?.artifactId && onOpen ? () => onOpen(r.meta.artifactId) : null;
       if (media.kind === 'video') frame.append(h('video', { class: 'media', src: media.url, controls: true, preload: 'metadata' }));
-      else frame.append(h('img', { class: 'media', src: media.url, alt: media.alt || '' }));
+      else frame.append(h('img', { class: 'media', src: media.url, alt: media.alt || '', onclick: open || undefined }));
+      if (open && media.kind !== 'video') frame.classList.add('opens');
+      if (open) body.append(h('button', { class: 'btn ghost small', type: 'button', onclick: open }, 'Open'));
       if (media.model) body.append(h('div', { class: 'meta' }, media.model));
     },
     settleIfOpen() {
@@ -454,7 +473,7 @@ function mediaCard(call) {
 }
 
 // An edit a model made to the shared document.
-function docCard(call) {
+function docCard(call, onOpen) {
   const isEdit = call.name === 'edit_document';
   const chip = h('span', { class: 'chip' }, 'Working…');
   const body = h('div', { class: 'tool-body' });
@@ -463,9 +482,14 @@ function docCard(call) {
       'Replaced a passage.',
       h('div', { class: 'diff' }, h('div', { class: 'del' }, String(call.input?.old_text ?? '')), call.input?.new_text ? h('div', { class: 'ins' }, String(call.input.new_text)) : h('div', { class: 'muted' }, '(deleted)')),
     );
-  } else {
+  } else if (call.name === 'write_document') {
     const n = (String(call.input?.content ?? '').match(/\S+/g) || []).length;
     body.append(`Wrote the whole document (${n.toLocaleString()} words).`);
+  } else {
+    body.append(call.name || 'Tool');
+  }
+  if (onOpen && (call.name === 'edit_document' || call.name === 'write_document')) {
+    body.append(h('button', { class: 'btn ghost small', type: 'button', onclick: () => onOpen('document') }, 'Open'));
   }
   const el = h('div', { class: 'tool doc' }, h('div', { class: 'tool-head' }, h('span', null, 'Document'), chip), body);
   return {

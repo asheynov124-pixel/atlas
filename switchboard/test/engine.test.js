@@ -110,6 +110,11 @@ test('Claude home thread shows web search, code, and files, and Anthropic runs t
   assert.equal(assistant.serverTools[1].files[0].preview, 'notes file');
   assert.equal(assistant.serverTools[2].output, 'Created the file.');
   assert.equal(conv.messages.some((m) => m.role === 'tool'), false);
+  assert.deepEqual(
+    conv.artifacts.map((item) => item.text).sort(),
+    ['hello', 'notes file'],
+  );
+  assert.ok(conv.artifacts.every((item) => item.kind === 'file' && item.id));
   const names = fake.requests.filter((r) => r.method === 'POST').at(-1).body.tools.map((tool) => tool.name);
   assert.deepEqual(names.slice(0, 3), ['generate_image', 'edit_image', 'generate_video']);
   assert.deepEqual(names.slice(-2), ['web_search', 'code_execution']);
@@ -230,13 +235,13 @@ test('terminal: with the tool off (per chat or globally) the model is not offere
   const names = () => (fake.requests.at(-1).body.tools || []).map((tool) => tool.function.name);
   const off = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: false });
   await sendAndWait(app, off, { text: 'run: echo nope' });
-  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video']);
+  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video', 'edit_document', 'write_document']);
   assert.equal(off.messages.some((m) => m.role === 'tool'), false);
 
   await app.store.updateSettings({ terminal: { aiEnabled: false } });
   const globallyOff = app.engine.createConversation('chat', { model: model('chat', 'fake-small'), terminal: true });
   await sendAndWait(app, globallyOff, { text: 'run: echo nope' });
-  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video']);
+  assert.deepEqual(names(), ['generate_image', 'edit_image', 'generate_video', 'edit_document', 'write_document']);
 });
 
 test('terminal: command output does not leak this app\'s own environment settings', async (t) => {
@@ -358,6 +363,28 @@ test('co-write: the model edits the shared document through tools, with undo', a
 
   await app.engine.undoDocument(conv);
   assert.equal(conv.doc.text, 'The slow red fox.');
+});
+
+test('a chat document is an artifact, with the previous text kept for before-and-after', async (t) => {
+  const fake = await startFakeChat();
+  const { app, model } = await setup(t, { chat: { fake, type: 'chat' } });
+  const conv = app.engine.createConversation('chat', { model: model('chat', 'fake-small') });
+  const first = await sendAndWait(app, conv, { text: 'write: # Memo\n\nThe quick brown fox.' });
+  const update = first.events.find((event) => event.type === 'doc_update');
+  assert.equal(conv.doc.text, '# Memo\n\nThe quick brown fox.');
+  assert.equal(update.data.title, 'Memo');
+  assert.equal(update.data.before, '');
+  assert.equal(update.data.canUndo, true);
+  // An ordinary chat does not describe an empty document until one exists.
+  assert.equal(fake.requests.find((request) => request.method === 'POST').body.messages.at(-1).content, 'write: # Memo\n\nThe quick brown fox.');
+
+  await sendAndWait(app, conv, { text: 'edit: quick brown => slow red' });
+  assert.equal(conv.doc.text, '# Memo\n\nThe slow red fox.');
+  const edited = fake.requests.at(-1).body.messages.filter((message) => message.role === 'user').at(-1);
+  assert.equal(edited.content, 'edit: quick brown => slow red');
+
+  await app.engine.undoDocument(conv);
+  assert.equal(conv.doc.text, '# Memo\n\nThe quick brown fox.');
 });
 
 test('history: a tool call left without a result gets a stand-in so the next request is valid', () => {

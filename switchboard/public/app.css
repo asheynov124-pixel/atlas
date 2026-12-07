@@ -353,6 +353,39 @@ select.btn.small { padding-right: 1.6rem; }
 .chatpane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-tabs { display: none; }
 
+/* The conversation is the column. Artifacts sit beside it, and cover it on a phone. */
+.stage { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
+.stage-chat { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.artifact-col {
+  width: min(440px, 46%);
+  flex: none;
+  min-width: 280px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--raised);
+}
+.artifact-col[hidden] { display: none; }
+.artifact-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem 0 0.8rem; }
+.artifact-head .artifact-close { margin-left: auto; }
+.artifact-title { font-family: var(--serif); font-weight: 700; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-picker { flex: 1; min-width: 0; }
+.artifact-back { display: none; }
+.artifact-frame { flex: 1; min-height: 0; overflow: auto; padding: 1rem 1.1rem 1.4rem; }
+.artifact-frame .media { max-width: 100%; max-height: 70vh; margin: 0 auto; }
+.artifact-frame .opens, .artifact-frame img.media { cursor: pointer; }
+.artifact-file { margin: 0.6rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.88rem; line-height: 1.5; }
+.artifact-changes { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; }
+.artifact-changes section { min-width: 0; padding: 0.9rem 1rem 1.4rem; }
+.artifact-changes section + section { border-left: 1px solid var(--line); }
+.artifact-changes h3 { margin: 0 0 0.6rem; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.artifact-changes .before { background: var(--danger-soft); border-radius: 8px; padding: 0.7rem 0.8rem; }
+.artifact-changes .after { background: var(--ok-soft); border-radius: 8px; padding: 0.7rem 0.8rem; }
+.file-link { display: block; width: 100%; text-align: left; border: 0; background: var(--line-soft); border-radius: 8px; padding: 0.45rem 0.6rem; margin-top: 0.45rem; cursor: pointer; color: inherit; }
+.file-link:hover { background: var(--accent-soft); }
+.tool .opens img.media { cursor: pointer; }
+
 /* ---------- terminal ---------- */
 
 .term-tabs { display: flex; align-items: center; gap: 0.3rem; padding: 0.45rem 0.8rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -419,9 +452,11 @@ select.btn.small { padding-right: 1.6rem; }
   .lane-tabs, .pane-tabs { display: flex; border-bottom: 1px solid var(--line); }
   .lane-tabs button, .pane-tabs button { flex: 1; border: 0; background: none; padding: 0.55rem; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
   .lane-tabs button.active, .pane-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
-  .cowrite { grid-template-columns: 1fr; }
-  .cowrite > * { display: none; }
-  .cowrite > .show { display: flex; }
+  .artifact-col { position: absolute; inset: 0; width: auto; min-width: 0; z-index: 4; border-left: 0; }
+  .artifact-back { display: inline-flex; }
+  .artifact-close { display: none; }
+  .artifact-changes { grid-template-columns: 1fr; }
+  .artifact-changes section + section { border-left: 0; border-top: 1px solid var(--line); }
   .docpane { border-right: 0; }
   .keybar { display: flex; padding-bottom: calc(0.4rem + env(safe-area-inset-bottom)); }
   .msg-foot { opacity: 1; }

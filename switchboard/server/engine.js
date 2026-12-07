@@ -97,7 +97,7 @@ const DOC_TOOLS = [
   {
     name: 'edit_document',
     description:
-      'Replace one passage of the shared document. `old_text` must match the current document exactly (same wording, punctuation and line breaks) and must occur exactly once, so include enough surrounding text to make it unique. Use an empty `new_text` to delete the passage. Prefer this over rewriting the whole document.',
+      'Replace one passage of the shared document, which opens beside the conversation. `old_text` must match the current document exactly (same wording, punctuation and line breaks) and must occur exactly once, so include enough surrounding text to make it unique. Use an empty `new_text` to delete the passage. Prefer this over rewriting the whole document.',
     input_schema: {
       type: 'object',
       properties: {
@@ -110,7 +110,7 @@ const DOC_TOOLS = [
   },
   {
     name: 'write_document',
-    description: 'Replace the entire shared document with new content. Use this for a first draft or a full rewrite; for smaller changes use edit_document.',
+    description: 'Replace the entire shared document with new content. It opens in the column beside the conversation. Use this for a first draft or a full rewrite; for smaller changes use edit_document.',
     input_schema: {
       type: 'object',
       properties: { content: { type: 'string', description: 'The complete new document, in Markdown.' } },
@@ -135,7 +135,7 @@ function ownerNotes(conv) {
   return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
 }
 
-function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia = false) {
+function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia = false, withDocuments = false) {
   const claude = typeof modelId === 'string' && modelId.startsWith('claude-');
   let text = claude
     ? 'You are Claude. This is a private conversation on the owner\'s own computer. Answer directly and use Markdown where it helps the reader.'
@@ -143,9 +143,13 @@ function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia =
   if (withNative) {
     text += '\n\nYou can search the web, run code, and read and write files. Anthropic runs those, and each one is shown in this conversation. Use them when they answer the question better than a guess.';
   }
+  if (withDocuments) {
+    text +=
+      '\n\nA document the owner will keep opens in a column beside this conversation, with before-and-after and undo. Use write_document for a first draft or a full rewrite and edit_document for a smaller change. Do not paste that document into the chat. Short answers stay in the conversation.';
+  }
   if (withMedia) {
     text +=
-      '\n\nYou can make images and video, and the files show up in this conversation. generate_image uses OpenAI: leave detail off for a fast image (gpt-image-2.6-flare) and set detail when it needs fine detail (gpt-image-2.6-sunburst). edit_image changes an image already saved here. A markup overlay or a detailed edit uses gpt-image-2.6-sunburst. generate_video uses xAI grok-imagine-video-1.5. Set audio only when the clip needs generated sound; that uses Gemini Omni 1.2 Flash. Do not use Sora or any OpenAI video model. After a file is saved, include the Markdown or video tag from the tool result in your reply.';
+      '\n\nYou can make images and video, and the files show up in this conversation and in the column beside it. generate_image uses OpenAI: leave detail off for a fast image (gpt-image-2.6-flare) and set detail when it needs fine detail (gpt-image-2.6-sunburst). edit_image changes an image already saved here. A markup overlay or a detailed edit uses gpt-image-2.6-sunburst. generate_video uses xAI grok-imagine-video-1.5. Set audio only when the clip needs generated sound; that uses Gemini Omni 1.2 Flash. Do not use Sora or any OpenAI video model. After a file is saved, include the Markdown or video tag from the tool result in your reply.';
   }
   if (withTerminal) {
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
@@ -155,7 +159,7 @@ function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia =
 
 function cowriteSystem(conv) {
   return (
-    'You are a writing partner inside Switchboard, a private app. You and the owner are working on one shared document, which they see in an editor beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
+    'You are a writing partner inside Switchboard, a private app. You and the owner share one document, which opens in a column beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. The owner sees each change as a before-and-after and can undo it. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
     ownerNotes(conv)
   );
 }
@@ -374,10 +378,11 @@ export class Engine {
       const target = await this.#resolve(conv.settings.model);
       const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
       return this.#launch(conv, (run) => {
-        this.#addUserMessage(conv, run, text);
+        const sent = this.#documentPreface(conv, text);
+        this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true),
-          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS],
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true),
+          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS],
           nativeTools,
           effort: conv.settings.effort,
         });
@@ -388,13 +393,7 @@ export class Engine {
       if (!text) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
       return this.#launch(conv, (run) => {
-        let sent;
-        if (conv.docSeen !== conv.doc.version) {
-          sent = conv.doc.text
-            ? `[The shared document as it stands now:]\n<document>\n${conv.doc.text}\n</document>\n\n${text}`
-            : `[The shared document is empty.]\n\n${text}`;
-          conv.docSeen = conv.doc.version;
-        }
+        const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv), tools: () => DOC_TOOLS, effort: conv.settings.effort });
       });
@@ -447,6 +446,15 @@ export class Engine {
 
   #terminalOn(conv) {
     return Boolean(conv.settings.terminal) && this.store.settings.terminal.aiEnabled;
+  }
+
+  // The model only hears the document when it has changed since the model last saw it.
+  #documentPreface(conv, text) {
+    if (!conv.doc || conv.docSeen === conv.doc.version) return undefined;
+    conv.docSeen = conv.doc.version;
+    return conv.doc.text
+      ? `[The shared document as it stands now:]\n<document>\n${conv.doc.text}\n</document>\n\n${text}`
+      : `[The shared document is empty.]\n\n${text}`;
   }
 
   #launch(conv, work) {
@@ -541,6 +549,7 @@ export class Engine {
       }
     }
 
+    if (msg.serverTools?.length) this.#collectFiles(conv, run, msg.serverTools);
     if (msg.stop === 'stopped' && !msg.content) {
       run.emit('message_drop', tag);
       return null;
@@ -600,11 +609,12 @@ export class Engine {
       return this.#runCommand(conv, run, msg, call, command, typeof call.input.reason === 'string' ? call.input.reason.trim() : '');
     }
 
-    if (conv.kind === 'cowrite' && call.name === 'edit_document') {
+    if ((conv.kind === 'cowrite' || conv.kind === 'chat') && call.name === 'edit_document') {
       const { old_text: oldText, new_text: newText } = call.input || {};
       if (call.invalid || typeof oldText !== 'string' || typeof newText !== 'string' || !oldText) {
         return invalid('Send an object with a non-empty "old_text" string and a "new_text" string.');
       }
+      ensureDoc(conv);
       const count = conv.doc.text.split(oldText).length - 1;
       if (count === 0) {
         return { ...base, output: 'No change made: old_text was not found. It must match the document exactly, including punctuation and line breaks.', isError: true };
@@ -616,13 +626,14 @@ export class Engine {
       return this.#applyDoc(conv, run, base, conv.doc.text.slice(0, at) + newText + conv.doc.text.slice(at + oldText.length), 'Edit applied.');
     }
 
-    if (conv.kind === 'cowrite' && call.name === 'write_document') {
+    if ((conv.kind === 'cowrite' || conv.kind === 'chat') && call.name === 'write_document') {
       if (call.invalid || typeof call.input?.content !== 'string') return invalid('Send an object with a "content" string.');
+      ensureDoc(conv);
       return this.#applyDoc(conv, run, base, call.input.content, 'Document replaced.');
     }
 
     if (conv.kind === 'chat' && (call.name === 'generate_image' || call.name === 'edit_image' || call.name === 'generate_video')) {
-      return this.#runMedia(run, call, base);
+      return this.#runMedia(conv, run, call, base);
     }
 
     return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };
@@ -659,7 +670,7 @@ export class Engine {
     return { id, url: `/media/${name}` };
   }
 
-  async #runMedia(run, call, base) {
+  async #runMedia(conv, run, call, base) {
     try {
       if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
       const prompt = typeof call.input?.prompt === 'string' ? call.input.prompt.trim() : '';
@@ -686,11 +697,22 @@ export class Engine {
         });
         const saved = this.saveMedia(video.bytes, video.ext);
         const tag = `<video src="${saved.url}" controls></video>`;
+        const artifact = this.#addFileArtifact(conv, {
+          key: `media:${saved.id}`,
+          kind: 'video',
+          title: prompt.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Video',
+          url: saved.url,
+          mediaId: saved.id,
+          alt: prompt.slice(0, 140),
+          model: video.model,
+          mime: video.mime,
+        });
+        run.emit('artifact', { artifact });
         return {
           ...base,
           output: `Saved with ${video.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the clip stays visible:\n\n${tag}`,
           isError: false,
-          meta: { media: { kind: 'video', url: saved.url, alt: prompt.slice(0, 140), model: video.model } },
+          meta: { media: { kind: 'video', url: saved.url, alt: prompt.slice(0, 140), model: video.model }, artifactId: artifact.id },
         };
       }
 
@@ -713,11 +735,22 @@ export class Engine {
       const saved = this.saveMedia(image.bytes, image.ext);
       const alt = prompt.replace(/[\[\]\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'image';
       const markdown = `![${alt}](${saved.url})`;
+      const artifact = this.#addFileArtifact(conv, {
+        key: `media:${saved.id}`,
+        kind: 'image',
+        title: alt.slice(0, 80) || 'Image',
+        url: saved.url,
+        mediaId: saved.id,
+        alt,
+        model: image.model,
+        mime: image.mime,
+      });
+      run.emit('artifact', { artifact });
       return {
         ...base,
         output: `Saved with ${image.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the image stays visible:\n\n${markdown}`,
         isError: false,
-        meta: { media: { kind: 'image', url: saved.url, alt, model: image.model } },
+        meta: { media: { kind: 'image', url: saved.url, alt, model: image.model }, artifactId: artifact.id },
       };
     } catch (err) {
       if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
@@ -727,10 +760,70 @@ export class Engine {
 
   #applyDoc(conv, run, base, text, okMessage) {
     if (text.length > MAX_DOC) return { ...base, output: 'No change made: the document would be too long.', isError: true };
+    ensureDoc(conv);
     setDocument(conv, text);
     conv.docSeen = conv.doc.version;
-    run.emit('doc_update', { text: conv.doc.text, version: conv.doc.version, canUndo: conv.doc.history.length > 0 });
+    const state = documentState(conv);
+    run.emit('doc_update', state);
     return { ...base, output: okMessage, isError: false, meta: { version: conv.doc.version } };
+  }
+
+  // Files Anthropic's own tools produced, and anything else with text we can show.
+  // Image and video files are recorded where they are saved.
+  #collectFiles(conv, run, calls) {
+    const opened = [];
+    const add = (fields) => {
+      const artifact = this.#addFileArtifact(conv, fields);
+      opened.push(artifact);
+      return artifact.id;
+    };
+    for (const call of calls) {
+      if (call.pending || call.isError) continue;
+      if (call.name === 'text_editor_code_execution' && typeof call.input?.file_text === 'string' && call.input.file_text) {
+        const filename = fileBase(call.input.path) || 'File';
+        call.artifactId = add({
+          key: `path:${String(call.input.path || filename)}`,
+          kind: 'file',
+          title: filename,
+          filename,
+          text: call.input.file_text.slice(0, MAX_DOC),
+        });
+      }
+      for (const file of call.files || []) {
+        if (!file || (!file.filename && !file.preview && !file.id)) continue;
+        const filename = file.filename || 'File';
+        file.artifactId = add({
+          key: `file:${file.id || filename}`,
+          kind: 'file',
+          title: filename,
+          filename,
+          mime: file.mimeType || '',
+          sizeBytes: file.sizeBytes,
+          text: typeof file.preview === 'string' ? file.preview : '',
+        });
+      }
+    }
+    for (const artifact of opened) run.emit('artifact', { artifact });
+  }
+
+  #addFileArtifact(conv, fields) {
+    conv.artifacts ||= [];
+    const now = Date.now();
+    let row = fields.key ? conv.artifacts.find((item) => item.key === fields.key) : null;
+    if (row) {
+      const id = row.id;
+      const createdAt = row.createdAt;
+      Object.assign(row, fields, { id, createdAt, updatedAt: now });
+    } else {
+      row = { id: newId('art'), createdAt: now, updatedAt: now, text: '', ...fields };
+      conv.artifacts.push(row);
+      const files = conv.artifacts.filter((item) => item.kind !== 'document');
+      if (files.length > 40) {
+        const drop = conv.artifacts.findIndex((item) => item.kind !== 'document');
+        if (drop >= 0) conv.artifacts.splice(drop, 1);
+      }
+    }
+    return publicArtifact(row);
   }
 
   async #runCommand(conv, run, msg, call, command, reason) {
@@ -812,23 +905,59 @@ export class Engine {
   // ---- the shared document (co-write) ----
 
   editDocument(conv, text) {
-    if (conv.kind !== 'cowrite') throw new HttpError(400, 'This conversation has no document.');
+    if (conv.kind !== 'cowrite' && conv.kind !== 'chat') throw new HttpError(400, 'This conversation has no document.');
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
     if (typeof text !== 'string' || text.length > MAX_DOC) throw new HttpError(400, 'That document is too long.');
+    ensureDoc(conv);
     setDocument(conv, text, { coalesce: true });
     return this.store.saveConversation(conv);
   }
 
   undoDocument(conv) {
-    if (conv.kind !== 'cowrite') throw new HttpError(400, 'This conversation has no document.');
+    if ((conv.kind !== 'cowrite' && conv.kind !== 'chat') || !conv.doc) throw new HttpError(400, 'This conversation has no document.');
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
     const previous = conv.doc.history.pop();
     if (!previous) throw new HttpError(400, 'There is nothing to undo.');
     conv.doc.text = previous.text;
     conv.doc.version += 1;
     conv.doc.savedAt = Date.now();
+    conv.doc.lastBy = 'owner';
     return this.store.saveConversation(conv);
   }
+}
+
+export function documentTitle(text) {
+  const heading = /^#{1,6}\s+(.+)$/m.exec(text || '');
+  const line = (heading?.[1] || String(text || '').split('\n').find((item) => item.trim()) || 'Document').replace(/^#+\s*/, '').trim();
+  return line.slice(0, 80) || 'Document';
+}
+
+// What the column needs in order to show the document, its previous version, and undo.
+export function documentState(conv) {
+  const doc = conv.doc || { text: '', version: 0, history: [] };
+  const prev = doc.history?.length ? doc.history[doc.history.length - 1].text : null;
+  return {
+    text: doc.text,
+    version: doc.version,
+    canUndo: Boolean(doc.history?.length),
+    before: prev != null && prev !== doc.text ? prev : null,
+    title: documentTitle(doc.text),
+  };
+}
+
+function ensureDoc(conv) {
+  if (!conv.doc) conv.doc = { text: '', version: 0, history: [] };
+  return conv.doc;
+}
+
+function fileBase(value) {
+  const name = String(value || '').split(/[/\\]/).filter(Boolean).pop() || '';
+  return name.slice(0, 120);
+}
+
+function publicArtifact(art) {
+  const { key, ...rest } = art;
+  return rest;
 }
 
 // Stores a new version of the document, keeping the previous one for undo.
