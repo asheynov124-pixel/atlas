@@ -120,7 +120,8 @@ class PolicyTests(unittest.TestCase):
 class VerifierStrictnessTests(unittest.TestCase):
     def test_wrong_answers_are_caught(self):
         from agent.verify import verify
-        bad = [("date", "4 March 2024", "2024-03-05"), ("date", "March 4, 2024", "2024-03-04x"),
+        bad = [("date", "4 March 2024", "2024-03-05"), ("date", "March 4, 2024", "2024-03-04x"), ("date", "March 4, 2024", "2024-04-04"),
+               ("date", "03/04/2024", "2024-04-04"), ("date", "03/04/2024", "2024-03-03"),
                ("money", "$5", "5"), ("money", "1.234,50 EUR", "1234"), ("slug", "Hello World", "goodbye")]
         for t, i, o in bad:
             self.assertFalse(verify(Task("x", t, i), o).ok, (t, i, o))

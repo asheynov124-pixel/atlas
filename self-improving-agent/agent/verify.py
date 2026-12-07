@@ -30,11 +30,15 @@ def _date(i: str, o: str) -> Evidence:
     nums = [int(n) for n in re.findall(r"\d+", i)]
     if d.year not in nums:
         return Evidence(False, "year does not appear in the input")
+    rest = list(nums)
+    rest.remove(d.year)  # each number in the input may stand for only one part of the date
     low = i.lower()
-    month_named = any(low.find(m) >= 0 for m in (_MONTHS[d.month - 1], _MONTHS[d.month - 1][:3]))
-    if not (month_named or d.month in nums):
-        return Evidence(False, "month does not appear in the input")
-    if d.day not in nums:
+    month_named = any(m in low for m in (_MONTHS[d.month - 1], _MONTHS[d.month - 1][:3]))
+    if not month_named:
+        if d.month not in rest:
+            return Evidence(False, "month does not appear in the input")
+        rest.remove(d.month)
+    if d.day not in rest:
         return Evidence(False, "day does not appear in the input")
     return Evidence(True, "valid ISO date; year, month and day all appear in the input")
 
