@@ -27,17 +27,32 @@ def _date(i: str, o: str) -> Evidence:
         d = datetime.date.fromisoformat(o)
     except ValueError:
         return Evidence(False, f"not a valid ISO date: {o!r}")
-    if str(d.year) not in i:
+    nums = [int(n) for n in re.findall(r"\d+", i)]
+    if d.year not in nums:
         return Evidence(False, "year does not appear in the input")
-    return Evidence(True, "valid ISO date, year matches input")
+    low = i.lower()
+    month_named = any(low.find(m) >= 0 for m in (_MONTHS[d.month - 1], _MONTHS[d.month - 1][:3]))
+    if not (month_named or d.month in nums):
+        return Evidence(False, "month does not appear in the input")
+    if d.day not in nums:
+        return Evidence(False, "day does not appear in the input")
+    return Evidence(True, "valid ISO date; year, month and day all appear in the input")
+
+
+_MONTHS = ["january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december"]
 
 
 def _money(i: str, o: str) -> Evidence:
     if not re.fullmatch(r"-?\d+", o):
         return Evidence(False, f"not an integer number of cents: {o!r}")
-    digits = re.sub(r"\D", "", i).lstrip("0") or "0"
-    if str(abs(int(o))) != digits:
-        return Evidence(False, f"magnitude {o} does not match digits {digits} in input")
+    digits = re.sub(r"\D", "", i)
+    if not digits:
+        return Evidence(False, "no digits in the input")
+    dec = re.search(r"[.,](\d{1,2})\D*$", i)  # a 1-2 digit tail after the last separator is the decimal part
+    cents = int(digits) * 10 ** (2 - len(dec.group(1)) if dec else 2)
+    if abs(int(o)) != cents:
+        return Evidence(False, f"magnitude {o} does not match {cents} cents in the input")
     if ("(" in i or "-" in i) != (int(o) < 0):
         return Evidence(False, "sign does not match the input's notation")
     return Evidence(True, "cents match input digits and sign")
@@ -46,7 +61,9 @@ def _money(i: str, o: str) -> Evidence:
 def _slug(i: str, o: str) -> Evidence:
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", o):
         return Evidence(False, f"not a clean slug: {o!r}")
-    return Evidence(True, "lowercase alphanumerics joined by single hyphens")
+    if o != "-".join(re.findall(r"[a-z0-9]+", i.lower())):
+        return Evidence(False, "slug does not match the words of the input")
+    return Evidence(True, "the input's words, lowercase, joined by single hyphens")
 
 
 CHECKS = {"phone": _phone, "date": _date, "money": _money, "slug": _slug}

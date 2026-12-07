@@ -83,8 +83,9 @@ jobs:
             cat out.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          # 1 = some items failed their check: a result, not a crash
-          [ $rc -le 2 ] || exit $rc
+          # 3 = spending cap reached, 4 = some items failed their check: results, not crashes.
+          # Anything else (1 = crash, 2 = bad input) fails the run and skips the pull request.
+          case $rc in 0|3|4) exit 0 ;; *) exit $rc ;; esac
       - name: Propose what it learned
         if: ${{ startsWith(inputs.job, 'learn') }}
         env:
@@ -94,7 +95,7 @@ jobs:
             echo "No new skill passed the tests, so nothing to review." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          branch="agent-learning/run-${GITHUB_RUN_ID}"
+          branch="agent-learning/run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git config user.name "self-improving-agent"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"

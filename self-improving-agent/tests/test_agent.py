@@ -117,6 +117,20 @@ class PolicyTests(unittest.TestCase):
             Policy("s").with_skill("big-skill", "x" * 5000)
 
 
+class VerifierStrictnessTests(unittest.TestCase):
+    def test_wrong_answers_are_caught(self):
+        from agent.verify import verify
+        bad = [("date", "4 March 2024", "2024-03-05"), ("date", "March 4, 2024", "2024-03-04x"),
+               ("money", "$5", "5"), ("money", "1.234,50 EUR", "1234"), ("slug", "Hello World", "goodbye")]
+        for t, i, o in bad:
+            self.assertFalse(verify(Task("x", t, i), o).ok, (t, i, o))
+
+    def test_gold_answers_pass(self):
+        from agent.verify import verify
+        for c in json.loads((SEED / "evals" / "cases.json").read_text())["cases"]:
+            self.assertTrue(verify(Task(c["id"], c["type"], c["input"]), c["expected"]).ok, c)
+
+
 class _Block:
     def __init__(self, text): self.type, self.text = "text", text
 

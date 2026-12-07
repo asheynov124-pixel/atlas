@@ -14,6 +14,10 @@ from .offline import OfflineBrain
 from .policy import Policy
 from .runtime import run_goal
 
+# Exit codes: 0 all good, 1 crash (Python default), 2 bad arguments (argparse),
+# 3 spending cap reached, 4 finished but some items failed their check.
+EXIT_SPENDING_CAP, EXIT_SOME_FAILED = 3, 4
+
 SEED = Path(__file__).resolve().parent.parent
 
 
@@ -43,7 +47,7 @@ def cmd_run(a):
     for tid, (st, ans, ev) in rep.results.items():
         print(f"{st:7} {tid:4} -> {ans!r:24} {ev.detail}")
     print(f"verified {rep.verified}/{rep.total}  report: runs/{rep.run_id}/report.md")
-    return 0 if rep.verified == rep.total else 1
+    return 0 if rep.verified == rep.total else EXIT_SOME_FAILED
 
 
 def cmd_eval(a):
@@ -74,7 +78,7 @@ def cmd_clean(a):
     for tid, (st, ans, ev) in rep.results.items():
         print(f"{'OK  ' if st == 'done' else 'FAIL'} {rep_input(goal, tid):40} -> {ans}")
     print(f"verified {rep.verified}/{rep.total}")
-    return 0 if rep.verified == rep.total else 1
+    return 0 if rep.verified == rep.total else EXIT_SOME_FAILED
 
 
 def rep_input(goal: str, tid: str) -> str:
@@ -118,9 +122,10 @@ def cmd_demo(a):
     rc = cmd_run(argparse.Namespace(root=a.root, brain=a.brain, model=a.model, max_dollars=a.max_dollars,
                                     goal=str(tmp / "examples/goal.txt")))
     print("\n== 4. what the agent wrote down ==\n--- knowledge.md ---")
-    print((tmp / "knowledge.md").read_text().strip())
+    k, f = tmp / "knowledge.md", tmp / "FAILURE.md"
+    print(k.read_text().strip() if k.exists() else "(no lessons recorded)")
     print("--- FAILURE.md (tail) ---")
-    print("\n".join((tmp / "FAILURE.md").read_text().strip().splitlines()[-4:]))
+    print("\n".join(f.read_text().strip().splitlines()[-4:]) if f.exists() else "(no failures recorded)")
     return rc
 
 
@@ -144,7 +149,7 @@ def main(argv=None) -> int:
         rc = a.fn(a)
     except SpendingCapReached as e:
         print(f"stopped: {e}. Nothing half-finished was kept; the policy is at its last accepted version.")
-        rc = 2
+        rc = EXIT_SPENDING_CAP
     line = spend_line()
     if line:
         print(line)
