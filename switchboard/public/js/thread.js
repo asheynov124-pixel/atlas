@@ -99,7 +99,7 @@ export class Thread {
       el.append(card.el);
     }
     for (const call of m.toolCalls || []) {
-      const card = call.name === 'run_terminal_command' ? commandCard(call) : docCard(call);
+      const card = call.name === 'run_terminal_command' ? commandCard(call) : mediaCall(call) ? mediaCard(call) : docCard(call);
       this.cards.set(call.id, card);
       el.append(card.el);
     }
@@ -404,6 +404,53 @@ function commandCard(call) {
     },
   };
   return card;
+}
+
+function mediaCall(call) {
+  return call.name === 'generate_image' || call.name === 'edit_image' || call.name === 'generate_video';
+}
+
+// An image or video this workspace saved. The element is built here, not from
+// the model's HTML, and the address is one this server serves.
+function mediaCard(call) {
+  const titles = { generate_image: 'Image', edit_image: 'Image edit', generate_video: 'Video' };
+  const chip = h('span', { class: 'chip accent' }, 'Working…');
+  const prompt = String(call.input?.prompt || '');
+  const out = h('pre', { class: 'out', hidden: true });
+  const frame = h('div');
+  const body = h('div', { class: 'tool-body' }, prompt ? h('p', { class: 'tool-reason' }, prompt) : null, out, frame);
+  const el = h('div', { class: 'tool' }, h('div', { class: 'tool-head' }, h('span', null, titles[call.name] || 'Media'), chip), body);
+  return {
+    el,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput(text) {
+      if (!text) return;
+      out.hidden = false;
+      out.append(text);
+    },
+    setResult(r) {
+      const media = r.meta?.media;
+      if (r.isError || !media?.url) {
+        chip.textContent = 'Failed';
+        chip.className = 'chip bad';
+        out.hidden = false;
+        out.textContent = r.output || 'The file was not saved.';
+        return;
+      }
+      chip.textContent = 'Done';
+      chip.className = 'chip ok';
+      if (media.kind === 'video') frame.append(h('video', { class: 'media', src: media.url, controls: true, preload: 'metadata' }));
+      else frame.append(h('img', { class: 'media', src: media.url, alt: media.alt || '' }));
+      if (media.model) body.append(h('div', { class: 'meta' }, media.model));
+    },
+    settleIfOpen() {
+      if (chip.textContent === 'Working…') {
+        chip.textContent = 'Interrupted';
+        chip.className = 'chip bad';
+      }
+    },
+  };
 }
 
 // An edit a model made to the shared document.

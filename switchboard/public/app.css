@@ -251,6 +251,8 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, button:focus-visi
 .prose th { background: var(--line-soft); font-weight: 600; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .prose a { text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.prose img, .prose video, .prose audio, .tool img.media, .tool video.media, .tool audio.media { max-width: 100%; height: auto; border-radius: 8px; margin-top: 0.55rem; display: block; }
+.prose video, .tool video.media { max-height: 70vh; background: #111; }
 
 /* ---------- tool cards ---------- */
 

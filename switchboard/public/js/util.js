@@ -1,4 +1,5 @@
 // Small DOM helpers shared by every screen.
+import { isWorkspaceMediaSrc } from './media-src.js';
 
 // h('div', { class: 'x', onclick: fn }, child, 'text', [more])
 export function h(tag, attrs, ...children) {
@@ -39,8 +40,9 @@ export function fill(el, ...children) {
 // ---------------------------------------------------------------- markdown
 
 const purifyConfig = {
-  FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'video', 'audio', 'img', 'svg', 'math'],
-  FORBID_ATTR: ['style', 'class', 'id', 'name'],
+  FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'svg', 'math'],
+  FORBID_ATTR: ['style', 'class', 'id', 'name', 'srcset', 'autoplay'],
+  ADD_ATTR: ['controls', 'poster', 'preload'],
 };
 let hooked = false;
 
@@ -52,6 +54,12 @@ export function markdown(text) {
       if (node.tagName === 'A') {
         node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer nofollow');
+      }
+      // Images, video and audio stay only when this workspace saved them.
+      if (node.tagName === 'IMG' || node.tagName === 'VIDEO' || node.tagName === 'AUDIO' || node.tagName === 'SOURCE') {
+        const src = node.getAttribute('src') || '';
+        const poster = node.getAttribute('poster') || '';
+        if (!isWorkspaceMediaSrc(src) || (poster && !isWorkspaceMediaSrc(poster))) node.remove();
       }
     });
     hooked = true;

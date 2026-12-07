@@ -11,6 +11,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import Anthropic from '@anthropic-ai/sdk';
 
 export const PRESETS = [
@@ -42,7 +44,17 @@ export const PROVIDER_TYPES = ['anthropic', 'responses', 'chat'];
 const FALLBACK_MODELS = /^claude-(fable-5(-[12])?|opus-5(-5)?|sonnet-5-5)$/;
 
 // Ids that list alongside chat models but cannot hold a conversation.
-const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|transcri|realtime|audio|image|imagen|veo|rerank|aqa|guard|sora|speech|video|babbage|davinci-00|^sam-\d)/i;
+// Image and video ids stay out of the chat list. generateImage, editImage and
+// generateVideo call them on their own endpoints. Sora stays matched here, and
+// nothing in this file calls OpenAI's retired video API.
+const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|transcri|realtime|audio|image|imagen|veo|rerank|aqa|guard|sora|speech|video|omni|babbage|davinci-00|^sam-\d)/i;
+
+// Defaults, used when a provider's live list has not caught up. A listed id,
+// including a dated snapshot of the same model, wins over these.
+export const IMAGE_FAST = 'gpt-image-2.6-flare';
+export const IMAGE_DETAIL = 'gpt-image-2.6-sunburst';
+export const VIDEO_MODEL = 'grok-imagine-video-1.5';
+export const VIDEO_AUDIO_MODEL = 'gemini-omni-1.2-flash';
 
 export class ProviderError extends Error {
   constructor(message, status = 0) {
@@ -77,15 +89,22 @@ function request(urlString, { method = 'GET', headers = {}, body, signal, timeou
   });
 }
 
-async function readBody(res, limit = 4_000_000) {
+async function readBuffer(res, limit = 4_000_000) {
   const chunks = [];
   let size = 0;
   for await (const chunk of res) {
     size += chunk.length;
-    if (size > limit) throw new ProviderError('The provider sent an unexpectedly large reply.');
+    if (size > limit) {
+      res.destroy();
+      throw new ProviderError('The provider sent an unexpectedly large reply.');
+    }
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+async function readBody(res, limit = 4_000_000) {
+  return (await readBuffer(res, limit)).toString('utf8');
 }
 
 function errorMessageFrom(text, status) {
@@ -194,7 +213,7 @@ async function fetchModels(provider) {
       const id = String(m.id || m.name || '').replace(/^models\//, '');
       return { id, label: typeof m.display_name === 'string' ? m.display_name : typeof m.name === 'string' && m.name !== m.id ? m.name.replace(/^models\//, '') : id };
     })
-    .filter((m) => m.id && !NOT_CHAT.test(m.id))
+    .filter((m) => m.id)
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -203,13 +222,18 @@ export async function listModels(provider, { refresh = false } = {}) {
   if (cached && !refresh && Date.now() - cached.at < MODEL_TTL_MS) return cached;
   let entry;
   try {
-    entry = { at: Date.now(), models: await fetchModels(provider), error: null };
+    const catalog = await fetchModels(provider);
+    entry = { at: Date.now(), catalog, models: catalog.filter((m) => !NOT_CHAT.test(m.id)), error: null };
   } catch (err) {
-    entry = { at: Date.now(), models: cached?.models || [], error: friendlyError(err) };
+    entry = { at: Date.now(), catalog: cached?.catalog || [], models: cached?.models || [], error: friendlyError(err) };
   }
   for (const id of provider.extraModels || []) {
-    if (!entry.models.some((m) => m.id === id)) entry.models.push({ id, label: id, manual: true });
+    if (!entry.catalog.some((m) => m.id === id)) entry.catalog.push({ id, label: id, manual: true });
+    // A hand-typed image or video id is still not a chat model.
+    if (!NOT_CHAT.test(id) && !entry.models.some((m) => m.id === id)) entry.models.push({ id, label: id, manual: true });
   }
+  entry.models.sort((a, b) => a.id.localeCompare(b.id));
+  entry.catalog.sort((a, b) => a.id.localeCompare(b.id));
   modelCache.set(provider.id, entry);
   return entry;
 }
@@ -803,4 +827,450 @@ export async function* streamModel(req) {
     yield { type: 'compat' };
     yield* adapter(req, true);
   }
+}
+
+// ---------------------------------------------------------------- images and video
+
+const IMAGE_JSON_LIMIT = 40_000_000;
+const MEDIA_FILE_LIMIT = 80_000_000;
+const MEDIA_WAIT_MS = 10 * 60_000;
+const IMAGE_SIZES = new Set(['auto', '1024x1024', '1536x1024', '1024x1536']);
+
+// A dated snapshot is the pinned id plus a calendar suffix, such as
+// grok-imagine-video-1.5-2026-12-01. A sibling name (…-lite) is a different model.
+const DATED_SNAPSHOT = /^[-.](?:\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|\d{8})(?:[-.][A-Za-z0-9]+)*$/;
+
+// The live list wins: an exact listed id, otherwise a dated snapshot of that
+// same model. The default is used when the list has neither.
+export function pinListedModel(ids, preferred) {
+  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  if (list.includes(preferred)) return preferred;
+  const snapshots = list.filter((id) => id.startsWith(preferred) && DATED_SNAPSHOT.test(id.slice(preferred.length)));
+  if (snapshots.length) return snapshots.sort().at(-1);
+  return preferred;
+}
+
+function retiredVideo(provider, model) {
+  return /sora/i.test(model || '') || provider?.preset === 'openai' || /api\.openai\.com/i.test(provider?.baseUrl || '');
+}
+
+async function listedIds(provider) {
+  const entry = await listModels(provider);
+  return (entry.catalog || []).map((m) => m.id);
+}
+
+function cleanSize(size) {
+  if (!size) return 'auto';
+  const text = String(size).trim();
+  if (IMAGE_SIZES.has(text)) return text;
+  const match = /^(\d+)x(\d+)$/.exec(text);
+  if (match) {
+    const width = Number(match[1]);
+    const height = Number(match[2]);
+    const ratio = width / height;
+    if (width % 16 === 0 && height % 16 === 0 && width >= 256 && height >= 256 && width <= 3840 && height <= 3840 && ratio >= 1 / 3 && ratio <= 3) return text;
+  }
+  throw new ProviderError('That image size is not supported. Use auto, 1024x1024, 1536x1024, or 1024x1536.');
+}
+
+function cleanDuration(value, { min, max, fallback }) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isInteger(n) || n < min || n > max) throw new ProviderError(`Duration must be a whole number of seconds from ${min} to ${max}.`);
+  return n;
+}
+
+function cleanAspect(value) {
+  const text = value ? String(value).trim() : '16:9';
+  if (text === '16:9' || text === '9:16') return text;
+  throw new ProviderError('Aspect ratio must be 16:9 or 9:16.');
+}
+
+function sniffMedia(bytes, fallback) {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return { ext: 'png', mime: 'image/png' };
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { ext: 'jpg', mime: 'image/jpeg' };
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return { ext: 'webp', mime: 'image/webp' };
+  if (bytes.length >= 6 && (bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a')) return { ext: 'gif', mime: 'image/gif' };
+  if (bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp') return { ext: 'mp4', mime: 'video/mp4' };
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return { ext: 'webm', mime: 'video/webm' };
+  return fallback;
+}
+
+async function parseJsonResponse(res, limit) {
+  const text = await readBody(res, limit);
+  if (res.statusCode < 200 || res.statusCode >= 300) throw new ProviderError(errorMessageFrom(text, res.statusCode), res.statusCode);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ProviderError('The provider returned something that was not JSON.');
+  }
+}
+
+async function postJson(provider, pathname, body, signal, { limit = IMAGE_JSON_LIMIT, headers = {}, timeoutMs } = {}) {
+  const res = await request(joinUrl(provider.baseUrl, pathname), {
+    method: 'POST',
+    headers: { ...authHeaders(provider), 'content-type': 'application/json', accept: 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal,
+    timeoutMs,
+  });
+  return parseJsonResponse(res, limit);
+}
+
+async function getJson(provider, pathname, signal, { timeoutMs = 30_000 } = {}) {
+  const res = await request(joinUrl(provider.baseUrl, pathname), {
+    headers: { ...authHeaders(provider), accept: 'application/json' },
+    signal,
+    timeoutMs,
+  });
+  return parseJsonResponse(res, 1_000_000);
+}
+
+function imageBytes(json) {
+  const b64 = json?.data?.[0]?.b64_json;
+  if (typeof b64 !== 'string' || !b64) throw new ProviderError('The image API returned no image.');
+  const bytes = Buffer.from(b64, 'base64');
+  if (!bytes.length) throw new ProviderError('The image API returned an empty image.');
+  const kind = sniffMedia(bytes, { ext: 'png', mime: 'image/png' });
+  if (!kind.mime.startsWith('image/')) throw new ProviderError('The image API returned a file that is not an image.');
+  return { bytes, ...kind };
+}
+
+function requirePrompt(prompt) {
+  const text = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!text) throw new ProviderError('An image or video needs a prompt.');
+  if (text.length > 32_000) throw new ProviderError('That prompt is too long.');
+  return text;
+}
+
+// Fast images use Flare. Detail uses Sunburst. Both are OpenAI image endpoints,
+// not chat, and not the retired video API.
+export async function generateImage({ provider, prompt, detail = false, size, signal } = {}) {
+  if (!provider?.baseUrl) throw new ProviderError('Add an OpenAI connection to generate images.');
+  const text = requirePrompt(prompt);
+  const preferred = detail ? IMAGE_DETAIL : IMAGE_FAST;
+  const model = pinListedModel(await listedIds(provider), preferred);
+  const json = await postJson(
+    provider,
+    '/images/generations',
+    { model, prompt: text, size: cleanSize(size), quality: detail ? 'high' : 'auto', output_format: 'png', n: 1 },
+    signal,
+    { timeoutMs: MEDIA_WAIT_MS },
+  );
+  return { model, ...imageBytes(json) };
+}
+
+function multipartBody(fields, files) {
+  const boundary = `----switchboard${crypto.randomBytes(16).toString('hex')}`;
+  const chunks = [];
+  const line = (value) => chunks.push(Buffer.from(value, 'utf8'));
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined || value === null) continue;
+    line(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
+  }
+  for (const file of files) {
+    if (!file?.bytes?.length) continue;
+    line(`--${boundary}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: ${file.type}\r\n\r\n`);
+    chunks.push(file.bytes);
+    line('\r\n');
+  }
+  line(`--${boundary}--\r\n`);
+  return { boundary, body: Buffer.concat(chunks) };
+}
+
+// Markup-guided edits, and any edit that asks for detail, use Sunburst.
+// A markup file is a transparent PNG the same size as the image. It is not a mask.
+export async function editImage({ provider, prompt, image, markup, detail = false, size, signal } = {}) {
+  if (!provider?.baseUrl) throw new ProviderError('Add an OpenAI connection to edit images.');
+  const text = requirePrompt(prompt);
+  if (!image?.bytes?.length) throw new ProviderError('That image is not in this workspace.');
+  const guided = Boolean(markup?.bytes?.length);
+  const model = pinListedModel(await listedIds(provider), detail || guided ? IMAGE_DETAIL : IMAGE_FAST);
+  const { boundary, body } = multipartBody(
+    { model, prompt: text, size: cleanSize(size), quality: detail || guided ? 'high' : 'auto', output_format: 'png', n: '1' },
+    [
+      { name: 'image', filename: 'image.png', type: image.mime || 'image/png', bytes: image.bytes },
+      guided ? { name: 'markup', filename: 'markup.png', type: markup.mime || 'image/png', bytes: markup.bytes } : null,
+    ],
+  );
+  const res = await request(joinUrl(provider.baseUrl, '/images/edits'), {
+    method: 'POST',
+    headers: {
+      ...authHeaders(provider),
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+      accept: 'application/json',
+      'content-length': String(body.length),
+    },
+    body,
+    signal,
+    timeoutMs: MEDIA_WAIT_MS,
+  });
+  return { model, ...imageBytes(await parseJsonResponse(res, IMAGE_JSON_LIMIT)) };
+}
+
+function sleep(ms, signal) {
+  if (signal?.aborted) return Promise.reject(new ProviderError('Stopped.'));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new ProviderError('Stopped.'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function addressFromHostname(hostname) {
+  let host = String(hostname || '').trim().toLowerCase().replace(/\.$/, '');
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  const zone = host.indexOf('%');
+  return zone === -1 ? host : host.slice(0, zone);
+}
+
+function expandIPv6(ip) {
+  const lower = ip.toLowerCase();
+  if (lower.includes('.')) return null;
+  const halves = lower.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0) return null;
+  const groups = halves.length === 1 ? head : [...head, ...Array(missing).fill('0'), ...tail];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{0,4}$/.test(group))) return null;
+  return groups.map((group) => (group ? Number.parseInt(group, 16) : 0));
+}
+
+function isPrivateIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  // 0.0.0.0/8 is "this host", 10/8, 127/8, 169.254/16, 172.16/12, and 192.168/16.
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+// Private, loopback, and link-local addresses, including the IPv6 forms of each.
+function isPrivateAddress(ip) {
+  const bare = addressFromHostname(ip);
+  const mappedDots = bare.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mappedDots) return isPrivateIpv4(mappedDots[1]);
+  if (net.isIP(bare) === 4) return isPrivateIpv4(bare);
+  if (net.isIP(bare) !== 6) return false;
+  const groups = expandIPv6(bare);
+  if (!groups) return true;
+  if (groups.every((n) => n === 0) || (groups.slice(0, 7).every((n) => n === 0) && groups[7] === 1)) return true;
+  if (groups.slice(0, 5).every((n) => n === 0) && groups[5] === 0xffff) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+    return isPrivateIpv4(v4);
+  }
+  const first = groups[0];
+  if ((first & 0xffc0) === 0xfe80) return true;
+  if ((first & 0xfe00) === 0xfc00) return true;
+  return false;
+}
+
+function isLocalHostname(hostname) {
+  const host = addressFromHostname(hostname);
+  return host === 'localhost' || host.endsWith('.localhost');
+}
+
+async function assertPublicDownloadHost(hostname, lookup) {
+  const host = addressFromHostname(hostname);
+  if (!host || isLocalHostname(host)) throw new ProviderError('The file address redirected to a private address.');
+  if (net.isIP(host)) {
+    if (isPrivateAddress(host)) throw new ProviderError('The file address redirected to a private address.');
+    return;
+  }
+  let records;
+  try {
+    records = await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new ProviderError('The file address redirected to a host that could not be resolved.');
+  }
+  const list = Array.isArray(records) ? records : [records];
+  if (!list.length || list.some((record) => !record?.address || isPrivateAddress(record.address))) {
+    throw new ProviderError('The file address redirected to a private address.');
+  }
+}
+
+// Where a video file redirect may go, and whether the provider API key may
+// travel with it. The key stays only on the same host and the same or a
+// stronger scheme. A private, loopback, or link-local target is refused.
+export async function prepareMediaRedirect(fromUrl, location, { lookup = dns.lookup } = {}) {
+  if (typeof location !== 'string' || !location.trim()) throw new ProviderError('The file address redirected to an unsupported address.');
+  let from;
+  let next;
+  try {
+    from = new URL(fromUrl);
+    next = new URL(location, from);
+  } catch {
+    throw new ProviderError('The video file address was not valid.');
+  }
+  if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+    throw new ProviderError('The file address redirected to an unsupported address.');
+  }
+  await assertPublicDownloadHost(next.hostname, lookup);
+  const downgrade = from.protocol === 'https:' && next.protocol === 'http:';
+  return { url: next.href, forwardHeaders: next.host === from.host && !downgrade };
+}
+
+async function downloadBytes(urlString, signal, { headers = {}, limit = MEDIA_FILE_LIMIT, redirects = 0 } = {}) {
+  if (redirects > 3) throw new ProviderError('The file address redirected too many times.');
+  const res = await request(urlString, { headers, signal, timeoutMs: MEDIA_WAIT_MS });
+  if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+    res.resume();
+    const next = await prepareMediaRedirect(urlString, res.headers.location);
+    return downloadBytes(next.url, signal, { headers: next.forwardHeaders ? headers : {}, limit, redirects: redirects + 1 });
+  }
+  const bytes = await readBuffer(res, limit);
+  if (res.statusCode < 200 || res.statusCode >= 300) throw new ProviderError(errorMessageFrom(bytes.toString('utf8'), res.statusCode), res.statusCode);
+  return bytes;
+}
+
+function videoFrom(bytes) {
+  if (!bytes?.length) throw new ProviderError('The video API returned an empty file.');
+  return { bytes, ...sniffMedia(bytes, { ext: 'mp4', mime: 'video/mp4' }) };
+}
+
+// xAI Imagine: submit, poll, then save the file from the temporary URL.
+async function generateImagineVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, pollMs }) {
+  if (retiredVideo(provider)) throw new ProviderError('OpenAI\'s video API is retired. Video uses xAI, or Gemini Omni when the clip needs generated audio.');
+  const model = pinListedModel(await listedIds(provider), VIDEO_MODEL);
+  if (retiredVideo(provider, model) || /sora/i.test(model)) {
+    throw new ProviderError('OpenAI\'s video API is retired. Video uses xAI, or Gemini Omni when the clip needs generated audio.');
+  }
+  const started = await postJson(
+    provider,
+    '/videos/generations',
+    {
+      model,
+      prompt,
+      duration: cleanDuration(duration, { min: 1, max: 15, fallback: 8 }),
+      aspect_ratio: cleanAspect(aspectRatio),
+      resolution: '720p',
+    },
+    signal,
+    { timeoutMs: 60_000 },
+  );
+  const requestId = started?.request_id;
+  if (!requestId || typeof requestId !== 'string') throw new ProviderError('The video API did not return a request to poll.');
+  onStatus?.('pending');
+  const deadline = Date.now() + MEDIA_WAIT_MS;
+  for (;;) {
+    if (signal?.aborted) throw new ProviderError('Stopped.');
+    const status = await getJson(provider, `/videos/${encodeURIComponent(requestId)}`, signal);
+    const state = status?.status;
+    if (state === 'done') {
+      const url = status.video?.url;
+      if (!url || typeof url !== 'string') throw new ProviderError('The video finished without a file address.');
+      let headers = {};
+      try {
+        if (new URL(url).host === new URL(provider.baseUrl).host) headers = authHeaders(provider);
+      } catch {
+        throw new ProviderError('The video file address was not valid.');
+      }
+      onStatus?.('done');
+      return { model: status.model || model, duration: status.video?.duration ?? null, ...videoFrom(await downloadBytes(url, signal, { headers })) };
+    }
+    if (state === 'failed' || state === 'expired') throw new ProviderError(status.error?.message || status.error || 'Video generation failed.');
+    if (Date.now() > deadline) throw new ProviderError('The video was not ready within 10 minutes.');
+    onStatus?.(state || 'pending');
+    await sleep(pollMs, signal);
+  }
+}
+
+function videoPart(json) {
+  for (const step of json?.steps || []) {
+    for (const part of step?.content || []) {
+      if (part?.type === 'video' && (part.data || part.uri)) return part;
+    }
+  }
+  return null;
+}
+
+function interactionsUrl(provider) {
+  return `${provider.baseUrl.replace(/\/+$/, '').replace(/\/openai$/, '')}/interactions`;
+}
+
+// Gemini Omni is only for a clip that needs generated audio. The result is a
+// video file with that audio, not a separate soundtrack.
+async function generateOmniVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, pollMs }) {
+  if (!provider?.baseUrl) throw new ProviderError('Add a Gemini connection to generate a clip with audio.');
+  const model = pinListedModel(await listedIds(provider), VIDEO_AUDIO_MODEL);
+  const seconds = cleanDuration(duration, { min: 3, max: 15, fallback: 8 });
+  const body = {
+    model,
+    input: prompt,
+    response_format: { type: 'video', aspect_ratio: cleanAspect(aspectRatio), duration: `${seconds}s`, resolution: '720p' },
+  };
+  const headers = provider.apiKey ? { 'x-goog-api-key': provider.apiKey } : {};
+  onStatus?.('pending');
+  let json = await postInteraction(provider, body, signal, headers);
+  if (!videoPart(json) && json?.id && json.status && json.status !== 'completed') {
+    json = await pollInteraction(provider, json.id, signal, { headers, pollMs, onStatus });
+  } else if (!videoPart(json)) {
+    throw new ProviderError('Gemini did not return a video.');
+  }
+  return omniFile(provider, json, model, signal, headers);
+}
+
+async function postInteraction(provider, body, signal, headers) {
+  const res = await request(interactionsUrl(provider), {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+    timeoutMs: MEDIA_WAIT_MS,
+  });
+  return parseJsonResponse(res, MEDIA_FILE_LIMIT);
+}
+
+async function pollInteraction(provider, id, signal, { headers, pollMs, onStatus }) {
+  const deadline = Date.now() + MEDIA_WAIT_MS;
+  let json;
+  for (;;) {
+    if (signal?.aborted) throw new ProviderError('Stopped.');
+    const res = await request(`${interactionsUrl(provider)}/${encodeURIComponent(id)}`, {
+      headers: { ...headers, accept: 'application/json' },
+      signal,
+      timeoutMs: 30_000,
+    });
+    json = await parseJsonResponse(res, MEDIA_FILE_LIMIT);
+    if (json.status === 'completed' || videoPart(json)) return json;
+    if (json.status === 'failed' || json.status === 'cancelled' || json.status === 'canceled') throw new ProviderError('Video generation failed.');
+    if (Date.now() > deadline) throw new ProviderError('The video was not ready within 10 minutes.');
+    onStatus?.(json.status || 'pending');
+    await sleep(pollMs, signal);
+  }
+}
+
+async function omniFile(provider, json, model, signal, headers) {
+  const part = videoPart(json);
+  if (!part) throw new ProviderError('Gemini did not return a video.');
+  if (part.data) return { model: json.model || model, duration: null, ...videoFrom(Buffer.from(part.data, 'base64')) };
+  let downloadHeaders = {};
+  try {
+    const fileUrl = new URL(part.uri);
+    const apiHost = new URL(interactionsUrl(provider)).host;
+    if (fileUrl.host === apiHost) downloadHeaders = headers;
+  } catch {
+    throw new ProviderError('The video file address was not valid.');
+  }
+  return { model: json.model || model, duration: null, ...videoFrom(await downloadBytes(part.uri, signal, { headers: downloadHeaders })) };
+}
+
+// Silent clips use xAI. Audio clips use Gemini Omni. OpenAI video is not an option.
+export async function generateVideo({ provider, prompt, audio = false, duration, aspectRatio, signal, onStatus, pollMs = 2000 } = {}) {
+  const text = requirePrompt(prompt);
+  const wait = Number.isFinite(pollMs) && pollMs >= 0 ? pollMs : 2000;
+  if (audio) return generateOmniVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, pollMs: wait });
+  return generateImagineVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, pollMs: wait });
 }

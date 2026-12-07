@@ -1,8 +1,11 @@
 // Conversation logic: plain chat, the three duet modes, and the tools a
-// model may use (an approval-gated terminal command, and document edits).
+// model may use (an approval-gated terminal command, document edits, and
+// image and video generation).
+import fs from 'node:fs';
 import os from 'node:os';
-import { newId } from './store.js';
-import { streamModel, friendlyError, listModels, modelInfo } from './providers.js';
+import path from 'node:path';
+import { newId, isId } from './store.js';
+import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
 export const HOME_MODEL_ID = 'claude-opus-5-5';
@@ -38,6 +41,57 @@ const TERMINAL_TOOL = {
     additionalProperties: false,
   },
 };
+
+const MEDIA_TOOLS = [
+  {
+    name: 'generate_image',
+    description:
+      'Generate an image and save it in this workspace so it shows in the thread. Leave detail off for a fast image (OpenAI gpt-image-2.6-flare). Set detail when the picture needs fine detail (OpenAI gpt-image-2.6-sunburst). This does not make video.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What the image should show.' },
+        detail: { type: 'boolean', description: 'True for the detailed model. Omit or false for the fast model.' },
+        size: { type: 'string', description: 'auto, 1024x1024, 1536x1024, 1024x1536, or another size in pixels whose sides are multiples of 16.' },
+      },
+      required: ['prompt'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'edit_image',
+    description:
+      'Edit an image already saved in this workspace. A fast edit with no markup uses gpt-image-2.6-flare. Set detail, or pass markup_id, for gpt-image-2.6-sunburst. markup_id is a transparent PNG overlay, the same pixel size as the image, marking where the change goes. Do not send a mask.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What should change, and what must stay the same.' },
+        image_id: { type: 'string', description: 'The workspace media id of the image to edit.' },
+        markup_id: { type: 'string', description: 'Optional workspace media id of a transparent PNG overlay guiding the edit.' },
+        detail: { type: 'boolean', description: 'True when the edit needs the detailed model.' },
+        size: { type: 'string', description: 'Output size. auto keeps the model\'s choice.' },
+      },
+      required: ['prompt', 'image_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'generate_video',
+    description:
+      'Generate a video and save the file in this workspace so it shows in the thread. A silent clip uses xAI grok-imagine-video-1.5. Set audio only when the clip needs generated sound; that uses Gemini Omni 1.2 Flash and the sound is part of the video. Do not use Sora or any OpenAI video model.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'What the clip should show. Mention the sound only when audio is true.' },
+        audio: { type: 'boolean', description: 'True only when the clip needs generated audio.' },
+        duration: { type: 'integer', description: 'Length in whole seconds. 1 to 15 for a silent clip, 3 to 15 when audio is true. Omit for 8.' },
+        aspect_ratio: { type: 'string', description: '16:9 or 9:16.' },
+      },
+      required: ['prompt'],
+      additionalProperties: false,
+    },
+  },
+];
 
 const DOC_TOOLS = [
   {
@@ -81,13 +135,17 @@ function ownerNotes(conv) {
   return notes ? `\n\nStanding instructions from the owner:\n${notes}` : '';
 }
 
-function chatSystem(conv, withTerminal, modelId, withNative = false) {
+function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia = false) {
   const claude = typeof modelId === 'string' && modelId.startsWith('claude-');
   let text = claude
     ? 'You are Claude. This is a private conversation on the owner\'s own computer. Answer directly and use Markdown where it helps the reader.'
     : 'You are an assistant inside Switchboard, a private app its owner runs on their own computer to work with several AI models. Answer directly and use Markdown where it helps the reader.';
   if (withNative) {
     text += '\n\nYou can search the web, run code, and read and write files. Anthropic runs those, and each one is shown in this conversation. Use them when they answer the question better than a guess.';
+  }
+  if (withMedia) {
+    text +=
+      '\n\nYou can make images and video, and the files show up in this conversation. generate_image uses OpenAI: leave detail off for a fast image (gpt-image-2.6-flare) and set detail when it needs fine detail (gpt-image-2.6-sunburst). edit_image changes an image already saved here. A markup overlay or a detailed edit uses gpt-image-2.6-sunburst. generate_video uses xAI grok-imagine-video-1.5. Set audio only when the clip needs generated sound; that uses Gemini Omni 1.2 Flash. Do not use Sora or any OpenAI video model. After a file is saved, include the Markdown or video tag from the tool result in your reply.';
   }
   if (withTerminal) {
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
@@ -318,8 +376,8 @@ export class Engine {
       return this.#launch(conv, (run) => {
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools),
-          tools: () => (this.#terminalOn(conv) ? [TERMINAL_TOOL] : []),
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true),
+          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS],
           nativeTools,
           effort: conv.settings.effort,
         });
@@ -563,7 +621,108 @@ export class Engine {
       return this.#applyDoc(conv, run, base, call.input.content, 'Document replaced.');
     }
 
+    if (conv.kind === 'chat' && (call.name === 'generate_image' || call.name === 'edit_image' || call.name === 'generate_video')) {
+      return this.#runMedia(run, call, base);
+    }
+
     return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };
+  }
+
+  connection(preset) {
+    return this.store.config.providers.find((p) => p.preset === preset) || null;
+  }
+
+  loadMedia(id) {
+    if (!isId(id)) return null;
+    const dir = path.join(this.store.dir, 'media');
+    let names = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      return null;
+    }
+    const name = names.find((entry) => entry.startsWith(`${id}.`) && /^[a-z0-9_]{6,40}\.(png|jpe?g|webp|gif)$/.test(entry));
+    if (!name) return null;
+    const file = path.join(dir, name);
+    if (path.dirname(file) !== dir) return null;
+    const ext = name.slice(name.lastIndexOf('.') + 1);
+    const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[ext];
+    return { bytes: fs.readFileSync(file), mime, filename: name };
+  }
+
+  saveMedia(bytes, ext) {
+    const id = newId('med');
+    const dir = path.join(this.store.dir, 'media');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const name = `${id}.${ext}`;
+    fs.writeFileSync(path.join(dir, name), bytes, { mode: 0o600 });
+    return { id, url: `/media/${name}` };
+  }
+
+  async #runMedia(run, call, base) {
+    try {
+      if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
+      const prompt = typeof call.input?.prompt === 'string' ? call.input.prompt.trim() : '';
+      if (call.invalid || !prompt) return { ...base, output: 'Send an object with a non-empty "prompt" string.', isError: true };
+
+      if (call.name === 'generate_video') {
+        const audio = call.input?.audio === true;
+        const provider = this.connection(audio ? 'gemini' : 'xai');
+        if (!provider) {
+          return {
+            ...base,
+            output: audio ? 'Add a Gemini connection to generate a clip with audio.' : 'Add a Grok (xAI) connection to generate video.',
+            isError: true,
+          };
+        }
+        run.emit('tool_output', { callId: call.id, text: audio ? 'Generating video with audio…\n' : 'Generating video…\n' });
+        const video = await generateVideo({
+          provider,
+          prompt,
+          audio,
+          duration: call.input?.duration,
+          aspectRatio: call.input?.aspect_ratio,
+          signal: run.signal,
+        });
+        const saved = this.saveMedia(video.bytes, video.ext);
+        const tag = `<video src="${saved.url}" controls></video>`;
+        return {
+          ...base,
+          output: `Saved with ${video.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the clip stays visible:\n\n${tag}`,
+          isError: false,
+          meta: { media: { kind: 'video', url: saved.url, alt: prompt.slice(0, 140), model: video.model } },
+        };
+      }
+
+      const openai = this.connection('openai');
+      if (!openai) return { ...base, output: 'Add an OpenAI connection to generate or edit images.', isError: true };
+      const detail = call.input?.detail === true;
+      let image;
+      if (call.name === 'edit_image') {
+        const source = this.loadMedia(call.input?.image_id);
+        if (!source) return { ...base, output: 'That image is not in this workspace. Use the media id from an earlier image.', isError: true };
+        let markup;
+        if (call.input?.markup_id) {
+          markup = this.loadMedia(call.input.markup_id);
+          if (!markup) return { ...base, output: 'That markup overlay is not in this workspace.', isError: true };
+        }
+        image = await editImage({ provider: openai, prompt, image: source, markup, detail, size: call.input?.size, signal: run.signal });
+      } else {
+        image = await generateImage({ provider: openai, prompt, detail, size: call.input?.size, signal: run.signal });
+      }
+      const saved = this.saveMedia(image.bytes, image.ext);
+      const alt = prompt.replace(/[\[\]\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'image';
+      const markdown = `![${alt}](${saved.url})`;
+      return {
+        ...base,
+        output: `Saved with ${image.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the image stays visible:\n\n${markdown}`,
+        isError: false,
+        meta: { media: { kind: 'image', url: saved.url, alt, model: image.model } },
+      };
+    } catch (err) {
+      if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
+      return { ...base, output: friendlyError(err), isError: true };
+    }
   }
 
   #applyDoc(conv, run, base, text, okMessage) {
