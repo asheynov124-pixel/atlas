@@ -177,7 +177,7 @@ async function preferences(app, body) {
       'div',
       { class: 'card' },
       h('h3', null, 'Standing instructions'),
-      h('p', null, 'Told to every model at the start of each new conversation. Conversations already under way keep the instructions they started with.'),
+      h('p', null, 'Told to every model at the start of each new conversation. Conversations already under way keep the instructions they started with. Bots do not use this. They share About you, and each keeps its own rules.'),
       instructions,
       h('div', { class: 'row', style: 'margin-top:0.7rem' }, h('button', { class: 'btn primary', type: 'button', onclick: () => saveSettings(app, { instructions: instructions.value }) }, 'Save instructions')),
     ),

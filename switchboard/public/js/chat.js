@@ -89,6 +89,11 @@ function projectChip(project) {
   return h('a', { class: 'chip accent', href: `#/projects/${project.id}`, title: 'Back to the project' }, `${label} · ${project.title || 'Project'}`);
 }
 
+function botChip(conv) {
+  if (!conv?.botId) return null;
+  return h('a', { class: 'chip accent', href: `#/bots/${conv.botId}`, title: 'Back to this bot' }, 'Bot');
+}
+
 async function existingChat(app, id) {
   const el = h('div', { class: 'view' });
   let conv;
@@ -105,6 +110,7 @@ async function existingChat(app, id) {
     return { el };
   }
 
+  const isBot = Boolean(conv.botId);
   const title = h('h2', null, conv.title || 'New chat');
   const column = artifactColumn({ convId: id, title: () => conv.title });
   const thread = new Thread({ onOpenArtifact: (artId) => column.open(artId) });
@@ -167,7 +173,7 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [voiceChip(conv.settings.model), effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
+    left: [voiceChip(conv.settings.model), isBot ? null : effort, isBot ? null : terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
     onSend: async (text) => {
       await column.flush();
       await session.send({ text });
@@ -175,10 +181,10 @@ async function existingChat(app, id) {
     onStop: () => session.stop(),
   });
 
-  const home = project ? `#/projects/${project.id}` : '#/chat';
+  const home = isBot ? `#/bots/${conv.botId}` : project ? `#/projects/${project.id}` : '#/chat';
   const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, home) }, icon('more'));
   const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-chat' }, thread.el, box.el), column.el);
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, projectChip(project), column.opener, workerMenuButton(app), menu)), stage);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, isBot ? botChip(conv) : projectChip(project), column.opener, isBot ? null : workerMenuButton(app), menu)), stage);
 
   column.load(conv, { reveal: true });
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
@@ -186,7 +192,7 @@ async function existingChat(app, id) {
   setTimeout(box.focus);
   // A report from a thread lands in the coordinator while this page is open.
   let gone = false;
-  const timer = project
+  const timer = project || isBot
     ? setInterval(async () => {
         if (gone || busy || document.hidden) return;
         try {

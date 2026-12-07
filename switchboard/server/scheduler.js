@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { streamModel } from './providers.js';
 import { resolveHomeVoice } from './engine.js';
-import { ACTION_TOOLS, REPORT_TOOL, validAction } from './actions.js';
+import { ACTION_TOOLS, REPORT_TOOL, ROUTINE_TOOL, validAction } from './actions.js';
 import { SpendCeilingError, textTokens } from './spend.js';
 
 export const DAY_LAST_HOUR = 20;
@@ -41,15 +41,17 @@ export function latestSlot(now, timeZone, schedule) {
 }
 
 export class Scheduler {
-  constructor({ store, engine, tasks, projects, spend, now = () => Date.now() }) {
+  constructor({ store, engine, tasks, projects, spend, bots = null, now = () => Date.now() }) {
     this.store = store;
     this.engine = engine;
     this.tasks = tasks;
     this.projects = projects;
     this.spend = spend;
+    this.bots = bots;
     this.now = now;
     this.timer = null;
     this.armedFor = 0;
+    this.armedHostAt = 0;
     this.checking = false;
     this.state = { lastCheckAt: null, conversationId: null, ceilingNotedOn: '', pending: null };
     try {
@@ -84,7 +86,9 @@ export class Scheduler {
   }
 
   start() {
-    if (this.catchUpDue(this.now())) return this.tick();
+    const now = this.now();
+    const host = this.catchUpDue(now);
+    if (host || this.routineDue(now)) return this.tick({ host });
     this.arm();
     return Promise.resolve(false);
   }
@@ -94,22 +98,43 @@ export class Scheduler {
     this.timer = null;
   }
 
+  // A routine was added, removed, or switched. Wake now only when one is
+  // already due. Otherwise point the same timer at the sooner slot.
+  reschedule() {
+    if (this.checking) return Promise.resolve(false);
+    const now = this.now();
+    if (this.routineDue(now)) return this.tick({ host: this.catchUpDue(now) });
+    this.arm();
+    return Promise.resolve(false);
+  }
+
+  routineDue(now = this.now()) {
+    return Boolean(this.bots?.anyDue(now, this.zone()));
+  }
+
   // The timer calls this. Waking early, or waking again before the next slot,
-  // does not call Claude.
+  // does not call Claude. A routine uses this same wake. It does not add a
+  // second clock.
   onWake() {
     const now = this.now();
-    if (this.armedFor && now + 2000 < this.armedFor && !this.catchUpDue(now)) {
+    const early = this.armedFor && now + 2000 < this.armedFor;
+    const hostDue = this.catchUpDue(now) || (!early && this.armedHostAt && now + 2000 >= this.armedHostAt);
+    const routineDue = this.routineDue(now) || this.hasRoutinePending();
+    if (!hostDue && !routineDue) {
       this.arm();
       return Promise.resolve(false);
     }
-    return this.tick();
+    return this.tick({ host: hostDue });
   }
 
   arm() {
     clearTimeout(this.timer);
     const now = this.now();
-    const at = this.nextCheckAt(now);
+    const hostAt = this.nextCheckAt(now);
+    const routineAt = this.bots?.nextAt(now, this.zone()) ?? null;
+    const at = routineAt != null && routineAt < hostAt ? routineAt : hostAt;
     this.armedFor = at;
+    this.armedHostAt = hostAt;
     const delay = Math.min(Math.max(1000, at - now), WAKE_CAP_MS);
     this.timer = setTimeout(() => {
       this.onWake().catch((err) => console.error('[scheduler]', err.message || err));
@@ -117,12 +142,14 @@ export class Scheduler {
     this.timer.unref?.();
   }
 
-  async tick() {
+  async tick({ host = false } = {}) {
     if (this.checking) return false;
     this.checking = true;
     try {
-      await this.check();
-      return true;
+      if (host) await this.check();
+      await this.flushRoutinePending();
+      await this.runDueRoutines();
+      return host;
     } finally {
       this.checking = false;
       this.arm();
@@ -188,6 +215,100 @@ export class Scheduler {
     return true;
   }
 
+  hasRoutinePending() {
+    if (!this.bots) return false;
+    for (const bot of this.bots.list()) {
+      if (bot.routines.some((routine) => routine.pending)) return true;
+    }
+    return false;
+  }
+
+  // One routine per bot on a wake. A second routine that is also due waits
+  // for the next wake, so two approval cards are not started on one thread.
+  // A message that could not be posted is kept and delivered later, the same
+  // way a check is, instead of asking the model again.
+  async flushRoutinePending() {
+    if (!this.bots) return;
+    for (const bot of this.bots.list()) {
+      for (const routine of bot.routines) {
+        if (!routine.pending) continue;
+        if (bot.conversationId && this.engine.runs?.activeFor(bot.conversationId)) continue;
+        await this.postRoutine(bot, routine, routine.pending.message, routine.pending.actions);
+      }
+    }
+  }
+
+  async runDueRoutines() {
+    if (!this.bots) return [];
+    const due = this.bots.due(this.now(), this.zone());
+    const ran = new Set();
+    const results = [];
+    for (const item of due) {
+      if (ran.has(item.bot.id)) continue;
+      ran.add(item.bot.id);
+      if (item.routine.pending) continue;
+      if (item.bot.conversationId && this.engine.runs?.activeFor(item.bot.conversationId)) continue;
+      await this.bots.markRan(item.bot, item.routine, this.now());
+      try {
+        results.push(await this.runRoutine(item.bot, item.routine));
+      } catch (err) {
+        console.error('[scheduler] routine', err.message || err);
+        results.push({ status: 'error', botId: item.bot.id });
+      }
+    }
+    return results;
+  }
+
+  async runRoutine(bot, routine) {
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
+    const voice = await this.voiceFor(bot);
+    if (!voice) return { status: 'no-claude', botId: bot.id };
+    if (this.spend.blocked()) return { status: 'ceiling', botId: bot.id };
+    let done;
+    try {
+      done = await this.askBot(voice, bot, routine);
+    } catch (err) {
+      if (err instanceof SpendCeilingError) return { status: 'ceiling', botId: bot.id };
+      console.error('[scheduler] routine', err.message || err);
+      return { status: 'error', botId: bot.id };
+    }
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
+    const decision = routineDecision(done);
+    if (decision.memory) await this.bots.remember(bot, decision.memory, this.now());
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
+    if (!decision.message && !decision.actions.length) return { status: 'quiet', botId: bot.id };
+    const posted = await this.postRoutine(bot, routine, decision.message, decision.actions);
+    return { status: posted ? 'sent' : 'waiting', botId: bot.id, message: decision.message, actions: decision.actions.length };
+  }
+
+  async postRoutine(bot, routine, message, actions) {
+    const keep = async () => {
+      if (!this.bots.get(bot.id)) return false;
+      routine.pending = { message, actions };
+      await this.bots.save(bot);
+      return false;
+    };
+    if (!this.bots.get(bot.id)) return false;
+    if (bot.conversationId && this.engine.runs?.activeFor(bot.conversationId)) return keep();
+    let delivered;
+    try {
+      delivered = await this.engine.deliverToBot({
+        content: message,
+        actions,
+        conversationId: bot.conversationId,
+      });
+    } catch (err) {
+      console.error('[scheduler] routine', err.message || err);
+      return keep();
+    }
+    if (!delivered || delivered.busy) return keep();
+    if (routine.pending) {
+      routine.pending = null;
+      await this.bots.save(bot);
+    }
+    return true;
+  }
+
   async deliver(voice, content, actions) {
     const delivered = await this.engine.deliverBrief({
       voice,
@@ -226,6 +347,57 @@ export class Scheduler {
         provider,
         model: voice.id,
         system: CHECK_SYSTEM,
+        messages,
+        tools,
+        nativeTools: false,
+        signal: undefined,
+        settings: this.store.settings,
+      })) {
+        if (ev.type === 'done') done = ev.message;
+      }
+    } catch (err) {
+      this.spend.release(hold);
+      throw err;
+    }
+    if (done?.usage) {
+      await this.spend.settle(hold, {
+        model: done.servedBy || voice.id,
+        provider: provider.name,
+        usage: done.usage,
+        at: this.now(),
+      }).catch((err) => {
+        console.error('[spend]', err.message);
+      });
+    } else {
+      this.spend.release(hold);
+    }
+    return done;
+  }
+
+  async voiceFor(bot) {
+    const conv = bot?.conversationId ? await this.store.getConversation(bot.conversationId) : null;
+    const model = conv?.settings?.model;
+    if (model?.providerId && model?.id) return model;
+    return this.voice();
+  }
+
+  async askBot(voice, bot, routine) {
+    const provider = this.store.config.providers.find((item) => item.id === voice.providerId);
+    if (!provider) throw new Error('The Claude connection this bot would use is gone.');
+    const prompt = this.bots.contextFor(bot, routine, this.now());
+    const messages = [{ role: 'user', content: prompt.user }];
+    const tools = [ROUTINE_TOOL, ...ACTION_TOOLS];
+    const hold = this.spend.beginCall({
+      model: voice.id,
+      inputTokens: textTokens({ system: prompt.system, messages, tools }),
+      at: this.now(),
+    });
+    let done = null;
+    try {
+      for await (const ev of streamModel({
+        provider,
+        model: voice.id,
+        system: prompt.system,
         messages,
         tools,
         nativeTools: false,
@@ -316,6 +488,16 @@ function pendingOf(value) {
   const actions = Array.isArray(value.actions) ? value.actions : [];
   if (!message && !actions.length) return null;
   return { message, actions };
+}
+
+function routineDecision(done) {
+  const calls = Array.isArray(done?.toolCalls) ? done.toolCalls : [];
+  const report = calls.find((call) => call.name === 'routine_report' && !call.invalid);
+  const needs = report?.input?.needs_you === true;
+  const message = needs && typeof report.input.message === 'string' ? report.input.message.trim() : '';
+  const memory = typeof report?.input?.memory === 'string' ? report.input.memory.trim().slice(0, 400) : '';
+  const actions = calls.filter((call) => validAction(call));
+  return { message, actions, memory };
 }
 
 function decisionFrom(done) {

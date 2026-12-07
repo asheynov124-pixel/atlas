@@ -10,8 +10,9 @@
 #   4. print the address to open and, on first install, the password
 #
 # The service keeps running after you close the browser. A task started in
-# Switchboard continues on this Mac. Open the Tasks list here, or from your
-# phone over the Tailscale address scripts/tunnel-mac.sh describes.
+# Switchboard continues on this Mac. A bot lives on this same Mac: one job,
+# its own rules and work log. Open Tasks or Bots here, or from your phone
+# over the Tailscale address scripts/tunnel-mac.sh describes.
 #
 # Optional settings (put them before the command):
 #   PORT=4747               the port to listen on
@@ -195,6 +196,11 @@ reads open tasks and any account you have connected, and messages you only
 when something needs you. A send, a payment, or a delete waits until you
 approve it. API calls stop for the day at the spend ceiling in Settings
 (the default is $25). The gap between checks stays a few hours.
+
+A bot is on this same Mac. Each one has one job, its own rules, and a dated
+work log. Your name, timezone, and standing preferences are shared. A routine
+is a scheduled task on that same clock. From your phone, open Bots at the
+Tailscale address above. API keys stay in the key file on this Mac.
 
 To remove it:
         ./scripts/uninstall-mac.sh

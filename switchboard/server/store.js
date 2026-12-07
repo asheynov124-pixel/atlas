@@ -26,6 +26,10 @@ const DEFAULT_SETTINGS = {
   defaultModel: null,
   claudeFallback: true,
   timezone: '',
+  about: {
+    name: '',
+    preferences: '',
+  },
   spend: {
     dailyUsd: 25,
   },
@@ -226,6 +230,7 @@ function metaOf(conv) {
   if (conv.projectId) meta.projectId = conv.projectId;
   if (conv.projectRole) meta.projectRole = conv.projectRole;
   if (conv.scheduler) meta.scheduler = true;
+  if (conv.botId) meta.botId = conv.botId;
   return meta;
 }
 
@@ -258,6 +263,11 @@ function mergeSettings(base, patch) {
       }
     } else if (key === 'timezone') {
       if (typeof value === 'string' && (value === '' || validTimeZone(value))) out.timezone = value;
+    } else if (key === 'about') {
+      if (value && typeof value === 'object') {
+        if (typeof value.name === 'string') out.about.name = value.name.trim().slice(0, 80);
+        if (typeof value.preferences === 'string') out.about.preferences = value.preferences.trim().slice(0, 400);
+      }
     } else if (typeof value === typeof DEFAULT_SETTINGS[key]) {
       out[key] = value;
     }
