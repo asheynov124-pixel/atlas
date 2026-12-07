@@ -117,6 +117,7 @@ async function openProject(app, id) {
   const memory = h('textarea', { rows: 8, 'aria-label': 'Project memory' });
   const instructions = h('textarea', { rows: 5, 'aria-label': 'Standing instructions' });
   const libraryEl = h('div', { class: 'library' });
+  const workersEl = h('div', { class: 'library' });
   const coordChip = h('span');
   let memoryDirty = false;
   let instructionsDirty = false;
@@ -139,6 +140,7 @@ async function openProject(app, id) {
     if (!memoryDirty && document.activeElement !== memory) memory.value = data.project.memory || '';
     if (!overviewEl.contains(document.activeElement)) paintOverview();
     paintLibrary();
+    paintWorkers();
   };
 
   const saveFields = async (fields, which) => {
@@ -284,6 +286,37 @@ async function openProject(app, id) {
     );
   }
 
+  async function paintWorkers() {
+    let rows = [];
+    try {
+      const found = await get(`/api/projects/${id}/dispatches`);
+      rows = found.dispatches || [];
+    } catch (err) {
+      if (!gone) fail(err);
+      return;
+    }
+    if (gone) return;
+    fill(
+      workersEl,
+      rows.length
+        ? rows.map((row) =>
+            h(
+              'div',
+              { class: 'library-item' },
+              h(
+                'div',
+                { class: 'row spread' },
+                h('strong', null, row.product),
+                h('span', { class: row.ran ? 'chip ok' : 'chip bad' }, row.ran ? 'Ran' : 'Did not run'),
+                h('span', { class: 'muted' }, [row.model, row.status].filter(Boolean).join(' · ')),
+              ),
+              row.task ? h('p', { class: 'muted' }, row.task) : null,
+            ),
+          )
+        : h('p', { class: 'empty-line' }, 'None yet. The coordinator starts Claude Code, Codex, or Muse Wonder from a thread, and the one that ran is listed here.'),
+    );
+  }
+
   const fileName = h('input', { type: 'text', placeholder: 'notes.md', 'aria-label': 'File name' });
   const fileText = h('textarea', { rows: 4, placeholder: 'Paste the text of the file.', 'aria-label': 'File text' });
   const fileKind = h('select', { 'aria-label': 'File or artifact' }, h('option', { value: 'file' }, 'File'), h('option', { value: 'artifact' }, 'Artifact'));
@@ -363,6 +396,13 @@ async function openProject(app, id) {
             },
           }, 'Add to library'), upload),
         ),
+        h(
+          'section',
+          { class: 'card' },
+          h('h3', null, 'Workers'),
+          h('p', null, 'Claude Code and Codex run on this computer. Muse Wonder is one turn on the Meta Model API. Each line names the one that ran.'),
+          workersEl,
+        ),
       ),
     ),
   );
@@ -372,6 +412,7 @@ async function openProject(app, id) {
   fill(coordChip, data.coordinatorBusy ? h('span', { class: 'chip warn' }, 'Working') : null);
   paintOverview();
   paintLibrary();
+  paintWorkers();
 
   const timer = setInterval(() => {
     if (!document.hidden) refresh();

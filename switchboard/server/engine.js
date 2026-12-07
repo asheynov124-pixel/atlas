@@ -341,7 +341,7 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null, bots = null }) {
+  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null, bots = null, dispatch = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
@@ -349,6 +349,7 @@ export class Engine {
     this.tasks = tasks;
     this.spend = spend;
     this.bots = bots;
+    this.dispatch = dispatch;
   }
 
   createConversation(kind, settings) {
@@ -428,8 +429,8 @@ export class Engine {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
-          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || '') + (this.dispatch?.systemNote(conv) || ''),
+          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || []), ...(this.dispatch?.toolsFor(conv) || [])],
           nativeTools,
           effort: conv.settings.effort,
         });
@@ -443,8 +444,8 @@ export class Engine {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, {
-          system: () => cowriteSystem(conv) + (this.projects?.systemNote(conv) || ''),
-          tools: () => [...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+          system: () => cowriteSystem(conv) + (this.projects?.systemNote(conv) || '') + (this.dispatch?.systemNote(conv) || ''),
+          tools: () => [...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || []), ...(this.dispatch?.toolsFor(conv) || [])],
           effort: conv.settings.effort,
         });
       });
@@ -621,8 +622,8 @@ export class Engine {
     if (conv.botId) return this.#toolLoop(conv, run, target, this.#botTools(conv));
     if (conv.scheduler) return this.#toolLoop(conv, run, target, this.#briefTools(conv));
     return this.#toolLoop(conv, run, target, {
-      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
-      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || '') + (this.dispatch?.systemNote(conv) || ''),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || []), ...(this.dispatch?.toolsFor(conv) || [])],
       nativeTools,
       effort: conv.settings.effort,
     });
@@ -822,6 +823,7 @@ export class Engine {
       return this.#runMedia(conv, run, call, base);
     }
 
+    if (this.dispatch?.handles(call.name)) return this.dispatch.runTool(conv, run, call);
     if (this.projects?.handles(call.name)) return this.projects.runTool(conv, run, call);
 
     return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };

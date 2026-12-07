@@ -228,6 +228,9 @@ export class Thread {
   }
 
   #toolCard(call) {
+    if (call.name === 'dispatch_worker' && isHostDispatch(call)) {
+      return commandCard(hostDispatchCall(call), { title: hostProduct(call), editable: false });
+    }
     if (call.name === 'run_terminal_command' || ACTION_SPEC[call.name]) return commandCard(call);
     if (mediaCall(call)) return mediaCard(call, this.onOpenArtifact);
     if (call.name === 'edit_document' || call.name === 'write_document') return docCard(call, this.onOpenArtifact);
@@ -350,7 +353,32 @@ const ACTION_SPEC = {
 // The approval card. A terminal command uses it, and so do a send, a payment,
 // and a delete. Nothing happens until the owner presses Approve; the server
 // enforces that, this card is only the front door.
-function commandCard(call) {
+function isHostDispatch(call) {
+  const worker = String(call.input?.worker || '').trim().toLowerCase();
+  return worker === 'claude-code' || worker === 'codex';
+}
+
+function hostProduct(call) {
+  return String(call.input?.worker || '').trim().toLowerCase() === 'claude-code' ? 'Claude Code' : 'Codex';
+}
+
+// The card shows the worker and the task. Approve starts that worker.
+// The text is not a shell command, and it cannot be rewritten into one.
+function hostDispatchCall(call) {
+  const product = hostProduct(call);
+  const task = String(call.input?.task || '').trim();
+  return {
+    ...call,
+    input: {
+      command: task ? `${product}: ${task}` : product,
+      reason: `${product} runs on this computer and can edit files and run commands. Nothing starts until you approve.`,
+    },
+  };
+}
+
+// A command a model wants to run. Nothing happens until the owner presses
+// Approve; the server enforces that, this card is only the front door.
+function commandCard(call, { title, editable = true } = {}) {
   const spec = ACTION_SPEC[call.name] || null;
   const proposed = spec ? spec.text(call) : String(call.input?.command ?? '');
   const chip = h('span', { class: 'chip' }, 'Proposed');
@@ -359,7 +387,7 @@ function commandCard(call) {
   const out = h('pre', { class: 'out', hidden: true });
   const meta = h('div', { class: 'meta', hidden: true });
   const body = h('div', { class: 'tool-body' }, call.input?.reason ? h('p', { class: 'tool-reason' }, call.input.reason) : null, cmd, actions, out, meta);
-  const el = h('div', { class: spec ? 'tool action' : 'tool' }, h('div', { class: 'tool-head' }, h('span', null, spec ? spec.title : 'Terminal command'), chip), body);
+  const el = h('div', { class: spec ? 'tool action' : 'tool' }, h('div', { class: 'tool-head' }, h('span', null, title || (spec ? spec.title : 'Terminal command')), chip), body);
   let settled = false;
   let shown = 0;
 
@@ -387,20 +415,22 @@ function commandCard(call) {
       setChip('Needs your approval', 'warn');
       let editor = null;
       const approve = h('button', { class: 'btn primary', type: 'button', onclick: () => answer({ decision: 'approve', command: editor ? editor.value : undefined }) }, spec ? spec.approve : 'Approve and run');
-      const edit = h('button', {
-        class: 'btn',
-        type: 'button',
-        onclick: () => {
-          if (editor) return;
-          editor = h('textarea', { class: 'cmd', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: proposed });
-          cmd.replaceWith(editor);
-          approve.textContent = spec ? spec.approveEdited : 'Run my edited version';
-          edit.remove();
-          editor.focus();
-        },
-      }, 'Edit first');
+      const edit = editable
+        ? h('button', {
+            class: 'btn',
+            type: 'button',
+            onclick: () => {
+              if (editor) return;
+              editor = h('textarea', { class: 'cmd', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: proposed });
+              cmd.replaceWith(editor);
+              approve.textContent = spec ? spec.approveEdited : 'Run my edited version';
+              edit.remove();
+              editor.focus();
+            },
+          }, 'Edit first')
+        : null;
       const deny = h('button', { class: 'btn danger', type: 'button', onclick: () => answer({ decision: 'deny' }) }, spec ? spec.deny : 'Don’t run');
-      actions.replaceChildren(approve, edit, deny, h('span', { class: 'hint' }, spec ? spec.hint : 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.'));
+      actions.replaceChildren(...[approve, edit, deny, h('span', { class: 'hint' }, spec ? spec.hint : 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.')].filter(Boolean));
       actions.hidden = false;
     },
     setResolved({ decision, command }) {
@@ -538,6 +568,7 @@ const PROJECT_LABEL = {
   save_to_library: 'Library',
   report_to_coordinator: 'Report',
   start_thread: 'Thread',
+  dispatch_worker: 'Worker',
 };
 
 function projectLine(call) {
@@ -547,6 +578,7 @@ function projectLine(call) {
   if (call.name === 'save_to_library') return input.name || 'Saved a file.';
   if (call.name === 'report_to_coordinator') return [input.status, input.summary].filter(Boolean).join(': ').slice(0, 240);
   if (call.name === 'start_thread') return input.title || 'Started a thread.';
+  if (call.name === 'dispatch_worker') return [input.worker, input.task].filter(Boolean).join(': ').slice(0, 240);
   return call.name || 'Action';
 }
 

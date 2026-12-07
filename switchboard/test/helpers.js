@@ -136,6 +136,10 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
   if (thread && toolNames.includes('start_thread')) {
     return { text: 'Starting a thread.', call: { name: 'start_thread', input: { title: thread[1].trim(), brief: thread[2].trim() } } };
   }
+  const dispatched = /(?:^|\n)dispatch:\s*(\S+)\s*\|\s*([\s\S]+)/.exec(lastUser || '');
+  if (dispatched && toolNames.includes('dispatch_worker')) {
+    return { text: 'Starting that worker.', call: { name: 'dispatch_worker', input: { worker: dispatched[1].trim(), task: dispatched[2].trim() } } };
+  }
   if (/demo:/.test(lastUser || '')) return { text: DEMO };
   return { text: `[${name}] You said: ${(lastUser || '').slice(-200)}` };
 }
