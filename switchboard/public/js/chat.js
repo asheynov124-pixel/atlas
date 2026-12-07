@@ -83,12 +83,19 @@ export function terminalToggle(app, initial, onChange) {
   return h('label', { class: 'switch', title: 'Let this model propose terminal commands. Each one waits for your approval before it runs.' }, input, h('span', { class: 'muted' }, 'Terminal'));
 }
 
+function projectChip(project) {
+  if (!project) return null;
+  const label = project.role === 'coordinator' ? 'Coordinator' : 'Thread';
+  return h('a', { class: 'chip accent', href: `#/projects/${project.id}`, title: 'Back to the project' }, `${label} · ${project.title || 'Project'}`);
+}
+
 async function existingChat(app, id) {
   const el = h('div', { class: 'view' });
   let conv;
   let activeRunId;
+  let project = null;
   try {
-    ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
+    ({ conversation: conv, activeRunId, project = null } = await get(`/api/conversations/${id}`));
   } catch (err) {
     el.append(h('div', { class: 'empty' }, h('div', { class: 'empty-inner' }, h('h1', null, 'That conversation is gone'), h('p', null, err.message), h('a', { class: 'btn', href: '#/chat' }, 'Start a new one'))));
     return { el };
@@ -117,12 +124,14 @@ async function existingChat(app, id) {
   };
   paintEffort();
 
+  let busy = false;
   const session = runSession({
     convId: id,
     threads: [thread],
-    onBusy: (busy) => {
-      box.setBusy(busy);
-      column.setBusy(busy);
+    onBusy: (isBusy) => {
+      busy = isBusy;
+      box.setBusy(isBusy);
+      column.setBusy(isBusy);
     },
     onEvent: async (ev) => {
       if (ev.type === 'doc_update') {
@@ -160,17 +169,39 @@ async function existingChat(app, id) {
     onStop: () => session.stop(),
   });
 
-  const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
+  const home = project ? `#/projects/${project.id}` : '#/chat';
+  const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, home) }, icon('more'));
   const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-chat' }, thread.el, box.el), column.el);
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, column.opener, workerMenuButton(app), menu)), stage);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, projectChip(project), column.opener, workerMenuButton(app), menu)), stage);
 
   column.load(conv, { reveal: true });
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
   setTimeout(box.focus);
+  // A report from a thread lands in the coordinator while this page is open.
+  let gone = false;
+  const timer = project
+    ? setInterval(async () => {
+        if (gone || busy || document.hidden) return;
+        try {
+          const fresh = await get(`/api/conversations/${id}`);
+          if (fresh.conversation.messages.length !== conv.messages.length) {
+            conv = fresh.conversation;
+            title.textContent = conv.title || 'New chat';
+            column.load(conv);
+            thread.setMessages(conv.messages, { running: Boolean(fresh.activeRunId) });
+            if (fresh.activeRunId) session.follow(fresh.activeRunId);
+          }
+        } catch {
+          // The next tick tries again.
+        }
+      }, 4000)
+    : null;
   return {
     el,
     destroy: () => {
+      gone = true;
+      if (timer) clearInterval(timer);
       column.destroy();
       session.destroy();
     },

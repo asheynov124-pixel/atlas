@@ -201,13 +201,16 @@ export class Store {
 }
 
 function metaOf(conv) {
-  return {
+  const meta = {
     id: conv.id,
     kind: conv.kind,
     title: conv.title || '',
     createdAt: conv.createdAt,
     updatedAt: conv.updatedAt,
   };
+  if (conv.projectId) meta.projectId = conv.projectId;
+  if (conv.projectRole) meta.projectRole = conv.projectRole;
+  return meta;
 }
 
 function mergeSettings(base, patch) {

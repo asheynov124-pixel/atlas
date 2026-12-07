@@ -94,6 +94,28 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
     const prompt = clip[1].trim();
     return { text: 'Making the clip.', call: { name: 'generate_video', input: { prompt, audio: /\baudio\b/i.test(prompt) } } };
   }
+  const memory = /(?:^|\n)memory:\s*([\s\S]+)/.exec(lastUser || '');
+  if (memory && toolNames.includes('update_project_memory')) {
+    return { text: 'Updating the project memory.', call: { name: 'update_project_memory', input: { memory: memory[1].trim() } } };
+  }
+  const report = /(?:^|\n)report:\s*(finished|running|waiting)\s*\|\s*([\s\S]+)/.exec(lastUser || '');
+  if (report && toolNames.includes('report_to_coordinator')) {
+    return {
+      text: 'Reporting back.',
+      call: {
+        name: 'report_to_coordinator',
+        input: { status: report[1], summary: report[2].trim(), waiting_on: report[1] === 'waiting' ? report[2].trim() : '' },
+      },
+    };
+  }
+  const library = /(?:^|\n)library:\s*([^|\n]+)\|\s*([\s\S]+)/.exec(lastUser || '');
+  if (library && toolNames.includes('save_to_library')) {
+    return { text: 'Filing it.', call: { name: 'save_to_library', input: { name: library[1].trim(), content: library[2].trim(), kind: 'artifact' } } };
+  }
+  const thread = /(?:^|\n)thread:\s*([^|\n]+)\|\s*([\s\S]+)/.exec(lastUser || '');
+  if (thread && toolNames.includes('start_thread')) {
+    return { text: 'Starting a thread.', call: { name: 'start_thread', input: { title: thread[1].trim(), brief: thread[2].trim() } } };
+  }
   if (/demo:/.test(lastUser || '')) return { text: DEMO };
   return { text: `[${name}] You said: ${(lastUser || '').slice(-200)}` };
 }
@@ -200,7 +222,7 @@ export function startFakeResponses({ name = 'resp', models = ['grok-test', 'grok
 
 // ---------------------------------------------------------------- Anthropic Messages API
 
-export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbackTo } = {}) {
+export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbackTo, hold } = {}) {
   let counter = 0;
   return listen(async (req, res, body) => {
     const pathname = req.url.split('?')[0];
@@ -236,6 +258,7 @@ export function startFakeAnthropic({ models = ['claude-test-1'], reject, fallbac
         res.writeHead(rejection.status || 400, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: rejection.message } }));
       }
+      if (hold) await hold(body);
       const last = body.messages[body.messages.length - 1];
       const lastBlocks = Array.isArray(last.content) ? last.content : [{ type: 'text', text: last.content }];
       const toolResult = lastBlocks.find((b) => b.type === 'tool_result');

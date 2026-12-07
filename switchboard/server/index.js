@@ -14,6 +14,7 @@ import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice, documentState } from './engine.js';
 import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
+import { ProjectStore } from './projects.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -46,7 +47,9 @@ export function createApp({ dataDir } = {}) {
   const auth = new Auth(store);
   const runs = new RunRegistry();
   const terminal = new TerminalManager(store);
-  const engine = new Engine({ store, runs, terminal });
+  const projects = new ProjectStore(store);
+  const engine = new Engine({ store, runs, terminal, projects });
+  projects.attach({ engine, runs });
 
   // ---------------------------------------------------------------- helpers
 
@@ -314,7 +317,10 @@ export function createApp({ dataDir } = {}) {
 
   route('GET', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
-    return { conversation: publicConversation(conv), activeRunId: runs.activeFor(conv.id)?.id || null };
+    const body = { conversation: publicConversation(conv), activeRunId: runs.activeFor(conv.id)?.id || null };
+    const project = projects.linkFor(conv);
+    if (project) body.project = project;
+    return body;
   });
 
   route('PATCH', '/api/conversations/:id', async (c) => {
@@ -331,6 +337,7 @@ export function createApp({ dataDir } = {}) {
 
   route('DELETE', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
+    await projects.onConversationDeleted(conv);
     runs.activeFor(conv.id)?.stop();
     await store.deleteConversation(conv.id);
     return { ok: true };
@@ -414,6 +421,65 @@ export function createApp({ dataDir } = {}) {
   });
 
   route('GET', '/api/audit', async () => ({ entries: await store.readAudit(300) }));
+
+  // ---------------------------------------------------------------- projects
+
+  async function projectOr404(id) {
+    const project = projects.get(id);
+    if (!project) throw new HttpError(404, 'That project no longer exists.');
+    return project;
+  }
+
+  route('GET', '/api/projects', () => ({ projects: projects.list() }));
+
+  route('POST', '/api/projects', async (c) => {
+    const project = await projects.create(await c.body());
+    return { project: (await projects.view(project.id)).project };
+  });
+
+  route('GET', '/api/projects/:id', async (c) => {
+    await projectOr404(c.params.id);
+    return projects.view(c.params.id);
+  });
+
+  route('PATCH', '/api/projects/:id', async (c) => {
+    const project = await projects.update(await projectOr404(c.params.id), await c.body());
+    return projects.view(project.id);
+  });
+
+  route('DELETE', '/api/projects/:id', async (c) => {
+    await projects.delete(await projectOr404(c.params.id));
+    return { ok: true };
+  });
+
+  route('POST', '/api/projects/:id/threads', async (c) => {
+    const started = await projects.addThread(await projectOr404(c.params.id), await c.body());
+    return { thread: { id: started.conversation.id, title: started.conversation.title || '', runId: started.runId } };
+  });
+
+  route('PATCH', '/api/projects/:id/threads/:threadId', async (c) => {
+    const project = await projectOr404(c.params.id);
+    await projects.setThreadStatus(project, c.params.threadId, await c.body());
+    return projects.view(project.id);
+  });
+
+  route('POST', '/api/projects/:id/library', async (c) => {
+    const body = await c.body();
+    const file = await projects.addFile(await projectOr404(c.params.id), { name: body.name, text: body.text, kind: body.kind });
+    return { file };
+  });
+
+  route('GET', '/api/projects/:id/library/:fileId', async (c) => {
+    const found = await projects.readFile(await projectOr404(c.params.id), c.params.fileId);
+    if (!found) throw new HttpError(404, 'That file is no longer in the library.');
+    return found;
+  });
+
+  route('DELETE', '/api/projects/:id/library/:fileId', async (c) => {
+    const ok = await projects.deleteFile(await projectOr404(c.params.id), c.params.fileId);
+    if (!ok) throw new HttpError(404, 'That file is no longer in the library.');
+    return { ok: true };
+  });
 
   // ---------------------------------------------------------------- terminal
 
@@ -590,7 +656,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, close };
+  return { server, store, auth, runs, terminal, engine, projects, close };
 }
 
 // ---------------------------------------------------------------- start

@@ -65,6 +65,11 @@ export class Thread {
     }
     if (this.lane && m.lane && m.lane !== this.lane) return;
     if (m.role === 'user') {
+      if (m.report) {
+        const label = { finished: 'Finished', running: 'Still running', waiting: 'Waiting on you' }[m.report.status] || 'Report';
+        this.#place(m.id, h('div', { class: 'msg report' }, h('div', { class: 'who' }, `Thread · ${label}`), h('div', { class: 'bubble' }, m.content)));
+        return;
+      }
       const mod = m.speaker === 'mod';
       this.#place(m.id, h('div', { class: `msg ${mod ? 'mod' : 'user'}` }, mod ? h('div', { class: 'who' }, 'Moderator') : null, h('div', { class: 'bubble' }, m.content)));
     } else if (m.role === 'assistant') {
@@ -222,6 +227,7 @@ export class Thread {
     if (call.name === 'run_terminal_command') return commandCard(call);
     if (mediaCall(call)) return mediaCard(call, this.onOpenArtifact);
     if (call.name === 'edit_document' || call.name === 'write_document') return docCard(call, this.onOpenArtifact);
+    if (PROJECT_LABEL[call.name]) return projectCard(call);
     return docCard(call, null);
   }
 }
@@ -472,6 +478,48 @@ function mediaCard(call, onOpen) {
   };
 }
 
+const PROJECT_LABEL = {
+  update_project_memory: 'Project memory',
+  read_library_file: 'Library',
+  save_to_library: 'Library',
+  report_to_coordinator: 'Report',
+  start_thread: 'Thread',
+};
+
+function projectLine(call) {
+  const input = call.input || {};
+  if (call.name === 'update_project_memory') return 'Updated the memory every thread reads.';
+  if (call.name === 'read_library_file') return input.name || 'Opened a file.';
+  if (call.name === 'save_to_library') return input.name || 'Saved a file.';
+  if (call.name === 'report_to_coordinator') return [input.status, input.summary].filter(Boolean).join(': ').slice(0, 240);
+  if (call.name === 'start_thread') return input.title || 'Started a thread.';
+  return call.name || 'Action';
+}
+
+// A project action: memory, the library, a report, or a new thread.
+function projectCard(call) {
+  const chip = h('span', { class: 'chip' }, 'Working…');
+  const body = h('div', { class: 'tool-body' }, projectLine(call));
+  const el = h('div', { class: 'tool doc' }, h('div', { class: 'tool-head' }, h('span', null, PROJECT_LABEL[call.name] || 'Action'), chip), body);
+  return {
+    el,
+    setAwaiting() {},
+    setResolved() {},
+    appendOutput() {},
+    setResult(r) {
+      chip.textContent = r.isError ? 'Not done' : 'Done';
+      chip.className = `chip ${r.isError ? 'bad' : 'ok'}`;
+      if (r.output) body.append(h('div', { class: r.isError ? 'msg-error' : 'meta' }, String(r.output).slice(0, 500)));
+    },
+    settleIfOpen() {
+      if (chip.textContent === 'Working…') {
+        chip.textContent = 'Interrupted';
+        chip.className = 'chip bad';
+      }
+    },
+  };
+}
+
 // An edit a model made to the shared document.
 function docCard(call, onOpen) {
   const isEdit = call.name === 'edit_document';
@@ -572,7 +620,8 @@ export function toMarkdown(conv, speakers) {
   const lines = [`# ${conv.title || 'Conversation'}`, ''];
   for (const m of conv.messages) {
     if (m.role === 'user') {
-      lines.push(`**${m.speaker === 'mod' ? 'Moderator' : 'You'}**`, '', m.content, '');
+      const who = m.report ? 'Thread report' : m.speaker === 'mod' ? 'Moderator' : 'You';
+      lines.push(`**${who}**`, '', m.content, '');
     } else if (m.role === 'assistant') {
       const who = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;
       lines.push(`**${who}**`, '');

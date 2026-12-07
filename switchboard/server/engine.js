@@ -185,7 +185,13 @@ export function buildHistory(messages) {
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === 'user') {
-      out.push({ role: 'user', content: m.sent || m.content });
+      const text = m.sent || m.content;
+      const last = out[out.length - 1];
+      // A thread report is its own bubble, but the model has to see it as one
+      // user turn with whatever the owner says next. Signed turns are left as
+      // they were; only a report that has not been sent yet is joined.
+      if (last?.role === 'user' && (m.report || last.report)) last.content += `\n\n${text}`;
+      else out.push({ role: 'user', content: text, ...(m.report ? { report: true } : {}) });
     } else if (m.role === 'assistant') {
       const calls = m.toolCalls || [];
       const replay = m.raw?.kind === 'anthropic' && Array.isArray(m.raw.blocks) && m.raw.blocks.length;
@@ -209,6 +215,7 @@ export function buildHistory(messages) {
       }
     }
   }
+  for (const item of out) delete item.report;
   return out;
 }
 
@@ -323,10 +330,11 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal }) {
+  constructor({ store, runs, terminal, projects = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
+    this.projects = projects;
   }
 
   createConversation(kind, settings) {
@@ -370,6 +378,8 @@ export class Engine {
 
   async send(conv, body) {
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
+    await this.projects?.flushInbox(conv);
+    await this.projects?.noteActivity(conv);
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
 
@@ -381,8 +391,8 @@ export class Engine {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true),
-          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS],
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
+          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
           nativeTools,
           effort: conv.settings.effort,
         });
@@ -395,7 +405,11 @@ export class Engine {
       return this.#launch(conv, (run) => {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
-        return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv), tools: () => DOC_TOOLS, effort: conv.settings.effort });
+        return this.#toolLoop(conv, run, target, {
+          system: () => cowriteSystem(conv) + (this.projects?.systemNote(conv) || ''),
+          tools: () => [...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+          effort: conv.settings.effort,
+        });
       });
     }
 
@@ -408,7 +422,7 @@ export class Engine {
           ['a', 'b'].map((lane) => {
             const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
             return this.#streamTurn(conv, run, lanes[lane], {
-              system: chatSystem(conv, false, lanes[lane].model),
+              system: chatSystem(conv, false, lanes[lane].model) + (this.projects?.systemNote(conv) || ''),
               source,
               history: buildHistory(source),
               extra: { lane },
@@ -430,7 +444,7 @@ export class Engine {
         let who = lastSpoke === 'a' ? 'b' : 'a';
         for (let turn = 0; turn < rounds * 2 && !run.signal.aborted; turn++) {
           const msg = await this.#streamTurn(conv, run, targets[who], {
-            system: debateSystem(conv, who),
+            system: debateSystem(conv, who) + (this.projects?.systemNote(conv) || ''),
             source: conv.messages.filter((m) => m.speaker === who),
             history: debateHistory(conv, who),
             extra: { speaker: who },
@@ -467,6 +481,11 @@ export class Engine {
         console.error('[engine]', err);
         run.emit('run_error', { message: friendlyError(err) });
       } finally {
+        try {
+          await this.projects?.flushInbox(conv, { exceptRun: run });
+        } catch (err) {
+          console.error('[engine] project report:', err.message);
+        }
         await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
         this.store.unpin(conv.id);
         this.runs.finish(run);
@@ -476,6 +495,8 @@ export class Engine {
   }
 
   #addUserMessage(conv, run, text, extra = {}) {
+    const preface = this.projects?.preface(conv) || '';
+    if (preface) extra = { ...extra, sent: `${preface}\n\n${extra.sent || text}` };
     const message = { id: newId('m'), role: 'user', content: text, at: Date.now(), ...extra };
     conv.messages.push(message);
     run.emit('user_message', { message: publicMessage(message) });
@@ -635,6 +656,8 @@ export class Engine {
     if (conv.kind === 'chat' && (call.name === 'generate_image' || call.name === 'edit_image' || call.name === 'generate_video')) {
       return this.#runMedia(conv, run, call, base);
     }
+
+    if (this.projects?.handles(call.name)) return this.projects.runTool(conv, run, call);
 
     return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };
   }
