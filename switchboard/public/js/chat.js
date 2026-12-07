@@ -143,11 +143,17 @@ async function existingChat(app, id) {
         title.textContent = conv.title;
         app.refreshList();
       } else if (ev.type === 'finished' || ev.type === 'lost') {
-        // Reconcile with what the server stored.
+        // Reconcile with what the server stored. A report flushed at the end
+        // of this run is in that copy and was never streamed, so draw it.
+        // Leaving it only in `conv` makes the poller think nothing changed.
         try {
-          ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
+          const fresh = await get(`/api/conversations/${id}`);
+          const next = fresh.conversation.messages;
+          const missing = next.some((m) => m.role !== 'tool' && !thread.items.has(m.id));
+          conv = fresh.conversation;
+          activeRunId = fresh.activeRunId;
           column.load(conv);
-          if (ev.type === 'lost') {
+          if (ev.type === 'lost' || missing) {
             thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
             if (activeRunId) session.follow(activeRunId);
           }
@@ -185,7 +191,9 @@ async function existingChat(app, id) {
         if (gone || busy || document.hidden) return;
         try {
           const fresh = await get(`/api/conversations/${id}`);
-          if (fresh.conversation.messages.length !== conv.messages.length) {
+          const next = fresh.conversation.messages;
+          const changed = next.length !== conv.messages.length || next.some((m, i) => m.id !== conv.messages[i]?.id);
+          if (changed) {
             conv = fresh.conversation;
             title.textContent = conv.title || 'New chat';
             column.load(conv);

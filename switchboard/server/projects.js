@@ -99,6 +99,7 @@ export class ProjectStore {
     this.engine = null;
     this.runs = null;
     this.cache = new Map();
+    this.removed = new Set();
     fs.mkdirSync(path.join(store.dir, 'projects'), { recursive: true, mode: 0o700 });
     fs.mkdirSync(path.join(store.dir, 'library'), { recursive: true, mode: 0o700 });
     this.#load();
@@ -148,6 +149,7 @@ export class ProjectStore {
   }
 
   save(project) {
+    if (this.removed.has(project.id)) return Promise.resolve();
     project.updatedAt = Date.now();
     this.cache.set(project.id, project);
     return this.store.write(this.#jsonRel(project.id), project);
@@ -211,6 +213,8 @@ export class ProjectStore {
   }
 
   async delete(project) {
+    this.removed.add(project.id);
+    this.cache.delete(project.id);
     const ids = [project.coordinatorId, ...project.threads.map((thread) => thread.id)];
     for (const id of ids) {
       if (!id) continue;
@@ -244,6 +248,7 @@ export class ProjectStore {
     const named = typeof title === 'string' ? cleanTitle(title, { required: false }) : '';
     const opening = typeof brief === 'string' ? brief.trim() : '';
     if (opening.length > MAX_BRIEF) throw new HttpError(400, 'That brief is too long to start a thread with.');
+    if (this.removed.has(project.id)) throw new HttpError(409, 'That project no longer exists.');
     const conv = this.engine.createConversation('chat', {
       model: coord.settings.model,
       terminal: false,
@@ -260,6 +265,10 @@ export class ProjectStore {
     };
     project.threads.push(entry);
     await this.store.saveConversation(conv, { touch: false });
+    if (this.removed.has(project.id)) {
+      await this.store.deleteConversation(conv.id);
+      throw new HttpError(409, 'That project no longer exists.');
+    }
     await this.save(project);
     let runId = null;
     if (opening) {

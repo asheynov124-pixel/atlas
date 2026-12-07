@@ -38,6 +38,7 @@ export class Store {
     this.queues = new Map();
     this.convCache = new Map();
     this.meta = new Map();
+    this.removed = new Set();
     fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true, mode: 0o700 });
     try {
       fs.chmodSync(dir, 0o700);
@@ -143,18 +144,23 @@ export class Store {
   }
 
   saveConversation(conv, { touch = true } = {}) {
+    // A delete has to stay deleted. A run that finishes afterward still calls
+    // this, and writing the file back would resurrect the conversation.
+    if (this.removed.has(conv.id)) return Promise.resolve();
     if (touch) conv.updatedAt = Date.now();
     this.meta.set(conv.id, metaOf(conv));
     return this.write(path.join('conversations', `${conv.id}.json`), conv);
   }
 
   async deleteConversation(id) {
-    if (!isId(id) || !this.meta.has(id)) return false;
+    if (!isId(id)) return false;
+    const existed = this.meta.has(id);
+    this.removed.add(id);
     this.meta.delete(id);
     this.convCache.delete(id);
     await (this.queues.get(this.#convPath(id)) || Promise.resolve()).catch(() => {});
     await fsp.rm(this.#convPath(id), { force: true });
-    return true;
+    return existed;
   }
 
   // Conversations with a run in flight must stay in memory.

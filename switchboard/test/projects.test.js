@@ -231,6 +231,61 @@ test('the overview lists finished, running, and waiting, including a command tha
   await waitFor(() => !app.runs.activeFor(running.json.thread.id));
 });
 
+test('a deleted project stays deleted after a running thread finishes', async (t) => {
+  let release = () => {};
+  let held = false;
+  const { app, call, dir } = await setup(t, {
+    hold: () => {
+      held = true;
+      return new Promise((resolve) => (release = resolve));
+    },
+  });
+  t.after(() => release());
+  const project = await createProject(call);
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Held', brief: 'Wait here.' });
+  assert.equal(started.status, 200);
+  const threadId = started.json.thread.id;
+  await waitFor(() => held && app.runs.activeFor(threadId));
+  const conv = app.store.convCache.get(threadId);
+  const record = app.projects.get(project.id);
+  const removed = await call('DELETE', `/api/projects/${project.id}`);
+  assert.equal(removed.status, 200);
+  await app.projects.save(record);
+  await app.store.saveConversation(conv);
+  release();
+  await waitFor(() => !app.runs.activeFor(threadId));
+  assert.equal(fs.existsSync(path.join(dir, 'conversations', `${threadId}.json`)), false);
+  assert.equal(fs.existsSync(path.join(dir, 'conversations', `${project.coordinatorId}.json`)), false);
+  assert.equal(fs.existsSync(path.join(dir, 'projects', `${project.id}.json`)), false);
+  assert.equal(app.projects.get(project.id), null);
+  assert.equal(app.store.listConversations().some((c) => c.projectId === project.id), false);
+  assert.equal((await call('GET', `/api/projects/${project.id}`)).status, 404);
+});
+
+test('a send that is refused leaves a waiting thread waiting', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Paused' });
+  const threadId = started.json.thread.id;
+  await call('PATCH', `/api/projects/${project.id}/threads/${threadId}`, { status: 'waiting', waitingOn: 'Which Friday?' });
+
+  assert.equal((await call('POST', `/api/conversations/${threadId}/send`, { text: '   ' })).status, 400);
+  assert.equal((await call('POST', `/api/conversations/${threadId}/send`, { text: 'x'.repeat(400_001) })).status, 400);
+  const providers = app.store.config.providers.splice(0);
+  assert.equal((await call('POST', `/api/conversations/${threadId}/send`, { text: 'hello' })).status, 400);
+  app.store.config.providers.push(...providers);
+
+  const still = await call('GET', `/api/projects/${project.id}`);
+  assert.equal(still.json.overview.waiting.find((thread) => thread.id === threadId).waitingOn, 'Which Friday?');
+
+  const accepted = await call('POST', `/api/conversations/${threadId}/send`, { text: 'hello' });
+  assert.equal(accepted.status, 200);
+  await waitFor(() => !app.runs.activeFor(threadId));
+  const after = await call('GET', `/api/projects/${project.id}`);
+  assert.equal(after.json.overview.waiting.some((thread) => thread.id === threadId), false);
+  assert.ok(after.json.overview.running.some((thread) => thread.id === threadId));
+});
+
 test('the library accepts a file from the owner and refuses an empty one', async (t) => {
   const { call, dir } = await setup(t);
   const project = await createProject(call);

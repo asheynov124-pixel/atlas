@@ -121,6 +121,7 @@ async function openProject(app, id) {
   let memoryDirty = false;
   let instructionsDirty = false;
   let gone = false;
+  const openLibrary = new Map();
   memory.addEventListener('input', () => (memoryDirty = true));
   instructions.addEventListener('input', () => (instructionsDirty = true));
 
@@ -140,9 +141,9 @@ async function openProject(app, id) {
     paintLibrary();
   };
 
-  const saveFields = async (patch, which) => {
+  const saveFields = async (fields, which) => {
     try {
-      data = await patch(`/api/projects/${id}`, patch);
+      data = await patch(`/api/projects/${id}`, fields);
       if (which === 'memory') memoryDirty = false;
       if (which === 'instructions') instructionsDirty = false;
       toast('Saved');
@@ -215,12 +216,15 @@ async function openProject(app, id) {
 
   function paintLibrary() {
     const files = data.project.library || [];
+    for (const fileId of openLibrary.keys()) {
+      if (!files.some((file) => file.id === fileId)) openLibrary.delete(fileId);
+    }
     fill(
       libraryEl,
       files.length
         ? files.map((file) => {
-            const body = h('pre', { class: 'file-body', hidden: true });
-            let loaded = false;
+            const shown = openLibrary.get(file.id);
+            const body = h('pre', { class: 'file-body', hidden: shown === undefined }, shown === undefined ? '' : shown);
             return h(
               'div',
               { class: 'library-item' },
@@ -233,17 +237,22 @@ async function openProject(app, id) {
                     class: 'btn ghost small',
                     type: 'button',
                     onclick: async () => {
-                      if (!loaded) {
+                      if (!body.hidden) {
+                        openLibrary.delete(file.id);
+                        body.hidden = true;
+                        return;
+                      }
+                      if (!openLibrary.has(file.id)) {
                         try {
                           const found = await get(`/api/projects/${id}/library/${file.id}`);
+                          openLibrary.set(file.id, found.text);
                           body.textContent = found.text;
-                          loaded = true;
                         } catch (err) {
                           fail(err);
                           return;
                         }
                       }
-                      body.hidden = !body.hidden;
+                      body.hidden = false;
                     },
                   },
                   file.name,

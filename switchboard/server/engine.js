@@ -379,13 +379,13 @@ export class Engine {
   async send(conv, body) {
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
     await this.projects?.flushInbox(conv);
-    await this.projects?.noteActivity(conv);
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
 
     if (conv.kind === 'chat') {
       if (!text) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
+      await this.projects?.noteActivity(conv);
       const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
       return this.#launch(conv, (run) => {
         const sent = this.#documentPreface(conv, text);
@@ -486,7 +486,9 @@ export class Engine {
         } catch (err) {
           console.error('[engine] project report:', err.message);
         }
-        await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
+        if (!this.store.removed.has(conv.id)) {
+          await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
+        }
         this.store.unpin(conv.id);
         this.runs.finish(run);
       }
