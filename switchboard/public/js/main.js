@@ -6,11 +6,17 @@ import { chatView } from './chat.js';
 import { duetView } from './duet.js';
 import { terminalView } from './terminal.js';
 import { settingsView } from './settings.js';
+import { projectsView } from './projects.js';
+import { tasksView } from './tasks.js';
+import { botsView } from './bots.js';
 
 const root = document.getElementById('app');
 let view = null;
 let viewToken = 0;
 let conversations = [];
+let projects = [];
+let tasks = [];
+let bots = [];
 let ui = null;
 
 const app = {
@@ -24,7 +30,16 @@ const app = {
   },
   async refreshList() {
     try {
-      conversations = (await get('/api/conversations')).conversations;
+      const [conv, proj, taskList, botList] = await Promise.all([
+        get('/api/conversations'),
+        get('/api/projects').catch(() => ({ projects: [] })),
+        get('/api/tasks').catch(() => ({ tasks: [] })),
+        get('/api/bots').catch(() => ({ bots: [] })),
+      ]);
+      conversations = conv.conversations;
+      projects = proj.projects || [];
+      tasks = taskList.tasks || [];
+      bots = botList.bots || [];
       paintList();
     } catch {
       // The list is a convenience; the next navigation retries it.
@@ -106,7 +121,7 @@ function showShell() {
   const nav = h(
     'nav',
     { class: 'nav' },
-    [['chat', 'Chat'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
+    [['chat', 'Chat'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['bots', 'Bots'], ['terminal', 'Terminal'], ['settings', 'Connections & settings']].map(([key, label]) => h('a', { href: `#/${key}`, dataset: { nav: key } }, icon(key), label)),
   );
   const shell = h(
     'div',
@@ -136,7 +151,7 @@ function showShell() {
 
 function currentRoute() {
   const [section = 'chat', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { section: ['chat', 'duet', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
+  return { section: ['chat', 'duet', 'projects', 'tasks', 'bots', 'terminal', 'settings'].includes(section) ? section : 'chat', arg };
 }
 
 const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
@@ -144,21 +159,59 @@ const KIND_MARK = { compare: 'A|B', debate: 'A⇄B', cowrite: '¶' };
 function paintList() {
   if (!ui) return;
   const { section, arg } = currentRoute();
-  ui.sectionTitle.textContent = 'Conversations';
-  ui.newButton.href = '#/chat/new';
+  const listingProjects = section === 'projects';
+  const listingTasks = section === 'tasks';
+  const listingBots = section === 'bots';
+  ui.sectionTitle.textContent = listingProjects ? 'Projects' : listingTasks ? 'Tasks' : listingBots ? 'Bots' : 'Conversations';
+  ui.newButton.href = listingProjects ? '#/projects/new' : listingTasks ? '#/tasks/new' : listingBots ? '#/bots/new' : '#/chat/new';
+  ui.newButton.title = listingProjects ? 'New project' : listingTasks ? 'New task' : listingBots ? 'New bot' : 'New conversation';
+  ui.newButton.setAttribute('aria-label', listingProjects ? 'New project' : listingTasks ? 'New task' : listingBots ? 'New bot' : 'New conversation');
+  const loose = conversations.filter((c) => !c.projectId && !c.botId);
   fill(
     ui.list,
-    conversations.length
-      ? conversations.map((c) =>
-          h(
-            'a',
-            { class: `conv-item ${c.id === arg ? 'active' : ''}`, href: c.kind === 'chat' ? `#/chat/${c.id}` : `#/duet/${c.id}`, title: c.title || '' },
-            c.busy ? h('span', { class: 'dot', title: 'Working' }) : null,
-            h('span', { class: 't' }, c.title || (c.kind === 'chat' ? 'New chat' : 'Untitled')),
-            KIND_MARK[c.kind] ? h('span', { class: 'k' }, KIND_MARK[c.kind]) : null,
-          ),
-        )
-      : h('div', { class: 'conv-empty' }, 'No conversations yet.'),
+    listingProjects
+      ? projects.length
+        ? projects.map((p) =>
+            h(
+              'a',
+              { class: `conv-item ${p.id === arg ? 'active' : ''}`, href: `#/projects/${p.id}`, title: p.title || '' },
+              h('span', { class: 't' }, p.title || 'Untitled project'),
+            ),
+          )
+        : h('div', { class: 'conv-empty' }, 'No projects yet.')
+      : listingTasks
+        ? tasks.length
+          ? tasks.map((t) =>
+              h(
+                'a',
+                { class: `conv-item ${t.convId === arg ? 'active' : ''}`, href: `#/chat/${t.convId}`, title: t.title || '' },
+                t.live ? h('span', { class: 'dot', title: 'Working' }) : null,
+                h('span', { class: 't' }, t.title || 'Task'),
+              ),
+            )
+          : h('div', { class: 'conv-empty' }, 'No tasks yet.')
+        : listingBots
+          ? bots.length
+            ? bots.map((b) =>
+                h(
+                  'a',
+                  { class: `conv-item ${b.id === arg ? 'active' : ''}`, href: `#/bots/${b.id}`, title: b.job || '' },
+                  b.live ? h('span', { class: 'dot', title: 'Working' }) : null,
+                  h('span', { class: 't' }, b.name || 'Bot'),
+                ),
+              )
+            : h('div', { class: 'conv-empty' }, 'No bots yet.')
+        : loose.length
+        ? loose.map((c) =>
+            h(
+              'a',
+              { class: `conv-item ${c.id === arg ? 'active' : ''}`, href: c.kind === 'chat' ? `#/chat/${c.id}` : `#/duet/${c.id}`, title: c.title || '' },
+              c.busy ? h('span', { class: 'dot', title: 'Working' }) : null,
+              h('span', { class: 't' }, c.title || (c.kind === 'chat' ? 'New chat' : 'Untitled')),
+              KIND_MARK[c.kind] ? h('span', { class: 'k' }, KIND_MARK[c.kind]) : null,
+            ),
+          )
+        : h('div', { class: 'conv-empty' }, 'No conversations yet.'),
   );
   const navKey = section === 'duet' ? 'chat' : section;
   for (const a of ui.nav.children) a.classList.toggle('active', a.dataset.nav === navKey);
@@ -171,13 +224,18 @@ async function route() {
     app.navigate('#/chat');
     return;
   }
-  // Opening the app, or the Chat tab, resumes the latest Claude conversation.
+  // Opening the app, or the Chat tab, resumes the latest Claude conversation
+  // that is not inside a project. Project chats stay with their project.
   if (section === 'chat' && !arg) {
-    const latest = conversations.find((c) => c.kind === 'chat');
+    const latest = conversations.find((c) => c.kind === 'chat' && !c.projectId && !c.botId);
     if (latest) {
       app.navigate(`#/chat/${latest.id}`);
       return;
     }
+  }
+  if (section === 'projects' && !arg && projects[0]) {
+    app.navigate(`#/projects/${projects[0].id}`);
+    return;
   }
   const token = ++viewToken;
   ui.shell.classList.remove('drawer');
@@ -190,6 +248,9 @@ async function route() {
   try {
     if (section === 'chat') next = await chatView(app, arg);
     else if (section === 'duet') next = await duetView(app, arg);
+    else if (section === 'projects') next = await projectsView(app, arg);
+    else if (section === 'tasks') next = await tasksView(app, arg);
+    else if (section === 'bots') next = await botsView(app, arg);
     else if (section === 'terminal') next = await terminalView(app);
     else next = await settingsView(app, arg);
   } catch (err) {
@@ -201,7 +262,7 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
-  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
+  document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', tasks: 'Tasks', bots: 'Bots', terminal: 'Terminal', settings: 'Settings' }[section]} · Switchboard`;
   return undefined;
 }
 

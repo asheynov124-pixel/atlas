@@ -9,6 +9,7 @@ you open it in a browser, and it does four things:
 | **Ask another model** | From inside that conversation: two models side by side, a round table you moderate, or co-writing a document. The other model is a worker. Claude stays the voice you open the app on. |
 | **Terminal** | A real terminal on the host computer, in your browser. Models may *propose* commands; nothing runs until you approve it. |
 | **Connections** | Plug in Claude, Grok, GPT, Gemini, Muse, OpenRouter, Groq, Mistral, DeepSeek, Together, or models running locally (Ollama, LM Studio). |
+| **Bots** | One job each, on this same computer. Each bot has its own rules and a dated work log. Name, timezone, and standing preferences are shared. A routine is a scheduled task on the morning check's clock. |
 
 Think of an old telephone switchboard: the models are the lines, and you hold
 the patch cord.
@@ -45,6 +46,23 @@ To make the Mac a round-the-clock host:
 - **Folder permissions:** the first time a command touches Documents, Desktop
   or Downloads, macOS asks whether "node" may. That prompt appears on the Mac's
   own screen.
+- **Tasks:** a task keeps running after you close the browser, because this
+  service stays up. Open **Tasks** on the Mac, or from your phone at the
+  Tailscale address. When it finishes, the reply is a file in the project
+  library.
+- **Checks:** the same service asks Claude Opus 5.5 once each morning, and
+  again every few hours, to read open tasks and any account you have already
+  connected. It messages you only when something needs you. A send, a payment,
+  or a delete waits on the same approval card as a terminal command. API calls
+  stop for the day at the spend ceiling under Settings (the default is $25).
+  The gap stays a few hours so the check does not spend the day's credits by
+  polling.
+- **Bots:** each bot has one job, its own rules, and a dated work log. A short
+  about-you (your name, timezone, and standing preferences) is shared by all
+  of them. A routine is a scheduled task on that same morning clock. A send,
+  a payment, or a delete still waits on the approval card. API keys stay in
+  the key file. The bot is on this Mac. From your phone, open it at the same
+  Tailscale address.
 
 To remove it: `./scripts/uninstall-mac.sh` (your data stays unless you add
 `--delete-data`).
@@ -240,6 +258,11 @@ server/providers.js   the three API styles: Anthropic SDK, Responses, chat compl
 server/engine.js      chat, side by side, round table, co-write, tools and approvals
 server/terminal.js    shell sessions and one-shot approved commands
 server/runs.js        resumable event log for a reply in progress
+server/tasks.js       tasks that keep running after the browser closes
+server/scheduler.js   morning check, then again every few hours, and bot routines
+server/bots.js        one-job bots, each with its own rules and work log
+server/spend.js       daily API spend ceiling
+server/actions.js     send, payment, and delete, each waiting on approval
 public/               the front end
 scripts/              Mac installer, uninstaller, tunnel helper
 test/                 tests against stand-in model servers; browser walk-through
@@ -247,7 +270,7 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 38 tests, no API keys needed
+npm test              # 117 tests, no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```

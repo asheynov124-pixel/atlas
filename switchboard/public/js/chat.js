@@ -83,12 +83,24 @@ export function terminalToggle(app, initial, onChange) {
   return h('label', { class: 'switch', title: 'Let this model propose terminal commands. Each one waits for your approval before it runs.' }, input, h('span', { class: 'muted' }, 'Terminal'));
 }
 
+function projectChip(project) {
+  if (!project) return null;
+  const label = project.role === 'coordinator' ? 'Coordinator' : 'Thread';
+  return h('a', { class: 'chip accent', href: `#/projects/${project.id}`, title: 'Back to the project' }, `${label} · ${project.title || 'Project'}`);
+}
+
+function botChip(conv) {
+  if (!conv?.botId) return null;
+  return h('a', { class: 'chip accent', href: `#/bots/${conv.botId}`, title: 'Back to this bot' }, 'Bot');
+}
+
 async function existingChat(app, id) {
   const el = h('div', { class: 'view' });
   let conv;
   let activeRunId;
+  let project = null;
   try {
-    ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
+    ({ conversation: conv, activeRunId, project = null } = await get(`/api/conversations/${id}`));
   } catch (err) {
     el.append(h('div', { class: 'empty' }, h('div', { class: 'empty-inner' }, h('h1', null, 'That conversation is gone'), h('p', null, err.message), h('a', { class: 'btn', href: '#/chat' }, 'Start a new one'))));
     return { el };
@@ -98,6 +110,7 @@ async function existingChat(app, id) {
     return { el };
   }
 
+  const isBot = Boolean(conv.botId);
   const title = h('h2', null, conv.title || 'New chat');
   const column = artifactColumn({ convId: id, title: () => conv.title });
   const thread = new Thread({ onOpenArtifact: (artId) => column.open(artId) });
@@ -117,12 +130,14 @@ async function existingChat(app, id) {
   };
   paintEffort();
 
+  let busy = false;
   const session = runSession({
     convId: id,
     threads: [thread],
-    onBusy: (busy) => {
-      box.setBusy(busy);
-      column.setBusy(busy);
+    onBusy: (isBusy) => {
+      busy = isBusy;
+      box.setBusy(isBusy);
+      column.setBusy(isBusy);
     },
     onEvent: async (ev) => {
       if (ev.type === 'doc_update') {
@@ -134,11 +149,17 @@ async function existingChat(app, id) {
         title.textContent = conv.title;
         app.refreshList();
       } else if (ev.type === 'finished' || ev.type === 'lost') {
-        // Reconcile with what the server stored.
+        // Reconcile with what the server stored. A report flushed at the end
+        // of this run is in that copy and was never streamed, so draw it.
+        // Leaving it only in `conv` makes the poller think nothing changed.
         try {
-          ({ conversation: conv, activeRunId } = await get(`/api/conversations/${id}`));
+          const fresh = await get(`/api/conversations/${id}`);
+          const next = fresh.conversation.messages;
+          const missing = next.some((m) => m.role !== 'tool' && !thread.items.has(m.id));
+          conv = fresh.conversation;
+          activeRunId = fresh.activeRunId;
           column.load(conv);
-          if (ev.type === 'lost') {
+          if (ev.type === 'lost' || missing) {
             thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
             if (activeRunId) session.follow(activeRunId);
           }
@@ -152,7 +173,7 @@ async function existingChat(app, id) {
 
   const box = composer({
     placeholder: 'Reply…',
-    left: [voiceChip(conv.settings.model), effort, terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
+    left: [voiceChip(conv.settings.model), isBot ? null : effort, isBot ? null : terminalToggle(app, conv.settings.terminal, (on) => save({ terminal: on }))],
     onSend: async (text) => {
       await column.flush();
       await session.send({ text });
@@ -160,17 +181,44 @@ async function existingChat(app, id) {
     onStop: () => session.stop(),
   });
 
-  const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, '#/chat') }, icon('more'));
+  const home = isBot ? `#/bots/${conv.botId}` : project ? `#/projects/${project.id}` : '#/chat';
+  const menu = h('button', { class: 'btn ghost icon', type: 'button', title: 'More', 'aria-label': 'More', onclick: () => conversationMenu(app, menu, conv, title, home) }, icon('more'));
   const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-chat' }, thread.el, box.el), column.el);
-  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, column.opener, workerMenuButton(app), menu)), stage);
+  el.append(h('div', { class: 'view-head' }, title, h('div', { class: 'tools' }, isBot ? botChip(conv) : projectChip(project), column.opener, isBot ? null : workerMenuButton(app), menu)), stage);
 
   column.load(conv, { reveal: true });
   thread.setMessages(conv.messages, { running: Boolean(activeRunId) });
   if (activeRunId) session.follow(activeRunId);
   setTimeout(box.focus);
+  // A report from a thread lands in the coordinator while this page is open.
+  let gone = false;
+  const timer = project || isBot
+    ? setInterval(async () => {
+        if (gone || busy || document.hidden) return;
+        try {
+          const fresh = await get(`/api/conversations/${id}`);
+          // A reply can start while this request is in flight. Drawing it here
+          // would rebuild the transcript and follow the live stream twice.
+          if (gone || busy) return;
+          const next = fresh.conversation.messages;
+          const changed = next.length !== conv.messages.length || next.some((m, i) => m.id !== conv.messages[i]?.id);
+          if (changed) {
+            conv = fresh.conversation;
+            title.textContent = conv.title || 'New chat';
+            column.load(conv);
+            thread.setMessages(conv.messages, { running: Boolean(fresh.activeRunId) });
+            if (fresh.activeRunId) session.follow(fresh.activeRunId);
+          }
+        } catch {
+          // The next tick tries again.
+        }
+      }, 4000)
+    : null;
   return {
     el,
     destroy: () => {
+      gone = true;
+      if (timer) clearInterval(timer);
       column.destroy();
       session.destroy();
     },

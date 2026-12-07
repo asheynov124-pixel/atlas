@@ -157,8 +157,10 @@ async function saveSettings(app, change, quiet = false) {
   try {
     app.me.settings = await patch('/api/settings', change);
     if (!quiet) toast('Saved.');
+    return true;
   } catch (err) {
     fail(err);
+    return false;
   }
 }
 
@@ -175,7 +177,7 @@ async function preferences(app, body) {
       'div',
       { class: 'card' },
       h('h3', null, 'Standing instructions'),
-      h('p', null, 'Told to every model at the start of each new conversation. Conversations already under way keep the instructions they started with.'),
+      h('p', null, 'Told to every model at the start of each new conversation. Conversations already under way keep the instructions they started with. Bots do not use this. They share About you, and each keeps its own rules.'),
       instructions,
       h('div', { class: 'row', style: 'margin-top:0.7rem' }, h('button', { class: 'btn primary', type: 'button', onclick: () => saveSettings(app, { instructions: instructions.value }) }, 'Save instructions')),
     ),
@@ -186,8 +188,47 @@ async function preferences(app, body) {
       h('p', null, 'Some Claude models occasionally decline a request that a sibling model will answer. With this on, Anthropic retries on another Claude model within the same request, and the reply is labelled with the model that actually answered. Turn it off if you would rather see the refusal.'),
       h('label', { class: 'switch' }, fallback, h('span', null, 'Use fallback models')),
     ),
+    await spendCard(app),
     h('div', { class: 'card' }, h('h3', null, 'Appearance'), h('label', { class: 'field', style: 'max-width:260px;margin:0.6rem 0 0' }, h('span', null, 'Theme (this browser)'), theme)),
   );
+}
+
+async function spendCard(app) {
+  const spend = await get('/api/spend');
+  const s = app.me.settings;
+  const ceiling = h('input', { type: 'number', min: '0', max: '10000', step: '0.01', value: s.spend?.dailyUsd ?? 25 });
+  const morning = h('input', { type: 'number', min: '5', max: '10', step: '1', value: s.schedule?.morningHour ?? 8 });
+  const every = h('input', { type: 'number', min: '3', max: '12', step: '1', value: s.schedule?.everyHours ?? 4 });
+  const zone = h('input', { type: 'text', value: s.timezone || '', placeholder: 'This computer’s timezone', spellcheck: 'false' });
+  const estimate = h('p', null, spendLine(spend));
+  return h(
+    'div',
+    { class: 'card' },
+    h('h3', null, 'Daily spend and checks'),
+    h('p', null, 'Each morning, and again every few hours, Claude reads open tasks and any account you have connected. It messages you only when something needs you. A send, a payment, or a delete waits for your yes. API calls stop for the day once the ceiling is reached. The gap between checks stays at least three hours, so this does not spend the day’s credits by polling.'),
+    estimate,
+    h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Daily ceiling (dollars)'), ceiling), h('label', { class: 'field' }, h('span', null, 'Morning check (hour, 5–10)'), morning)),
+    h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Hours between checks (at least 3)'), every), h('label', { class: 'field' }, h('span', null, 'Timezone'), zone, h('small', null, 'Blank uses this computer’s timezone. For example America/New_York.'))),
+    h('button', {
+      class: 'btn primary',
+      type: 'button',
+      onclick: async () => {
+        const saved = await saveSettings(app, {
+          spend: { dailyUsd: Number(ceiling.value) },
+          schedule: { morningHour: Number(morning.value), everyHours: Number(every.value) },
+          timezone: zone.value.trim(),
+        });
+        if (!saved) return;
+        estimate.textContent = spendLine(await get('/api/spend'));
+      },
+    }, 'Save'),
+  );
+}
+
+function spendLine(spend) {
+  const next = spend.nextCheckAt ? `Next check ${when(spend.nextCheckAt)}.` : '';
+  const calls = spend.calls ? ` · ${spend.calls} ${spend.calls === 1 ? 'call' : 'calls'}` : '';
+  return `Estimated spend today: $${Number(spend.usd || 0).toFixed(2)} of $${Number(spend.ceiling || 0).toFixed(2)}${calls}. ${next}`;
 }
 
 // ---------------------------------------------------------------- terminal settings
@@ -274,6 +315,7 @@ const KIND_TEXT = {
   terminal_closed: 'Terminal closed',
   connection_added: 'Connection added',
   connection_removed: 'Connection removed',
+  ai_action: 'Approval',
 };
 
 async function activity(app, body) {
@@ -282,6 +324,10 @@ async function activity(app, body) {
     if (e.kind === 'ai_command') {
       const outcome = e.decision === 'denied' ? 'you declined' : e.timedOut ? 'timed out' : e.stopped ? 'stopped' : `exit ${e.exitCode}${e.durationMs !== undefined ? `, ${duration(e.durationMs)}` : ''}`;
       return h('div', null, h('code', null, e.ran || e.proposed), h('div', { class: 'muted' }, `${e.model} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
+    }
+    if (e.kind === 'ai_action') {
+      const outcome = e.decision === 'denied' ? 'you declined' : e.carriedOut ? 'done' : 'you approved';
+      return h('div', null, h('code', null, e.final || e.proposed), h('div', { class: 'muted' }, `${e.action} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
     }
     if (e.ip) return `from ${e.ip}`;
     if (e.name) return e.name;

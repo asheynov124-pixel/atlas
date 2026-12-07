@@ -14,6 +14,11 @@ import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
 import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice, documentState } from './engine.js';
 import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
+import { ProjectStore } from './projects.js';
+import { TaskStore } from './tasks.js';
+import { SpendLedger } from './spend.js';
+import { Scheduler } from './scheduler.js';
+import { BotStore } from './bots.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -46,7 +51,15 @@ export function createApp({ dataDir } = {}) {
   const auth = new Auth(store);
   const runs = new RunRegistry();
   const terminal = new TerminalManager(store);
-  const engine = new Engine({ store, runs, terminal });
+  const projects = new ProjectStore(store);
+  const tasks = new TaskStore(store);
+  const spend = new SpendLedger(store);
+  const bots = new BotStore(store);
+  const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots });
+  const scheduler = new Scheduler({ store, engine, tasks, projects, spend, bots });
+  projects.attach({ engine, runs });
+  tasks.attach({ engine, runs, projects });
+  bots.attach({ runs, scheduler, tasks });
 
   // ---------------------------------------------------------------- helpers
 
@@ -212,6 +225,14 @@ export function createApp({ dataDir } = {}) {
 
   route('GET', '/api/settings', () => store.settings);
 
+  route('GET', '/api/spend', () => ({
+    ...spend.summary(),
+    morningHour: store.settings.schedule.morningHour,
+    everyHours: store.settings.schedule.everyHours,
+    lastCheckAt: scheduler.state.lastCheckAt,
+    nextCheckAt: scheduler.nextCheckAt(),
+  }));
+
   route('PATCH', '/api/settings', async (c) => {
     await store.updateSettings(await c.body());
     return store.settings;
@@ -314,16 +335,23 @@ export function createApp({ dataDir } = {}) {
 
   route('GET', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
-    return { conversation: publicConversation(conv), activeRunId: runs.activeFor(conv.id)?.id || null };
+    const body = { conversation: publicConversation(conv), activeRunId: runs.activeFor(conv.id)?.id || null };
+    const project = projects.linkFor(conv);
+    if (project) body.project = project;
+    return body;
   });
 
   route('PATCH', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
     const body = await c.body();
-    if (typeof body.title === 'string') conv.title = body.title.trim().slice(0, 120);
+    if (typeof body.title === 'string') {
+      conv.title = body.title.trim().slice(0, conv.botId ? 80 : 120);
+      if (conv.botId) await bots.syncName(conv.botId, conv.title);
+    }
     if (body.settings !== undefined) {
       if (runs.activeFor(conv.id)) throw new HttpError(409, 'Wait for the current reply to finish before changing this.');
-      conv.settings = cleanSettings(conv.kind, body.settings, conv.settings);
+      const settings = conv.botId ? { ...body.settings, terminal: false } : body.settings;
+      conv.settings = cleanSettings(conv.kind, settings, conv.settings);
     }
     await store.saveConversation(conv, { touch: false });
     return { conversation: publicConversation(conv) };
@@ -331,6 +359,8 @@ export function createApp({ dataDir } = {}) {
 
   route('DELETE', '/api/conversations/:id', async (c) => {
     const conv = await conversationOr404(c.params.id);
+    await bots.dropConversation(conv);
+    await projects.onConversationDeleted(conv);
     runs.activeFor(conv.id)?.stop();
     await store.deleteConversation(conv.id);
     return { ok: true };
@@ -392,6 +422,8 @@ export function createApp({ dataDir } = {}) {
       if (event.type === 'done') setImmediate(close);
     }, after);
     if (run.done) setImmediate(close);
+    // The browser going away ends this stream only. The run keeps going in
+    // this process, which the Mac service keeps up after the window closes.
     req.on('close', close);
     return undefined;
   });
@@ -414,6 +446,147 @@ export function createApp({ dataDir } = {}) {
   });
 
   route('GET', '/api/audit', async () => ({ entries: await store.readAudit(300) }));
+
+  // ---------------------------------------------------------------- projects
+
+  async function projectOr404(id) {
+    const project = projects.get(id);
+    if (!project) throw new HttpError(404, 'That project no longer exists.');
+    return project;
+  }
+
+  route('GET', '/api/projects', () => ({ projects: projects.list() }));
+
+  route('POST', '/api/projects', async (c) => {
+    const project = await projects.create(await c.body());
+    return { project: (await projects.view(project.id)).project };
+  });
+
+  route('GET', '/api/projects/:id', async (c) => {
+    await projectOr404(c.params.id);
+    return projects.view(c.params.id);
+  });
+
+  route('PATCH', '/api/projects/:id', async (c) => {
+    const project = await projects.update(await projectOr404(c.params.id), await c.body());
+    return projects.view(project.id);
+  });
+
+  route('DELETE', '/api/projects/:id', async (c) => {
+    const project = await projectOr404(c.params.id);
+    await tasks.dropProject(project.id);
+    await projects.delete(project);
+    return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- tasks
+  // Work that keeps going on this computer after the browser closes.
+
+  route('GET', '/api/tasks', () => ({ tasks: tasks.list() }));
+
+  route('POST', '/api/tasks', async (c) => {
+    const body = await c.body();
+    const task = await tasks.start({ projectId: body.projectId, title: body.title, brief: body.brief });
+    return { task: tasks.present(task) };
+  });
+
+  route('POST', '/api/tasks/:id/stop', (c) => {
+    if (!tasks.stop(c.params.id)) throw new HttpError(404, 'That task is no longer listed.');
+    return { ok: true };
+  });
+
+  // ---------------------------------------------------------------- bots
+  // One job each, on this same computer. Routines are scheduled tasks.
+
+  function botOr404(id) {
+    const bot = bots.get(id);
+    if (!bot) throw new HttpError(404, 'That bot no longer exists.');
+    return bot;
+  }
+
+  route('GET', '/api/bots', () => ({ bots: bots.list().map((bot) => bots.present(bot)), about: bots.about() }));
+
+  route('POST', '/api/bots', async (c) => {
+    const bot = await bots.create(await c.body());
+    store.appendAudit({ kind: 'bot_added', name: bot.name });
+    return { bot: bots.present(bot) };
+  });
+
+  route('GET', '/api/bots/:id', (c) => ({ bot: bots.present(botOr404(c.params.id)), about: bots.about() }));
+
+  route('PATCH', '/api/bots/:id', async (c) => {
+    const bot = await bots.update(botOr404(c.params.id), await c.body());
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id', async (c) => {
+    const bot = botOr404(c.params.id);
+    const name = bot.name;
+    await bots.delete(bot);
+    store.appendAudit({ kind: 'bot_removed', name });
+    return { ok: true };
+  });
+
+  route('POST', '/api/bots/:id/log', async (c) => {
+    const bot = botOr404(c.params.id);
+    const line = await bots.remember(bot, (await c.body()).text);
+    if (!line) throw new HttpError(400, 'Write a line to remember.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id/log/:entryId', async (c) => {
+    const bot = botOr404(c.params.id);
+    if (!(await bots.forget(bot, c.params.entryId))) throw new HttpError(404, 'That line is no longer in the log.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('POST', '/api/bots/:id/routines', async (c) => {
+    const bot = botOr404(c.params.id);
+    await bots.addRoutine(bot, await c.body());
+    return { bot: bots.present(bot) };
+  });
+
+  route('PATCH', '/api/bots/:id/routines/:routineId', async (c) => {
+    const bot = botOr404(c.params.id);
+    const routine = await bots.updateRoutine(bot, c.params.routineId, await c.body());
+    if (!routine) throw new HttpError(404, 'That routine is no longer on this bot.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('DELETE', '/api/bots/:id/routines/:routineId', async (c) => {
+    const bot = botOr404(c.params.id);
+    if (!(await bots.removeRoutine(bot, c.params.routineId))) throw new HttpError(404, 'That routine is no longer on this bot.');
+    return { bot: bots.present(bot) };
+  });
+
+  route('POST', '/api/projects/:id/threads', async (c) => {
+    const started = await projects.addThread(await projectOr404(c.params.id), await c.body());
+    return { thread: { id: started.conversation.id, title: started.conversation.title || '', runId: started.runId } };
+  });
+
+  route('PATCH', '/api/projects/:id/threads/:threadId', async (c) => {
+    const project = await projectOr404(c.params.id);
+    await projects.setThreadStatus(project, c.params.threadId, await c.body());
+    return projects.view(project.id);
+  });
+
+  route('POST', '/api/projects/:id/library', async (c) => {
+    const body = await c.body();
+    const file = await projects.addFile(await projectOr404(c.params.id), { name: body.name, text: body.text, kind: body.kind });
+    return { file };
+  });
+
+  route('GET', '/api/projects/:id/library/:fileId', async (c) => {
+    const found = await projects.readFile(await projectOr404(c.params.id), c.params.fileId);
+    if (!found) throw new HttpError(404, 'That file is no longer in the library.');
+    return found;
+  });
+
+  route('DELETE', '/api/projects/:id/library/:fileId', async (c) => {
+    const ok = await projects.deleteFile(await projectOr404(c.params.id), c.params.fileId);
+    if (!ok) throw new HttpError(404, 'That file is no longer in the library.');
+    return { ok: true };
+  });
 
   // ---------------------------------------------------------------- terminal
 
@@ -581,6 +754,7 @@ export function createApp({ dataDir } = {}) {
   });
 
   async function close() {
+    scheduler.stop();
     terminal.closeAll();
     for (const ws of wss.clients) ws.terminate();
     await new Promise((resolve) => {
@@ -590,7 +764,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, close };
+  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, bots, close };
 }
 
 // ---------------------------------------------------------------- start
@@ -608,6 +782,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   });
 
   app.server.listen(port, host, () => {
+    app.scheduler.start().catch((err) => console.error('[scheduler]', err.message || err));
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     console.log(`\nSwitchboard ${VERSION} is running.`);
     console.log(`  Open:      http://${shown}:${port}`);

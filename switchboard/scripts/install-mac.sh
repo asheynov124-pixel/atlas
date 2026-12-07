@@ -9,6 +9,11 @@
 #   3. register a background service that starts at login and restarts if it stops
 #   4. print the address to open and, on first install, the password
 #
+# The service keeps running after you close the browser. A task started in
+# Switchboard continues on this Mac. A bot lives on this same Mac: one job,
+# its own rules and work log. Open Tasks or Bots here, or from your phone
+# over the Tailscale address scripts/tunnel-mac.sh describes.
+#
 # Optional settings (put them before the command):
 #   PORT=4747               the port to listen on
 #   HOST=127.0.0.1          127.0.0.1 = this Mac only (use a tunnel or Tailscale
@@ -179,8 +184,23 @@ For a Mac that should serve this around the clock:
   - The first time a command reaches into Documents, Desktop or Downloads,
     macOS asks whether "node" may. Say yes for the folders you want reachable.
 
-To reach it from your phone or another computer:
+A task keeps running after you close the browser. This service is the host,
+so the work stays on this Mac. Open the Tasks list at the address above.
+From your phone, use the Tailscale address:
         ./scripts/tunnel-mac.sh        (walks you through the choices)
+
+When a task finishes, its reply is in the project library.
+
+The same service checks in each morning, and again every few hours. Claude
+reads open tasks and any account you have connected, and messages you only
+when something needs you. A send, a payment, or a delete waits until you
+approve it. API calls stop for the day at the spend ceiling in Settings
+(the default is $25). The gap between checks stays a few hours.
+
+A bot is on this same Mac. Each one has one job, its own rules, and a dated
+work log. Your name, timezone, and standing preferences are shared. A routine
+is a scheduled task on that same clock. From your phone, open Bots at the
+Tailscale address above. API keys stay in the key file on this Mac.
 
 To remove it:
         ./scripts/uninstall-mac.sh

@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { validTimeZone } from './spend.js';
 
 const ID_RE = /^[a-z0-9_]{6,40}$/;
 
@@ -24,6 +25,18 @@ const DEFAULT_SETTINGS = {
   instructions: '',
   defaultModel: null,
   claudeFallback: true,
+  timezone: '',
+  about: {
+    name: '',
+    preferences: '',
+  },
+  spend: {
+    dailyUsd: 25,
+  },
+  schedule: {
+    morningHour: 8,
+    everyHours: 4,
+  },
   terminal: {
     aiEnabled: true,
     cwd: '',
@@ -38,6 +51,7 @@ export class Store {
     this.queues = new Map();
     this.convCache = new Map();
     this.meta = new Map();
+    this.removed = new Set();
     fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true, mode: 0o700 });
     try {
       fs.chmodSync(dir, 0o700);
@@ -143,18 +157,23 @@ export class Store {
   }
 
   saveConversation(conv, { touch = true } = {}) {
+    // A delete has to stay deleted. A run that finishes afterward still calls
+    // this, and writing the file back would resurrect the conversation.
+    if (this.removed.has(conv.id)) return Promise.resolve();
     if (touch) conv.updatedAt = Date.now();
     this.meta.set(conv.id, metaOf(conv));
     return this.write(path.join('conversations', `${conv.id}.json`), conv);
   }
 
   async deleteConversation(id) {
-    if (!isId(id) || !this.meta.has(id)) return false;
+    if (!isId(id)) return false;
+    const existed = this.meta.has(id);
+    this.removed.add(id);
     this.meta.delete(id);
     this.convCache.delete(id);
     await (this.queues.get(this.#convPath(id)) || Promise.resolve()).catch(() => {});
     await fsp.rm(this.#convPath(id), { force: true });
-    return true;
+    return existed;
   }
 
   // Conversations with a run in flight must stay in memory.
@@ -201,13 +220,18 @@ export class Store {
 }
 
 function metaOf(conv) {
-  return {
+  const meta = {
     id: conv.id,
     kind: conv.kind,
     title: conv.title || '',
     createdAt: conv.createdAt,
     updatedAt: conv.updatedAt,
   };
+  if (conv.projectId) meta.projectId = conv.projectId;
+  if (conv.projectRole) meta.projectRole = conv.projectRole;
+  if (conv.scheduler) meta.scheduler = true;
+  if (conv.botId) meta.botId = conv.botId;
+  return meta;
 }
 
 function mergeSettings(base, patch) {
@@ -224,6 +248,26 @@ function mergeSettings(base, patch) {
       }
     } else if (key === 'defaultModel') {
       out.defaultModel = value && typeof value === 'object' ? { providerId: String(value.providerId), id: String(value.id) } : null;
+    } else if (key === 'spend') {
+      if (value && typeof value === 'object' && typeof value.dailyUsd === 'number' && Number.isFinite(value.dailyUsd)) {
+        out.spend.dailyUsd = Math.min(10000, Math.max(0, Math.round(value.dailyUsd * 100) / 100));
+      }
+    } else if (key === 'schedule') {
+      if (value && typeof value === 'object') {
+        if (typeof value.morningHour === 'number' && Number.isFinite(value.morningHour)) {
+          out.schedule.morningHour = Math.min(10, Math.max(5, Math.round(value.morningHour)));
+        }
+        if (typeof value.everyHours === 'number' && Number.isFinite(value.everyHours)) {
+          out.schedule.everyHours = Math.min(12, Math.max(3, Math.round(value.everyHours)));
+        }
+      }
+    } else if (key === 'timezone') {
+      if (typeof value === 'string' && (value === '' || validTimeZone(value))) out.timezone = value;
+    } else if (key === 'about') {
+      if (value && typeof value === 'object') {
+        if (typeof value.name === 'string') out.about.name = value.name.trim().slice(0, 80);
+        if (typeof value.preferences === 'string') out.about.preferences = value.preferences.trim().slice(0, 400);
+      }
     } else if (typeof value === typeof DEFAULT_SETTINGS[key]) {
       out[key] = value;
     }

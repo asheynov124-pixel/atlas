@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { newId, isId } from './store.js';
 import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
+import { textTokens } from './spend.js';
+import { ACTION_TOOLS, REMEMBER_TOOL, actionReason, actionText, isAction, validAction } from './actions.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
 export const HOME_MODEL_ID = 'claude-opus-5-5';
@@ -157,6 +159,15 @@ function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia =
   return text + ownerNotes(conv);
 }
 
+// The thread a scheduled check writes into. A send, a payment, or a delete
+// uses the approval card. The shell is not the way those three happen.
+function briefFollowSystem(conv) {
+  return (
+    'You are Claude. This thread is where a scheduled check tells the owner that something needs him. He is replying.\n\nA send, a payment, or a delete uses request_send, request_payment, or request_delete. Each one shows an approval card and waits for his yes. Do not say you already sent, paid, or deleted. Switchboard does not move money. A delete removes one library file with that exact name, and only after he approves. Do not use a shell command to send, pay, or delete.' +
+    ownerNotes(conv)
+  );
+}
+
 function cowriteSystem(conv) {
   return (
     'You are a writing partner inside Switchboard, a private app. You and the owner share one document, which opens in a column beside this conversation. The current document is given to you inside <document> tags whenever it has changed since you last saw it; after that, your own edits keep you up to date.\n\nWhen asked to draft, revise or cut, change the document itself with the edit_document and write_document tools instead of pasting text into the conversation. The owner sees each change as a before-and-after and can undo it. Keep your conversational replies short: say what you changed and flag anything the owner should decide. When asked only for an opinion or an explanation, answer in the conversation and leave the document alone.' +
@@ -185,7 +196,13 @@ export function buildHistory(messages) {
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === 'user') {
-      out.push({ role: 'user', content: m.sent || m.content });
+      const text = m.sent || m.content;
+      const last = out[out.length - 1];
+      // A thread report is its own bubble, but the model has to see it as one
+      // user turn with whatever the owner says next. Signed turns are left as
+      // they were; only a report that has not been sent yet is joined.
+      if (last?.role === 'user' && (m.report || last.report)) last.content += `\n\n${text}`;
+      else out.push({ role: 'user', content: text, ...(m.report ? { report: true } : {}) });
     } else if (m.role === 'assistant') {
       const calls = m.toolCalls || [];
       const replay = m.raw?.kind === 'anthropic' && Array.isArray(m.raw.blocks) && m.raw.blocks.length;
@@ -209,6 +226,7 @@ export function buildHistory(messages) {
       }
     }
   }
+  for (const item of out) delete item.report;
   return out;
 }
 
@@ -323,10 +341,14 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal }) {
+  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null, bots = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
+    this.projects = projects;
+    this.tasks = tasks;
+    this.spend = spend;
+    this.bots = bots;
   }
 
   createConversation(kind, settings) {
@@ -370,19 +392,44 @@ export class Engine {
 
   async send(conv, body) {
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'This conversation is still working on the last message.');
+    await this.projects?.flushInbox(conv);
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
+
+    if (conv.kind === 'chat' && conv.scheduler) {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        if (!conv.messages.some((message) => message.role === 'user')) {
+          const prompt = { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
+          conv.messages.unshift(prompt);
+          run.emit('user_message', { message: prompt });
+        }
+        this.#addUserMessage(conv, run, text);
+        return this.#toolLoop(conv, run, target, this.#briefTools(conv));
+      });
+    }
+
+    if (conv.kind === 'chat' && conv.botId) {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        this.#addUserMessage(conv, run, text);
+        return this.#toolLoop(conv, run, target, this.#botTools(conv));
+      });
+    }
 
     if (conv.kind === 'chat') {
       if (!text) throw new HttpError(400, 'Type a message first.');
       const target = await this.#resolve(conv.settings.model);
+      await this.projects?.noteActivity(conv);
       const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
       return this.#launch(conv, (run) => {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
         return this.#toolLoop(conv, run, target, {
-          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true),
-          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS],
+          system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
+          tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
           nativeTools,
           effort: conv.settings.effort,
         });
@@ -395,7 +442,11 @@ export class Engine {
       return this.#launch(conv, (run) => {
         const sent = this.#documentPreface(conv, text);
         this.#addUserMessage(conv, run, text, sent ? { sent } : {});
-        return this.#toolLoop(conv, run, target, { system: () => cowriteSystem(conv), tools: () => DOC_TOOLS, effort: conv.settings.effort });
+        return this.#toolLoop(conv, run, target, {
+          system: () => cowriteSystem(conv) + (this.projects?.systemNote(conv) || ''),
+          tools: () => [...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+          effort: conv.settings.effort,
+        });
       });
     }
 
@@ -408,7 +459,7 @@ export class Engine {
           ['a', 'b'].map((lane) => {
             const source = conv.messages.filter((m) => m.role === 'user' || m.lane === lane);
             return this.#streamTurn(conv, run, lanes[lane], {
-              system: chatSystem(conv, false, lanes[lane].model),
+              system: chatSystem(conv, false, lanes[lane].model) + (this.projects?.systemNote(conv) || ''),
               source,
               history: buildHistory(source),
               extra: { lane },
@@ -430,7 +481,7 @@ export class Engine {
         let who = lastSpoke === 'a' ? 'b' : 'a';
         for (let turn = 0; turn < rounds * 2 && !run.signal.aborted; turn++) {
           const msg = await this.#streamTurn(conv, run, targets[who], {
-            system: debateSystem(conv, who),
+            system: debateSystem(conv, who) + (this.projects?.systemNote(conv) || ''),
             source: conv.messages.filter((m) => m.speaker === who),
             history: debateHistory(conv, who),
             extra: { speaker: who },
@@ -448,6 +499,26 @@ export class Engine {
     return Boolean(conv.settings.terminal) && this.store.settings.terminal.aiEnabled;
   }
 
+  #briefTools(conv) {
+    return {
+      system: () => briefFollowSystem(conv),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...ACTION_TOOLS],
+      nativeTools: false,
+      effort: conv.settings.effort,
+    };
+  }
+
+  // A bot has one job. It can propose a send, a payment, or a delete, and it
+  // can append to its own log. It does not get a shell or the other tools.
+  #botTools(conv) {
+    return {
+      system: () => this.bots?.promptFor(conv.botId) || 'This bot has been removed. Say so, and do not take any action.',
+      tools: () => [REMEMBER_TOOL, ...ACTION_TOOLS],
+      nativeTools: false,
+      effort: conv.settings.effort,
+    };
+  }
+
   // The model only hears the document when it has changed since the model last saw it.
   #documentPreface(conv, text) {
     if (!conv.doc || conv.docSeen === conv.doc.version) return undefined;
@@ -457,25 +528,109 @@ export class Engine {
       : `[The shared document is empty.]\n\n${text}`;
   }
 
-  #launch(conv, work) {
+  // Continues a project chat whose reply was still open when this process
+  // started. The browser closing does not use this: that run is still here.
+  async continue(conv, task = null) {
+    if (!conv || conv.kind !== 'chat') return null;
+    const live = this.runs.activeFor(conv.id);
+    if (live) return live;
+    if (!unfinished(conv)) return null;
+    const target = await this.#resolve(conv.settings.model);
+    // A message can start a run while the model list is loading. That run
+    // keeps the conversation. This one does not start a second.
+    const begun = this.runs.activeFor(conv.id);
+    if (begun) return begun;
+    const nativeTools = target.provider.type === 'anthropic' && target.model.startsWith('claude-');
+    return this.#launch(conv, (run) => this.#resumeChat(conv, run, target, nativeTools), { task });
+  }
+
+  #launch(conv, work, { task = null } = {}) {
+    const existing = this.runs.activeFor(conv.id);
+    if (existing) {
+      if (!task) throw new HttpError(409, 'This conversation is still working on the last message.');
+      return existing;
+    }
     const run = this.runs.start(conv.id);
+    run.replyFrom = conv.messages.length;
+    const bound = task || this.tasks?.open(conv, run) || null;
+    if (task && bound) this.tasks.watch(bound, run);
     this.store.pin(conv.id);
     (async () => {
       try {
         await work(run);
       } catch (err) {
         console.error('[engine]', err);
-        run.emit('run_error', { message: friendlyError(err) });
+        if (!run.signal.aborted) {
+          run.failed = true;
+          run.failMessage = friendlyError(err);
+          run.emit('run_error', { message: run.failMessage });
+        }
       } finally {
-        await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
-        this.store.unpin(conv.id);
+        try {
+          await this.projects?.flushInbox(conv, { exceptRun: run });
+        } catch (err) {
+          console.error('[engine] project report:', err.message);
+        }
+        if (!this.store.removed.has(conv.id)) {
+          await this.store.saveConversation(conv).catch((err) => console.error('[engine] save failed:', err.message));
+        }
+        try {
+          await this.tasks?.settle(conv, run);
+        } catch (err) {
+          console.error('[tasks]', err.message);
+        }
         this.runs.finish(run);
+        // A report can be queued after the flush above, while this run is still
+        // the active one. Flush it before unpin: once unpinned, a cache miss can
+        // evict this object and load an older copy from disk.
+        if (!this.store.removed.has(conv.id)) {
+          try {
+            await this.projects?.flushInbox(conv);
+          } catch (err) {
+            console.error('[engine] project report:', err.message);
+          }
+        }
+        this.store.unpin(conv.id);
       }
     })();
     return run;
   }
 
+  async #resumeChat(conv, run, target, nativeTools) {
+    const last = conv.messages.at(-1);
+    if (last?.role === 'assistant' && last.stop === 'tool' && Array.isArray(last.toolCalls) && last.toolCalls.length) {
+      const results = [];
+      for (const call of last.toolCalls) {
+        if (run.signal.aborted) {
+          results.push({ callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true });
+          continue;
+        }
+        const landed = landedDocument(conv, call)
+          || (await this.projects?.alreadyLanded(conv, call))
+          || landedMedia(conv, call)
+          || (await landedCommand(this.store, conv, call))
+          || null;
+        results.push(landed || (await this.#runTool(conv, run, last, call)));
+      }
+      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+      conv.messages.push(toolMessage);
+      run.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+      if (run.signal.aborted) return;
+    }
+    if (conv.botId) return this.#toolLoop(conv, run, target, this.#botTools(conv));
+    if (conv.scheduler) return this.#toolLoop(conv, run, target, this.#briefTools(conv));
+    return this.#toolLoop(conv, run, target, {
+      system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
+      nativeTools,
+      effort: conv.settings.effort,
+    });
+  }
+
   #addUserMessage(conv, run, text, extra = {}) {
+    const preface = this.projects?.preface(conv) || '';
+    if (preface) extra = { ...extra, sent: `${preface}\n\n${extra.sent || text}` };
     const message = { id: newId('m'), role: 'user', content: text, at: Date.now(), ...extra };
     conv.messages.push(message);
     run.emit('user_message', { message: publicMessage(message) });
@@ -506,7 +661,15 @@ export class Engine {
       run.emit('notice', { ...tag, text });
     };
 
+    let hold = null;
+    let settled = false;
     try {
+      if (this.spend) {
+        hold = this.spend.beginCall({
+          model: target.model,
+          inputTokens: textTokens({ system, messages: history, tools }),
+        });
+      }
       const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings });
       for await (const ev of stream) {
         if (ev.type === 'text') {
@@ -534,6 +697,12 @@ export class Engine {
           msg.stop = d.stop;
           msg.usage = d.usage;
           if (d.servedBy) msg.servedBy = d.servedBy;
+          if (d.usage && hold != null) {
+            await this.spend.settle(hold, { model: d.servedBy || target.model, provider: target.provider.name, usage: d.usage }).catch((err) => {
+              console.error('[spend]', err.message);
+            });
+            settled = true;
+          }
           if (d.stop === 'refusal') addNotice(`The model declined this request.${d.refusal?.explanation ? ` ${d.refusal.explanation}` : ''}`);
           else if (d.stop === 'max_tokens') addNotice(d.truncatedToolCall ? 'The reply was cut off at the model\'s length limit before it finished an action, so the action was not carried out.' : 'The reply was cut off at the model\'s length limit.');
         }
@@ -547,6 +716,8 @@ export class Engine {
         msg.error = friendlyError(err);
         console.warn(`[engine] ${target.provider.name}/${target.model}: ${msg.error}`);
       }
+    } finally {
+      if (hold != null && !settled) this.spend.release(hold);
     }
 
     if (msg.serverTools?.length) this.#collectFiles(conv, run, msg.serverTools);
@@ -592,7 +763,9 @@ export class Engine {
       await this.store.saveConversation(conv);
       if (run.signal.aborted) return;
     }
-    run.emit('run_error', { message: `Stopped after ${MAX_TOOL_ROUNDS} rounds of actions in one reply. Send another message to let the model carry on.` });
+    run.failed = true;
+    run.failMessage = `Stopped after ${MAX_TOOL_ROUNDS} rounds of actions in one reply. Send another message to let the model carry on.`;
+    run.emit('run_error', { message: run.failMessage });
   }
 
   async #runTool(conv, run, msg, call) {
@@ -607,6 +780,19 @@ export class Engine {
       const command = typeof call.input?.command === 'string' ? call.input.command.trim() : '';
       if (call.invalid || !command) return invalid('Send an object with a non-empty "command" string and a "reason" string.');
       return this.#runCommand(conv, run, msg, call, command, typeof call.input.reason === 'string' ? call.input.reason.trim() : '');
+    }
+
+    if ((conv.scheduler || conv.botId) && isAction(call.name)) {
+      if (!validAction(call)) return invalid('Send the fields that action requires, including a reason.');
+      return this.#runAction(conv, run, msg, call);
+    }
+
+    if (conv.botId && call.name === 'remember') {
+      const note = typeof call.input?.note === 'string' ? call.input.note.trim() : '';
+      if (call.invalid || !note) return invalid('Send an object with a non-empty "note" string.');
+      const line = await this.bots?.remember(conv.botId, note);
+      if (!line) return { ...base, output: 'This bot is gone, so nothing was written to its log.', isError: true };
+      return { ...base, output: 'Saved to this bot\'s work log.', isError: false };
     }
 
     if ((conv.kind === 'cowrite' || conv.kind === 'chat') && call.name === 'edit_document') {
@@ -635,6 +821,8 @@ export class Engine {
     if (conv.kind === 'chat' && (call.name === 'generate_image' || call.name === 'edit_image' || call.name === 'generate_video')) {
       return this.#runMedia(conv, run, call, base);
     }
+
+    if (this.projects?.handles(call.name)) return this.projects.runTool(conv, run, call);
 
     return { ...base, output: `There is no tool named "${call.name}" in this conversation.`, isError: true };
   }
@@ -672,6 +860,7 @@ export class Engine {
 
   async #runMedia(conv, run, call, base) {
     try {
+      this.spend?.assertRoom();
       if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
       const prompt = typeof call.input?.prompt === 'string' ? call.input.prompt.trim() : '';
       if (call.invalid || !prompt) return { ...base, output: 'Send an object with a non-empty "prompt" string.', isError: true };
@@ -698,7 +887,8 @@ export class Engine {
         const saved = this.saveMedia(video.bytes, video.ext);
         const tag = `<video src="${saved.url}" controls></video>`;
         const artifact = this.#addFileArtifact(conv, {
-          key: `media:${saved.id}`,
+          key: `call:${call.id}`,
+          callId: call.id,
           kind: 'video',
           title: prompt.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Video',
           url: saved.url,
@@ -708,6 +898,7 @@ export class Engine {
           mime: video.mime,
         });
         run.emit('artifact', { artifact });
+        await this.store.saveConversation(conv);
         return {
           ...base,
           output: `Saved with ${video.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the clip stays visible:\n\n${tag}`,
@@ -736,7 +927,8 @@ export class Engine {
       const alt = prompt.replace(/[\[\]\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'image';
       const markdown = `![${alt}](${saved.url})`;
       const artifact = this.#addFileArtifact(conv, {
-        key: `media:${saved.id}`,
+        key: `call:${call.id}`,
+        callId: call.id,
         kind: 'image',
         title: alt.slice(0, 80) || 'Image',
         url: saved.url,
@@ -746,6 +938,7 @@ export class Engine {
         mime: image.mime,
       });
       run.emit('artifact', { artifact });
+      await this.store.saveConversation(conv);
       return {
         ...base,
         output: `Saved with ${image.model}.\nMedia id: ${saved.id}\nInclude this in your reply so the image stays visible:\n\n${markdown}`,
@@ -826,9 +1019,150 @@ export class Engine {
     return publicArtifact(row);
   }
 
+  // A scheduled check writes here only when something needs him. The conversation
+  // is not a project task, so closing the browser does not change it: the run
+  // stays in this process, the same way any other reply does.
+  async deliverToBot({ content, actions = [], conversationId }) {
+    try {
+      const conv = conversationId ? await this.store.getConversation(conversationId) : null;
+      if (!conv?.botId) return null;
+      return await this.deliverBrief({ voice: conv.settings?.model, content, actions, conversation: conv });
+    } catch (err) {
+      // The routine keeps the message and tries this post again. A throw here
+      // would drop it, and the slot has already been used.
+      console.error('[engine] bot delivery', err.message || err);
+      return null;
+    }
+  }
+
+  async deliverBrief({ voice, content, actions = [], conversationId = null, conversation = null }) {
+    const calls = (actions || []).filter((call) => validAction(call));
+    for (const call of calls) if (!call.id) call.id = newId('t');
+    const text = typeof content === 'string' ? content.trim() : '';
+    const body = text || (calls.length ? 'This needs your approval.' : '');
+    if (!body && !calls.length) return null;
+    const conv = conversation || (await this.#schedulerConversation(voice, conversationId));
+    if (!conv) return null;
+    if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
+    const target = await this.#resolve(conv.settings.model);
+    const run = this.#launch(conv, async (inner) => {
+      if (!conv.title) {
+        const line = body.split('\n').find((item) => item.trim()) || 'Needs you';
+        conv.title = line.trim().length > 60 ? `${line.trim().slice(0, 57)}...` : line.trim();
+        inner.emit('title', { title: conv.title });
+      }
+      // Claude rejects a thread whose first message is not from the user. The
+      // check is stored as his reply, so the turn he can answer has to come first.
+      const prompt = conv.botId
+        ? { id: newId('m'), role: 'user', content: 'Routine.', bot: true, at: Date.now() }
+        : { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
+      conv.messages.push(prompt);
+      inner.emit('user_message', { message: prompt });
+      const msg = {
+        id: newId('m'),
+        role: 'assistant',
+        content: body,
+        model: { providerId: target.ref.providerId, id: target.model, label: target.ref.label || target.model, provider: target.provider.name },
+        at: Date.now(),
+        stop: calls.length ? 'tool' : 'end',
+        ...(calls.length ? { toolCalls: calls } : {}),
+      };
+      conv.messages.push(msg);
+      inner.emit('message_start', { message: msg });
+      inner.emit('message_end', { message: publicMessage(msg) });
+      await this.store.saveConversation(conv);
+      if (!calls.length || inner.signal.aborted) return;
+      const results = [];
+      for (const call of calls) {
+        results.push(
+          inner.signal.aborted
+            ? { callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true }
+            : await this.#runTool(conv, inner, msg, call),
+        );
+      }
+      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+      conv.messages.push(toolMessage);
+      inner.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+    });
+    return { conversation: conv, run };
+  }
+
+  async #schedulerConversation(voice, conversationId) {
+    if (conversationId) {
+      const existing = await this.store.getConversation(conversationId);
+      if (existing?.scheduler) return existing;
+    }
+    if (!voice?.providerId || !voice?.id) return null;
+    const conv = this.store.createConversation({
+      kind: 'chat',
+      title: '',
+      scheduler: true,
+      settings: cleanSettings('chat', { model: voice, terminal: false }),
+      instructions: this.store.settings.instructions || '',
+    });
+    conv.scheduler = true;
+    return conv;
+  }
+
+  async #runAction(conv, run, msg, call) {
+    const base = { callId: call.id, name: call.name };
+    const proposed = actionText(call);
+    const reason = actionReason(call);
+    const kind = call.name === 'request_payment' ? 'payment' : call.name === 'request_delete' ? 'delete' : 'send';
+    const audit = { kind: 'ai_action', action: kind, conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed, reason };
+    const approvalId = newId('a');
+    run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command: proposed, reason, action: kind });
+    const answer = await this.runs.waitForApproval(run, approvalId);
+    if (answer.decision !== 'approve') {
+      run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied', action: kind });
+      this.store.appendAudit({ ...audit, decision: 'denied', note: answer.note || '' });
+      const verb = kind === 'payment' ? 'payment' : kind === 'delete' ? 'delete' : 'send';
+      return {
+        ...base,
+        output: `The owner declined this ${verb}.${answer.note ? ` Their note: ${answer.note}` : ''}`,
+        isError: true,
+        meta: { action: kind, command: proposed, decision: 'denied', note: answer.note || '' },
+      };
+    }
+    const editedText = typeof answer.command === 'string' && answer.command.trim() ? answer.command.trim() : '';
+    const finalText = editedText || proposed;
+    const edited = Boolean(editedText) && editedText !== proposed;
+    run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'approved', command: finalText, edited, action: kind });
+    const outcome = await this.#carryOut(kind, call, finalText, edited);
+    this.store.appendAudit({ ...audit, decision: 'approved', final: finalText, edited, carriedOut: outcome.carriedOut });
+    return {
+      ...base,
+      output: outcome.output,
+      isError: outcome.isError,
+      meta: { action: kind, command: finalText, decision: 'approved', edited, carriedOut: outcome.carriedOut },
+    };
+  }
+
+  // A yes is the gate. Mail is not connected, and this server does not move
+  // money. A delete removes one library file only when the name matches once.
+  async #carryOut(kind, call, finalText, edited) {
+    if (kind === 'delete') {
+      const name = edited ? finalText : String(call.input?.what || finalText).trim();
+      const hits = this.projects?.findLibraryFiles?.(name) || [];
+      if (hits.length !== 1) {
+        const why = hits.length === 0 ? `No library file is named "${name}".` : `More than one library file is named "${name}".`;
+        return { output: `You approved this delete. Nothing was deleted. ${why}`, isError: true, carriedOut: false };
+      }
+      const { project, file } = hits[0];
+      const removed = await this.projects.deleteFile(project, file.id);
+      if (!removed) return { output: `You approved this delete. Nothing was deleted. "${file.name}" is no longer in the library.`, isError: true, carriedOut: false };
+      return { output: `Deleted "${file.name}" from ${project.title || 'the project'} library.`, isError: false, carriedOut: true };
+    }
+    if (kind === 'payment') {
+      return { output: 'You approved this payment. Nothing was paid: Switchboard does not move money.', isError: false, carriedOut: false };
+    }
+    return { output: 'You approved this send. Nothing was sent: no mail account is connected.', isError: false, carriedOut: false };
+  }
+
   async #runCommand(conv, run, msg, call, command, reason) {
     const base = { callId: call.id, name: call.name };
-    const audit = { kind: 'ai_command', conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
+    const audit = { kind: 'ai_command', conversation: conv.id, callId: call.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
 
     const approvalId = newId('a');
     run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command, reason });
@@ -958,6 +1292,80 @@ function fileBase(value) {
 function publicArtifact(art) {
   const { key, ...rest } = art;
   return rest;
+}
+
+// The document already shows this edit, so a restarted turn must not apply it again.
+function landedDocument(conv, call) {
+  if (!conv?.doc || !call?.name) return null;
+  const base = { callId: call.id, name: call.name, isError: false };
+  if (call.name === 'write_document' && typeof call.input?.content === 'string' && conv.doc.text === call.input.content) {
+    return { ...base, output: 'Document replaced.' };
+  }
+  if (call.name === 'edit_document') {
+    const oldText = call.input?.old_text;
+    const newText = call.input?.new_text;
+    if (typeof oldText !== 'string' || !oldText || typeof newText !== 'string') return null;
+    if (editAlreadyLanded(conv.doc, oldText, newText)) return { ...base, output: 'Edit applied.' };
+  }
+  return null;
+}
+
+// The previous document text, with this one passage replaced, is the document now.
+// A missing passage, or new text that merely appears somewhere else, is not proof.
+function landedMedia(conv, call) {
+  if (!call?.id || (call.name !== 'generate_image' && call.name !== 'edit_image' && call.name !== 'generate_video')) return null;
+  const art = (conv.artifacts || []).find((item) => item.callId === call.id || item.key === `call:${call.id}`);
+  if (!art?.url || !art.mediaId) return null;
+  const base = { callId: call.id, name: call.name, isError: false };
+  if (art.kind === 'video') {
+    return {
+      ...base,
+      output: `Saved with ${art.model}.\nMedia id: ${art.mediaId}\nInclude this in your reply so the clip stays visible:\n\n<video src="${art.url}" controls></video>`,
+      meta: { media: { kind: 'video', url: art.url, alt: art.alt, model: art.model }, artifactId: art.id },
+    };
+  }
+  const alt = art.alt || 'image';
+  return {
+    ...base,
+    output: `Saved with ${art.model}.\nMedia id: ${art.mediaId}\nInclude this in your reply so the image stays visible:\n\n![${alt}](${art.url})`,
+    meta: { media: { kind: 'image', url: art.url, alt, model: art.model }, artifactId: art.id },
+  };
+}
+
+async function landedCommand(store, conv, call) {
+  if (call?.name !== 'run_terminal_command' || !call.id) return null;
+  const entries = await store.readAudit(500);
+  const hit = entries.find((entry) => entry.kind === 'ai_command' && entry.callId === call.id && entry.conversation === conv.id && entry.decision === 'approved');
+  if (!hit) return null;
+  const ran = hit.ran || hit.proposed || '';
+  const status = hit.timedOut ? '[stopped: timed out]' : hit.stopped ? '[stopped by the owner]' : `[exit code ${hit.exitCode ?? 'unknown'}]`;
+  return {
+    callId: call.id,
+    name: call.name,
+    isError: hit.exitCode !== 0,
+    output: `This command already ran.\n${ran}\n${status}`,
+  };
+}
+
+function editAlreadyLanded(doc, oldText, newText) {
+  const history = Array.isArray(doc?.history) ? doc.history : [];
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const prior = history[i]?.text;
+    if (typeof prior !== 'string') continue;
+    const parts = prior.split(oldText);
+    if (parts.length !== 2) continue;
+    if (`${parts[0]}${newText}${parts[1]}` === doc.text) return true;
+  }
+  return false;
+}
+
+// A chat still owes a model turn: the last message is the owner's, a tool
+// result, or an assistant turn that asked for a tool and never got one.
+function unfinished(conv) {
+  const last = conv.messages?.at(-1);
+  if (!last) return false;
+  if (last.role === 'user' || last.role === 'tool') return true;
+  return last.role === 'assistant' && (last.stop === 'tool' || last.stop === 'pause');
 }
 
 // Stores a new version of the document, keeping the previous one for undo.
