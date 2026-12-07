@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
+import { checkForm, collectAuthorities } from "./authorities.ts";
+import { checkBrief } from "./brief.ts";
+import { checkPremises, expertDepoTopics, screenExpertReport } from "./experts.ts";
+import { graph } from "./graph.ts";
+import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
+import { amendmentsSince, compareVersions, mapStatute, readStatute, statuteHistory } from "./statute.ts";
+import { assessCase, assessmentText, ladTimeline, tcaTimeline } from "./strategy.ts";
+import { checkDocument, checkResponse, summarize } from "./check.ts";
+import { checkAuthority, checkQuotes, liveSource } from "./citator.ts";
+import { compareWithModel } from "./compare.ts";
+import { digestDeposition, findImpeachment, indexTranscript, searchTranscript } from "./depo.ts";
+import { checkPrivilegeLog, checkResponses, DEADLINES, deadlinesFor, deficiencyLetter, parseCsv } from "./discovery.ts";
+import { readDocx } from "./docx.ts";
+import { CLAIMS, claimById } from "./elements.ts";
+import { providerFromEnv, type ModelProvider } from "./model.ts";
+import { addHighlights, batesIndex, batesStamp, loadPdf, locate, setBookmarks, textBoxes } from "./pdfwork.ts";
+import { indexMatter } from "./record.ts";
+import { memoText, researchMemo } from "./research.ts";
+import { draftResponse } from "./respond.ts";
+import { buildSumf, sumfDocx } from "./sumf.ts";
+import { authoritiesOf, toaDocx } from "./toa.ts";
+import { chronology, chronologyDocx, exhibitListDocx, proofChart, proofChartDocx } from "./trial.ts";
+import type { Finding, Forum } from "./types.ts";
+
+const USAGE = `Litigation Suite. Commands marked [AI] need a model in the firm's cloud (LS_MODEL_PROVIDER); [CL] needs COURTLISTENER_TOKEN.
+
+Summary judgment
+  check <statement-or-brief.docx> --matter <dir> [--brief] [--ai]     Verify every record cite; --ai reads each statement against its passage [AI]
+  respond <movant.docx> --matter <dir> -o <out.docx>                   Shell of a responding statement with the record quoted
+  check-response <movant.docx> <response.docx> --matter <dir>          Every paragraph answered, every dispute cited
+  sumf --matter <dir> --claim <id> --position "<text>" -o <out.docx>   Draft the statement of facts from the record [AI]
+  claims                                                               List the element maps
+Authorities
+  authorities <brief.pdf|docx> [-o <toa.docx>] [--citator]             Citation-form screen and table of authorities; --citator checks existence, quotations and treatment [CL]
+  research "<question>" --position "<text>"                            Cited memo, adverse authority first [AI][CL]
+  brief-check <brief.docx> --matter <dir> [--reply] [--pages N]        Structure, length, uncited facts, points without authority
+  statute map <file.txt>                                               Subsections, defined terms, cross-references, shall/may, exceptions
+  statute diff <old.txt> <new.txt>                                     What an amendment added, removed, reworded or renumbered
+  statute history "<source note>" [--since <year>]                     Laws that enacted and amended a section; which postdate the claim
+  statute read <file.txt> --cite "<cite>" --facts "<facts>"            Text-first reading against the facts [AI]
+Strategy
+  tca-timeline --accrual <date> [--notice <date>] [--received <date>] [--suit <date>] [--late-motion <date>]
+  lad-timeline --accrual <date of last act> [--suit <date>]
+  assess --matter <dir> --claim <id> --side "<whose case>" --posture "<where the case stands>"   Candid case assessment [AI]
+Discovery
+  expert screen|premises|topics <exhibit label> --matter <dir>         Net-opinion and Rule 26 screen; premises tested against the record [AI]; deposition topics
+  sync "<drive location>" --matter <dir>                               Copy a SharePoint / OneDrive matter folder down (signs in with the firm's Microsoft 365)
+  deadline --event <yyyy-mm-dd> [--ids rogs,rfp,rfa,msj-file,msj-opp,msj-reply] [--holidays d1,d2]
+  responses <responses.docx> --kind rogs|rfp [-o <letter.docx>]        Screen written responses; draft the deficiency letter
+  privlog <log.csv> [--attorneys a,b] [--inside domain1,domain2]       Screen a privilege log
+  bates <file.pdf>... --prefix <TWP> [--start 1] [--legend TEXT] -o <dir>
+  depo index|search|digest|impeach <exhibit label> --matter <dir> [--q "<phrase>"] [--side "<whose case>"]   digest and impeach are [AI]; digest writes bookmarks and highlights into marked/
+Trial
+  chronology --matter <dir> [-o <out.docx>]
+  exhibit-list --matter <dir> --party <name> -o <out.docx>
+  proof-chart --matter <dir> --claim <id> --side "<whose case>" -o <out.docx>   [AI]
+  limine --matter <dir> [--party <name> -o <out.docx>]                 Evidence that usually draws a motion in limine, with cites
+  charge --claim <id> --party <name> -o <out.docx>                     Requests to charge and verdict-sheet questions from the element map
+  index --matter <dir>
+
+Common: --forum nj-state|dnj (default nj-state)   --json`;
+
+const MARK = { error: "ERROR", warn: "CHECK", info: "ok   " };
+function print(findings: Finding[], json: boolean, label = (f: Finding) => `¶${f.num ?? `(text ${f.para + 1})`}`) {
+  if (json) return console.log(JSON.stringify({ summary: summarize(findings), findings }, null, 2));
+  for (const f of findings) {
+    if (f.code === "PASSAGE") continue;
+    console.log(`${MARK[f.severity]}  ${label(f)}  ${f.message}`);
+    if (f.passage && !f.code.startsWith("AI_")) console.log(`       record: "${f.passage.slice(0, 220)}${f.passage.length > 220 ? "…" : ""}"`);
+  }
+}
+const tally = (f: Finding[]) => { const s = summarize(f); return `${s.errors} errors, ${s.warnings} to check by eye`; };
+
+async function needModel(): Promise<ModelProvider> {
+  const m = await providerFromEnv();
+  if (!m) throw new Error("This command needs an AI model. Set LS_MODEL_PROVIDER to foundry or bedrock (a deployment in the firm's own cloud account). Nothing was sent anywhere.");
+  console.error(`Using ${m.name}. Record text is sent to that deployment and nowhere else.`);
+  return m;
+}
+function needSource() {
+  const t = process.env.COURTLISTENER_TOKEN;
+  if (!t) throw new Error("This command reads case law from CourtListener. Set COURTLISTENER_TOKEN (free account at courtlistener.com). Only citations and search terms are sent, never client documents.");
+  return liveSource(t);
+}
+
+async function main() {
+  const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
+    matter: { type: "string" }, since: { type: "string" }, forum: { type: "string", default: "nj-state" }, brief: { type: "boolean" }, json: { type: "boolean" }, out: { type: "string", short: "o" }, ai: { type: "boolean" },
+    citator: { type: "boolean" }, claim: { type: "string" }, position: { type: "string" }, side: { type: "string" }, party: { type: "string" }, event: { type: "string" }, ids: { type: "string" }, holidays: { type: "string" },
+    kind: { type: "string" }, attorneys: { type: "string" }, inside: { type: "string" }, prefix: { type: "string" }, start: { type: "string" }, legend: { type: "string" }, q: { type: "string" }, reply: { type: "boolean" }, pages: { type: "string" }, cite: { type: "string" }, facts: { type: "string" }, accrual: { type: "string" }, notice: { type: "string" }, received: { type: "string" }, suit: { type: "string" }, "late-motion": { type: "string" }, posture: { type: "string" }, help: { type: "boolean", short: "h" },
+  } });
+  const [cmd, a, b] = positionals;
+  const forum = v.forum as Forum;
+  const json = !!v.json;
+  const fail = (msg?: string): never => { console.error(msg ? `${msg}\n\n${USAGE}` : USAGE); process.exit(2); };
+  if (!cmd || v.help || !["nj-state", "dnj"].includes(forum)) fail();
+  const matter = async () => indexMatter(v.matter ?? fail("--matter <dir> is required for this command."));
+  const claim = () => claimById(v.claim ?? "") ?? fail(`--claim must be one of: ${CLAIMS.map((c) => c.id).join(", ")}`);
+  const save = async (buf: Uint8Array) => { await writeFile(v.out ?? fail("-o <file> is required."), buf); console.log(`Wrote ${v.out}`); };
+
+  switch (cmd) {
+    case "index": for (const d of await matter()) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`); break;
+    case "claims": for (const c of CLAIMS) { console.log(`\n${c.id}: ${c.name}`); for (const e of [...c.elements, ...c.defenses]) console.log(`  [${e.id}] ${e.text}\n      ${e.authority}${e.checked ? "" : "  (unverified)"}`); } break;
+    case "check": {
+      const paras = await readDocx(a ?? fail()), record = await matter();
+      let f = checkDocument(paras, record, { forum, mode: v.brief ? "brief" : "sumf" });
+      if (v.ai) f = [...f, ...await compareWithModel(paras, f, await needModel())];
+      print(f, json);
+      if (!json) console.log(`\n${summarize(f).citesVerified} record cites located, ${tally(f)}.`);
+      process.exitCode = summarize(f).errors ? 1 : 0; break;
+    }
+    case "respond": await save(await draftResponse(await readDocx(a ?? fail()), await matter(), forum)); break;
+    case "check-response": { const f = checkResponse(await readDocx(a ?? fail()), await readDocx(b ?? fail()), await matter(), forum); print(f, json); if (!json) console.log(`\n${tally(f)}.`); process.exitCode = summarize(f).errors ? 1 : 0; break; }
+    case "sumf": {
+      const c = claim(), draft = await buildSumf(await matter(), c, v.position ?? fail("--position is required."), await needModel());
+      await save(await sumfDocx(draft, c, forum));
+      console.log(`${draft.facts.length} facts verified against the record, ${draft.rejected.length} proposals rejected, ${draft.gaps.length} elements without support.`); break;
+    }
+    case "authorities": {
+      const { units, refLabel, auths } = await authoritiesOf(a ?? fail());
+      const form = checkForm(units, forum);
+      if (json && !v.citator) { console.log(JSON.stringify({ authorities: auths, form }, null, 2)); break; }
+      console.log(`${auths.length} authorities: ${["case", "statute", "rule", "regulation", "unpublished"].map((k) => `${auths.filter((x) => x.kind === k).length} ${k}`).join(", ")}.\n`);
+      print(form.filter((f) => f.severity !== "info" || !json), false, (f) => `${refLabel.toLowerCase()} ${f.para}`);
+      if (v.out) await save(await toaDocx(auths, refLabel));
+      if (v.citator) {
+        const source = needSource(), model = await providerFromEnv();
+        console.log(`\nCitator (${source.name}${model ? `, signals reviewed by ${model.name}` : ", signals unreviewed: treatment words near a citation may refer to a neighbouring case"})`);
+        for (const au of auths.filter((x) => x.kind === "case")) {
+          const e = await checkAuthority(au, source, { model });
+          const head = { "not-found": "NOT FOUND ", negative: "NEGATIVE  ", caution: "CAUTION   ", positive: "ok        ", cited: "ok        ", "no-citing-cases": "ok (uncited)" }[e.status];
+          console.log(`${head} ${au.display}${e.nameMismatch ? `\n           name on that page is "${e.nameMismatch}"` : ""}`);
+          for (const t of e.treatments.filter((x) => x.kind === "negative" || x.kind === "caution").slice(0, 4)) console.log(`           ${t.signal}: ${t.by.name} (${t.by.court} ${t.by.year ?? ""})\n           "${t.quote}"${t.by.url ? `\n           ${t.by.url}` : ""}`);
+        }
+        const quotes = await checkQuotes(units.map((u) => u.text).join("\n"), source);
+        for (const q of quotes.filter((x) => x.result !== "verified")) console.log(`QUOTE     "${q.quote.slice(0, 90)}…" is ${q.result === "not-in-opinion" ? "not in" : "attributed to an authority that could not be found:"} ${q.name ?? q.key}`);
+        console.log(`${quotes.filter((x) => x.result === "verified").length} of ${quotes.length} quotations verified against the opinions.`);
+      }
+      break;
+    }
+    case "research": { const m = await researchMemo(a ?? fail(), v.position ?? fail("--position is required."), needSource(), await needModel()); console.log(json ? JSON.stringify(m, null, 2) : memoText(m)); break; }
+    case "deadline": {
+      const ids = (v.ids ?? DEADLINES[forum].map((r) => r.id).join(",")).split(",");
+      for (const d of deadlinesFor(forum, v.event ?? fail("--event <yyyy-mm-dd> is required."), ids, v.holidays?.split(","))) console.log(`${d.due}  ${d.label} (${d.days} days ${d.before ? "before" : "after"}; ${d.rule})${d.note ? `\n            ${d.note}` : ""}`);
+      console.log("\nCourt orders, consent extensions and the court's holiday list control. Pass --holidays to account for them."); break;
+    }
+    case "responses": {
+      const kind = v.kind === "rogs" || v.kind === "rfp" ? v.kind : fail("--kind rogs|rfp is required.");
+      const f = checkResponses(await readDocx(a ?? fail()), forum, kind);
+      print(f, json, (x) => (x.num ? `No. ${x.num}` : "General")); if (!json) console.log(`\n${tally(f)}.`);
+      if (v.out) await save(await deficiencyLetter(f, forum, kind)); break;
+    }
+    case "privlog": {
+      const f = checkPrivilegeLog(parseCsv(await readFile(a ?? fail(), "utf8")), { attorneys: v.attorneys?.split(","), insideDomains: v.inside?.split(",") });
+      print(f, json, (x) => `entry ${x.num}`); if (!json) console.log(`\n${tally(f)}.`); break;
+    }
+    case "bates": {
+      const files = positionals.slice(1); if (!files.length || !v.prefix || !v.out) fail("bates needs files, --prefix and -o <dir>.");
+      const { results } = await batesStamp(await Promise.all(files.map(async (f) => ({ name: basename(f), data: await loadPdf(f) }))), { prefix: v.prefix!, start: v.start ? +v.start : 1, legend: v.legend });
+      await mkdir(v.out!, { recursive: true });
+      for (const r of results) await writeFile(join(v.out!, r.file), r.pdf);
+      await writeFile(join(v.out!, "production-index.csv"), batesIndex(results));
+      console.log(batesIndex(results)); break;
+    }
+    case "depo": {
+      const record = await matter();
+      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the transcript by exhibit label, e.g. depo index A --matter <dir>.");
+      if (a === "index") { const ix = indexTranscript(doc); console.log(json ? JSON.stringify(ix, null, 2) : [`Objections: ${ix.objections.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Instructions not to answer: ${ix.instructions.map((o) => `${o.page}:${o.line}`).join(", ") || "none"}`, `Exhibits marked: ${ix.exhibitsMarked.map((o) => `${o.exhibit} at ${o.page}:${o.line}`).join(", ") || "none"}`].join("\n")); }
+      else if (a === "search") for (const h of searchTranscript(doc, v.q ?? fail("--q is required."))) console.log(`${h.page}:${h.line}  ${h.text}`);
+      else if (a === "digest") {
+        const topics = await digestDeposition(doc, await needModel(), v.side ?? fail("--side is required, e.g. \"the defendant Township\"."));
+        for (const t of topics) console.log(`${t.cite}  [${t.helps}]  ${t.title}\n    ${t.summary}${t.quote ? `\n    "${t.quote}"` : ""}`);
+        if (doc.file.toLowerCase().endsWith(".pdf")) {
+          const data = await loadPdf(doc.file), boxes = await textBoxes(data);
+          const phys = (n: number) => doc.pages.findIndex((p) => p.n === n) + 1;
+          let pdf = await addHighlights(data, topics.filter((t) => t.quote).map((t) => ({ page: phys(t.start.page), rects: locate(boxes, phys(t.start.page), t.quote!), note: `${t.title}: ${t.summary}`, color: t.helps === "them" ? [1, 0.6, 0.6] as [number, number, number] : undefined })));
+          pdf = await setBookmarks(pdf, topics.map((t) => ({ title: `${t.start.page}:${t.start.line}  ${t.title}`, page: phys(t.start.page) })));
+          const dir = join(v.matter!, "marked"); await mkdir(dir, { recursive: true });
+          await writeFile(join(dir, basename(doc.file)), pdf);
+          console.log(`\nBookmarks and highlights written to ${join(dir, basename(doc.file))}. Open it in Acrobat.`);
+        }
+      } else if (a === "impeach") for (const c of await findImpeachment(doc, record, await needModel())) console.log(`${c.testimony.cite}: "${c.testimony.quote}"\n  vs ${c.other.cite}: "${c.other.quote}"\n  ${c.why}\n`);
+      else fail();
+      break;
+    }
+    case "chronology": { const ev = chronology(await matter()); if (v.out) await save(await chronologyDocx(ev)); else for (const e of ev) console.log(`${e.date}  ${e.text}  [${e.cite}]`); break; }
+    case "exhibit-list": await save(await exhibitListDocx(await matter(), v.party ?? fail("--party is required."))); break;
+    case "proof-chart": { const c = claim(); await save(await proofChartDocx(await proofChart(c, await matter(), v.side ?? fail("--side is required."), await needModel()), c)); break; }
+    case "brief-check": { const f = checkBrief(await readDocx(a ?? fail()), await matter(), forum, { reply: v.reply, pages: v.pages ? +v.pages : undefined }); print(f, json, (x) => `paragraph ${x.para + 1}`); if (!json) console.log(`\n${tally(f)}.`); break; }
+    case "statute": {
+      if (a === "history") { const all = statuteHistory(b ?? fail('Give the source note in quotes, e.g. "L.1972, c.45; amended 2025, c.29".')); for (const e of all) console.log(`${e.kind.padEnd(8)} L.${e.year}, c.${e.chapter}${e.section ? `, s.${e.section}` : ""}${e.effective ? ` (eff. ${e.effective})` : ""}`); if (v.since) { const late = amendmentsSince(b!, +v.since); console.log(late.length ? `\n${late.length} change(s) in or after ${v.since}: confirm which version governs a claim that arose then.` : `\nNo change in or after ${v.since}.`); } break; }
+      const text = await readFile(b ?? fail("Give the statute text as a .txt file."), "utf8");
+      if (a === "map") { const m = mapStatute(text); console.log(json ? JSON.stringify(m, null, 2) : [`Subsections: ${m.subsections.map((x) => x.path || "(opening)").join(", ")}`, `Defined terms: ${m.definitions.map((d) => `"${d.term}" (${d.path || "opening"})`).join("; ") || "none"}`, `Cross-references: ${m.crossRefs.join("; ") || "none"}`, `Commands: ${m.mandatory.map((x) => `${x.word} (${x.path || "opening"})`).join(", ") || "none"}`, `Exceptions:\n${m.exceptions.map((x) => `  ${x.path || "(opening)"}: ${x.text}`).join("\n") || "  none"}`].join("\n")); }
+      else if (a === "diff") for (const c of compareVersions(text, await readFile(positionals[3] ?? fail("statute diff needs two files."), "utf8"))) console.log(`${c.kind.toUpperCase()}  ${c.path}${c.before ? `\n  was: ${c.before}` : ""}${c.after ? `\n  now: ${c.after}` : ""}`);
+      else if (a === "read") { const r = await readStatute(v.cite ?? fail("--cite is required."), text, v.facts ?? fail("--facts is required."), await needModel()); console.log(json ? JSON.stringify(r, null, 2) : [`PLAIN MEANING\n${r.plainMeaning}`, `ELEMENTS\n${r.elements.map((e) => `- ${e.element}: "${e.quote}"`).join("\n")}`, `AMBIGUITIES\n${r.ambiguities.map((x) => `- "${x.words}"\n  A: ${x.readingA}\n  B: ${x.readingB}\n  Canons: ${x.canons}`).join("\n") || "None found."}`, `APPLICATION\n${r.application}`, `${r.dropped} point(s) dropped because the quoted words are not in the statute.`].join("\n\n")); }
+      else fail();
+      break;
+    }
+    case "tca-timeline": print(tcaTimeline({ accrual: v.accrual ?? fail("--accrual is required."), noticeServed: v.notice, noticeReceived: v.received, suitFiled: v.suit, lateNoticeMotion: v["late-motion"] }), json, () => ""); break;
+    case "lad-timeline": print(ladTimeline(v.accrual ?? fail("--accrual is required."), v.suit), json, () => ""); break;
+    case "assess": { const c = claim(), record = await matter(), model = await needModel(), side = v.side ?? fail("--side is required."); const a2 = await assessCase(c, await proofChart(c, record, side, model), side, v.posture ?? fail("--posture is required."), model); console.log(json ? JSON.stringify(a2, null, 2) : assessmentText(a2, c)); break; }
+    case "expert": {
+      const record = await matter();
+      const doc = record.find((d) => d.label === (b ?? "").toUpperCase()) ?? fail("Name the report by exhibit label, e.g. expert screen D --matter <dir>.");
+      const screen = screenExpertReport(doc.pages, forum);
+      if (a === "screen") { print(screen, json, (x) => (x.para ? `page ${x.para}` : "report")); if (!json) console.log(`\n${tally(screen)}.`); }
+      else if (a === "premises" || a === "topics") {
+        const model = await providerFromEnv();
+        const prem = model ? await checkPremises(doc, record, model) : [];
+        if (a === "premises") { if (!model) await needModel(); for (const p of prem) console.log(`${p.status.toUpperCase()}  ${p.reportCite}: "${p.assumed}"${p.recordCite ? `\n  ${p.recordCite}: "${p.record}"` : ""}\n  ${p.why}`); }
+        else expertDepoTopics(screen, prem).forEach((t, i) => console.log(`${i + 1}. ${t}`));
+      } else fail();
+      break;
+    }
+    case "sync": {
+      const { LS_TENANT, LS_CLIENT_ID, GRAPH_TOKEN } = process.env;
+      const t = GRAPH_TOKEN ?? (LS_TENANT && LS_CLIENT_ID ? (await (await import("./auth.ts")).deviceCodeSignIn({ tenant: LS_TENANT, clientId: LS_CLIENT_ID }, ["Files.Read.All", "Sites.Read.All"], (m) => console.error(m))).accessToken : fail("sync needs the firm's Microsoft 365 sign-in: set LS_TENANT and LS_CLIENT_ID (you will be shown a code to enter at microsoft.com/devicelogin), or supply GRAPH_TOKEN."));
+      const r = await graph({ token: t }).pull(a ?? fail(), v.matter ?? fail("--matter <dir> is required.")); console.log(`Downloaded ${r.downloaded.length} (${r.downloaded.join(", ") || "none"}); ${r.skipped.length} already current.`); break; }
+    case "limine": { const spots = spotLimineIssues(await matter()); if (v.out) await save(await limineDocx(spots, v.party ?? fail("--party is required."))); else for (const s of spots) console.log(`${s.issue} (${s.rule})  ${s.cite}\n  "${s.text}"`); break; }
+    case "charge": await save(await chargeDocx(claim(), v.party ?? fail("--party is required."))); break;
+    default: fail(`Unknown command "${cmd}".`);
+  }
+}
+main().catch((e) => { console.error(e.message); process.exit(1); });

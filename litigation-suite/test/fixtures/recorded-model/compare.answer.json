@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "para": 1,
+      "verdict": "supports",
+      "quote": "On the sidewalk along Maple Avenue, in front of the municipal library.",
+      "why": "Asked where she was walking on the morning of March 3, 2023, plaintiff answered that she was on the sidewalk along Maple Avenue in front of the municipal library."
+    },
+    {
+      "para": 2,
+      "verdict": "contradicts",
+      "quote": "Date of incident: March 3, 2023",
+      "why": "The deposition supports the 7:15 a.m. time, but the cited incident report gives the date as March 3, 2023, not March 13, 2023."
+    },
+    {
+      "para": 4,
+      "verdict": "contradicts",
+      "quote": "I searched the log for January 1, 2020 through March 3, 2023 and found no complaint about the Maple Avenue sidewalk.",
+      "why": "The certification says the complaint log showed no complaint about the Maple Avenue sidewalk, the opposite of the statement."
+    },
+    {
+      "para": 5,
+      "verdict": "contradicts",
+      "quote": "No. I wore a cast for six weeks.",
+      "why": "Asked whether she had surgery, plaintiff answered no and said she wore a cast."
+    },
+    {
+      "para": 7,
+      "verdict": "supports",
+      "quote": "Yes, I went back on April 24, 2023.",
+      "why": "Plaintiff testified that she returned to work on April 24, 2023."
+    },
+    {
+      "para": 9,
+      "verdict": "silent",
+      "quote": "",
+      "why": "The cited testimony concerns where plaintiff went for treatment and says nothing about a Township pothole remediation program or its funding."
+    }
+  ]
+}

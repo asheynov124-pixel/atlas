@@ -1,0 +1,279 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import WebSocket from 'ws';
+import { createApp } from '../server/index.js';
+import { hashPassword, verifyPassword } from '../server/auth.js';
+import { Store } from '../server/store.js';
+import { forgetModels } from '../server/providers.js';
+import { startFakeChat, tempDir, waitFor } from './helpers.js';
+
+async function start(t) {
+  const dir = tempDir();
+  const app = createApp({ dataDir: dir });
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  t.after(async () => {
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  let cookie = '';
+  const call = async (method, url, body, headers = {}) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Not JSON (static files).
+    }
+    return { status: res.status, json, text, headers: res.headers };
+  };
+  const login = () => call('POST', '/api/login', { password: app.auth.firstRunPassword });
+  return { app, base, dir, call, login, cookie: () => cookie, setCookie: (c) => (cookie = c) };
+}
+
+test('passwords are stored as salted hashes', () => {
+  const stored = hashPassword('correct horse');
+  assert.match(stored, /^scrypt\$/);
+  assert.notEqual(stored, hashPassword('correct horse'));
+  assert.equal(verifyPassword('correct horse', stored), true);
+  assert.equal(verifyPassword('wrong horse', stored), false);
+});
+
+test('first run creates a random password and stores only its hash', async (t) => {
+  const { app, dir } = await start(t);
+  assert.match(app.auth.firstRunPassword, /^[a-z2-9]{5}(-[a-z2-9]{5}){3}$/);
+  await waitFor(() => fs.existsSync(path.join(dir, 'config.json')));
+  const config = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
+  assert.doesNotMatch(config, new RegExp(app.auth.firstRunPassword));
+  assert.equal(fs.statSync(path.join(dir, 'initial-password.txt')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(dir, 'config.json')).mode & 0o777, 0o600);
+});
+
+test('everything but sign-in requires a session', async (t) => {
+  const { call, login } = await start(t);
+  assert.deepEqual((await call('GET', '/api/me')).json, { authed: false });
+  for (const [method, url] of [
+    ['GET', '/api/providers'],
+    ['GET', '/api/conversations'],
+    ['GET', '/api/settings'],
+    ['GET', '/api/audit'],
+    ['GET', '/api/terminals'],
+    ['POST', '/api/terminals'],
+    ['GET', '/api/models'],
+  ]) {
+    assert.equal((await call(method, url, method === 'POST' ? {} : undefined)).status, 401, `${method} ${url}`);
+  }
+  assert.equal((await call('POST', '/api/login', { password: 'wrong' })).status, 401);
+  const ok = await login();
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+  assert.equal((await call('GET', '/api/me')).json.authed, true);
+  assert.equal((await call('POST', '/api/logout', {})).status, 200);
+  assert.equal((await call('GET', '/api/settings')).status, 401);
+});
+
+test('repeated wrong passwords are locked out', async (t) => {
+  const { app, call } = await start(t);
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/login', { password: `guess-${i}` })).status, 401);
+  const locked = await call('POST', '/api/login', { password: app.auth.firstRunPassword });
+  assert.equal(locked.status, 429);
+  assert.match(locked.json.error, /Too many attempts/);
+});
+
+test('requests from another site, or not sent as JSON, are refused', async (t) => {
+  const { call, login } = await start(t);
+  await login();
+  const cross = await call('POST', '/api/conversations', { kind: 'chat' }, { origin: 'https://evil.example' });
+  assert.equal(cross.status, 403);
+  const form = await call('POST', '/api/settings', undefined, { 'content-type': 'application/x-www-form-urlencoded' });
+  assert.ok([404, 415].includes(form.status));
+  const notJson = await fetch(`${(await start(t)).base}/api/login`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"password":"x"}' });
+  assert.equal(notJson.status, 415);
+});
+
+test('static pages carry a strict content policy and cannot be framed', async (t) => {
+  const { call } = await start(t);
+  const page = await call('GET', '/');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<title>Switchboard<\/title>/);
+  const csp = page.headers.get('content-security-policy');
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self';/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.equal((await call('GET', '/../server/index.js')).status, 404);
+  assert.equal((await call('GET', '/%2e%2e/package.json')).status, 404);
+});
+
+test('connections: keys are saved but never sent back to the browser', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { call, login, dir } = await start(t);
+  await login();
+
+  const missingKey = await call('POST', '/api/providers', { preset: 'xai' });
+  const missingAddress = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', apiKey: 'sk-secret-1234' });
+  assert.equal(missingAddress.status, 400);
+  assert.match(missingAddress.json.error, /base address.*usually ending in \/v1.*Service list/);
+  assert.equal(missingKey.status, 400);
+
+  const created = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', name: 'My Server', baseUrl: fake.url, apiKey: 'sk-secret-1234' });
+  assert.equal(created.status, 200);
+  assert.deepEqual(created.json.test, { ok: true, count: 2, error: null });
+  const id = created.json.provider.id;
+  t.after(() => forgetModels(id));
+  assert.equal(created.json.provider.hasKey, true);
+  assert.equal(created.json.provider.keyTail, '1234');
+  assert.doesNotMatch(JSON.stringify(created.json), /sk-secret/);
+
+  const listed = await call('GET', '/api/providers');
+  assert.doesNotMatch(listed.text, /sk-secret/);
+  assert.ok(listed.json.presets.some((p) => p.key === 'xai' && p.type === 'responses'));
+
+  const models = await call('GET', '/api/models');
+  assert.deepEqual(models.json.groups[0].models.map((m) => m.id), ['fake-large', 'fake-small']);
+  assert.doesNotMatch(models.text, /sk-secret/);
+
+  await waitFor(() => fs.readFileSync(path.join(dir, 'config.json'), 'utf8').includes('sk-secret-1234'));
+
+  assert.equal((await call('PATCH', `/api/providers/${id}`, { name: 'Renamed' })).json.provider.name, 'Renamed');
+  assert.equal((await call('PATCH', `/api/providers/${id}`, { baseUrl: 'ftp://nope' })).status, 400);
+  assert.equal((await call('DELETE', `/api/providers/${id}`)).status, 200);
+  assert.equal((await call('GET', '/api/providers')).json.providers.length, 0);
+});
+
+test('a full chat over HTTP: send, live event stream with resume, approval, stored result', async (t) => {
+  const fake = await startFakeChat();
+  t.after(fake.close);
+  const { app, call, login, base, cookie, dir } = await start(t);
+  await login();
+  await call('PATCH', '/api/settings', { terminal: { cwd: dir, shell: '/bin/sh' } });
+  const provider = (await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl: fake.url })).json.provider;
+  t.after(() => forgetModels(provider.id));
+
+  const conv = (await call('POST', '/api/conversations', { kind: 'chat', settings: { model: { providerId: provider.id, id: 'fake-small' }, terminal: true } })).json.conversation;
+  const sent = await call('POST', `/api/conversations/${conv.id}/send`, { text: 'run: echo over-http' });
+  assert.equal(sent.status, 200);
+
+  // Read the stream until the approval request, then drop the connection.
+  const readEvents = async (after, until) => {
+    const res = await fetch(`${base}/api/runs/${sent.json.runId}/events`, { headers: { cookie: cookie(), ...(after ? { 'last-event-id': String(after) } : {}) } });
+    assert.equal(res.status, 200);
+    const events = [];
+    let buffer = '';
+    const decoder = new TextDecoder();
+    for await (const chunk of res.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        if (block.startsWith(':')) continue;
+        const event = { id: Number(/^id: (\d+)/m.exec(block)[1]), type: /^event: (.+)/m.exec(block)[1], data: JSON.parse(/^data: (.+)/m.exec(block)[1]) };
+        events.push(event);
+        if (event.type === until) return events;
+      }
+    }
+    return events;
+  };
+  const firstPart = await readEvents(0, 'approval_request');
+  const approval = firstPart.at(-1);
+  assert.equal(approval.data.command, 'echo over-http');
+
+  assert.equal((await call('GET', `/api/conversations/${conv.id}`)).json.activeRunId, sent.json.runId);
+  assert.equal((await call('POST', `/api/approvals/${approval.data.approvalId}`, { decision: 'approve' })).status, 200);
+  assert.equal((await call('POST', `/api/approvals/${approval.data.approvalId}`, { decision: 'approve' })).status, 404);
+
+  // Reconnect where the first connection left off: no gaps, no repeats.
+  const rest = await readEvents(approval.id, 'done');
+  assert.equal(rest[0].id, approval.id + 1);
+  assert.equal(rest.at(-1).type, 'done');
+  assert.ok(rest.some((e) => e.type === 'tool_message'));
+
+  const stored = (await call('GET', `/api/conversations/${conv.id}`)).json;
+  assert.equal(stored.activeRunId, null);
+  assert.deepEqual(stored.conversation.messages.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.match(stored.conversation.messages[2].results[0].output, /over-http/);
+  assert.equal((await call('GET', '/api/audit')).json.entries.some((e) => e.kind === 'ai_command' && e.decision === 'approved'), true);
+  assert.equal((await call('DELETE', `/api/conversations/${conv.id}`)).status, 200);
+  assert.equal((await call('GET', `/api/conversations/${conv.id}`)).status, 404);
+  assert.equal(app.store.listConversations().length, 0);
+});
+
+test('the terminal socket needs a session and this site\'s origin, then gives a working shell', async (t) => {
+  const { call, login, base, cookie, dir } = await start(t);
+  await login();
+  await call('PATCH', '/api/settings', { terminal: { cwd: dir, shell: '/bin/sh' } });
+  const created = await call('POST', '/api/terminals', { cols: 80, rows: 24 });
+  assert.equal(created.status, 200);
+  const id = created.json.session.id;
+  const wsUrl = `${base.replace('http', 'ws')}/ws/term?id=${id}`;
+
+  const attempt = (headers) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl, { headers });
+      // Collect from the start: the first frame can arrive with the handshake.
+      const seen = [];
+      ws.on('message', (raw) => seen.push(JSON.parse(raw.toString())));
+      ws.on('open', () => resolve({ ws, text: () => seen.filter((m) => m.t === 'o' || m.t === 's').map((m) => m.d).join('') }));
+      ws.on('unexpected-response', (_req, res) => resolve({ status: res.statusCode }));
+      ws.on('error', (err) => resolve({ error: err.message }));
+    });
+
+  assert.equal((await attempt({ origin: base })).status, 401, 'no cookie');
+  assert.equal((await attempt({ cookie: cookie() })).status, 403, 'no origin');
+  assert.equal((await attempt({ cookie: cookie(), origin: 'https://evil.example' })).status, 403, 'foreign origin');
+
+  const first = await attempt({ cookie: cookie(), origin: base });
+  assert.ok(first.ws, 'authenticated same-origin socket opens');
+  first.ws.send(JSON.stringify({ t: 'r', c: 100, r: 30 }));
+  first.ws.send(JSON.stringify({ t: 'i', d: 'echo "sum=$((20+22))"\r' }));
+  await waitFor(() => first.text().includes('sum=42'), { timeout: 10_000 });
+  first.ws.close();
+
+  // The session outlives the browser tab and replays its screen on return.
+  const again = await attempt({ cookie: cookie(), origin: base });
+  await waitFor(() => again.text().includes('sum=42'));
+  again.ws.close();
+
+  assert.equal((await call('DELETE', `/api/terminals/${id}`)).status, 200);
+  assert.equal((await call('GET', '/api/terminals')).json.sessions.length, 0);
+});
+
+test('changing the password signs other browsers out and removes the first-run file', async (t) => {
+  const { app, call, login, dir, cookie, setCookie } = await start(t);
+  await login();
+  const otherBrowser = cookie();
+  await login();
+  assert.equal((await call('POST', '/api/password', { current: 'wrong', next: 'a-long-new-password' })).status, 400);
+  assert.equal((await call('POST', '/api/password', { current: app.auth.firstRunPassword, next: 'short' })).status, 400);
+  assert.equal((await call('POST', '/api/password', { current: app.auth.firstRunPassword, next: 'a-long-new-password' })).status, 200);
+  assert.equal(fs.existsSync(path.join(dir, 'initial-password.txt')), false);
+  assert.equal((await call('GET', '/api/settings')).status, 200, 'this browser stays signed in');
+  setCookie(otherBrowser);
+  assert.equal((await call('GET', '/api/settings')).status, 401, 'the other browser is signed out');
+  assert.equal((await call('POST', '/api/login', { password: 'a-long-new-password' })).status, 200);
+});
+
+test('settings are validated and survive a restart', async (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new Store(dir);
+  await store.updateSettings({ instructions: 'Cite New Jersey authority.', claudeFallback: false, terminal: { timeoutSec: 999999, aiEnabled: 'yes', bogus: 1 }, unknown: true });
+  assert.equal(store.settings.terminal.timeoutSec, 3600);
+  assert.equal(store.settings.terminal.aiEnabled, true, 'wrong type ignored');
+  assert.equal(store.settings.unknown, undefined);
+  const reopened = new Store(dir);
+  assert.equal(reopened.settings.instructions, 'Cite New Jersey authority.');
+  assert.equal(reopened.settings.claudeFallback, false);
+});
