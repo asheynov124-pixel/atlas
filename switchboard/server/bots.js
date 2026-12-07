@@ -27,6 +27,7 @@ export class BotStore {
     this.scheduler = null;
     this.tasks = null;
     this.cache = new Map();
+    this.removed = new Set();
     fs.mkdirSync(path.join(store.dir, 'bots'), { recursive: true, mode: 0o700 });
     this.#load();
   }
@@ -154,6 +155,8 @@ export class BotStore {
   }
 
   async delete(bot) {
+    if (!bot || this.removed.has(bot.id)) return;
+    this.removed.add(bot.id);
     this.cache.delete(bot.id);
     await this.#remove(bot.id);
     if (bot.conversationId) {
@@ -168,7 +171,8 @@ export class BotStore {
   async dropConversation(conv) {
     if (!conv?.botId) return;
     const bot = this.get(conv.botId);
-    if (!bot) return;
+    if (!bot || this.removed.has(bot.id)) return;
+    this.removed.add(bot.id);
     this.cache.delete(bot.id);
     await this.#remove(bot.id);
     this.scheduler?.reschedule();
@@ -176,7 +180,7 @@ export class BotStore {
 
   async remember(id, text, at = Date.now()) {
     const bot = typeof id === 'string' ? this.get(id) : id;
-    if (!bot) return null;
+    if (!bot || this.removed.has(bot.id) || !this.cache.has(bot.id)) return null;
     const note = clip(text, MAX_NOTE);
     if (!note) return null;
     const line = { id: newId('l'), at, text: note };
@@ -308,6 +312,9 @@ export class BotStore {
   }
 
   save(bot) {
+    // A delete has to stay deleted. A routine that is still running holds the
+    // object and will try to write it back when the model answers.
+    if (!bot || this.removed.has(bot.id) || !this.cache.has(bot.id)) return Promise.resolve();
     bot.updatedAt = Date.now();
     return this.store.write(path.join('bots', `${bot.id}.json`), bot);
   }
@@ -320,8 +327,13 @@ export class BotStore {
     await this.store.saveConversation(conv, { touch: false });
   }
 
-  #remove(id) {
-    return fsp.rm(path.join(this.store.dir, 'bots', `${id}.json`), { force: true });
+  async #remove(id) {
+    const file = path.join(this.store.dir, 'bots', `${id}.json`);
+    // A save already queued has to finish, and then be removed. Otherwise the
+    // rename lands after the unlink and the bot comes back on the next start.
+    await (this.store.queues.get(file) || Promise.resolve()).catch(() => {});
+    if (!this.removed.has(id)) return;
+    await fsp.rm(file, { force: true });
   }
 }
 

@@ -270,7 +270,7 @@ test/                 tests against stand-in model servers; browser walk-through
 
 ```sh
 npm install           # includes the libraries the front end vendors
-npm test              # 114 tests, no API keys needed
+npm test              # 117 tests, no API keys needed
 node test/e2e.mjs     # full walk-through in a headless browser (needs Playwright)
 npm run vendor        # refresh public/vendor after updating xterm, marked or DOMPurify
 ```

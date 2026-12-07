@@ -1023,9 +1023,16 @@ export class Engine {
   // is not a project task, so closing the browser does not change it: the run
   // stays in this process, the same way any other reply does.
   async deliverToBot({ content, actions = [], conversationId }) {
-    const conv = conversationId ? await this.store.getConversation(conversationId) : null;
-    if (!conv?.botId) return null;
-    return this.deliverBrief({ voice: conv.settings?.model, content, actions, conversation: conv });
+    try {
+      const conv = conversationId ? await this.store.getConversation(conversationId) : null;
+      if (!conv?.botId) return null;
+      return await this.deliverBrief({ voice: conv.settings?.model, content, actions, conversation: conv });
+    } catch (err) {
+      // The routine keeps the message and tries this post again. A throw here
+      // would drop it, and the slot has already been used.
+      console.error('[engine] bot delivery', err.message || err);
+      return null;
+    }
   }
 
   async deliverBrief({ voice, content, actions = [], conversationId = null, conversation = null }) {

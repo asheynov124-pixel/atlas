@@ -260,6 +260,7 @@ export class Scheduler {
   }
 
   async runRoutine(bot, routine) {
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
     const voice = await this.voiceFor(bot);
     if (!voice) return { status: 'no-claude', botId: bot.id };
     if (this.spend.blocked()) return { status: 'ceiling', botId: bot.id };
@@ -271,29 +272,36 @@ export class Scheduler {
       console.error('[scheduler] routine', err.message || err);
       return { status: 'error', botId: bot.id };
     }
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
     const decision = routineDecision(done);
     if (decision.memory) await this.bots.remember(bot, decision.memory, this.now());
+    if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
     if (!decision.message && !decision.actions.length) return { status: 'quiet', botId: bot.id };
     const posted = await this.postRoutine(bot, routine, decision.message, decision.actions);
     return { status: posted ? 'sent' : 'waiting', botId: bot.id, message: decision.message, actions: decision.actions.length };
   }
 
   async postRoutine(bot, routine, message, actions) {
-    if (bot.conversationId && this.engine.runs?.activeFor(bot.conversationId)) {
+    const keep = async () => {
+      if (!this.bots.get(bot.id)) return false;
       routine.pending = { message, actions };
       await this.bots.save(bot);
       return false;
+    };
+    if (!this.bots.get(bot.id)) return false;
+    if (bot.conversationId && this.engine.runs?.activeFor(bot.conversationId)) return keep();
+    let delivered;
+    try {
+      delivered = await this.engine.deliverToBot({
+        content: message,
+        actions,
+        conversationId: bot.conversationId,
+      });
+    } catch (err) {
+      console.error('[scheduler] routine', err.message || err);
+      return keep();
     }
-    const delivered = await this.engine.deliverToBot({
-      content: message,
-      actions,
-      conversationId: bot.conversationId,
-    });
-    if (!delivered || delivered.busy) {
-      routine.pending = { message, actions };
-      await this.bots.save(bot);
-      return false;
-    }
+    if (!delivered || delivered.busy) return keep();
     if (routine.pending) {
       routine.pending = null;
       await this.bots.save(bot);

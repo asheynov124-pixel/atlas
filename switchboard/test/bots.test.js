@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
+import { BotStore } from '../server/bots.js';
 import { Store } from '../server/store.js';
 import { forgetModels } from '../server/providers.js';
 import { startFakeAnthropic, tempDir, waitFor } from './helpers.js';
 
-async function setup(t) {
+async function setup(t, { hold } = {}) {
   const dir = tempDir();
-  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'] });
+  const fake = await startFakeAnthropic({ models: ['claude-opus-5-5'], hold });
   const app = createApp({ dataDir: dir });
   const provider = {
     id: 'p_claude0000',
@@ -252,4 +253,123 @@ test('deleting a bot removes its thread, and the phone API does not return the k
   assert.equal(app.bots.get(id), null);
   assert.equal(await app.store.getConversation(convId), null);
   assert.equal(fs.existsSync(path.join(dir, 'bots', `${id}.json`)), false);
+});
+
+test('a deleted bot stays deleted while its routine is still running', async (t) => {
+  let release = () => {};
+  let held = false;
+  const { app, fake, dir } = await setup(t, {
+    hold: () => {
+      held = true;
+      return new Promise((resolve) => (release = resolve));
+    },
+  });
+  t.after(() => release());
+  const bot = await app.bots.create({ name: 'Hearing clerk', job: 'File the hearing dates.', rules: 'Clerk rule only.' });
+  const routine = await app.bots.addRoutine(bot, {
+    title: 'Afternoon pass',
+    instruction: 'routine: quiet | noted the desk',
+    morningHour: 10,
+    everyHours: 3,
+  });
+  routine.createdAt = Date.parse('2026-12-06T10:30:00Z');
+  await app.bots.save(bot);
+  const clock = Date.parse('2026-12-06T13:05:00Z');
+  app.scheduler.now = () => clock;
+  app.spend.now = () => clock;
+  app.scheduler.state.lastCheckAt = Date.parse('2026-12-06T12:00:00Z');
+
+  const running = app.scheduler.start();
+  await waitFor(() => held);
+  const live = app.bots.get(bot.id);
+  const file = path.join(dir, 'bots', `${bot.id}.json`);
+  let releaseWrite = () => {};
+  const gate = new Promise((resolve) => (releaseWrite = resolve));
+  app.store.queues.set(file, gate);
+  const writing = app.bots.save(live);
+  const removing = app.bots.delete(live);
+  releaseWrite();
+  await writing;
+  await removing;
+  assert.equal(fs.existsSync(file), false);
+
+  release();
+  await running;
+  await app.bots.save(live);
+  await app.bots.remember(live, 'came back');
+  await app.store.flush();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(app.bots.get(bot.id), null);
+  const reloaded = new BotStore(new Store(dir));
+  assert.equal(reloaded.list().length, 0);
+  assert.equal(reloaded.due(Date.parse('2026-12-06T19:05:00Z'), 'UTC').length, 0);
+  const before = routinePosts(fake).length;
+  await app.scheduler.onWake();
+  assert.equal(routinePosts(fake).length, before);
+});
+
+test('deleting the thread does not write the bot back', async (t) => {
+  const { app, dir } = await setup(t);
+  const bot = await app.bots.create({ name: 'Hearing clerk', job: 'File the hearing dates.', rules: 'Clerk rule only.' });
+  const file = path.join(dir, 'bots', `${bot.id}.json`);
+  const conv = await app.store.getConversation(bot.conversationId);
+  let releaseWrite = () => {};
+  const gate = new Promise((resolve) => (releaseWrite = resolve));
+  app.store.queues.set(file, gate);
+  const writing = app.bots.save(bot);
+  const dropping = app.bots.dropConversation(conv);
+  releaseWrite();
+  await writing;
+  await dropping;
+  await app.store.deleteConversation(conv.id);
+  await app.bots.save(bot);
+  await app.bots.remember(bot, 'came back');
+  await app.store.flush();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(app.bots.get(bot.id), null);
+  assert.equal(new BotStore(new Store(dir)).list().length, 0);
+});
+
+test('a routine message that could not be posted is delivered later', async (t) => {
+  const { app, fake, provider } = await setup(t);
+  const bot = await app.bots.create({ name: 'Hearing clerk', job: 'File the hearing dates.', rules: 'Say when a date moved.' });
+  app.store.config.providers.length = 0;
+  assert.equal(await app.engine.deliverToBot({ content: 'The hearing moved.', actions: [], conversationId: bot.conversationId }), null);
+  app.store.config.providers.push(provider);
+  const quiet = await app.store.getConversation(bot.conversationId);
+  assert.equal(quiet.messages.length, 0);
+
+  const routine = await app.bots.addRoutine(bot, {
+    title: 'Afternoon pass',
+    instruction: 'routine: message | The hearing moved.',
+    morningHour: 10,
+    everyHours: 3,
+  });
+  routine.createdAt = Date.parse('2026-12-06T10:30:00Z');
+  await app.bots.save(bot);
+  const clock = Date.parse('2026-12-06T13:05:00Z');
+  app.scheduler.now = () => clock;
+  app.spend.now = () => clock;
+  app.scheduler.state.lastCheckAt = Date.parse('2026-12-06T12:00:00Z');
+  const original = app.engine.deliverToBot.bind(app.engine);
+  let postsAttempted = 0;
+  app.engine.deliverToBot = async (args) => {
+    postsAttempted += 1;
+    if (postsAttempted === 1) throw new Error('disk full');
+    return original(args);
+  };
+
+  await app.scheduler.start();
+  assert.equal(routinePosts(fake).length, 1);
+  const held = app.bots.get(bot.id).routines[0].pending;
+  assert.equal(held.message, 'The hearing moved.');
+  assert.equal((await app.store.getConversation(bot.conversationId)).messages.length, 0);
+
+  await app.scheduler.onWake();
+  assert.equal(routinePosts(fake).length, 1, 'the same message is posted without asking again');
+  await waitFor(() => !app.runs.activeFor(bot.conversationId));
+  const conv = await app.store.getConversation(bot.conversationId);
+  assert.equal(conv.messages[0].content, 'Routine.');
+  assert.match(conv.messages.map((message) => message.content).join('\n'), /The hearing moved/);
+  assert.equal(app.bots.get(bot.id).routines[0].pending, null);
 });
