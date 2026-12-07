@@ -28,6 +28,11 @@ jobs:
       - name: ICM trainer tests
         working-directory: proving-ground/wsop-coach
         run: python -m unittest -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The apps compute what the Python computes
+        run: PYTHON=python node proving-ground/apps/parity.mjs
       - name: Put the demos on the Summary page
         run: |
           {

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ICM Trainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday study tool from the card room: focused, quick, a little swagger
+   IDEA the felt of a tournament final table, read through the tournament clock's big condensed figures
+   PICTURE the call ladder: twenty hands ranked by equity, with the ICM bar and the chip-EV bar drawn across them and the leak zone between them shaded
+   COLOUR felt green #0d4a37 ground in both themes, ivory #f3eee2 ink, chip red #ff4d5e for the ICM bar and the shover, chip blue #7cc4ff for you
+   TYPE Barlow Condensed 700 for figures and titles + Inter text
+   LAYOUT laptop: seats and payouts left, the result and ladder right; phone: result, ladder, seats; a slim sticky result bar */
+:root{color-scheme:dark;--bg:#0d4a37;--deep:#093827;--line:#2c6b55;--ink:#f3eee2;--mute:#b5c9bd;--red:#ff4d5e;--blue:#7cc4ff;--leak:repeating-linear-gradient(135deg,rgba(255,77,94,.3) 0 5px,rgba(255,77,94,.08) 5px 11px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg) radial-gradient(120% 70% at 50% 0%,#11573f,var(--bg) 70%) no-repeat;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2,h3,.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,6vw,52px)}
+h2{font-size:30px}
+h3{font-size:22px}
+p{margin:0}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:12px}
+.lede{color:var(--mute);margin-top:8px;max-width:64ch}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+button{font:inherit;font-size:15px;cursor:pointer;min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);background:var(--deep);color:var(--ink)}
+button:hover{border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.primary{background:var(--ink);color:var(--deep);border-color:var(--ink);font-weight:600}
+nav button[aria-selected=true]{background:var(--ink);color:var(--deep);border-color:var(--ink);font-weight:600}
+label{display:block;font-size:13px;color:var(--mute)}
+input{font:inherit;font-size:16px;color:var(--ink);background:var(--deep);border:1.5px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-height:44px}
+input[type=radio]{width:22px;height:22px;min-height:0;accent-color:var(--blue);margin:0}
+.view[hidden]{display:none}
+.calc{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(20px,4vw,52px);align-items:start}
+.panel{background:var(--deep);border:1.5px solid var(--line);border-radius:14px;padding:18px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.presets button{font-size:14px;min-height:40px;padding:0 12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{font-size:13px;font-weight:500;color:var(--mute);text-align:left;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.seats td:nth-child(1){font-family:"Barlow Condensed",sans-serif;font-size:20px;width:2.2em}
+.seats td:nth-child(3),.seats td:nth-child(4){text-align:center;width:4.4em}
+.seats th:nth-child(3),.seats th:nth-child(4){text-align:center}
+.seats td:last-child{width:48px}
+.seats button{min-height:36px;padding:0 10px;background:transparent}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.f{margin-top:14px}
+.f small{display:block;color:var(--mute);font-size:13px;margin-top:4px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.result .big{font-size:clamp(72px,11vw,112px);line-height:.9;color:var(--red)}
+.result .lab{font-size:15px;color:var(--mute)}
+.result .why{margin-top:12px;max-width:52ch}
+.figs{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:14px}
+.figs div{white-space:nowrap}
+.figs b{font:700 30px/1 "Barlow Condensed",sans-serif;display:block}
+.figs span{font-size:13px;color:var(--mute)}
+.err{color:var(--red);font-weight:600}
+.ladder{position:relative;margin-top:22px;padding-top:30px}
+.ladder .row{display:grid;grid-template-columns:44px minmax(0,1fr) 46px;align-items:center;height:25px;font-variant-numeric:tabular-nums}
+.ladder .h{font:700 18px "Barlow Condensed",sans-serif}
+.ladder .track{position:relative;height:13px}
+.ladder .fill{position:absolute;left:0;top:0;bottom:0;border-radius:0 3px 3px 0;background:var(--ink)}
+.ladder .v{text-align:right;font-size:14px;color:var(--mute)}
+.ladder .call .fill{background:var(--blue)}
+.ladder .call .h{color:var(--blue)}
+.ladder .close .fill{background:var(--ink)}
+.ladder .leak .fill{background:var(--red);opacity:.8}
+.ladder .leak .h{color:var(--red)}
+.ladder .fold .fill{background:var(--line)}
+.ladder .fold .h,.ladder .fold .v{color:#7fa092}
+.zone{position:absolute;top:22px;bottom:0;background:var(--leak);border-inline:0}
+.mark{position:absolute;top:22px;bottom:0;border-left:2px solid var(--ink)}
+.mark.icm{border-color:var(--red)}
+.mark span{position:absolute;top:-24px;font-size:13px;white-space:nowrap;font-weight:600}
+.mark.icm span{color:var(--red)}
+.mark.end span{right:4px}
+.mark:not(.end) span{left:4px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.verdict{margin-top:14px;font-size:17px}
+.bar{display:none}
+@media(max-width:760px){.calc{grid-template-columns:minmax(0,1fr)}.calc .result{order:-1}.bar{display:flex;position:sticky;bottom:0;z-index:5;justify-content:space-between;gap:12px;padding:10px max(5vw,16px);background:var(--ink);color:var(--deep);font-weight:600}}
+.eqrow{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+.eqb{height:9px;border-radius:2px}
+.eqb.c{border:1.5px solid var(--mute)}
+.eqb.p{background:var(--blue)}
+.tag{font-size:12px;font-weight:600;border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.tag.you{background:var(--blue);color:var(--deep)}
+.tag.sh{background:var(--red);color:var(--deep)}
+.finding{font-size:clamp(22px,3vw,28px);font-family:"Barlow Condensed",sans-serif;font-weight:600;line-height:1.2;max-width:40ch;margin:6px 0 18px}
+.drill{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(20px,4vw,52px);align-items:start}
+@media(max-width:760px){.drill{grid-template-columns:minmax(0,1fr)}}
+.guess .big{font-size:clamp(64px,10vw,96px);line-height:.95}
+input[type=range]{appearance:none;-webkit-appearance:none;height:44px;background:transparent;border:0;padding:0}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:var(--line)}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:var(--ink);border:5px dashed var(--red);margin-top:-11px}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--ink);border:5px dashed var(--red)}
+.reveal{margin-top:16px;padding:16px;border-radius:12px;border:1.5px solid var(--line)}
+.reveal .big{font-size:56px;color:var(--red)}
+.hist .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;height:28px;font-size:14px}
+.hist .track{position:relative;height:12px}
+.hist .fill{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:0 3px 3px 0}
+.hist .fill.good{background:var(--blue)}
+.hist .tgt{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--red)}
+.muted{color:var(--mute)}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:14px}th,td{padding:5px 3px}}
+@media(prefers-reduced-motion:no-preference){.ladder .fill{transition:width .25s ease}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>ICM Trainer</h1>
+  <p class="lede">Near the money, the chips you can lose are worth more than the chips you can win. This prices the difference, so you know how good a hand has to be to call an all-in.</p>
+  <nav role="tablist" aria-label="Sections">
+    <button role="tab" type="button" data-v="call" id="t-call">Call or fold</button>
+    <button role="tab" type="button" data-v="eq" id="t-eq">Prize equity</button>
+    <button role="tab" type="button" data-v="drill" id="t-drill">Drill</button>
+  </nav>
+</div></header>
+
+<main>
+<section class="band view" id="v-call"><div class="wrap calc">
+  <div class="panel">
+    <div class="presets" id="presets"></div>
+    <div class="scroll"><table class="seats"><thead><tr><th>Seat</th><th>Chips behind</th><th>You</th><th>Shover</th><th></th></tr></thead><tbody id="seats"></tbody></table></div>
+    <div style="margin-top:10px"><button type="button" id="add">Add a player</button></div>
+    <div class="f"><label for="pay">Payouts, 1st place first</label><input id="pay" inputmode="decimal" spellcheck="false"><small>Dollars or percent of the pool; only the ratios matter. List only the paid places.</small></div>
+    <div class="f"><label for="dead">Dead money in the pot</label><input id="dead" type="number" inputmode="numeric" min="0" step="any"><small>Chips already in the middle from players who are out of the hand: blinds and antes.</small></div>
+  </div>
+  <div class="result" id="result" aria-live="polite"></div>
+</div></section>
+
+<section class="band view" id="v-eq" hidden><div class="wrap">
+  <h2>Prize equity</h2>
+  <p class="finding" id="eqfind"></p>
+  <div class="scroll"><table><thead><tr><th>Seat</th><th class="num">Chips</th><th class="num">Chip share</th><th class="num">Prize equity</th><th class="num">Prize share</th><th style="width:34%">Chips (outline) against money (filled)</th></tr></thead><tbody id="eqrows"></tbody></table></div>
+  <p class="muted" style="margin-top:12px;font-size:14px">Same seats and payouts as the Call or fold tab. Malmuth-Harville ICM: each player finishes first with probability equal to their share of the chips, then the same for each place below.</p>
+</div></section>
+
+<section class="band view" id="v-drill" hidden><div class="wrap drill">
+  <div id="spot"></div>
+  <div>
+    <div class="panel guess" id="guess"></div>
+    <div class="hist" style="margin-top:24px"><h3>Your mean miss, by day</h3><p class="muted" style="font-size:14px;margin:4px 0 10px">Points between your guess and the ICM answer, with the number of spots in brackets. The dashed line is the target for May: under 4.</p><div id="hist"></div></div>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">A study tool for between sessions. Using strategy software while you play is a felony in Nevada (NRS 465.075) and against every online site's rules. ICM ignores skill edges, future blinds and position: it is the floor of the analysis, not the ceiling. Your drill scores stay in this browser.</div></footer>
+<div class="bar" id="bar"></div>
+
+<script id="core">
+/* The same model as wsop-coach/icm.py. parity.mjs checks that they agree. */
+var ICM = (function () {
+  function equity(stacks, payouts) {
+    var n = stacks.length;
+    if (stacks.some(function (s) { return s < 0; })) throw new Error("stacks cannot be negative");
+    var live = []; for (var i = 0; i < n; i++) if (stacks[i] > 0) live.push(i);
+    var L = live.length;
+    if (L > 14) throw new Error("more than 14 live stacks: exact ICM gets slow; trim to the table");
+    var pay = payouts.slice(0, L).map(Number); while (pay.length < L) pay.push(0);
+    var memo = new Map();
+    function rec(mask) {
+      if (memo.has(mask)) return memo.get(mask);
+      var members = []; for (var k = 0; k < L; k++) if ((mask >> k) & 1) members.push(k);
+      var acc = new Array(L).fill(0);
+      if (members.length) {
+        var place = L - members.length, total = 0;
+        members.forEach(function (k) { total += stacks[live[k]]; });
+        members.forEach(function (k) {
+          var p = stacks[live[k]] / total; acc[k] += p * pay[place];
+          var sub = rec(mask & ~(1 << k));
+          members.forEach(function (j) { if (j !== k) acc[j] += p * sub[j]; });
+        });
+      }
+      memo.set(mask, acc); return acc;
+    }
+    var got = rec((1 << L) - 1), result = new Array(n).fill(0);
+    live.forEach(function (i, k) { result[i] = got[k]; });
+    return result;
+  }
+  function afterBust(stacks, payouts, bust) {
+    var alive = []; for (var i = 0; i < stacks.length; i++) if (stacks[i] > 0 && i !== bust) alive.push(i);
+    var out = new Array(stacks.length).fill(0);
+    if (bust < stacks.length && alive.length + 1 <= payouts.length) out[bust] = payouts[alive.length];
+    var rest = equity(alive.map(function (i) { return stacks[i]; }), payouts.slice(0, alive.length));
+    alive.forEach(function (i, k) { out[i] = rest[k]; });
+    return out;
+  }
+  function equityAt(stacks, payouts) {
+    var busted = []; stacks.forEach(function (s, i) { if (s <= 0) busted.push(i); });
+    if (!busted.length) return equity(stacks, payouts);
+    if (busted.length > 1) throw new Error("only one player can bust in a two-way all-in");
+    return afterBust(stacks, payouts, busted[0]);
+  }
+  function callThreshold(stacks, payouts, hero, villain, dead) {
+    dead = dead || 0;
+    if (hero === villain) throw new Error("hero and villain must be different players");
+    var s = stacks.map(Number), eff = Math.min(s[hero], s[villain]);
+    if (!(eff > 0)) throw new Error("both players need chips");
+    var fold = s.slice(), win = s.slice(), lose = s.slice();
+    fold[villain] += dead;
+    win[hero] += eff + dead; win[villain] -= eff;
+    lose[hero] -= eff; lose[villain] += eff + dead;
+    var evF = equityAt(fold, payouts)[hero], evW = equityAt(win, payouts)[hero], evL = equityAt(lose, payouts)[hero];
+    if (Math.abs(evW - evL) <= 1e-9 * Math.max(1, Math.abs(evW))) throw new Error("nothing to play for: winning and losing this pot pay the same");
+    var icm = (evF - evL) / (evW - evL), chip = eff / (2 * eff + dead), gain = evW - evF, risk = evF - evL, premium = icm - chip;
+    return { effective_stack: eff, chip_ev_needs: chip, icm_needs: icm, risk_premium: Math.abs(premium) < 1e-9 ? 0 : premium,
+      bubble_factor: gain > 0 ? (risk / eff) / (gain / (eff + dead)) : Infinity, ev_fold: evF, ev_win: evW, ev_lose: evL };
+  }
+  return { equity: equity, callThreshold: callThreshold };
+})();
+if (typeof module !== "undefined") module.exports = ICM;
+</script>
+
+<script>
+{
+// Preflop all-in equity against one random hand ("any two cards"), ties split. Checked by a 2-million-deal simulation per hand.
+const HANDS = [["AA", 85.2], ["KK", 82.4], ["QQ", 79.9], ["JJ", 77.5], ["TT", 75.0], ["99", 72.1], ["88", 69.2], ["AKs", 67.0], ["77", 66.2], ["AKo", 65.3], ["AQo", 64.4], ["AJo", 63.5], ["66", 63.3], ["KQo", 61.4], ["55", 60.3], ["A5s", 59.9], ["JTs", 57.5], ["44", 57.0], ["A2o", 54.9], ["22", 50.3]];
+const PRESETS = [
+  {name: "Bubble: 4 left, 3 paid", chips: [2000, 9000, 4500, 4500], pay: "50, 30, 20", hero: 2, vill: 1, dead: 0},
+  {name: "Final table, 6 left", chips: [42000, 31000, 25000, 18000, 12000, 8000], pay: "400000, 247000, 178000, 130000, 96000, 72000", hero: 2, vill: 1, dead: 2400},
+  {name: "Satellite: 5 left, 4 seats", chips: [9000, 7000, 5000, 3000, 1000], pay: "1, 1, 1, 1", hero: 1, vill: 0, dead: 0},
+  {name: "Heads-up", chips: [12000, 8000], pay: "65, 35", hero: 1, vill: 0, dead: 0}];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const store = {get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
+const p1 = x => (x * 100).toFixed(1) + "%";
+const n0 = x => Math.round(x).toLocaleString("en-US");
+const amt = x => x >= 1000 ? n0(x) : x.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const nums = s => s.split(/[\s,;]+/).filter(Boolean).map(Number);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+let st = store.get("icm.state", null) || {chips: PRESETS[0].chips.slice(), pay: PRESETS[0].pay, hero: 2, vill: 1, dead: 0};
+
+/* ---------- Call or fold ---------- */
+function drawSeats() {
+  $("seats").innerHTML = st.chips.map((c, i) => `<tr><td>${i + 1}</td><td><input type="number" inputmode="numeric" min="0" step="any" data-i="${i}" value="${esc(c)}" aria-label="Seat ${i + 1} chips"></td><td><input type="radio" name="hero" value="${i}" ${st.hero === i ? "checked" : ""} aria-label="Seat ${i + 1} is you"></td><td><input type="radio" name="vill" value="${i}" ${st.vill === i ? "checked" : ""} aria-label="Seat ${i + 1} shoved"></td><td>${st.chips.length > 2 ? `<button type="button" data-del="${i}" aria-label="Remove seat ${i + 1}">✕</button>` : ""}</td></tr>`).join("");
+  $("pay").value = st.pay; $("dead").value = st.dead || "";
+  $("add").disabled = st.chips.length >= 10;
+}
+function problem() {
+  if (st.chips.some(c => !(c > 0))) return "Every seat needs chips. Remove players who are out.";
+  const pay = nums(st.pay);
+  if (!pay.length || pay.some(p => !(p >= 0)) || !pay.some(p => p > 0)) return "Enter the payouts as numbers, 1st place first.";
+  if (st.hero == null || st.vill == null) return "Mark which seat is you and which seat shoved.";
+  if (st.hero === st.vill) return "You and the shover have to be different seats.";
+  return null;
+}
+function compute() {
+  const p = problem(); if (p) return {err: p};
+  try { return {r: ICM.callThreshold(st.chips, nums(st.pay), st.hero, st.vill, Number(st.dead) || 0)}; } catch (e) { return {err: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "."}; }
+}
+function cls(eq, T, C) { return eq >= T + 1 ? "call" : eq > T - 1 ? "close" : eq >= C ? "leak" : "fold"; }
+function drawResult() {
+  const {r, err} = compute(), box = $("result");
+  if (err) { box.innerHTML = `<p class="lab">Can't price this spot yet</p><p class="err" style="margin-top:8px">${esc(err)}</p>`; $("bar").textContent = err; return; }
+  const T = r.icm_needs * 100, C = r.chip_ev_needs * 100, bf = r.bubble_factor;
+  const lo = Math.max(0, Math.min(45, Math.floor(Math.min(C, T) / 5) * 5 - 5)), hi = 100, x = v => (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * 100;
+  const rows = HANDS.map(([h, e]) => `<div class="row ${cls(e, T, C)}"><span class="h">${h}</span><span class="track"><span class="fill" style="width:${x(e).toFixed(2)}%"></span></span><span class="v">${e.toFixed(1)}</span></div>`).join("");
+  const span = `left:calc(44px + (100% - 90px) * ${(x(C) / 100).toFixed(4)});width:calc((100% - 90px) * ${(Math.max(0, x(T) - x(C)) / 100).toFixed(4)})`;
+  const mk = (v, c, label) => { const end = x(v) > 62; return `<div class="mark ${c}${end ? " end" : ""}" style="left:calc(44px + (100% - 90px) * ${(x(v) / 100).toFixed(4)})"><span>${label}</span></div>`; };
+  const clear = HANDS.filter(([, e]) => e >= T), weakest = clear[clear.length - 1], ak = HANDS.find(([h]) => h === "AKo")[1];
+  const call = !clear.length ? "Not even aces clear this bar. Fold everything and let the short stacks bust first." : clear.length === HANDS.length ? "Every hand on this list clears it." : `The weakest hand here that clears it: ${weakest[0]} (${weakest[1].toFixed(1)}%). ` + (ak >= T ? "Even ace-king offsuit calls." : `Ace-king offsuit (${ak.toFixed(1)}%) is a fold.`);
+  const why = !isFinite(bf) ? "Winning this pot gains you nothing in prize money, so calling only risks it." : bf < 1.05 ? "Chips here are worth the same won or lost, so chip-EV is right: call whenever you get the price." : `Each chip you could lose is worth ${bf.toFixed(2)} times a chip you could win, because busting forfeits every payout above you.`;
+  box.innerHTML = `<p class="lab">ICM says call if you win at least</p><p class="big">${T.toFixed(1)}%</p>
+    <div class="figs"><div><b>${C.toFixed(1)}%</b><span>chip-EV says</span></div><div><b>${(r.risk_premium * 100 >= 0 ? "+" : "") + (r.risk_premium * 100).toFixed(1)}</b><span>points of risk premium</span></div><div><b>${isFinite(bf) ? bf.toFixed(2) : "∞"}</b><span>bubble factor</span></div><div><b>${n0(r.effective_stack)}</b><span>chips at risk</span></div></div>
+    <p class="why">${esc(why)}</p>
+    <p class="verdict"><b>${esc(call)}</b></p>
+    <div class="ladder" role="img" aria-label="Hands ranked by equity against any two cards, with the ICM and chip-EV call lines">${C < T ? `<div class="zone" style="${span}"></div>` : ""}${mk(C, "chip", "chip-EV " + C.toFixed(1))}${mk(T, "icm", "ICM " + T.toFixed(1))}${rows}</div>
+    <div class="legend"><span><i style="background:var(--blue)"></i>Call</span><span><i style="background:var(--ink)"></i>Within a point: decide on reads</span><span><i style="background:var(--red)"></i>Leak zone: a cash-game call, a tournament fold</span><span><i style="background:var(--line)"></i>Fold either way</span></div>
+    <p class="muted" style="font-size:13px;margin-top:8px">Equity against a shove with any two cards. Against a tighter shover every hand does worse, so the bar is harder to clear.</p>`;
+  $("bar").textContent = `ICM ${T.toFixed(1)}% · chip-EV ${C.toFixed(1)}%`;
+}
+function save() { store.set("icm.state", st); drawResult(); drawEquity(); }
+$("presets").innerHTML = PRESETS.map((p, i) => `<button type="button" data-p="${i}">${esc(p.name)}</button>`).join("");
+$("presets").addEventListener("click", e => { const b = e.target.closest("[data-p]"); if (!b) return; const p = PRESETS[b.dataset.p]; st = {chips: p.chips.slice(), pay: p.pay, hero: p.hero, vill: p.vill, dead: p.dead}; drawSeats(); save(); });
+$("seats").addEventListener("input", e => { const i = e.target.dataset.i; if (i != null) { st.chips[i] = e.target.value === "" ? 0 : Number(e.target.value); save(); } });
+$("seats").addEventListener("change", e => { if (e.target.name === "hero") st.hero = +e.target.value; if (e.target.name === "vill") st.vill = +e.target.value; save(); });
+$("seats").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; const i = +b.dataset.del; st.chips.splice(i, 1); const fix = v => v === i ? null : v > i ? v - 1 : v; st.hero = fix(st.hero); st.vill = fix(st.vill); drawSeats(); save(); });
+$("add").addEventListener("click", () => { if (st.chips.length < 10) { st.chips.push(5000); drawSeats(); save(); } });
+$("pay").addEventListener("input", e => { st.pay = e.target.value; save(); });
+$("dead").addEventListener("input", e => { st.dead = Number(e.target.value) || 0; save(); });
+
+/* ---------- Prize equity ---------- */
+function drawEquity() {
+  const pay = nums(st.pay);
+  if (st.chips.some(c => !(c > 0)) || !pay.some(p => p > 0)) { $("eqfind").textContent = "Fix the seats and payouts on the Call or fold tab."; $("eqrows").innerHTML = ""; return; }
+  const eq = ICM.equity(st.chips, pay), chips = st.chips.reduce((a, b) => a + b, 0), pool = pay.slice(0, st.chips.length).reduce((a, b) => a + b, 0);
+  const cs = st.chips.map(c => c / chips), ps = eq.map(e => e / pool), top = Math.max(...cs, ...ps);
+  const big = cs.indexOf(Math.max(...cs)), small = cs.indexOf(Math.min(...cs));
+  $("eqfind").textContent = st.chips.length < 3 ? `Heads-up, prize equity moves in a straight line with chips: ${p1(cs[0])} of the chips is worth ${p1(ps[0])} of what is left to pay.` : `The chip leader holds ${p1(cs[big])} of the chips but only ${p1(ps[big])} of the prize money still to be paid; the short stack holds ${p1(cs[small])} of the chips and ${p1(ps[small])} of the money.`;
+  $("eqrows").innerHTML = st.chips.map((c, i) => `<tr><td>${i + 1}${i === st.hero ? '<span class="tag you">You</span>' : ""}${i === st.vill ? '<span class="tag sh">Shover</span>' : ""}</td><td class="num">${n0(c)}</td><td class="num">${p1(cs[i])}</td><td class="num">${amt(eq[i])}</td><td class="num">${p1(ps[i])}</td><td><div class="eqrow"><div class="eqb c" style="width:${(cs[i] / top * 100).toFixed(1)}%"></div><div class="eqb p" style="width:${(ps[i] / top * 100).toFixed(1)}%"></div></div></td></tr>`).join("");
+}
+
+/* ---------- Drill ---------- */
+let spot = null, hist = store.get("icm.drill", []), session = [];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+function newSpot() {
+  for (;;) {
+    const players = pick([3, 4, 5, 6]), chips = Array.from({length: players}, () => (5 + Math.floor(Math.random() * 56)) * 500);
+    const top = pick([[50, 30, 20], [40, 25, 20, 15], [45, 27, 18, 10], [65, 35]]), pay = top.length >= players ? top.slice(0, players - 1) : top;
+    const hero = Math.floor(Math.random() * players); let vill; do { vill = Math.floor(Math.random() * players); } while (vill === hero);
+    const dead = pick([0, 0, 300, 600, 900]);
+    try { spot = {chips, pay, hero, vill, dead, r: ICM.callThreshold(chips, pay, hero, vill, dead), guess: null}; return; } catch (e) { /* draw again */ }
+  }
+}
+function drawSpot() {
+  const s = spot, places = ["1st", "2nd", "3rd", "4th", "5th"];
+  $("spot").innerHTML = `<h2>Spot ${session.length + (s.guess == null ? 1 : 0)}${session.length ? ` · mean miss so far ${(session.reduce((a, b) => a + b, 0) / session.length).toFixed(1)}` : ""}</h2>
+    <p class="lede" style="margin-bottom:14px">Seat ${s.vill + 1} shoves ${n0(s.chips[s.vill])} chips. You are seat ${s.hero + 1} with ${n0(s.chips[s.hero])}. How often must you win to call?</p>
+    <div class="panel"><p><b>Paid:</b> ${s.pay.map((p, i) => `${places[i]} ${p}`).join(" · ")}${s.dead ? ` &nbsp; <b>Dead money:</b> ${n0(s.dead)}` : ""}</p>
+    <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Seat</th><th class="num">Chips</th><th class="num">Chip share</th></tr></thead><tbody>${s.chips.map((c, i) => `<tr><td>${i + 1}${i === s.hero ? '<span class="tag you">You</span>' : ""}${i === s.vill ? '<span class="tag sh">Shover</span>' : ""}</td><td class="num">${n0(c)}</td><td class="num">${p1(c / s.chips.reduce((a, b) => a + b, 0))}</td></tr>`).join("")}</tbody></table></div>
+    <p style="margin-top:12px">Chip-EV says call at <b>${p1(s.r.chip_ev_needs)}</b>. ICM says?</p></div>`;
+  const g = $("guess"), start = Math.round(s.r.chip_ev_needs * 100);
+  if (s.guess == null) {
+    g.innerHTML = `<label for="gs">Your guess: ICM needs at least</label><p class="big" id="gv">${start}%</p><input type="range" id="gs" min="30" max="100" step="1" value="${start}"><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="primary" id="lock">Lock it in</button></div>`;
+    $("gs").addEventListener("input", e => $("gv").textContent = e.target.value + "%");
+    $("lock").addEventListener("click", () => { s.guess = Number($("gs").value); const err = Math.abs(s.guess - s.r.icm_needs * 100); session.push(err); hist.push({d: today(), e: Math.round(err * 10) / 10}); store.set("icm.drill", hist.slice(-2000)); drawSpot(); drawHist(); });
+  } else {
+    const err = Math.abs(s.guess - s.r.icm_needs * 100), bf = s.r.bubble_factor;
+    g.innerHTML = `<p class="muted">You said ${s.guess}%.</p><div class="reveal"><p class="muted">ICM needs</p><p class="big">${p1(s.r.icm_needs)}</p><p>You were off by <b>${err.toFixed(1)} points</b>. ${err < 2 ? "Sharp." : err < 4 ? "Inside the target." : "Outside the target of 4."} Bubble factor ${isFinite(bf) ? bf.toFixed(2) : "∞"}.</p></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><button type="button" class="primary" id="next">Next spot</button><button type="button" id="study">Open this spot in Call or fold</button></div>`;
+    $("next").addEventListener("click", () => { newSpot(); drawSpot(); });
+    $("study").addEventListener("click", () => { st = {chips: s.chips.slice(), pay: s.pay.join(", "), hero: s.hero, vill: s.vill, dead: s.dead}; drawSeats(); save(); show("call"); });
+  }
+}
+function drawHist() {
+  const days = {}; hist.forEach(h => (days[h.d] = days[h.d] || []).push(h.e));
+  const keys = Object.keys(days).sort().slice(-10), max = Math.max(10, ...keys.map(k => days[k].reduce((a, b) => a + b, 0) / days[k].length));
+  const last = hist.slice(-50), mean = last.length ? last.reduce((a, b) => a + b.e, 0) / last.length : null;
+  $("hist").innerHTML = (keys.length ? keys.map(k => { const m = days[k].reduce((a, b) => a + b, 0) / days[k].length; return `<div class="row"><span>${new Date(k + "T12:00:00").toLocaleDateString("en-US", {weekday: "short", month: "short", day: "numeric"})} <span class="muted">(${days[k].length})</span></span><span class="track"><span class="fill${m < 4 ? " good" : ""}" style="width:${(m / max * 100).toFixed(1)}%"></span><span class="tgt" style="left:${(4 / max * 100).toFixed(1)}%"></span></span><span class="num">${m.toFixed(1)} pts</span></div>`; }).join("") : `<p class="muted">No spots yet. Lock in a guess to start the record.</p>`)
+    + (mean != null ? `<p style="margin-top:10px">Last ${last.length} spot${last.length > 1 ? "s" : ""}: mean miss <b>${mean.toFixed(1)} points</b>. Put that number on the scoreboard on Sunday.</p>` : "");
+}
+
+/* ---------- Tabs ---------- */
+function show(v) { document.querySelectorAll("nav [role=tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v))); ["call", "eq", "drill"].forEach(x => $("v-" + x).hidden = x !== v); $("bar").style.visibility = v === "call" ? "visible" : "hidden"; store.set("icm.tab", v); }
+document.querySelector("nav").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) show(b.dataset.v); });
+
+drawSeats(); drawResult(); drawEquity(); newSpot(); drawSpot(); drawHist(); show(store.get("icm.tab", "call"));
+}
+</script>
+</body>
+</html>

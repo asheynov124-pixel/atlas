@@ -1,11 +1,13 @@
-"""Offline tests for the Trade Governor. Run: python -m unittest -v (from this folder)."""
+"""Offline tests for the Trade Governor. Run: python3 -m unittest -v (from this folder)."""
 
 import copy
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
-from governor import check, main
+from governor import check, main, parse_order
 
 HERE = Path(__file__).resolve().parent
 CONSTITUTION = json.loads((HERE / "constitution.example.json").read_text())
@@ -172,6 +174,40 @@ class Cli(unittest.TestCase):
         bad = main(["check", '{"symbol":"ACME","side":"buy","qty":1,"limit_price":3}',
                     *self.FILES])
         self.assertEqual((ok, bad), (0, 1))
+
+    def test_plain_words(self):
+        self.assertEqual(parse_order(["buy", "4", "vti", "300"]),
+                         {"side": "buy", "qty": 4, "symbol": "VTI", "limit_price": 300})
+        self.assertEqual(parse_order(["buy", "1", "TSLA", "$400.50", "IRA"]),
+                         {"side": "buy", "qty": 1, "symbol": "TSLA", "limit_price": 400.5,
+                          "account": "ira"})
+        self.assertEqual(parse_order(["short", "2", "MSFT"]),
+                         {"side": "sell_short", "qty": 2, "symbol": "MSFT"})
+        ira = main(["check", "buy", "1", "TSLA", "400", "ira", *self.FILES])
+        self.assertEqual(ira, 1)
+
+    def test_bad_orders_explain_instead_of_crashing(self):
+        for words in (["{not json"], ["hold", "3", "VTI"], ["buy", "four", "VTI"], ["buy", "4"],
+                      ["buy", "4", "VTI", "cheap"]):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(["check", *words, *self.FILES])
+            self.assertEqual(code, 2, words)
+            self.assertIn("Could not read the order", out.getvalue())
+
+    def test_zero_equity_blocks_cleanly(self):
+        account = copy.deepcopy(ACCOUNT)
+        account["equity"] = 0
+        v = run({"symbol": "VTI", "side": "buy", "qty": 1, "limit_price": 300}, account=account)
+        self.assertEqual(rules(v), {("BLOCK", "well-formed")})
+
+    def test_missing_order_count_reads_as_zero(self):
+        account = copy.deepcopy(ACCOUNT)
+        del account["orders_today"]
+        v = run({"symbol": "VTI", "side": "buy", "qty": 1, "limit_price": 300},
+                {**CONSTITUTION, "max_orders_per_day": 0}, account)
+        why = [f.why for f in v.findings if f.rule == "order-count"][0]
+        self.assertTrue(why.startswith("0 orders already today"), why)
 
 
 if __name__ == "__main__":

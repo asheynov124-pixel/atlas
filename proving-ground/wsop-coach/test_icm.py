@@ -1,4 +1,4 @@
-"""Offline tests for the ICM trainer. Run: python -m unittest -v (from this folder)."""
+"""Offline tests for the ICM trainer. Run: python3 -m unittest -v (from this folder)."""
 
 import io
 import unittest
@@ -72,6 +72,8 @@ class Calls(unittest.TestCase):
             call_threshold([100, 100], [100], 0, 0)
         with self.assertRaises(ValueError):
             equity([-1, 5], [100])
+        with self.assertRaises(ValueError):  # every finish pays the same: nothing to play for
+            call_threshold([100, 100, 100, 100], [25, 25, 25, 25], 0, 1)
 
 
 class Cli(unittest.TestCase):
@@ -97,6 +99,21 @@ class Cli(unittest.TestCase):
                                            "--villain", "1"]), 0)
         self.assertEqual(self.quiet(main, ["call", "--stacks", "1,2"]), 2)
         self.assertEqual(self.quiet(main, ["nope"]), 2)
+        self.assertEqual(self.quiet(main, ["call", "--stacks", "1,2", "--payouts", "65,35",
+                                           "--hero", "0", "--villain", "5"]), 2)
+
+    def test_drill_stops_cleanly_without_input(self):
+        def no_input(_prompt):
+            raise EOFError
+        self.assertIsNone(self.quiet(drill, 3, 7, ask=no_input))
+        answers = iter(["40", "55"])
+
+        def two_then_stop(_prompt):
+            try:
+                return next(answers)
+            except StopIteration:
+                raise EOFError from None
+        self.assertIsNotNone(self.quiet(drill, 5, 7, ask=two_then_stop))
 
 
 if __name__ == "__main__":

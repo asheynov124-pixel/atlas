@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """ICM trainer: what a tournament chip is worth in money, and what that does to your calls.
 
 Cash-game instinct says: call an all-in when your hand wins more often than the pot odds demand.
@@ -6,10 +7,13 @@ worth more than the chips you can win, because busting ends your claim on every 
 ICM (the Independent Chip Model, Malmuth-Harville) prices that. This file does the arithmetic so
 the coach never has to guess it.
 
-Run:
-  python icm.py equity --stacks 50,30,20 --payouts 70,30
-  python icm.py call   --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1
-  python icm.py drill  [--n 5] [--seed 7]
+No terminal needed: ../apps/icm-trainer.html is the same model as a page you open in a browser.
+
+Run (on a Mac, the command is python3; from the repository root, prefix the path
+proving-ground/wsop-coach/):
+  python3 icm.py equity --stacks 50,30,20 --payouts 70,30
+  python3 icm.py call   --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1
+  python3 icm.py drill  [--n 5] [--seed 7]
 
   equity  each stack's share of the prize pool in dollars
   call    the win rate you need to call an all-in: chip-EV versus ICM, side by side
@@ -113,6 +117,8 @@ def call_threshold(stacks: list[float], payouts: list[float], hero: int, villain
     ev_f = _equity_at(fold, payouts)[hero]
     ev_w = _equity_at(win, payouts)[hero]
     ev_l = _equity_at(lose, payouts)[hero]
+    if abs(ev_w - ev_l) <= 1e-9 * max(1.0, abs(ev_w)):
+        raise ValueError("nothing to play for: winning and losing this pot pay the same")
     icm_need = (ev_f - ev_l) / (ev_w - ev_l)
     chip_need = eff / (2 * eff + dead)
     # Bubble factor: dollars lost per chip lost, over dollars won per chip won.
@@ -178,7 +184,11 @@ def drill(n: int = 5, seed: int | None = None, ask=input) -> float:
         _show_equity(stacks, payouts)
         print(f"Player {villain} shoves; you are player {hero}. "
               f"Chip-EV needs {r['chip_ev_needs']:.0%}.")
-        raw = ask("Your guess: what win % does ICM require? ").strip().rstrip("%")
+        try:
+            raw = ask("Your guess: what win % does ICM require? ").strip().rstrip("%")
+        except (EOFError, KeyboardInterrupt):
+            print("\nDrill stopped.")
+            break
         try:
             guess = float(raw) / 100
         except ValueError:
@@ -188,8 +198,10 @@ def drill(n: int = 5, seed: int | None = None, ask=input) -> float:
         errors.append(err)
         print(f"  ICM needs {r['icm_needs']:.1%}. You were off by {err * 100:.1f} points. "
               f"Bubble factor {r['bubble_factor']:.2f}.")
+    if not errors:
+        return None
     mean = sum(errors) / len(errors)
-    print(f"\nMean miss: {mean * 100:.1f} points over {n} spots. "
+    print(f"\nMean miss: {mean * 100:.1f} points over {len(errors)} spots. "
           "Target before the summer: under 4.")
     return mean
 
@@ -214,6 +226,13 @@ def main(argv: list[str]) -> int:
             return 2
     except KeyError as missing:
         print(f"Missing --{missing.args[0]}. Run with --help for examples.")
+        return 2
+    except IndexError:
+        print("--hero and --villain are seat numbers counted from 0, so they must be smaller "
+              "than the number of stacks.")
+        return 2
+    except ValueError as why:
+        print(f"Can't price that spot: {why}.")
         return 2
     return 0
 

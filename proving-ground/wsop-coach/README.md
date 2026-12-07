@@ -48,11 +48,16 @@ Cash-game instinct says call when your hand wins more often than the pot odds de
 money that instinct is expensive, because the chips you can lose are worth more than the chips
 you can win: busting forfeits every payout above you. `icm.py` prices that.
 
+The easiest way in is the app: [`../apps/icm-trainer.html`](../apps/icm-trainer.html). It draws
+the answer as a ladder of hands, so you see which ones call, which fold, and which sit in the
+leak zone between the cash-game answer and the tournament answer. The command line computes the
+same numbers. From the repository root, on a Mac (the command is `python3`; seats count from 0):
+
 ```
-python icm.py equity --stacks 50,30,20 --payouts 70,30
-python icm.py call --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1
-python icm.py drill
-python -m unittest -v
+python3 proving-ground/wsop-coach/icm.py equity --stacks 50,30,20 --payouts 70,30
+python3 proving-ground/wsop-coach/icm.py call --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1
+python3 proving-ground/wsop-coach/icm.py drill
+cd proving-ground/wsop-coach && python3 -m unittest -v
 ```
 
 Four players left, three paid (50/30/20). You have 4,500; the chip leader (9,000) shoves:
@@ -64,8 +69,17 @@ Four players left, three paid (50/30/20). You have 4,500; the chip leader (9,000
   bubble factor                    2.58
 ```
 
-Against a shove with any two cards, ace-king wins about 65% of the time, so it is a fold here.
-Jacks win about 77%: call. That gap, between "a great hand" and "a hand good enough to risk your
+Against a shove with any two cards, ace-king offsuit wins about 65% of the time, so it is a fold
+here. Jacks win about 77%: call. Nines, at 72.1%, are a coin flip on the decision itself. (Those
+equities come from a two-million-deal simulation per hand, checked against published tables.)
+
+Two more spots worth opening in the app, because they break intuition from opposite ends:
+
+- **Satellite, 5 left, 4 seats.** Every seat pays the same, so chips beyond "enough" are worth
+  nothing. With 7,000 facing a 9,000 shove, ICM wants you to win **96%** of the time. Not even
+  aces get there. Fold, and let the 1,000 stack bust.
+- **Heads-up.** Two players left, prize money moves in a straight line with chips, the bubble
+  factor is exactly 1.00, and ICM and chip-EV agree: 50%. That gap, between "a great hand" and "a hand good enough to risk your
 tournament life," is where tournament money is lost, and the drill trains your feel for it until
 it is automatic.
 
@@ -80,7 +94,7 @@ it is automatic.
 
 ## After every session
 
-1. Export the hand histories into `hands/` (git-ignored).
+1. Export the hand histories into `hands/` (git-ignored). Then ten minutes of the app's *Drill*.
 2. Write the session note:
    ```
    Date / site / event / buy-in / result:

@@ -46,7 +46,7 @@ Missions climb one rung at a time. A rung is earned with scoreboard weeks, not e
 | # | Mission | Lane | Level | Scoreboard | Next action |
 |---|---|---|---|---|---|
 | 1 | [Schwab Copilot](schwab-copilot/) | Money | L0 → L1 | after-tax return vs. VTI; breaches = 0 | apply for Schwab API access; write `constitution.json` |
-| 2 | [WSOP Coach](wsop-coach/) | Mastery | L1 | ICM drill error < 4 pts; ROI; WSOP 2027 cash | `python icm.py drill`; start the hand-history habit |
+| 2 | [WSOP Coach](wsop-coach/) | Mastery | L1 | ICM drill error < 4 pts; ROI; WSOP 2027 cash | ten minutes of the [ICM Trainer](apps/) drill; start the hand-history habit |
 | 3 | [Tax Alpha Desk](MISSIONS.md#3-tax-alpha-desk) | Money | L0 | losses harvested and kept, in dollars | rides on the governor's wash-sale rules |
 | 4 | [Hot Bench](MISSIONS.md#4-hot-bench) | Practice | L0 | real arguments delivered; questions answered in under 3 s | script three judges |
 | 5 | [The Trenton Oracle](MISSIONS.md#5-the-trenton-oracle) | Practice | L0 | Brier score on published predictions | pick the next 10 argued cases |
@@ -63,11 +63,12 @@ Ten half-built missions are worth less than one at L2.
 
 1. **Apply for Schwab developer access today.** Register an app at developer.schwab.com. Approval
    takes days, so it is the longest pole in the tent. Everything else can happen while you wait.
-2. **Write your trading constitution.** Copy `schwab-copilot/constitution.example.json` to
-   `constitution.json` (git ignores it) and set your caps. If your firm has a restricted list or a
-   personal-trading pre-clearance policy, the list goes in `restricted_symbols`.
-3. **Run both demos** and read every line of output:
-   `python schwab-copilot/governor.py demo` and `python wsop-coach/icm.py drill`.
+2. **Write your trading constitution** in the [Trade Governor](apps/) app's *My rules* tab. If
+   your firm has a restricted list or a personal-trading pre-clearance policy, the list goes in
+   *Restricted symbols*; it stays in your browser.
+3. **Open both apps and try every sample.** Tap the eight sample orders in the Trade Governor and
+   the four spots in the ICM Trainer, and read every reason. No terminal needed: see
+   [apps/](apps/).
 4. **Decide the two "shot budgets" in writing**: the most you will put at risk in the copilot's
    first 90 days, and your 2027 WSOP budget. Decided on a calm Sunday, never mid-session.
 5. **Book Scoreboard Sunday**: 30 minutes, weekly, recurring. Agenda below.
