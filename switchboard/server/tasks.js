@@ -157,10 +157,10 @@ export class TaskStore {
   async settle(conv, run) {
     const task = this.forRun(run?.id);
     if (!task || task.dropped) return;
-    await this.#complete(task, conv, { stopped: Boolean(run?.signal?.aborted), failed: failureOf(conv, run) });
+    await this.#complete(task, conv, { stopped: Boolean(run?.signal?.aborted), failed: failureOf(conv, run), replyFrom: run?.replyFrom });
   }
 
-  async #complete(task, conv, { stopped, failed = null } = {}) {
+  async #complete(task, conv, { stopped, failed = null, replyFrom } = {}) {
     if (task.dropped || task.status === 'finished' || task.status === 'stopped' || task.status === 'failed') return;
     task.approvalId = null;
     const failure = stopped ? null : failed || failureOf(conv, null);
@@ -178,34 +178,41 @@ export class TaskStore {
       await this.save(task);
       return;
     }
-    task.status = 'finished';
-    task.waitingOn = '';
-    const text = replyText(conv);
+    const text = replyText(conv, replyFrom);
     const line = firstLine(text);
-    if (line) task.summary = line.slice(0, MAX_SUMMARY);
     const project = conv?.projectId ? this.projects?.get(conv.projectId) : null;
     if (text && project) {
+      const seen = conv.projectSeen;
+      const before = project.revision;
+      let file;
       try {
-        const seen = conv.projectSeen;
-        const before = project.revision;
-        const file = await this.projects.addFile(project, {
+        file = await this.projects.addFile(project, {
           name: fileName(task.title),
           text: text.length > MAX_FILE ? text.slice(0, MAX_FILE) : text,
           kind: 'artifact',
           sourceThreadId: conv.id,
         });
-        task.fileId = file.id;
-        // Filing this reply is not news to the thread that wrote it. A memory,
-        // instruction, or library change from another thread during the run
-        // is still unseen, and the next message has to include it.
-        if (seen === before) {
-          conv.projectSeen = project.revision;
-          await this.store.saveConversation(conv);
-        }
       } catch (err) {
         console.error('[tasks] library:', err.message);
+        task.status = 'failed';
+        task.waitingOn = '';
+        task.fileId = null;
+        task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
+        await this.save(task);
+        return;
+      }
+      task.fileId = file.id;
+      // Filing this reply is not news to the thread that wrote it. A memory,
+      // instruction, or library change from another thread during the run
+      // is still unseen, and the next message has to include it.
+      if (seen === before) {
+        conv.projectSeen = project.revision;
+        await this.store.saveConversation(conv);
       }
     }
+    task.status = 'finished';
+    task.waitingOn = '';
+    if (line) task.summary = line.slice(0, MAX_SUMMARY);
     await this.save(task);
   }
 
@@ -372,9 +379,12 @@ function failureOf(conv, run) {
   return null;
 }
 
-function replyText(conv) {
-  const message = [...(conv?.messages || [])].reverse().find((item) => item.role === 'assistant' && typeof item.content === 'string' && item.content.trim());
-  return message ? message.content.trim() : '';
+function replyText(conv, replyFrom) {
+  const messages = conv?.messages || [];
+  const start = Number.isInteger(replyFrom) ? replyFrom : 0;
+  const message = [...messages.slice(Math.max(0, start))].reverse().find((item) => item.role === 'assistant');
+  if (!message || typeof message.content !== 'string') return '';
+  return message.content.trim();
 }
 
 function fileName(title) {

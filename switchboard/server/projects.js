@@ -446,6 +446,27 @@ export class ProjectStore {
         }
       }
     }
+    if (call.name === 'report_to_coordinator') {
+      if (conv.projectRole !== 'thread') return null;
+      const status = call.input?.status;
+      if (!STATUSES.includes(status)) return null;
+      const summary = typeof call.input?.summary === 'string' ? call.input.summary.trim() : '';
+      if (!summary) return null;
+      const waitingOn = typeof call.input?.waiting_on === 'string' ? call.input.waiting_on.trim() : '';
+      if (status === 'waiting' && !waitingOn) return null;
+      const text = reportBody({
+        threadTitle: conv.title || 'Thread',
+        status,
+        summary: summary.slice(0, MAX_SUMMARY),
+        waitingOn: waitingOn.slice(0, MAX_WAITING),
+      });
+      const same = (item) => item?.report?.threadId === conv.id && item.report.status === status && (item.text === text || item.content === text);
+      if (project.inbox.some(same)) {
+        return { ...base, output: 'Reported. The coordinator is mid-reply, so this will appear there when that reply finishes.' };
+      }
+      const coord = await this.store.getConversation(project.coordinatorId);
+      if (coord?.messages?.some(same)) return { ...base, output: `Reported to the coordinator as ${status}.` };
+    }
     return null;
   }
 

@@ -435,6 +435,150 @@ test('a resume does not start a second run if a message began while the model li
   await sending;
 });
 
+test('a finished task files only the reply from the run that just finished', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  assert.equal(host.status, 200, host.text);
+  const conv = await app.store.getConversation(host.json.thread.id);
+  await waitFor(() => !app.runs.activeFor(conv.id));
+  conv.messages.push({ id: 'm_olderreply0000001', role: 'assistant', content: 'OLDER-REPLY-SHOULD-NOT-FILE', stop: 'end', at: Date.now() });
+  await app.store.saveConversation(conv);
+
+  const empty = app.runs.start(conv.id);
+  empty.replyFrom = conv.messages.length;
+  conv.messages.push({ id: 'm_emptyfinal0000001', role: 'assistant', content: '   ', stop: 'end', at: Date.now() });
+  const emptyTask = app.tasks.open(conv, empty);
+  await app.tasks.settle(conv, empty);
+  app.runs.finish(empty);
+  assert.equal(app.tasks.get(emptyTask.id).status, 'finished');
+  assert.equal(app.tasks.get(emptyTask.id).fileId, null);
+  assert.equal(String(app.tasks.get(emptyTask.id).summary).includes('OLDER-REPLY-SHOULD-NOT-FILE'), false);
+
+  const filled = app.runs.start(conv.id);
+  filled.replyFrom = conv.messages.length;
+  conv.messages.push({ id: 'm_thisreply00000001', role: 'assistant', content: 'THIS-RUN-REPLY', stop: 'end', at: Date.now() });
+  const filledTask = app.tasks.open(conv, filled);
+  await app.tasks.settle(conv, filled);
+  app.runs.finish(filled);
+  const saved = app.tasks.get(filledTask.id);
+  assert.equal(saved.status, 'finished');
+  assert.ok(saved.fileId);
+  const read = await call('GET', `/api/projects/${project.id}/library/${saved.fileId}`);
+  assert.equal(read.status, 200, read.text);
+  assert.match(read.json.text, /THIS-RUN-REPLY/);
+  assert.equal(read.json.text.includes('OLDER-REPLY-SHOULD-NOT-FILE'), false);
+});
+
+test('a library save failure leaves the task failed', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const original = app.projects.addFile.bind(app.projects);
+  app.projects.addFile = async (record, fields) => {
+    if (fields?.name === 'Broken.md') throw new Error('disk full');
+    return original(record, fields);
+  };
+  const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Broken', brief: 'FILE-FAIL-TOKEN' });
+  assert.equal(started.status, 200, started.text);
+  const taskId = started.json.task.id;
+  await waitFor(() => {
+    const task = app.tasks.get(taskId);
+    return task.status === 'failed' || task.status === 'finished';
+  });
+  const task = app.tasks.get(taskId);
+  assert.equal(task.status, 'failed');
+  assert.match(task.summary, /disk full/);
+  assert.equal(task.fileId, null);
+  const view = await call('GET', `/api/projects/${project.id}`);
+  assert.equal(view.json.project.library.some((file) => file.name === 'Broken.md'), false);
+});
+
+test('a restarted report is not sent a second time', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  assert.equal(host.status, 200, host.text);
+  await waitFor(() => !app.runs.activeFor(host.json.thread.id));
+  const conv = await app.store.getConversation(host.json.thread.id);
+  const current = app.projects.get(project.id);
+  const coord = await app.store.getConversation(current.coordinatorId);
+  const summary = 'The hearing is Friday.';
+  const text = `Dates · Finished\n${summary}`;
+  coord.messages.push({
+    id: 'm_reportalready0001',
+    role: 'user',
+    content: text,
+    report: { threadId: conv.id, threadTitle: 'Dates', status: 'finished' },
+    at: Date.now(),
+  });
+  await app.store.saveConversation(coord);
+  conv.messages.push(
+    { id: 'm_userreport0000001', role: 'user', content: 'Report the date.', at: Date.now() },
+    {
+      id: 'm_assistantreport01',
+      role: 'assistant',
+      content: '',
+      stop: 'tool',
+      at: Date.now(),
+      toolCalls: [{ id: 'toolu_rep', name: 'report_to_coordinator', input: { status: 'finished', summary } }],
+    },
+  );
+  await app.store.saveConversation(conv);
+  const resumed = await app.engine.continue(conv);
+  await waitFor(() => resumed.done);
+  const after = await app.store.getConversation(current.coordinatorId);
+  const copies = after.messages.filter((message) => message.content === text);
+  assert.equal(copies.length, 1);
+  assert.equal(app.projects.get(project.id).inbox.length, 0);
+  const result = conv.messages.find((message) => message.role === 'tool')?.results?.find((item) => item.callId === 'toolu_rep');
+  assert.equal(result?.isError, false);
+  assert.match(result?.output || '', /Reported to the coordinator as finished/);
+});
+
+test('a restart skips an edit only when that edit already landed', async (t) => {
+  const { app, call } = await setup(t);
+  const project = await createProject(call);
+  const host = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Dates' });
+  assert.equal(host.status, 200, host.text);
+  await waitFor(() => !app.runs.activeFor(host.json.thread.id));
+  const conv = await app.store.getConversation(host.json.thread.id);
+  conv.doc = {
+    text: 'Keep Friday. Also Friday.',
+    version: 2,
+    history: [{ text: 'Keep Monday. Also Friday.', version: 1, at: Date.now() }],
+    savedAt: Date.now(),
+    lastBy: 'model',
+  };
+  conv.messages.push(
+    { id: 'm_useredit0000000001', role: 'user', content: 'Edit the date.', at: Date.now() },
+    {
+      id: 'm_assistantedit0001',
+      role: 'assistant',
+      content: '',
+      stop: 'tool',
+      at: Date.now(),
+      toolCalls: [
+        { id: 'toolu_landed', name: 'edit_document', input: { old_text: 'Monday', new_text: 'Friday' } },
+        { id: 'toolu_delete', name: 'edit_document', input: { old_text: 'Tuesday', new_text: '' } },
+        { id: 'toolu_elsewhere', name: 'edit_document', input: { old_text: 'Wednesday', new_text: 'Friday' } },
+      ],
+    },
+  );
+  await app.store.saveConversation(conv);
+  const resumed = await app.engine.continue(conv);
+  await waitFor(() => resumed.done);
+  const results = conv.messages.find((message) => message.role === 'tool')?.results || [];
+  const byId = Object.fromEntries(results.map((result) => [result.callId, result]));
+  assert.equal(byId.toolu_landed.output, 'Edit applied.');
+  assert.equal(byId.toolu_landed.isError, false);
+  assert.match(byId.toolu_delete.output, /not found/);
+  assert.equal(byId.toolu_delete.isError, true);
+  assert.match(byId.toolu_elsewhere.output, /not found/);
+  assert.equal(byId.toolu_elsewhere.isError, true);
+  assert.equal(conv.doc.text, 'Keep Friday. Also Friday.');
+  assert.equal(conv.doc.version, 2);
+});
+
 test('the Mac service is what keeps a task running after the browser closes', () => {
   const root = path.join(import.meta.dirname, '..');
   const install = fs.readFileSync(path.join(root, 'scripts', 'install-mac.sh'), 'utf8');

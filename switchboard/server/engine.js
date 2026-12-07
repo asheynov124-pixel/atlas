@@ -495,6 +495,7 @@ export class Engine {
       return existing;
     }
     const run = this.runs.start(conv.id);
+    run.replyFrom = conv.messages.length;
     const bound = task || this.tasks?.open(conv, run) || null;
     if (task && bound) this.tasks.watch(bound, run);
     this.store.pin(conv.id);
@@ -1056,8 +1057,6 @@ function publicArtifact(art) {
   return rest;
 }
 
-// A chat still owes a model turn: the last message is the owner's, a tool
-// result, or an assistant turn that asked for a tool and never got one.
 // The document already shows this edit, so a restarted turn must not apply it again.
 function landedDocument(conv, call) {
   if (!conv?.doc || !call?.name) return null;
@@ -1069,11 +1068,27 @@ function landedDocument(conv, call) {
     const oldText = call.input?.old_text;
     const newText = call.input?.new_text;
     if (typeof oldText !== 'string' || !oldText || typeof newText !== 'string') return null;
-    if (!conv.doc.text.includes(oldText) && (newText === '' || conv.doc.text.includes(newText))) return { ...base, output: 'Edit applied.' };
+    if (editAlreadyLanded(conv.doc, oldText, newText)) return { ...base, output: 'Edit applied.' };
   }
   return null;
 }
 
+// The previous document text, with this one passage replaced, is the document now.
+// A missing passage, or new text that merely appears somewhere else, is not proof.
+function editAlreadyLanded(doc, oldText, newText) {
+  const history = Array.isArray(doc?.history) ? doc.history : [];
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const prior = history[i]?.text;
+    if (typeof prior !== 'string') continue;
+    const parts = prior.split(oldText);
+    if (parts.length !== 2) continue;
+    if (`${parts[0]}${newText}${parts[1]}` === doc.text) return true;
+  }
+  return false;
+}
+
+// A chat still owes a model turn: the last message is the owner's, a tool
+// result, or an assistant turn that asked for a tool and never got one.
 function unfinished(conv) {
   const last = conv.messages?.at(-1);
   if (!last) return false;
