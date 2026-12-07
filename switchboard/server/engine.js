@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newId, isId } from './store.js';
 import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
+import { ACTION_TOOLS, actionReason, actionText, isAction, validAction } from './actions.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
 export const HOME_MODEL_ID = 'claude-opus-5-5';
@@ -155,6 +156,15 @@ function chatSystem(conv, withTerminal, modelId, withNative = false, withMedia =
     text += `\n\nYou can propose shell commands with the run_terminal_command tool. They run on the owner's computer, which is ${hostDescription()}. Nothing runs until the owner approves it, so propose one clear command at a time, prefer commands that only read before commands that change things, and never propose a command that needs interactive input. If a command is declined, do not propose it again; ask what they would like instead.`;
   }
   return text + ownerNotes(conv);
+}
+
+// The thread a scheduled check writes into. A send, a payment, or a delete
+// uses the approval card. The shell is not the way those three happen.
+function briefFollowSystem(conv) {
+  return (
+    'You are Claude. This thread is where a scheduled check tells the owner that something needs him. He is replying.\n\nA send, a payment, or a delete uses request_send, request_payment, or request_delete. Each one shows an approval card and waits for his yes. Do not say you already sent, paid, or deleted. Switchboard does not move money. A delete removes one library file with that exact name, and only after he approves. Do not use a shell command to send, pay, or delete.' +
+    ownerNotes(conv)
+  );
 }
 
 function cowriteSystem(conv) {
@@ -330,12 +340,13 @@ export async function resolveHomeVoice(store) {
 // ---------------------------------------------------------------- engine
 
 export class Engine {
-  constructor({ store, runs, terminal, projects = null, tasks = null }) {
+  constructor({ store, runs, terminal, projects = null, tasks = null, spend = null }) {
     this.store = store;
     this.runs = runs;
     this.terminal = terminal;
     this.projects = projects;
     this.tasks = tasks;
+    this.spend = spend;
   }
 
   createConversation(kind, settings) {
@@ -382,6 +393,15 @@ export class Engine {
     await this.projects?.flushInbox(conv);
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
     if (text.length > MAX_TEXT) throw new HttpError(400, 'That message is too long to send in one piece.');
+
+    if (conv.kind === 'chat' && conv.scheduler) {
+      if (!text) throw new HttpError(400, 'Type a message first.');
+      const target = await this.#resolve(conv.settings.model);
+      return this.#launch(conv, (run) => {
+        this.#addUserMessage(conv, run, text);
+        return this.#toolLoop(conv, run, target, this.#briefTools(conv));
+      });
+    }
 
     if (conv.kind === 'chat') {
       if (!text) throw new HttpError(400, 'Type a message first.');
@@ -461,6 +481,15 @@ export class Engine {
 
   #terminalOn(conv) {
     return Boolean(conv.settings.terminal) && this.store.settings.terminal.aiEnabled;
+  }
+
+  #briefTools(conv) {
+    return {
+      system: () => briefFollowSystem(conv),
+      tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...ACTION_TOOLS],
+      nativeTools: false,
+      effort: conv.settings.effort,
+    };
   }
 
   // The model only hears the document when it has changed since the model last saw it.
@@ -562,6 +591,7 @@ export class Engine {
       await this.store.saveConversation(conv);
       if (run.signal.aborted) return;
     }
+    if (conv.scheduler) return this.#toolLoop(conv, run, target, this.#briefTools(conv));
     return this.#toolLoop(conv, run, target, {
       system: () => chatSystem(conv, this.#terminalOn(conv), target.model, nativeTools, true, true) + (this.projects?.systemNote(conv) || ''),
       tools: () => [...(this.#terminalOn(conv) ? [TERMINAL_TOOL] : []), ...MEDIA_TOOLS, ...DOC_TOOLS, ...(this.projects?.toolsFor(conv) || [])],
@@ -604,6 +634,7 @@ export class Engine {
     };
 
     try {
+      this.spend?.assertRoom();
       const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings });
       for await (const ev of stream) {
         if (ev.type === 'text') {
@@ -631,6 +662,11 @@ export class Engine {
           msg.stop = d.stop;
           msg.usage = d.usage;
           if (d.servedBy) msg.servedBy = d.servedBy;
+          if (d.usage) {
+            await this.spend?.record({ model: d.servedBy || target.model, provider: target.provider.name, usage: d.usage }).catch((err) => {
+              console.error('[spend]', err.message);
+            });
+          }
           if (d.stop === 'refusal') addNotice(`The model declined this request.${d.refusal?.explanation ? ` ${d.refusal.explanation}` : ''}`);
           else if (d.stop === 'max_tokens') addNotice(d.truncatedToolCall ? 'The reply was cut off at the model\'s length limit before it finished an action, so the action was not carried out.' : 'The reply was cut off at the model\'s length limit.');
         }
@@ -708,6 +744,11 @@ export class Engine {
       return this.#runCommand(conv, run, msg, call, command, typeof call.input.reason === 'string' ? call.input.reason.trim() : '');
     }
 
+    if (conv.scheduler && isAction(call.name)) {
+      if (!validAction(call)) return invalid('Send the fields that action requires, including a reason.');
+      return this.#runAction(conv, run, msg, call);
+    }
+
     if ((conv.kind === 'cowrite' || conv.kind === 'chat') && call.name === 'edit_document') {
       const { old_text: oldText, new_text: newText } = call.input || {};
       if (call.invalid || typeof oldText !== 'string' || typeof newText !== 'string' || !oldText) {
@@ -773,6 +814,7 @@ export class Engine {
 
   async #runMedia(conv, run, call, base) {
     try {
+      this.spend?.assertRoom();
       if (run.signal.aborted) return { ...base, output: 'Stopped before the file was saved.', isError: true };
       const prompt = typeof call.input?.prompt === 'string' ? call.input.prompt.trim() : '';
       if (call.invalid || !prompt) return { ...base, output: 'Send an object with a non-empty "prompt" string.', isError: true };
@@ -929,6 +971,127 @@ export class Engine {
       }
     }
     return publicArtifact(row);
+  }
+
+  // A scheduled check writes here only when something needs him. The conversation
+  // is not a project task, so closing the browser does not change it: the run
+  // stays in this process, the same way any other reply does.
+  async deliverBrief({ voice, content, actions = [], conversationId = null }) {
+    const calls = (actions || []).filter((call) => validAction(call));
+    for (const call of calls) if (!call.id) call.id = newId('t');
+    const text = typeof content === 'string' ? content.trim() : '';
+    const body = text || (calls.length ? 'This needs your approval.' : '');
+    if (!body && !calls.length) return null;
+    const conv = await this.#schedulerConversation(voice, conversationId);
+    if (!conv) return null;
+    if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
+    const target = await this.#resolve(conv.settings.model);
+    const run = this.#launch(conv, async (inner) => {
+      if (!conv.title) {
+        const line = body.split('\n').find((item) => item.trim()) || 'Needs you';
+        conv.title = line.trim().length > 60 ? `${line.trim().slice(0, 57)}...` : line.trim();
+        inner.emit('title', { title: conv.title });
+      }
+      const msg = {
+        id: newId('m'),
+        role: 'assistant',
+        content: body,
+        model: { providerId: target.ref.providerId, id: target.model, label: target.ref.label || target.model, provider: target.provider.name },
+        at: Date.now(),
+        stop: calls.length ? 'tool' : 'end',
+        ...(calls.length ? { toolCalls: calls } : {}),
+      };
+      conv.messages.push(msg);
+      inner.emit('message_start', { message: msg });
+      inner.emit('message_end', { message: publicMessage(msg) });
+      await this.store.saveConversation(conv);
+      if (!calls.length || inner.signal.aborted) return;
+      const results = [];
+      for (const call of calls) {
+        results.push(
+          inner.signal.aborted
+            ? { callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true }
+            : await this.#runTool(conv, inner, msg, call),
+        );
+      }
+      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+      conv.messages.push(toolMessage);
+      inner.emit('tool_message', { message: toolMessage });
+      await this.store.saveConversation(conv);
+    });
+    return { conversation: conv, run };
+  }
+
+  async #schedulerConversation(voice, conversationId) {
+    if (conversationId) {
+      const existing = await this.store.getConversation(conversationId);
+      if (existing?.scheduler) return existing;
+    }
+    if (!voice?.providerId || !voice?.id) return null;
+    const conv = this.store.createConversation({
+      kind: 'chat',
+      title: '',
+      scheduler: true,
+      settings: cleanSettings('chat', { model: voice, terminal: false }),
+      instructions: this.store.settings.instructions || '',
+    });
+    conv.scheduler = true;
+    return conv;
+  }
+
+  async #runAction(conv, run, msg, call) {
+    const base = { callId: call.id, name: call.name };
+    const proposed = actionText(call);
+    const reason = actionReason(call);
+    const kind = call.name === 'request_payment' ? 'payment' : call.name === 'request_delete' ? 'delete' : 'send';
+    const audit = { kind: 'ai_action', action: kind, conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed, reason };
+    const approvalId = newId('a');
+    run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command: proposed, reason, action: kind });
+    const answer = await this.runs.waitForApproval(run, approvalId);
+    if (answer.decision !== 'approve') {
+      run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied', action: kind });
+      this.store.appendAudit({ ...audit, decision: 'denied', note: answer.note || '' });
+      const verb = kind === 'payment' ? 'payment' : kind === 'delete' ? 'delete' : 'send';
+      return {
+        ...base,
+        output: `The owner declined this ${verb}.${answer.note ? ` Their note: ${answer.note}` : ''}`,
+        isError: true,
+        meta: { action: kind, command: proposed, decision: 'denied', note: answer.note || '' },
+      };
+    }
+    const editedText = typeof answer.command === 'string' && answer.command.trim() ? answer.command.trim() : '';
+    const finalText = editedText || proposed;
+    const edited = Boolean(editedText) && editedText !== proposed;
+    run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'approved', command: finalText, edited, action: kind });
+    const outcome = await this.#carryOut(kind, call, finalText, edited);
+    this.store.appendAudit({ ...audit, decision: 'approved', final: finalText, edited, carriedOut: outcome.carriedOut });
+    return {
+      ...base,
+      output: outcome.output,
+      isError: outcome.isError,
+      meta: { action: kind, command: finalText, decision: 'approved', edited, carriedOut: outcome.carriedOut },
+    };
+  }
+
+  // A yes is the gate. Mail is not connected, and this server does not move
+  // money. A delete removes one library file only when the name matches once.
+  async #carryOut(kind, call, finalText, edited) {
+    if (kind === 'delete') {
+      const name = edited ? finalText : String(call.input?.what || finalText).trim();
+      const hits = this.projects?.findLibraryFiles?.(name) || [];
+      if (hits.length !== 1) {
+        const why = hits.length === 0 ? `No library file is named "${name}".` : `More than one library file is named "${name}".`;
+        return { output: `You approved this delete. Nothing was deleted. ${why}`, isError: true, carriedOut: false };
+      }
+      const { project, file } = hits[0];
+      const removed = await this.projects.deleteFile(project, file.id);
+      if (!removed) return { output: `You approved this delete. Nothing was deleted. "${file.name}" is no longer in the library.`, isError: true, carriedOut: false };
+      return { output: `Deleted "${file.name}" from ${project.title || 'the project'} library.`, isError: false, carriedOut: true };
+    }
+    if (kind === 'payment') {
+      return { output: 'You approved this payment. Nothing was paid: Switchboard does not move money.', isError: false, carriedOut: false };
+    }
+    return { output: 'You approved this send. Nothing was sent: no mail account is connected.', isError: false, carriedOut: false };
   }
 
   async #runCommand(conv, run, msg, call, command, reason) {

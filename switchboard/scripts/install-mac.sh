@@ -190,6 +190,12 @@ From your phone, use the Tailscale address:
 
 When a task finishes, its reply is in the project library.
 
+The same service checks in each morning, and again every few hours. Claude
+reads open tasks and any account you have connected, and messages you only
+when something needs you. A send, a payment, or a delete waits until you
+approve it. API calls stop for the day at the spend ceiling in Settings
+(the default is $25). The gap between checks stays a few hours.
+
 To remove it:
         ./scripts/uninstall-mac.sh
 TIPS

@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { validTimeZone } from './spend.js';
 
 const ID_RE = /^[a-z0-9_]{6,40}$/;
 
@@ -24,6 +25,14 @@ const DEFAULT_SETTINGS = {
   instructions: '',
   defaultModel: null,
   claudeFallback: true,
+  timezone: '',
+  spend: {
+    dailyUsd: 25,
+  },
+  schedule: {
+    morningHour: 8,
+    everyHours: 4,
+  },
   terminal: {
     aiEnabled: true,
     cwd: '',
@@ -216,6 +225,7 @@ function metaOf(conv) {
   };
   if (conv.projectId) meta.projectId = conv.projectId;
   if (conv.projectRole) meta.projectRole = conv.projectRole;
+  if (conv.scheduler) meta.scheduler = true;
   return meta;
 }
 
@@ -233,6 +243,21 @@ function mergeSettings(base, patch) {
       }
     } else if (key === 'defaultModel') {
       out.defaultModel = value && typeof value === 'object' ? { providerId: String(value.providerId), id: String(value.id) } : null;
+    } else if (key === 'spend') {
+      if (value && typeof value === 'object' && typeof value.dailyUsd === 'number' && Number.isFinite(value.dailyUsd)) {
+        out.spend.dailyUsd = Math.min(10000, Math.max(0, Math.round(value.dailyUsd * 100) / 100));
+      }
+    } else if (key === 'schedule') {
+      if (value && typeof value === 'object') {
+        if (typeof value.morningHour === 'number' && Number.isFinite(value.morningHour)) {
+          out.schedule.morningHour = Math.min(10, Math.max(5, Math.round(value.morningHour)));
+        }
+        if (typeof value.everyHours === 'number' && Number.isFinite(value.everyHours)) {
+          out.schedule.everyHours = Math.min(12, Math.max(3, Math.round(value.everyHours)));
+        }
+      }
+    } else if (key === 'timezone') {
+      if (typeof value === 'string' && (value === '' || validTimeZone(value))) out.timezone = value;
     } else if (typeof value === typeof DEFAULT_SETTINGS[key]) {
       out[key] = value;
     }

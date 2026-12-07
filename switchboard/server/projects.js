@@ -141,6 +141,21 @@ export class ProjectStore {
     return this.cache.get(id) || null;
   }
 
+  // A delete from a scheduled check names one library file. More than one
+  // match, or none, means nothing is deleted.
+  findLibraryFiles(name) {
+    const want = String(name || '').trim();
+    if (!want) return [];
+    const lower = want.toLowerCase();
+    const hits = [];
+    for (const project of this.cache.values()) {
+      for (const file of project.library || []) {
+        if (file.id === want || file.name.toLowerCase() === lower) hits.push({ project, file });
+      }
+    }
+    return hits;
+  }
+
   linkFor(conv) {
     if (!conv?.projectId) return null;
     const project = this.cache.get(conv.projectId);

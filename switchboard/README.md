@@ -49,6 +49,13 @@ To make the Mac a round-the-clock host:
   service stays up. Open **Tasks** on the Mac, or from your phone at the
   Tailscale address. When it finishes, the reply is a file in the project
   library.
+- **Checks:** the same service asks Claude Opus 5.5 once each morning, and
+  again every few hours, to read open tasks and any account you have already
+  connected. It messages you only when something needs you. A send, a payment,
+  or a delete waits on the same approval card as a terminal command. API calls
+  stop for the day at the spend ceiling under Settings (the default is $25).
+  The gap stays a few hours so the check does not spend the day's credits by
+  polling.
 
 To remove it: `./scripts/uninstall-mac.sh` (your data stays unless you add
 `--delete-data`).
@@ -245,6 +252,9 @@ server/engine.js      chat, side by side, round table, co-write, tools and appro
 server/terminal.js    shell sessions and one-shot approved commands
 server/runs.js        resumable event log for a reply in progress
 server/tasks.js       tasks that keep running after the browser closes
+server/scheduler.js   morning check, then again every few hours
+server/spend.js       daily API spend ceiling
+server/actions.js     send, payment, and delete, each waiting on approval
 public/               the front end
 scripts/              Mac installer, uninstaller, tunnel helper
 test/                 tests against stand-in model servers; browser walk-through

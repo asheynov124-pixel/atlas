@@ -284,6 +284,7 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, button:focus-visi
 .tool pre, .tool textarea.cmd { font-family: var(--mono); font-size: 0.84rem; line-height: 1.5; margin: 0; }
 .tool pre.cmd, .tool pre.snippet { background: var(--code); border-radius: 6px; padding: 0.55rem 0.7rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool pre.cmd::before { content: "$ "; color: var(--brass); font-weight: 700; }
+.tool.action pre.cmd::before { content: none; }
 .tool textarea.cmd { min-height: 4.5rem; }
 .tool .actions { display: flex; gap: 0.45rem; margin-top: 0.65rem; flex-wrap: wrap; align-items: center; }
 .tool .actions .hint { margin: 0; flex-basis: 100%; }
