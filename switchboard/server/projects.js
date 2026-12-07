@@ -246,7 +246,7 @@ export class ProjectStore {
     if (opening.length > MAX_BRIEF) throw new HttpError(400, 'That brief is too long to start a thread with.');
     const conv = this.engine.createConversation('chat', {
       model: coord.settings.model,
-      terminal: Boolean(this.store.settings.terminal.aiEnabled),
+      terminal: false,
     });
     conv.projectId = project.id;
     conv.projectRole = 'thread';

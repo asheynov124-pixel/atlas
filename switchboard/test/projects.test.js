@@ -186,6 +186,20 @@ test('the coordinator can start a thread, and two threads run side by side', asy
   await waitFor(() => !app.runs.activeFor(ids.a) && !app.runs.activeFor(ids.b));
 });
 
+test('a thread the coordinator starts does not get the terminal, even when the global switch is on', async (t) => {
+  const { app, fake, call } = await setup(t);
+  assert.equal(app.store.settings.terminal.aiEnabled, true);
+  const project = await createProject(call);
+  const coord = await app.store.getConversation(project.coordinatorId);
+  await waitForRun(app, coord, { text: 'thread: Dates | Check the calendar.' });
+  const born = app.projects.get(project.id).threads[0];
+  await waitFor(() => !app.runs.activeFor(born.id) && app.store.convCache.get(born.id)?.messages.some((m) => m.role === 'assistant'));
+  const thread = await app.store.getConversation(born.id);
+  assert.equal(thread.settings.terminal, false);
+  const request = messageRequests(fake).find((req) => (userTexts(req.body).at(-1) || '').endsWith('Check the calendar.'));
+  assert.equal((request.body.tools || []).some((tool) => tool.name === 'run_terminal_command'), false);
+});
+
 test('the overview lists finished, running, and waiting, including a command that needs approval', async (t) => {
   const { app, call } = await setup(t);
   t.after(() => {
@@ -202,6 +216,8 @@ test('the overview lists finished, running, and waiting, including a command tha
   assert.ok(view.json.overview.running.some((thread) => thread.id === running.json.thread.id));
   assert.equal(view.json.overview.waiting[0].waitingOn, 'Which date should we use?');
 
+  const armed = await call('PATCH', `/api/conversations/${running.json.thread.id}`, { settings: { terminal: true } });
+  assert.equal(armed.status, 200);
   const approval = await call('POST', `/api/conversations/${running.json.thread.id}/send`, { text: 'run: echo hi' });
   assert.equal(approval.status, 200);
   await waitFor(() => [...app.runs.approvals.values()].some((pending) => pending.run.convId === running.json.thread.id));
