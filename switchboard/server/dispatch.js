@@ -19,6 +19,8 @@ const MAX_TASK = 20_000;
 const MAX_OUTPUT = 12_000;
 const MAX_RECORDS = 200;
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+// How long a worker's process group has to exit after SIGTERM before SIGKILL.
+const DEFAULT_STOP_GRACE_MS = 2_000;
 
 // The prompt passed on the command line is ours. The owner's task goes on
 // stdin, so a task that looks like a flag cannot start a cloud session.
@@ -50,7 +52,7 @@ const WORKERS = {
 const DISPATCH_TOOL = {
   name: 'dispatch_worker',
   description:
-    'Start one worker and record which one ran. "claude-code" runs Claude Code on this computer with the Anthropic API key, on Claude Opus 5.5. "codex" runs the Codex CLI on this computer with the OpenAI API key, on GPT-6.2 Sol, for ordinary repository work. "muse-wonder" sends one turn to Muse Wonder on the Meta Model API, using the Wonder model the Muse connection lists. Do not pass any other worker. Grok Build cloud agents, Claude Code cloud, and Codex Cloud are not available.',
+    'Start one worker and record which one ran. "claude-code" runs Claude Code on this computer with the Anthropic API key, on Claude Opus 5.5. "codex" runs the Codex CLI on this computer with the OpenAI API key, on GPT-6.2 Sol, for ordinary repository work. Both wait for the owner to approve on the same card as a terminal command. Calling this tool does not start them. "muse-wonder" sends one turn to Muse Wonder on the Meta Model API, using the Wonder model the Muse connection lists. Do not pass any other worker. Grok Build cloud agents, Claude Code cloud, and Codex Cloud are not available.',
   input_schema: {
     type: 'object',
     properties: {
@@ -128,13 +130,16 @@ export class Dispatch {
     this.listModels = deps.listModels || listModels;
     this.streamModel = deps.streamModel || streamModel;
     this.timeoutMs = deps.timeoutMs || DEFAULT_TIMEOUT_MS;
+    this.stopGraceMs = deps.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+    this.kill = deps.kill || ((pid, signal) => process.kill(pid, signal));
+    this.runs = deps.runs || null;
     this.records = this.#load();
   }
 
   systemNote(conv) {
     if (!conv?.projectId) return '';
     if (conv.projectRole !== 'coordinator' && conv.projectRole !== 'thread') return '';
-    return '\n\nYou can start a worker on this computer with dispatch_worker. claude-code runs Claude Code locally with the Anthropic API key, on Claude Opus 5.5. codex runs the Codex CLI locally with the OpenAI API key, on GPT-6.2 Sol, for ordinary repository work. muse-wonder sends one turn to Muse Wonder on the Meta Model API. The result names which one ran. Grok Build cloud agents are not a worker you can start.';
+    return '\n\nYou can ask to start a worker on this computer with dispatch_worker. claude-code runs Claude Code locally with the Anthropic API key, on Claude Opus 5.5. codex runs the Codex CLI locally with the OpenAI API key, on GPT-6.2 Sol, for ordinary repository work. Neither starts until the owner approves it on the terminal approval card. A thread with the terminal off still does not run host commands on its own. muse-wonder sends one turn to Muse Wonder on the Meta Model API. The result names which one ran. Grok Build cloud agents are not a worker you can start.';
   }
 
   toolsFor(conv) {
@@ -158,6 +163,29 @@ export class Dispatch {
     const base = { callId: call.id, name: call.name };
     if (!conv?.projectId) return { ...base, output: 'This conversation is not part of a project.', isError: true };
     if (call.invalid) return { ...base, output: 'Send an object with a "worker" string and a "task" string.', isError: true };
+    const name = typeof call.input?.worker === 'string' ? call.input.worker.trim().toLowerCase() : '';
+    const task = typeof call.input?.task === 'string' ? call.input.task.trim() : '';
+    // Claude Code and Codex can edit files and run commands on this computer.
+    // The model asking is not enough. The owner approves on the same card as a
+    // terminal command, including when this thread has the terminal off.
+    // An edited card does not become a shell command. Muse Wonder is an API turn.
+    if (WORKERS[name]?.kind === 'cli' && task && task.length <= MAX_TASK) {
+      const approval = await this.#approveHost(run, call, WORKERS[name], task);
+      if (!approval.ok) {
+        const output = approval.output;
+        await this.#save(blank({
+          projectId: conv.projectId,
+          conversationId: conv.id,
+          worker: name,
+          task,
+          product: WORKERS[name].product,
+          status: 'denied',
+          ran: false,
+          output,
+        }));
+        return { ...base, output, isError: true, meta: { command: approval.command, decision: 'denied', note: approval.note || '' } };
+      }
+    }
     const outcome = await this.start({
       projectId: conv.projectId,
       conversationId: conv.id,
@@ -165,7 +193,30 @@ export class Dispatch {
       task: call.input?.task,
       signal: run?.signal,
     });
-    return { ...base, output: outcome.output, isError: outcome.isError };
+    const spec = WORKERS[name];
+    const meta = spec?.kind === 'cli'
+      ? { command: `${spec.product}: ${task}`, decision: 'approved', exitCode: outcome.record?.exitCode ?? null, edited: false }
+      : undefined;
+    return { ...base, output: outcome.output, isError: outcome.isError, ...(meta ? { meta } : {}) };
+  }
+
+  // Parks until the owner presses Approve or Don't run. Nothing is spawned here.
+  async #approveHost(run, call, spec, task) {
+    const command = `${spec.product}: ${task}`;
+    if (!run || !this.runs?.waitForApproval) {
+      return { ok: false, command, output: `${spec.product} did not start. It runs only after you approve it.` };
+    }
+    const reason = `${spec.product} runs on this computer and can edit files and run commands. Nothing starts until you approve.`;
+    const approvalId = newId('a');
+    run.emit('approval_request', { approvalId, callId: call.id, command, reason });
+    const answer = await this.runs.waitForApproval(run, approvalId);
+    const approved = answer?.decision === 'approve';
+    run.emit('approval_resolved', { approvalId, callId: call.id, decision: approved ? 'approved' : 'denied', command });
+    if (!approved) {
+      const note = typeof answer?.note === 'string' ? answer.note.trim() : '';
+      return { ok: false, command, note, output: `You declined to start ${spec.product}. Nothing ran.${note ? ` ${note}` : ''}` };
+    }
+    return { ok: true, command };
   }
 
   async start({ projectId, conversationId, worker, task, signal }) {
@@ -221,7 +272,15 @@ export class Dispatch {
     const cwd = resolveCwd(this.store.settings.terminal?.cwd);
     const args = spec.bin === 'claude' ? claudeArgs(model) : codexArgs(model);
     const env = childEnv(spec.bin === 'claude' ? { ANTHROPIC_API_KEY: key } : { CODEX_API_KEY: key });
-    const result = await runProcess(this.spawn, spec.bin, args, { cwd, env, stdin: task, signal, timeoutMs: this.timeoutMs });
+    const result = await runProcess(this.spawn, spec.bin, args, {
+      cwd,
+      env,
+      stdin: task,
+      signal,
+      timeoutMs: this.timeoutMs,
+      stopGraceMs: this.stopGraceMs,
+      kill: this.kill,
+    });
     const ran = result.started;
     const status = ran && result.exitCode === 0 ? 'finished' : 'failed';
     const output = result.output.trim() || (ran ? `${spec.product} ran and printed nothing.` : result.output);
@@ -372,11 +431,13 @@ function publicRecord(record) {
   };
 }
 
-function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs }) {
+function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, stopGraceMs = DEFAULT_STOP_GRACE_MS, kill }) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnImpl(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      // detached puts the worker in its own process group, so a stop can
+      // reach the tools it has already spawned and not only the CLI itself.
+      child = spawnImpl(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     } catch (err) {
       resolve({ started: false, exitCode: null, output: err.message });
       return;
@@ -384,29 +445,28 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs }
     let output = '';
     let started = true;
     let settled = false;
+    let stopNote = '';
+    let killTimer = null;
     const finish = (exitCode, extra) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
-      resolve({ started, exitCode, output: `${output}${extra || ''}` });
+      resolve({ started, exitCode, output: `${output}${stopNote}${extra || ''}` });
     };
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Already gone.
-      }
-      finish(null, '\n[stopped: the worker was still running]');
-    }, timeoutMs);
-    const onAbort = () => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Already gone.
-      }
-      finish(null, '\n[stopped by the owner]');
+    // The record is written only after this promise resolves, and it resolves
+    // on exit. A stop note is never saved while the group is still running.
+    const requestStop = (note) => {
+      if (settled || stopNote) return;
+      stopNote = note;
+      signalGroup(child, 'SIGTERM', kill);
+      killTimer = setTimeout(() => {
+        if (!settled) signalGroup(child, 'SIGKILL', kill);
+      }, stopGraceMs);
     };
+    const timer = setTimeout(() => requestStop('\n[stopped: the worker was still running]'), timeoutMs);
+    const onAbort = () => requestStop('\n[stopped by the owner]');
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
     const collect = (buf) => {
@@ -420,11 +480,36 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs }
       finish(null, `\nCould not start ${bin}: ${err.message}`);
     });
     child.on('close', (code) => finish(code, ''));
+    const input = child.stdin;
+    if (input && typeof input.on === 'function') {
+      // EPIPE is emitted when the worker closes the pipe. Without a listener
+      // that error is not tied to this promise and can take down the server.
+      input.on('error', () => {});
+    }
     try {
-      child.stdin?.write(stdin);
-      child.stdin?.end();
-    } catch (err) {
-      finish(null, `\nCould not pass the task to ${bin}: ${err.message}`);
+      input?.write(stdin);
+      input?.end();
+    } catch {
+      // A synchronous write failure is the same class of problem. The worker
+      // is still tracked until it exits.
     }
   });
+}
+
+function signalGroup(child, signalName, killImpl) {
+  const pid = child?.pid;
+  const kill = killImpl || ((target, signal) => process.kill(target, signal));
+  if (pid && process.platform !== 'win32') {
+    try {
+      kill(-pid, signalName);
+      return;
+    } catch {
+      // The group is already gone. Fall through to the direct child.
+    }
+  }
+  try {
+    child.kill(signalName);
+  } catch {
+    // Already gone.
+  }
 }

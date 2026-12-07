@@ -12,14 +12,13 @@ function fakeRunner() {
   const calls = [];
   const spawn = (bin, args, opts) => {
     const child = new EventEmitter();
-    const stdin = {
-      chunks: [],
-      write(chunk) {
-        this.chunks.push(String(chunk));
-        return true;
-      },
-      end() {},
+    const stdin = new EventEmitter();
+    stdin.chunks = [];
+    stdin.write = function (chunk) {
+      this.chunks.push(String(chunk));
+      return true;
     };
+    stdin.end = function () {};
     child.stdin = stdin;
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
@@ -87,12 +86,70 @@ async function setup(t, { which = () => true, models } = {}) {
   return { app, call, runner, claude, openai, muse, dir, base };
 }
 
-function waitForRun(app, conv, body) {
+function waitForRun(app, conv, body, decide = () => ({ decision: 'approve' })) {
   return (async () => {
     const run = await app.engine.send(conv, body);
-    await waitFor(() => run.done);
+    run.subscribe((event) => {
+      if (event.type === 'approval_request') setImmediate(() => app.runs.resolveApproval(event.data.approvalId, decide(event.data)));
+    });
+    await waitFor(() => run.done, { timeout: 15_000 });
     return run;
   })();
+}
+
+function localDispatch(t, deps) {
+  const dir = tempDir();
+  const store = new Store(dir);
+  store.config.providers.push({
+    id: 'p_claude0000',
+    name: 'Claude',
+    preset: 'anthropic',
+    type: 'anthropic',
+    baseUrl: 'http://127.0.0.1',
+    apiKey: 'sk-ant-test',
+    extraModels: [],
+  });
+  const dispatch = new Dispatch(store, {
+    which: () => true,
+    listModels: async () => ({ models: [{ id: 'claude-opus-5-5' }] }),
+    ...deps,
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dispatch;
+}
+
+function groupChild({ exitOn }) {
+  const signals = [];
+  let child;
+  let opts;
+  const spawn = (bin, args, options) => {
+    opts = options;
+    child = new EventEmitter();
+    child.pid = 424242;
+    const stdin = new EventEmitter();
+    stdin.chunks = [];
+    stdin.write = function (chunk) {
+      this.chunks.push(String(chunk));
+      return true;
+    };
+    stdin.end = () => {};
+    child.stdin = stdin;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = (sig) => signals.push({ via: 'child', sig });
+    return child;
+  };
+  const kill = (pid, sig) => {
+    signals.push({ via: 'group', pid, sig });
+    if (sig === exitOn) setImmediate(() => child.emit('close', null));
+  };
+  return {
+    spawn,
+    kill,
+    signals,
+    opts: () => opts,
+    child: () => child,
+  };
 }
 
 test('the live list pins Opus 5.5, GPT-6.2 Sol, and muse-wonder-1.0 when they are present', () => {
@@ -262,6 +319,138 @@ test('a missing CLI is recorded as not run', async (t) => {
   assert.equal(outcome.record.ran, false);
   assert.equal(outcome.record.product, 'Codex');
   assert.match(outcome.output, /codex command is not installed/);
+});
+
+test('a dispatch call does not start a process until the owner approves, and a denial starts nothing', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const started = await call('POST', `/api/projects/${project.id}/threads`, { title: 'Repo work' });
+  const conv = await app.store.getConversation(started.json.thread.id);
+  assert.equal(conv.settings.terminal, false);
+
+  const denied = await app.engine.send(conv, { text: 'dispatch: claude-code | fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(runner.calls.length, 0);
+  const [approvalId] = app.runs.approvals.keys();
+  app.runs.resolveApproval(approvalId, { decision: 'deny' });
+  await waitFor(() => denied.done);
+  assert.equal(runner.calls.length, 0);
+  assert.equal(conv.settings.terminal, false);
+  const afterDeny = await call('GET', `/api/projects/${project.id}/dispatches`);
+  assert.equal(afterDeny.json.dispatches[0].ran, false);
+  assert.equal(afterDeny.json.dispatches[0].status, 'denied');
+  assert.equal(afterDeny.json.dispatches[0].product, 'Claude Code');
+
+  const approved = await app.engine.send(conv, { text: 'dispatch: codex | fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(runner.calls.length, 0);
+  const [approvedId] = app.runs.approvals.keys();
+  app.runs.resolveApproval(approvedId, { decision: 'approve' });
+  await waitFor(() => approved.done);
+  assert.equal(runner.calls.length, 1);
+  assert.equal(runner.calls[0].bin, 'codex');
+  assert.equal(conv.settings.terminal, false);
+});
+
+test('Muse Wonder from a model call does not wait on the terminal approval card', async (t) => {
+  const { app, call, runner } = await setup(t);
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const conv = await app.store.getConversation(project.coordinatorId);
+  const run = await app.engine.send(conv, { text: 'dispatch: muse-wonder | summarize the hearing' });
+  await waitFor(() => run.done);
+  assert.equal(app.runs.approvals.size, 0);
+  assert.equal(runner.calls.length, 0);
+  const listed = await call('GET', `/api/projects/${project.id}/dispatches`);
+  assert.equal(listed.json.dispatches[0].product, 'Muse Wonder');
+  assert.equal(listed.json.dispatches[0].ran, true);
+});
+
+test('stopping a worker signals its process group and the record waits until it exits', async (t) => {
+  const group = groupChild({ exitOn: 'SIGKILL' });
+  const dispatch = localDispatch(t, { spawn: group.spawn, kill: group.kill, timeoutMs: 40, stopGraceMs: 30 });
+  let settled = false;
+  const pending = dispatch
+    .start({ projectId: 'j_project0001', conversationId: 'c_coord000001', worker: 'claude-code', task: 'fix the date check' })
+    .then((outcome) => {
+      settled = true;
+      return outcome;
+    });
+  await waitFor(() => group.signals.some((signal) => signal.sig === 'SIGTERM'));
+  assert.equal(settled, false);
+  assert.equal(group.opts().detached, true);
+  assert.deepEqual(group.signals[0], { via: 'group', pid: -424242, sig: 'SIGTERM' });
+  const outcome = await pending;
+  assert.equal(settled, true);
+  assert.ok(group.signals.some((signal) => signal.via === 'group' && signal.pid === -424242 && signal.sig === 'SIGKILL'));
+  assert.match(outcome.output, /stopped: the worker was still running/);
+  assert.equal(outcome.record.ran, true);
+  assert.equal(outcome.record.status, 'failed');
+});
+
+test('a worker that exits on SIGTERM is not recorded as stopped before it exits', async (t) => {
+  const group = groupChild({ exitOn: 'SIGTERM' });
+  const dispatch = localDispatch(t, { spawn: group.spawn, kill: group.kill, timeoutMs: 60_000, stopGraceMs: 40 });
+  const controller = new AbortController();
+  let settled = false;
+  const pending = dispatch
+    .start({
+      projectId: 'j_project0001',
+      conversationId: 'c_coord000001',
+      worker: 'claude-code',
+      task: 'fix the date check',
+      signal: controller.signal,
+    })
+    .then((outcome) => {
+      settled = true;
+      return outcome;
+    });
+  await waitFor(() => group.child());
+  assert.equal(settled, false);
+  controller.abort();
+  await waitFor(() => group.signals.some((signal) => signal.sig === 'SIGTERM'));
+  assert.equal(settled, false);
+  const outcome = await pending;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(group.signals.some((signal) => signal.sig === 'SIGKILL'), false);
+  assert.match(outcome.output, /stopped by the owner/);
+  assert.equal(outcome.record.status, 'failed');
+});
+
+test('a worker that closes stdin does not crash the server', async (t) => {
+  const errors = [];
+  const onError = (err) => errors.push(err);
+  process.on('uncaughtException', onError);
+  t.after(() => process.off('uncaughtException', onError));
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.pid = 7;
+    const stdin = new EventEmitter();
+    stdin.write = function () {
+      process.nextTick(() => this.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
+      return true;
+    };
+    stdin.end = function () {
+      process.nextTick(() => this.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
+    };
+    child.stdin = stdin;
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => child.emit('close', 0));
+    return child;
+  };
+  const dispatch = localDispatch(t, { spawn });
+  const outcome = await dispatch.start({
+    projectId: 'j_project0001',
+    conversationId: 'c_coord000001',
+    worker: 'claude-code',
+    task: 'fix the date check',
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(errors.length, 0);
+  assert.equal(outcome.record.ran, true);
+  assert.equal(outcome.record.status, 'finished');
+  assert.equal(outcome.record.exitCode, 0);
 });
 
 test('dispatch rejects an empty task and requires a sign-in', async (t) => {

@@ -56,7 +56,7 @@ export function createApp({ dataDir, dispatchDeps } = {}) {
   const tasks = new TaskStore(store);
   const spend = new SpendLedger(store);
   const bots = new BotStore(store);
-  const dispatch = new Dispatch(store, dispatchDeps);
+  const dispatch = new Dispatch(store, { runs, ...dispatchDeps });
   const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots, dispatch });
   const scheduler = new Scheduler({ store, engine, tasks, projects, spend, bots });
   projects.attach({ engine, runs });
