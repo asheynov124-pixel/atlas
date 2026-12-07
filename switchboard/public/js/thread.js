@@ -65,6 +65,10 @@ export class Thread {
     }
     if (this.lane && m.lane && m.lane !== this.lane) return;
     if (m.role === 'user') {
+      if (m.scheduler) {
+        this.#place(m.id, h('div', { class: 'msg report' }, h('div', { class: 'who' }, 'Scheduled check')));
+        return;
+      }
       if (m.report) {
         const label = { finished: 'Finished', running: 'Still running', waiting: 'Waiting on you' }[m.report.status] || 'Report';
         this.#place(m.id, h('div', { class: 'msg report' }, h('div', { class: 'who' }, `Thread · ${label}`), h('div', { class: 'bubble' }, m.content)));
@@ -224,7 +228,7 @@ export class Thread {
   }
 
   #toolCard(call) {
-    if (call.name === 'run_terminal_command') return commandCard(call);
+    if (call.name === 'run_terminal_command' || ACTION_SPEC[call.name]) return commandCard(call);
     if (mediaCall(call)) return mediaCard(call, this.onOpenArtifact);
     if (call.name === 'edit_document' || call.name === 'write_document') return docCard(call, this.onOpenArtifact);
     if (PROJECT_LABEL[call.name]) return projectCard(call);
@@ -315,17 +319,46 @@ function nativeCard(call, onOpen) {
   };
 }
 
-// A command a model wants to run. Nothing happens until the owner presses
-// Approve; the server enforces that, this card is only the front door.
+const ACTION_SPEC = {
+  request_send: {
+    title: 'Send',
+    approve: 'Approve and send',
+    approveEdited: 'Send my edited version',
+    deny: 'Don’t send',
+    hint: 'Nothing is sent until you approve. No mail account is connected, so an approval is recorded and the message stays here.',
+    text: (call) => `To: ${call.input?.to || ''}\n${call.input?.what || ''}`.trim(),
+  },
+  request_payment: {
+    title: 'Payment',
+    approve: 'Approve payment',
+    approveEdited: 'Approve my edited version',
+    deny: 'Don’t pay',
+    hint: 'Nothing is paid until you approve. Switchboard does not move money.',
+    text: (call) => `${call.input?.amount || ''} to ${call.input?.payee || ''}`.trim(),
+  },
+  request_delete: {
+    title: 'Delete',
+    approve: 'Approve and delete',
+    approveEdited: 'Delete my edited version',
+    deny: 'Don’t delete',
+    hint: 'Nothing is deleted until you approve. This removes one library file with this name.',
+    text: (call) => String(call.input?.what || ''),
+  },
+};
+
+// The approval card. A terminal command uses it, and so do a send, a payment,
+// and a delete. Nothing happens until the owner presses Approve; the server
+// enforces that, this card is only the front door.
 function commandCard(call) {
-  const proposed = String(call.input?.command ?? '');
+  const spec = ACTION_SPEC[call.name] || null;
+  const proposed = spec ? spec.text(call) : String(call.input?.command ?? '');
   const chip = h('span', { class: 'chip' }, 'Proposed');
   const cmd = h('pre', { class: 'cmd' }, proposed);
   const actions = h('div', { class: 'actions', hidden: true });
   const out = h('pre', { class: 'out', hidden: true });
   const meta = h('div', { class: 'meta', hidden: true });
   const body = h('div', { class: 'tool-body' }, call.input?.reason ? h('p', { class: 'tool-reason' }, call.input.reason) : null, cmd, actions, out, meta);
-  const el = h('div', { class: 'tool' }, h('div', { class: 'tool-head' }, h('span', null, 'Terminal command'), chip), body);
+  const el = h('div', { class: spec ? 'tool action' : 'tool' }, h('div', { class: 'tool-head' }, h('span', null, spec ? spec.title : 'Terminal command'), chip), body);
   let settled = false;
   let shown = 0;
 
@@ -352,7 +385,7 @@ function commandCard(call) {
       el.classList.add('awaiting');
       setChip('Needs your approval', 'warn');
       let editor = null;
-      const approve = h('button', { class: 'btn primary', type: 'button', onclick: () => answer({ decision: 'approve', command: editor ? editor.value : undefined }) }, 'Approve and run');
+      const approve = h('button', { class: 'btn primary', type: 'button', onclick: () => answer({ decision: 'approve', command: editor ? editor.value : undefined }) }, spec ? spec.approve : 'Approve and run');
       const edit = h('button', {
         class: 'btn',
         type: 'button',
@@ -360,13 +393,13 @@ function commandCard(call) {
           if (editor) return;
           editor = h('textarea', { class: 'cmd', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: proposed });
           cmd.replaceWith(editor);
-          approve.textContent = 'Run my edited version';
+          approve.textContent = spec ? spec.approveEdited : 'Run my edited version';
           edit.remove();
           editor.focus();
         },
       }, 'Edit first');
-      const deny = h('button', { class: 'btn danger', type: 'button', onclick: () => answer({ decision: 'deny' }) }, 'Don’t run');
-      actions.replaceChildren(approve, edit, deny, h('span', { class: 'hint' }, 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.'));
+      const deny = h('button', { class: 'btn danger', type: 'button', onclick: () => answer({ decision: 'deny' }) }, spec ? spec.deny : 'Don’t run');
+      actions.replaceChildren(approve, edit, deny, h('span', { class: 'hint' }, spec ? spec.hint : 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.'));
       actions.hidden = false;
     },
     setResolved({ decision, command }) {
@@ -376,11 +409,11 @@ function commandCard(call) {
       const editor = body.querySelector('textarea.cmd');
       if (editor) editor.replaceWith(cmd);
       if (decision === 'approved') {
-        cmd.textContent = command;
-        setChip('Running…', 'accent');
-        out.hidden = false;
+        if (command) cmd.textContent = command;
+        setChip(spec ? 'Approved' : 'Running…', spec ? 'ok' : 'accent');
+        if (!spec) out.hidden = false;
       } else {
-        setChip('Not run', 'bad');
+        setChip(spec ? 'Declined' : 'Not run', 'bad');
       }
     },
     appendOutput(text) {
@@ -397,12 +430,32 @@ function commandCard(call) {
       actions.hidden = true;
       const m = r.meta;
       if (!m) {
-        setChip('Not run', 'bad');
+        setChip(spec ? 'Not done' : 'Not run', 'bad');
         out.hidden = false;
         out.textContent = r.output;
         return;
       }
-      cmd.textContent = m.command;
+      if (m.command) cmd.textContent = m.command;
+      if (m.action) {
+        if (m.decision === 'denied') {
+          setChip('You declined', 'bad');
+          if (m.note) {
+            meta.hidden = false;
+            meta.textContent = `Your note: ${m.note}`;
+          }
+          if (r.output) {
+            out.hidden = false;
+            out.textContent = r.output;
+          }
+          return;
+        }
+        setChip(r.isError ? 'Not done' : 'Approved', r.isError ? 'bad' : 'ok');
+        out.hidden = false;
+        out.textContent = r.output;
+        meta.hidden = false;
+        meta.textContent = m.edited ? 'You edited this before approving it' : 'Approved by you';
+        return;
+      }
       if (m.decision === 'denied') {
         setChip('You declined', 'bad');
         if (m.note) {
@@ -620,7 +673,7 @@ export function toMarkdown(conv, speakers) {
   const lines = [`# ${conv.title || 'Conversation'}`, ''];
   for (const m of conv.messages) {
     if (m.role === 'user') {
-      const who = m.report ? 'Thread report' : m.speaker === 'mod' ? 'Moderator' : 'You';
+      const who = m.scheduler ? 'Scheduled check' : m.report ? 'Thread report' : m.speaker === 'mod' ? 'Moderator' : 'You';
       lines.push(`**${who}**`, '', m.content, '');
     } else if (m.role === 'assistant') {
       const who = m.speaker && speakers?.[m.speaker] ? `${speakers[m.speaker].name} (${m.model?.label || m.model?.id})` : `${m.model?.label || m.model?.id || 'Model'}${m.lane ? ` [${m.lane.toUpperCase()}]` : ''}`;
@@ -632,6 +685,7 @@ export function toMarkdown(conv, speakers) {
       }
       for (const call of m.toolCalls || []) {
         if (call.name === 'run_terminal_command') lines.push('Proposed command:', '', '```sh', String(call.input?.command ?? ''), '```', '');
+        if (ACTION_SPEC[call.name]) lines.push(`Proposed ${ACTION_SPEC[call.name].title.toLowerCase()}:`, '', ACTION_SPEC[call.name].text(call), '');
       }
       if (m.error) lines.push(`> Error: ${m.error}`, '');
     } else if (m.role === 'tool') {

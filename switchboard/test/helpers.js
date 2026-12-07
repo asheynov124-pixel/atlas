@@ -112,6 +112,15 @@ export function scriptedReply({ lastUser, lastToolResult, toolNames, name = 'fak
   if (library && toolNames.includes('save_to_library')) {
     return { text: 'Filing it.', call: { name: 'save_to_library', input: { name: library[1].trim(), content: library[2].trim(), kind: 'artifact' } } };
   }
+  const check = /check:\s*(quiet|message|send|pay|delete)\b(?:\s*\|\s*([^\n]+))?/.exec(lastUser || '');
+  if (check) {
+    const extra = (check[2] || '').trim();
+    if (check[1] === 'quiet' && toolNames.includes('report_check')) return { text: '', call: { name: 'report_check', input: { needs_you: false, message: '' } } };
+    if (check[1] === 'message' && toolNames.includes('report_check')) return { text: '', call: { name: 'report_check', input: { needs_you: true, message: extra || 'This needs you.' } } };
+    if (check[1] === 'send' && toolNames.includes('request_send')) return { text: '', call: { name: 'request_send', input: { to: 'the client', what: extra || 'the note', reason: 'The check found something to send.' } } };
+    if (check[1] === 'pay' && toolNames.includes('request_payment')) return { text: '', call: { name: 'request_payment', input: { amount: extra || '$20', payee: 'the filing office', reason: 'A fee is due.' } } };
+    if (check[1] === 'delete' && toolNames.includes('request_delete')) return { text: '', call: { name: 'request_delete', input: { what: extra || 'notes.md', reason: 'This file is the one to remove.' } } };
+  }
   const thread = /(?:^|\n)thread:\s*([^|\n]+)\|\s*([\s\S]+)/.exec(lastUser || '');
   if (thread && toolNames.includes('start_thread')) {
     return { text: 'Starting a thread.', call: { name: 'start_thread', input: { title: thread[1].trim(), brief: thread[2].trim() } } };

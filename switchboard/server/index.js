@@ -16,6 +16,8 @@ import { Engine, HttpError, publicConversation, cleanSettings, resolveHomeVoice,
 import { isWorkspaceMediaSrc } from '../public/js/media-src.js';
 import { ProjectStore } from './projects.js';
 import { TaskStore } from './tasks.js';
+import { SpendLedger } from './spend.js';
+import { Scheduler } from './scheduler.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -50,7 +52,9 @@ export function createApp({ dataDir } = {}) {
   const terminal = new TerminalManager(store);
   const projects = new ProjectStore(store);
   const tasks = new TaskStore(store);
-  const engine = new Engine({ store, runs, terminal, projects, tasks });
+  const spend = new SpendLedger(store);
+  const engine = new Engine({ store, runs, terminal, projects, tasks, spend });
+  const scheduler = new Scheduler({ store, engine, tasks, projects, spend });
   projects.attach({ engine, runs });
   tasks.attach({ engine, runs, projects });
 
@@ -217,6 +221,14 @@ export function createApp({ dataDir } = {}) {
   });
 
   route('GET', '/api/settings', () => store.settings);
+
+  route('GET', '/api/spend', () => ({
+    ...spend.summary(),
+    morningHour: store.settings.schedule.morningHour,
+    everyHours: store.settings.schedule.everyHours,
+    lastCheckAt: scheduler.state.lastCheckAt,
+    nextCheckAt: scheduler.nextCheckAt(),
+  }));
 
   route('PATCH', '/api/settings', async (c) => {
     await store.updateSettings(await c.body());
@@ -670,6 +682,7 @@ export function createApp({ dataDir } = {}) {
   });
 
   async function close() {
+    scheduler.stop();
     terminal.closeAll();
     for (const ws of wss.clients) ws.terminate();
     await new Promise((resolve) => {
@@ -679,7 +692,7 @@ export function createApp({ dataDir } = {}) {
     await store.flush();
   }
 
-  return { server, store, auth, runs, terminal, engine, projects, tasks, close };
+  return { server, store, auth, runs, terminal, engine, projects, tasks, spend, scheduler, close };
 }
 
 // ---------------------------------------------------------------- start
@@ -697,6 +710,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   });
 
   app.server.listen(port, host, () => {
+    app.scheduler.start().catch((err) => console.error('[scheduler]', err.message || err));
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     console.log(`\nSwitchboard ${VERSION} is running.`);
     console.log(`  Open:      http://${shown}:${port}`);
