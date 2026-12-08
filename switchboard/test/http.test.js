@@ -9,9 +9,9 @@ import { Store } from '../server/store.js';
 import { forgetModels } from '../server/providers.js';
 import { startFakeChat, tempDir, waitFor } from './helpers.js';
 
-async function start(t) {
+async function start(t, { hosted = false } = {}) {
   const dir = tempDir();
-  const app = createApp({ dataDir: dir });
+  const app = createApp({ dataDir: dir, hosted });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   t.after(async () => {
@@ -88,6 +88,28 @@ test('repeated wrong passwords are locked out', async (t) => {
   const locked = await call('POST', '/api/login', { password: app.auth.firstRunPassword });
   assert.equal(locked.status, 429);
   assert.match(locked.json.error, /Too many attempts/);
+});
+
+test('a lockout holds when the next guess comes from another address', async (t) => {
+  const { app, call } = await start(t);
+  for (let i = 0; i < 5; i++) {
+    const attempt = await call('POST', '/api/login', { password: `guess-${i}` }, { 'x-forwarded-for': `203.0.113.${i}` });
+    assert.equal(attempt.status, 401);
+  }
+  const locked = await call('POST', '/api/login', { password: app.auth.firstRunPassword }, { 'x-forwarded-for': '198.51.100.20' });
+  assert.equal(locked.status, 429);
+  assert.match(locked.json.error, /Too many attempts/);
+});
+
+test('a hosted server refuses a private or link-local service address', async (t) => {
+  const { call, login } = await start(t, { hosted: true });
+  await login();
+  for (const baseUrl of ['http://10.0.0.8/v1', 'http://169.254.169.254/latest', 'http://100.64.0.1/v1', 'http://224.0.0.1/v1', 'http://[ff02::1]/v1', 'http://[fe80::1]/v1', 'http://localhost:11434/v1', 'http://127.0.0.1:9/v1']) {
+    const res = await call('POST', '/api/providers', { preset: 'custom', type: 'chat', baseUrl });
+    assert.equal(res.status, 400, baseUrl);
+    assert.match(res.json.error, /private or link-local/);
+  }
+  assert.equal((await call('GET', '/api/providers')).json.providers.length, 0);
 });
 
 test('requests from another site, or not sent as JSON, are refused', async (t) => {

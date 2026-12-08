@@ -52,12 +52,25 @@ export function resolveCwd(preferred) {
   return process.cwd();
 }
 
+// Keys the published host may inject. A Mac or local shell still inherits
+// whatever the owner already has in the environment.
+const HOSTED_SHELL_SECRETS = new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CODEX_API_KEY', 'OPENAI_API_KEY']);
+
 // The shell gets the owner's normal environment, minus this app's own
 // settings (which include its sign-in password when set by environment).
 export function shellEnv(extra = {}) {
   const env = {};
+  // On the published host, platform credentials live in CURSOR_* variables.
+  // They are not the owner's shell environment, so a terminal session there
+  // does not receive them. A Mac or local run has no CURSOR_APP_ID.
+  const hosted = Boolean(process.env.CURSOR_APP_ID);
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith('SWITCHBOARD_')) env[key] = value;
+    if (key.startsWith('SWITCHBOARD_')) continue;
+    // The published process holds the sign-in password and any API keys in
+    // its environment. The interactive shell does not need them; dispatch
+    // passes a model key only to that one worker.
+    if (hosted && (key.startsWith('CURSOR_') || HOSTED_SHELL_SECRETS.has(key))) continue;
+    env[key] = value;
   }
   return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', ...extra };
 }

@@ -33,7 +33,7 @@ function fakeRunner() {
   return { spawn, calls };
 }
 
-async function setup(t, { which = () => true, models } = {}) {
+async function setup(t, { which = () => true, models, hosted = false } = {}) {
   const claude = await startFakeAnthropic({ models: models?.claude || ['claude-opus-5-5', 'claude-sonnet-5-5'] });
   const openai = await startFakeResponses({ models: models?.openai || ['gpt-6.2-sol', 'gpt-6.2-sol-high', 'gpt-5.4'] });
   const muse = await startFakeChat({
@@ -45,6 +45,7 @@ async function setup(t, { which = () => true, models } = {}) {
   const app = createApp({
     dataDir: dir,
     dispatchDeps: { spawn: runner.spawn, which },
+    hosted,
   });
   const providers = {
     claude: { id: 'p_claude0000', name: 'Claude', preset: 'anthropic', type: 'anthropic', baseUrl: claude.url, apiKey: 'sk-ant-test', extraModels: [] },
@@ -451,6 +452,66 @@ test('a worker that closes stdin does not crash the server', async (t) => {
   assert.equal(outcome.record.ran, true);
   assert.equal(outcome.record.status, 'finished');
   assert.equal(outcome.record.exitCode, 0);
+});
+
+test('a hosted session keeps the approval card before Claude Code or Codex starts', async (t) => {
+  const { app, call, runner } = await setup(t, { hosted: true });
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+
+  const denied = call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'claude-code', task: 'fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(runner.calls.length, 0);
+  const conv = await app.store.getConversation(project.coordinatorId);
+  const proposal = conv.messages.find((message) => message.toolCalls?.some((item) => item.name === 'dispatch_worker'));
+  assert.equal(proposal.toolCalls[0].input.worker, 'claude-code');
+  assert.equal(proposal.toolCalls[0].input.task, 'fix the date check');
+  app.runs.resolveApproval([...app.runs.approvals.keys()][0], { decision: 'deny' });
+  const deniedRes = await denied;
+  assert.equal(deniedRes.status, 200);
+  assert.equal(deniedRes.json.dispatch.status, 'denied');
+  assert.equal(deniedRes.json.dispatch.ran, false);
+  assert.equal(runner.calls.length, 0);
+
+  const approved = call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'codex', task: 'fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(runner.calls.length, 0);
+  app.runs.resolveApproval([...app.runs.approvals.keys()][0], { decision: 'approve' });
+  const approvedRes = await approved;
+  assert.equal(approvedRes.json.dispatch.ran, true);
+  assert.equal(approvedRes.json.dispatch.product, 'Codex');
+  assert.equal(runner.calls.length, 1);
+  assert.equal(runner.calls[0].bin, 'codex');
+
+  const muse = await call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'muse-wonder', task: 'summarize the hearing' });
+  assert.equal(muse.json.dispatch.ran, true);
+  assert.equal(muse.json.dispatch.product, 'Muse Wonder');
+  assert.equal(runner.calls.length, 1);
+});
+
+test('a hosted dispatch holds the conversation across the save', async (t) => {
+  const { app, call, runner } = await setup(t, { hosted: true });
+  const project = (await call('POST', '/api/projects', { title: 'Hearing' })).json.project;
+  const original = app.store.saveConversation.bind(app.store);
+  let blocked = null;
+  app.store.saveConversation = async (conv) => {
+    const proposal = conv.messages.some((message) => message.toolCalls?.some((item) => item.name === 'dispatch_worker'));
+    if (proposal && blocked == null) {
+      blocked = 'pending';
+      const res = await call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'codex', task: 'a second task' });
+      blocked = res.status;
+    }
+    return original(conv);
+  };
+  const first = call('POST', `/api/projects/${project.id}/dispatches`, { worker: 'claude-code', task: 'fix the date check' });
+  await waitFor(() => app.runs.approvals.size > 0);
+  assert.equal(blocked, 409);
+  assert.equal(runner.calls.length, 0);
+  assert.equal(app.runs.approvals.size, 1);
+  app.runs.resolveApproval([...app.runs.approvals.keys()][0], { decision: 'deny' });
+  const denied = await first;
+  assert.equal(denied.json.dispatch.status, 'denied');
+  assert.equal(denied.json.dispatch.ran, false);
+  assert.equal(runner.calls.length, 0);
 });
 
 test('dispatch rejects an empty task and requires a sign-in', async (t) => {

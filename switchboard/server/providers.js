@@ -13,6 +13,7 @@ import https from 'node:https';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 import Anthropic from '@anthropic-ai/sdk';
 
 export const PRESETS = [
@@ -68,7 +69,13 @@ export class ProviderError extends Error {
 
 // A plain node:http(s) request. Unlike fetch it has no idle timeout, which
 // matters for reasoning models that stay silent for minutes mid-stream.
-function request(urlString, { method = 'GET', headers = {}, body, signal, timeoutMs } = {}) {
+// On the published host the socket is pinned to the address just checked.
+async function request(urlString, { method = 'GET', headers = {}, body, signal, timeoutMs } = {}) {
+  const pin = await rejectPrivateServiceUrl(urlString);
+  return nodeRequest(urlString, { method, headers, body, signal, timeoutMs, pin });
+}
+
+function nodeRequest(urlString, { method = 'GET', headers, body, signal, timeoutMs, pin } = {}) {
   return new Promise((resolve, reject) => {
     let url;
     try {
@@ -78,15 +85,109 @@ function request(urlString, { method = 'GET', headers = {}, body, signal, timeou
       return;
     }
     const lib = url.protocol === 'http:' ? http : https;
-    const req = lib.request(url, { method, headers, signal }, (res) => resolve(res));
+    const options = { method, headers: plainHeaders(headers), signal };
+    if (pin) options.lookup = pinLookup(pin.address, pin.family);
+    if (pin && url.protocol === 'https:') {
+      const name = addressFromHostname(url.hostname);
+      // SNI is a hostname. Node rejects an IP literal here, and an address
+      // does not need a server name. The lookup above still pins the socket.
+      if (name && !net.isIP(name)) options.servername = name;
+    }
+    const req = lib.request(url, options, (res) => resolve(res));
     if (timeoutMs) req.setTimeout(timeoutMs, () => req.destroy(new ProviderError(`${url.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`)));
     req.on('error', (err) => {
       if (signal?.aborted || err instanceof ProviderError) reject(err);
       else reject(new ProviderError(`Could not reach ${url.host} (${err.code || err.message}).`));
     });
-    if (body) req.write(body);
+    if (body != null && body !== '') req.write(body);
     req.end();
   });
+}
+
+// The socket uses this answer and no later one. A name that changes its mind
+// cannot move the connection onto a private or link-local address.
+function pinLookup(address, family) {
+  const pinnedFamily = family === 6 ? 6 : 4;
+  return function lookupPinned(_hostname, options, callback) {
+    if (typeof options === 'function') {
+      callback = options;
+      options = {};
+    }
+    if (options?.all) callback(null, [{ address, family: pinnedFamily }]);
+    else callback(null, address, pinnedFamily);
+  };
+}
+
+function plainHeaders(headers) {
+  if (!headers) return undefined;
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    const out = {};
+    headers.forEach((value, key) => {
+      out[key] = out[key] === undefined ? value : `${out[key]}, ${value}`;
+    });
+    return out;
+  }
+  return headers;
+}
+
+function webResponse(res) {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(res.headers)) {
+    if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+    else if (value != null) headers.append(key, String(value));
+  }
+  return new Response(Readable.toWeb(res), { status: res.statusCode || 0, headers });
+}
+
+// Fetch for the published host. Each hop is pinned to the address that passed
+// the check. A redirect onto a private or link-local address is refused.
+export function hostedServiceFetch(url, init, deps) {
+  return followService(url, init, { redirects: 0, lookup: deps?.lookup || dns.lookup });
+}
+
+async function followService(urlString, init = {}, { redirects, lookup }) {
+  if (redirects > 3) throw new ProviderError('That service address redirected too many times.');
+  const current = String(urlString);
+  const pin = await rejectPrivateServiceUrl(current, { hosted: true, lookup });
+  if (!pin) throw new ProviderError('That service address is not a valid URL.');
+  const res = await nodeRequest(current, {
+    method: init.method || 'GET',
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal,
+    pin,
+  });
+  if (res.statusCode >= 300 && res.statusCode < 400) {
+    const loc = Array.isArray(res.headers.location) ? res.headers.location[0] : res.headers.location;
+    res.resume();
+    if (!loc) throw new ProviderError('That service address redirected to an unsupported address.');
+    let next;
+    try {
+      next = new URL(loc, current);
+    } catch {
+      throw new ProviderError('That service address redirected to an unsupported address.');
+    }
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      throw new ProviderError('That service address redirected to an unsupported address.');
+    }
+    await rejectPrivateServiceUrl(next.href, { hosted: true, lookup });
+    const from = new URL(current);
+    const headers = new Headers(init.headers || {});
+    // Same rule as a media download: the key stays on this host only, and
+    // never rides an HTTPS response down to HTTP.
+    if (next.host !== from.host || (from.protocol === 'https:' && next.protocol === 'http:')) {
+      headers.delete('authorization');
+      headers.delete('x-api-key');
+    }
+    const rewrite = res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 303;
+    return followService(next.href, {
+      ...init,
+      headers,
+      method: rewrite ? 'GET' : (init.method || 'GET'),
+      body: rewrite ? undefined : init.body,
+    }, { redirects: redirects + 1, lookup });
+  }
+  return webResponse(res);
 }
 
 async function readBuffer(res, limit = 4_000_000) {
@@ -176,15 +277,26 @@ function anthropicClient(provider) {
   if (provider.baseUrl) options.baseURL = provider.baseUrl;
   // With no key the SDK resolves credentials itself: ANTHROPIC_API_KEY,
   // ANTHROPIC_AUTH_TOKEN, or the profile saved by `ant auth login`.
+  // The published host pins DNS and checks every redirect. A Mac does not.
+  if (process.env.CURSOR_APP_ID) options.fetch = hostedServiceFetch;
   return new Anthropic(options);
+}
+
+export async function anthropicClientFor(provider) {
+  if (provider.baseUrl) await rejectPrivateServiceUrl(provider.baseUrl);
+  return anthropicClient(provider);
 }
 
 const modelCache = new Map();
 const MODEL_TTL_MS = 10 * 60_000;
 
+async function openAnthropic(provider) {
+  return anthropicClientFor(provider);
+}
+
 async function fetchModels(provider) {
   if (provider.type === 'anthropic') {
-    const client = anthropicClient(provider);
+    const client = await openAnthropic(provider);
     const out = [];
     for await (const m of client.models.list()) {
       const caps = m.capabilities || {};
@@ -474,7 +586,7 @@ function finiteTokens(value) {
 async function* streamAnthropic(req, compat) {
   const { provider, model, system, messages, tools, effort, signal, settings } = req;
   const info = modelInfo(provider, model);
-  const client = anthropicClient(provider);
+  const client = await openAnthropic(provider);
   // Newer request fields are only sent to Anthropic's own API; a gateway in
   // front of it may reject them.
   const direct = !provider.baseUrl && !compat;
@@ -1080,11 +1192,14 @@ function isPrivateIpv4(ip) {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
   const [a, b] = parts;
-  // 0.0.0.0/8 is "this host", 10/8, 127/8, 169.254/16, 172.16/12, and 192.168/16.
+  // Same ranges the research page fetcher refuses: this-host, RFC1918,
+  // loopback, link-local, CGNAT (100.64/10), and multicast and above (224/4).
   if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
   return false;
 }
 
@@ -1105,6 +1220,7 @@ function isPrivateAddress(ip) {
   const first = groups[0];
   if ((first & 0xffc0) === 0xfe80) return true;
   if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xff00) === 0xff00) return true;
   return false;
 }
 
@@ -1114,11 +1230,17 @@ function isLocalHostname(hostname) {
 }
 
 async function assertPublicDownloadHost(hostname, lookup) {
+  await resolvePublicHost(hostname, lookup);
+}
+
+// The address the socket will use. Every answer has to be public. The first
+// public answer is the one the connection is pinned to.
+async function resolvePublicHost(hostname, lookup) {
   const host = addressFromHostname(hostname);
   if (!host || isLocalHostname(host)) throw new ProviderError('The file address redirected to a private address.');
   if (net.isIP(host)) {
     if (isPrivateAddress(host)) throw new ProviderError('The file address redirected to a private address.');
-    return;
+    return { address: host, family: net.isIP(host) === 6 ? 6 : 4 };
   }
   let records;
   try {
@@ -1126,9 +1248,38 @@ async function assertPublicDownloadHost(hostname, lookup) {
   } catch {
     throw new ProviderError('The file address redirected to a host that could not be resolved.');
   }
-  const list = Array.isArray(records) ? records : [records];
-  if (!list.length || list.some((record) => !record?.address || isPrivateAddress(record.address))) {
+  const list = (Array.isArray(records) ? records : [records]).map((record) => {
+    const address = typeof record === 'string' ? record : record?.address;
+    const family = record?.family === 6 || net.isIP(address) === 6 ? 6 : 4;
+    return { address, family };
+  });
+  if (!list.length || list.some((record) => !record.address || isPrivateAddress(record.address))) {
     throw new ProviderError('The file address redirected to a private address.');
+  }
+  return list[0];
+}
+
+// A custom service address on the published host. Private, loopback,
+// link-local, CGNAT, and multicast targets are refused, including a name
+// that resolves to one. The returned address is what the socket must use.
+// A Mac or a local test has no CURSOR_APP_ID, so Ollama and LM Studio stay.
+export async function rejectPrivateServiceUrl(urlString, { hosted = Boolean(process.env.CURSOR_APP_ID), lookup = dns.lookup } = {}) {
+  if (!hosted || !urlString) return null;
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    throw new ProviderError('That service address is not a valid URL.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new ProviderError('That service address must start with https:// or http://.');
+  }
+  try {
+    return await resolvePublicHost(url.hostname, lookup);
+  } catch (err) {
+    if (/private address/.test(err.message)) throw new ProviderError('That service address is on a private or link-local network.');
+    if (/could not be resolved/.test(err.message)) throw new ProviderError('That service address could not be resolved.');
+    throw err;
   }
 }
 

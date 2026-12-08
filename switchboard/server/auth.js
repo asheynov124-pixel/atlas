@@ -40,7 +40,8 @@ export class Auth {
     this.store = store;
     this.envPassword = process.env.SWITCHBOARD_PASSWORD || '';
     this.failures = new Map();
-    this.globalFailures = [];
+    // One password for the whole app. A new address does not get a fresh set of tries.
+    this.globalLock = { count: 0, lockedUntil: 0, last: 0 };
     this.initialPasswordFile = path.join(store.dir, 'initial-password.txt');
     this.firstRunPassword = null;
 
@@ -71,28 +72,28 @@ export class Auth {
   // Returns the number of seconds the caller must wait, or 0 if it may try.
   throttle(ip) {
     const now = Date.now();
-    this.globalFailures = this.globalFailures.filter((t) => now - t < 10 * 60_000);
-    if (this.globalFailures.length >= 40) return 120;
-    const rec = this.failures.get(ip);
-    if (rec && rec.lockedUntil > now) return Math.ceil((rec.lockedUntil - now) / 1000);
-    return 0;
+    return Math.max(waitLeft(this.failures.get(ip), now), waitLeft(this.globalLock, now));
   }
 
   recordFailure(ip) {
     const now = Date.now();
-    this.globalFailures.push(now);
-    const rec = this.failures.get(ip) || { count: 0, lockedUntil: 0, last: 0 };
-    if (now - rec.last > 15 * 60_000) rec.count = 0;
-    rec.count += 1;
-    rec.last = now;
-    // Five free tries, then a lock that doubles each time: 30s, 60s, 2m ... capped at 15m.
-    if (rec.count >= 5) rec.lockedUntil = now + Math.min(15 * 60_000, 30_000 * 2 ** (rec.count - 5));
-    this.failures.set(ip, rec);
-    if (this.failures.size > 5000) this.failures.clear();
+    this.failures.set(ip, strike(this.failures.get(ip), now, { forgiveQuiet: true }));
+    this.globalLock = strike(this.globalLock, now, { forgiveQuiet: false });
+    if (this.failures.size > 5000) this.#evictUnlocked();
   }
 
   recordSuccess(ip) {
     this.failures.delete(ip);
+    this.globalLock = { count: 0, lockedUntil: 0, last: 0 };
+  }
+
+  // Drop old addresses that are not locked. A lock that is still running stays.
+  #evictUnlocked() {
+    const now = Date.now();
+    for (const [key, rec] of this.failures) {
+      if (this.failures.size <= 4000) return;
+      if (!rec || rec.lockedUntil <= now) this.failures.delete(key);
+    }
   }
 
   createSession() {
@@ -157,6 +158,24 @@ export class Auth {
     }
     if (changed) this.store.saveConfig();
   }
+}
+
+function waitLeft(rec, now) {
+  if (!rec || rec.lockedUntil <= now) return 0;
+  return Math.ceil((rec.lockedUntil - now) / 1000);
+}
+
+// Five free tries, then a lock that doubles each time: 30s, 60s, 2m ... capped at 15m.
+// The app-wide lock does not forgive a quiet gap. Waiting, or arriving from a
+// new address, does not start the count over. A correct password does.
+function strike(rec, now, { forgiveQuiet }) {
+  const next = rec ? { ...rec } : { count: 0, lockedUntil: 0, last: 0 };
+  const quiet = now - next.last > 15 * 60_000;
+  if (forgiveQuiet && next.lockedUntil <= now && quiet) next.count = 0;
+  next.count += 1;
+  next.last = now;
+  if (next.count >= 5) next.lockedUntil = now + Math.min(15 * 60_000, 30_000 * 2 ** (next.count - 5));
+  return next;
 }
 
 export function parseCookies(header) {
