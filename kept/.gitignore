@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+# Secrets never leave this machine or Vercel
+.env
+.env*.local
+.vercel
+screenshots/tmp/

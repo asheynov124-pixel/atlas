@@ -1,0 +1,31 @@
+{
+  "id": "event_01kfixture000000000000000",
+  "object": "event",
+  "type": "monitor.run.completed",
+  "data": {
+    "id": "01kfixturerun0000000000001",
+    "monitorId": "01kfixturemonitor000000001",
+    "status": "completed",
+    "output": {
+      "results": [
+        {
+          "title": "Appellate Division publishes opinion on notice-of-claim substantial compliance",
+          "url": "https://example.org/news/appellate-division-notice-of-claim",
+          "publishedDate": "2026-11-30T00:00:00.000Z",
+          "highlights": ["The panel held that substantial compliance may satisfy the notice requirement in limited circumstances."]
+        }
+      ],
+      "content": "One new published opinion addresses substantial compliance with a statutory notice requirement.",
+      "grounding": [
+        {
+          "field": "content",
+          "citations": [{ "title": "Appellate Division publishes opinion on notice-of-claim substantial compliance", "url": "https://example.org/news/appellate-division-notice-of-claim" }],
+          "confidence": "high"
+        }
+      ]
+    },
+    "failReason": null,
+    "metadata": { "threadId": "thread-1" }
+  },
+  "createdAt": "2026-12-01T14:30:00.000Z"
+}
