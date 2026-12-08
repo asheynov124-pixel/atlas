@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ICM Trainer</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -112,6 +113,8 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 .hist .tgt{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--red)}
 .muted{color:var(--mute)}
 footer{font-size:14px;color:var(--mute)}
+html.desk header.band{padding-top:52px}
+#install{margin-left:auto}
 @media(max-width:600px){table{font-size:14px}th,td{padding:5px 3px}}
 @media(prefers-reduced-motion:no-preference){.ladder .fill{transition:width .25s ease}}
 </style>
@@ -124,6 +127,7 @@ footer{font-size:14px;color:var(--mute)}
     <button role="tab" type="button" data-v="call" id="t-call">Call or fold</button>
     <button role="tab" type="button" data-v="eq" id="t-eq">Prize equity</button>
     <button role="tab" type="button" data-v="drill" id="t-drill">Drill</button>
+    <button class="primary" id="install" type="button" hidden></button>
   </nav>
 </div></header>
 
@@ -150,7 +154,7 @@ footer{font-size:14px;color:var(--mute)}
   <div id="spot"></div>
   <div>
     <div class="panel guess" id="guess"></div>
-    <div class="hist" style="margin-top:24px"><h3>Your mean miss, by day</h3><p class="muted" style="font-size:14px;margin:4px 0 10px">Points between your guess and the ICM answer, with the number of spots in brackets. The dashed line is the target for May: under 4.</p><div id="hist"></div></div>
+    <div class="hist" style="margin-top:24px"><p id="today" style="margin-bottom:14px"></p><h3>Your mean miss, by day</h3><p class="muted" style="font-size:14px;margin:4px 0 10px">Points between your guess and the ICM answer, with the number of spots in brackets. The dashed line is the target for May: under 4.</p><div id="hist"></div></div>
   </div>
 </div></section>
 </main>
@@ -332,7 +336,11 @@ function drawSpot() {
     $("study").addEventListener("click", () => { st = {chips: s.chips.slice(), pay: s.pay.join(", "), hero: s.hero, vill: s.vill, dead: s.dead}; drawSeats(); save(); show("call"); });
   }
 }
+const DAILY = 20;
 function drawHist() {
+  const done = hist.filter(h => h.d === today()).length;
+  $("today").innerHTML = done >= DAILY ? `<b>Today: ${done} spots.</b> The daily ${DAILY} are done.` : `<b>Today: ${done} of ${DAILY} spots</b> (about ten minutes).`;
+  if (D) D.app.dock.setBadge(done >= DAILY ? "" : String(DAILY - done)).catch(() => {});
   const days = {}; hist.forEach(h => (days[h.d] = days[h.d] || []).push(h.e));
   const keys = Object.keys(days).sort().slice(-10), max = Math.max(10, ...keys.map(k => days[k].reduce((a, b) => a + b, 0) / days[k].length));
   const last = hist.slice(-50), mean = last.length ? last.reduce((a, b) => a + b.e, 0) / last.length : null;
@@ -344,7 +352,53 @@ function drawHist() {
 function show(v) { document.querySelectorAll("nav [role=tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v))); ["call", "eq", "drill"].forEach(x => $("v-" + x).hidden = x !== v); $("bar").style.visibility = v === "call" ? "visible" : "hidden"; store.set("icm.tab", v); }
 document.querySelector("nav").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) show(b.dataset.v); });
 
+/* ---------- Mac app (Claude desktop app: Install as app) ---------- */
+let D = null;
+function dockIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const felt = g.createRadialGradient(128, 90, 10, 128, 128, 170); felt.addColorStop(0, "#17704f"); felt.addColorStop(1, "#093827");
+  rr(20, 20, 216, 216, 48); g.fillStyle = felt; g.fill();
+  g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(132, 136, 80, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#e23246"; g.beginPath(); g.arc(128, 128, 80, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#f3eee2"; for (let i = 0; i < 8; i++) { g.save(); g.translate(128, 128); g.rotate(i * Math.PI / 4); g.fillRect(-11, -80, 22, 20); g.restore(); }
+  g.strokeStyle = "#f3eee2"; g.lineWidth = 4; g.setLineDash([10, 8]); g.beginPath(); g.arc(128, 128, 52, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "#f3eee2"; g.font = "bold 40px 'Arial Narrow', 'Helvetica Neue', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("ICM", 128, 131);
+  return c.toDataURL("image/png");
+}
+async function inApp(d) {
+  D = d; document.documentElement.classList.add("desk");
+  d.window.setOptions({titleBarStyle: "hiddenInset", dragHeight: 44, width: 1240, height: 900, minWidth: 420, minHeight: 600, backgroundColor: "#0d4a37"}).catch(() => {});
+  d.app.dock.setIcon(dockIcon()).catch(() => {});
+  const preset = (i) => () => { const p = PRESETS[i]; st = {chips: p.chips.slice(), pay: p.pay, hero: p.hero, vill: p.vill, dead: p.dead}; drawSeats(); save(); show("call"); };
+  d.Menu.setApplicationMenu([
+    {label: "Trainer", submenu: [
+      {label: "Call or fold", accelerator: "CmdOrCtrl+1", click: () => show("call")},
+      {label: "Prize equity", accelerator: "CmdOrCtrl+2", click: () => show("eq")},
+      {label: "Drill", accelerator: "CmdOrCtrl+3", click: () => show("drill")},
+      {type: "separator"},
+      {label: "Spots", submenu: PRESETS.map((p, i) => ({label: p.name, click: preset(i)}))}]},
+    {role: "editMenu"}]).catch(() => {});
+  drawHist();
+}
+async function desktopInit() {
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch (e) { d = null; }
+  if (!d) return;
+  if (d.window) { inApp(d); return; }
+  const b = $("install");
+  const offer = (state) => {
+    if (state === "opened" || state === "cancelled") return;
+    const open = state === "installed" && d.install.open;
+    b.hidden = !(open || state === "available");
+    b.textContent = open ? "Open the Mac app" : "Install as a Mac app";
+    b.onclick = () => d.install[open ? "open" : "request"]().then(offer, () => {});
+  };
+  offer(await d.install.state().catch(() => "unavailable"));
+}
+
 drawSeats(); drawResult(); drawEquity(); newSpot(); drawSpot(); drawHist(); show(store.get("icm.tab", "call"));
+desktopInit();
 }
 </script>
 </body>
