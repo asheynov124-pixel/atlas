@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Trade Governor: the brakes for an AI trading copilot.
 
 An AI is a gas pedal. This file is the brake pedal. Nobody ships a car with only one of them.
@@ -6,11 +7,16 @@ The copilot (or you) PROPOSES an order. The governor checks it against your writ
 and your account as it stands, then returns APPROVE or BLOCK with every reason. It never talks to
 a broker. Same rule as the Deadline Checker in cookbook/: the model suggests, code decides.
 
-Run:
-  python governor.py demo                                   # eight sample orders, one verdict each
-  python governor.py check ORDER_JSON [--constitution F] [--account F] [--journal F]
+No terminal needed: ../apps/trade-governor.html is the same rules as a page you open in a browser.
 
-  python governor.py check '{"symbol":"MSFT","side":"buy","qty":5,"limit_price":410}'
+Run (on a Mac, the command is python3; from the repository root, prefix the path
+proving-ground/schwab-copilot/):
+  python3 governor.py demo                        # eight sample orders, one verdict each
+  python3 governor.py check buy 4 VTI 300         # side, shares, symbol, limit price
+  python3 governor.py check buy 1 TSLA 400 ira    # add the account: ira, roth_ira, 401k
+  python3 governor.py check sell 5 AAPL           # no price means a market order
+  python3 governor.py check '{"symbol":"MSFT","side":"buy","qty":5,"limit_price":410}'
+  Options for check: --constitution FILE --account FILE --journal FILE (or - for none)
 
 It reads constitution.json and account.json if you have made them (git ignores both: this repo
 is public), and the committed *.example.json files otherwise.
@@ -98,6 +104,9 @@ def check(order: dict, constitution: dict, account: dict) -> Verdict:
     if not isinstance(qty, (int, float)) or qty <= 0:
         block("well-formed", "Quantity must be a positive number.")
         return Verdict(BLOCK, order, out)
+    if not equity > 0:
+        block("well-formed", "Account equity must be above zero. Update the account snapshot first.")
+        return Verdict(BLOCK, order, out)
     if price is None:
         if c.get("require_limit_orders", True):
             block("limit-orders-only", "Market orders are off. Give a limit_price, so a fast "
@@ -153,7 +162,7 @@ def check(order: dict, constitution: dict, account: dict) -> Verdict:
     if max_loss is not None and sod > 0:
         day_pnl = (equity - sod) / sod
         if day_pnl <= -max_loss / 100 and adds_risk:
-            block("daily-loss-stop", f"Down {day_pnl:.2%} today; the stop is -{max_loss}%. "
+            block("daily-loss-stop", f"Down {-day_pnl:.2%} today; the stop is {max_loss}%. "
                   "Closing or reducing positions is still allowed. New risk waits for tomorrow.")
 
     # 6. Tilt guard: a cooling-off period after a losing trade closes.
@@ -167,9 +176,9 @@ def check(order: dict, constitution: dict, account: dict) -> Verdict:
 
     # 7. Throttle.
     max_orders = c.get("max_orders_per_day")
-    if max_orders is not None and int(a.get("orders_today", 0)) >= max_orders and adds_risk:
-        block("order-count", f"{a.get('orders_today')} orders already today; the cap is "
-              f"{max_orders}.")
+    done = int(a.get("orders_today", 0))
+    if max_orders is not None and done >= max_orders and adds_risk:
+        block("order-count", f"{done} orders already today; the cap is {max_orders}.")
 
     # 8. Trading window (skip the opening and closing scramble).
     window = c.get("trading_window")
@@ -270,6 +279,45 @@ DEMO_ORDERS = [
 ]
 
 
+ACCOUNTS = ("taxable", "ira", "roth", "roth_ira", "401k")
+
+
+def parse_order(words: list[str]) -> dict:
+    """Read an order from JSON, or from plain words: buy 4 VTI 300 [ira] [option]."""
+    if len(words) == 1 and words[0].lstrip().startswith("{"):
+        try:
+            return json.loads(words[0])
+        except json.JSONDecodeError as e:
+            raise ValueError(f"that order is not valid JSON ({e.msg}). Plain words work too: "
+                             "check buy 4 VTI 300") from None
+    if not words or words[0].lower() not in ("buy", "sell", "sell_short", "short"):
+        raise ValueError("start with the side: check buy 4 VTI 300, or check sell 5 AAPL 230")
+    side = "sell_short" if words[0].lower() == "short" else words[0].lower()
+    rest = words[1:]
+    try:
+        qty = float(rest[0])
+    except (IndexError, ValueError):
+        raise ValueError("after the side comes the number of shares: check buy 4 VTI 300") from None
+    order: dict = {"side": side, "qty": int(qty) if qty.is_integer() else qty}
+    if len(rest) < 2:
+        raise ValueError("after the shares comes the symbol: check buy 4 VTI 300")
+    order["symbol"] = rest[1].upper()
+    for w in rest[2:]:
+        lw = w.lower().lstrip("$")
+        if lw in ACCOUNTS:
+            order["account"] = lw
+        elif lw in ("stock", "option"):
+            order["instrument"] = lw
+        else:
+            try:
+                px = float(lw)
+                order["limit_price"] = int(px) if px.is_integer() else px
+            except ValueError:
+                raise ValueError(f"did not understand '{w}'. Expected a limit price or an "
+                                 f"account ({', '.join(ACCOUNTS)})") from None
+    return order
+
+
 def _mine_or_example(name: str) -> Path:
     mine = HERE / f"{name}.json"
     return mine if mine.exists() else HERE / f"{name}.example.json"
@@ -308,10 +356,14 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "check":
         if not args:
-            print("check needs an order, e.g. "
-                  "'{\"symbol\":\"VTI\",\"side\":\"buy\",\"qty\":1,\"limit_price\":300}'")
+            print("check needs an order, e.g.  check buy 4 VTI 300")
             return 2
-        v = check(json.loads(args[0]), constitution, account)
+        try:
+            order = parse_order(args)
+        except ValueError as why:
+            print(f"Could not read the order: {why}.")
+            return 2
+        v = check(order, constitution, account)
         print(render(v))
         if opts["--journal"] is not None:
             journal(v, opts["--journal"], account["as_of"])

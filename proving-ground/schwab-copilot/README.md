@@ -42,10 +42,16 @@ BLOCK with every reason. It never talks to a broker. Standard library only.
 | buying power, good-faith | cash-account trades that break settlement rules |
 | wash sales | rebuying inside the 61-day window; rebuying in an IRA (the loss is deleted, Rev. Rul. 2008-5) |
 
+The easiest way in is the app: [`../apps/trade-governor.html`](../apps/trade-governor.html), the
+same rules on an order ticket you fill in and tap, on a phone or a laptop. The command line does
+the same checks. From the repository root, on a Mac (the command is `python3`):
+
 ```
-python governor.py demo
-python governor.py check '{"symbol":"VTI","side":"buy","qty":4,"limit_price":300}'
-python -m unittest -v
+python3 proving-ground/schwab-copilot/governor.py demo
+python3 proving-ground/schwab-copilot/governor.py check buy 4 VTI 300
+python3 proving-ground/schwab-copilot/governor.py check buy 1 TSLA 400 ira
+python3 proving-ground/schwab-copilot/governor.py check '{"symbol":"VTI","side":"buy","qty":4,"limit_price":300}'
+cd proving-ground/schwab-copilot && python3 -m unittest -v
 ```
 
 A few lines of the demo:
@@ -65,7 +71,7 @@ BLOCK    buy 1 TSLA @ 400
 
 Your real `constitution.json` and `account.json` are git-ignored (this repository is public) and
 win over the `*.example.json` files when present. Every `check` is appended to `journal.jsonl`,
-also ignored.
+also ignored. The app's *Copy* buttons produce those same files, so the two stay interchangeable.
 
 ## Three things that changed in 2026
 
@@ -86,8 +92,8 @@ also ignored.
 
 | When | Rung | Work | Exit test |
 |---|---|---|---|
-| This week | L0 | Copy `constitution.example.json` to `constitution.json`; set caps; load any firm restricted list. Apply for API access. | constitution written; application in |
-| Weeks 1–4 | L1 | Every idea, yours or Claude's, goes through `governor.py check` before you place it by hand. The journal records verdicts next to what you did. | 4 weeks, zero breaches |
+| This week | L0 | Set your caps in the app's *My rules*; load any firm restricted list. Apply for API access. | constitution written; application in |
+| Weeks 1–4 | L1 | Every idea, yours or Claude's, goes on the app's ticket before you place it by hand; tap *I placed it* or *I didn't*. The journal records verdicts next to what you did. | 4 weeks, zero breaches |
 | After approval | L1 | A read-only connector writes `account.json` from Schwab (positions, balances, settlement dates, lots) via `schwab-py` or `schwabdev`. No order endpoints imported, so it cannot trade even by accident. | snapshot matches the Schwab site to the cent |
 | Months 2–3 | L1 | The proposal step: Claude reads `account.json`, your watchlist and notes, and proposes orders in JSON; the governor rules; you decide. | proposals scored against VTI |
 | Month 4+ | L2 | Governor-approved orders go out by API, one confirmation tap each, under a hard notional cap. Shorts, options and margin stay off. | a quarter beating the benchmark |
