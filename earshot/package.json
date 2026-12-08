@@ -1,0 +1,41 @@
+{
+  "name": "earshot",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Earshot: record anything, get the document you actually need.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch server/dev.ts",
+    "dev:web": "vite",
+    "build": "node scripts/icons.mjs && vite build",
+    "icons": "node scripts/icons.mjs",
+    "start": "NODE_ENV=production tsx server/dev.ts",
+    "check": "npx -y -p typescript@5.9.3 tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@libsql/client": "0.18.0",
+    "@vercel/functions": "3.12.2",
+    "ffmpeg-static": "5.3.0",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "react-router-dom": "7.18.7",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "concurrently": "10.1.0",
+    "tsx": "4.23.15",
+    "vite": "8.4.1"
+  }
+}
