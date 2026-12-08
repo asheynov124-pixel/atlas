@@ -1,9 +1,10 @@
 // Packs the Earshot source into a compact, deploy-ready tree (TS -> minified ESM JS).
+//   node scripts/pack.mjs <source dir> <output dir> [--with-dev]
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-const SRC = process.argv[2];
-const OUT = process.argv[3];
+const SRC = path.resolve(process.argv[2] ?? '.');
+const OUT = path.resolve(process.argv[3] ?? 'deploy');
 const withDev = process.argv.includes('--with-dev');
 const require = createRequire(path.join(SRC, 'package.json'));
 const esbuild = require('esbuild');

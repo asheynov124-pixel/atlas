@@ -31,7 +31,7 @@ export function DocsTab({ note, reload }: { note: Note; reload: () => Promise<No
   const [picking, setPicking] = useState(false);
   const defaults = useDocDefaults();
   const toast = useToast();
-  const { byId } = useTemplates();
+  const { all, byId } = useTemplates();
 
   useEffect(() => {
     if (!note.docs.some((d) => d.id === active)) setActive(note.docs.at(-1)?.id ?? null);
@@ -77,7 +77,7 @@ export function DocsTab({ note, reload }: { note: Note; reload: () => Promise<No
         <div className="card center" style={{ padding: '28px 18px' }}>
           <div style={{ fontFamily: 'var(--font-read)', fontSize: 23, marginBottom: 6 }}>Turn this into a document</div>
           <p className="muted" style={{ marginTop: 0 }}>
-            Pick from 56 templates, from a quick summary to a deposition digest. Earshot can suggest the best fit.
+            Pick from {all.length} templates, from a quick summary to a deposition digest. Earshot can suggest the best fit.
           </p>
           <button className="btn primary" onClick={() => setPicking(true)}>
             <Sparkles size={16} /> Choose a document
