@@ -8,6 +8,27 @@ account. They work on a phone or a laptop and remember your entries in that brow
 | [Trade Governor](trade-governor.html) | An order ticket. Fill it in and the governor stamps it APPROVED or BLOCKED, with every reason, against your rules and your account. A journal records what you did next. | [`schwab-copilot/governor.py`](../schwab-copilot/governor.py) |
 | [ICM Trainer](icm-trainer.html) | How good a hand must be to call an all-in near the money: the ICM bar, the chip-EV bar, and twenty hands ranked between them. Plus prize equity and a scored drill. | [`wsop-coach/icm.py`](../wsop-coach/icm.py) |
 
+## As Mac apps
+
+Both install as Mac apps from the **Claude desktop app**: open the app's page there and press
+**Install as a Mac app** (or use *Install as app* in the page's menu). Each gets its own window,
+Dock icon and menu bar menu. In the app:
+
+| | Trade Governor | ICM Trainer |
+|---|---|---|
+| Menus | Governor menu: the four tabs on Command-1 to 4, *I just closed a losing trade* on Command-L | Trainer menu: the three tabs on Command-1 to 3, and the four practice spots |
+| Dock badge | Minutes left on a tilt cooldown | Drill spots left today, out of 20 (about ten minutes) |
+| Asks permission for | Notifications and a menu bar item, only when you press *Remind me when a cooldown ends*. The menu bar item keeps the app running with its window closed, so the reminder arrives when the cooldown ends. | Nothing |
+| Also | *Print the journal*, for a paper record of what you checked and what you did | |
+
+The poker app deliberately has no floating window, global shortcut or notifications. It is a
+study tool for between sessions, and a device that sits beside a live game is what NRS 465.075
+makes a felony.
+
+Neither app asks for access to your files or the ability to run programs. One thing to know: the
+installed app keeps its own saved data, separate from the copy in your browser, so use *Copy*
+and *Paste a backup* once to move your rules, account and journal into it.
+
 ## Opening them
 
 - **From GitHub:** open the file, choose *Download raw file*, then double-click the download. It

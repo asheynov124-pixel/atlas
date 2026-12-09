@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trade Governor</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications", "menu-bar"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;700&display=swap" rel="stylesheet">
@@ -113,6 +114,8 @@ td{padding:2px 8px;border-bottom:1px solid var(--rule);vertical-align:middle}
 .muted{color:var(--mute)}
 .backup{margin-top:28px;padding-top:16px;border-top:1px solid var(--rule)}
 footer{font-size:14px;color:var(--mute)}
+html.desk header.band{padding-top:52px}
+@media print{nav,.status,.backup,footer,.bar,.lede{display:none}body{background:#fff;color:#000}}
 @media(max-width:600px){table{font-size:14px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-size:13px}}
 </style>
 </head>
@@ -120,7 +123,7 @@ footer{font-size:14px;color:var(--mute)}
 <header class="band"><div class="wrap">
   <h1>Trade Governor</h1>
   <p class="lede">The brakes for your trading copilot. Write an order on the ticket and it is checked against your rules and your account before it ever reaches Schwab.</p>
-  <div class="status"><span id="who"></span><button class="link" id="mine" type="button">Use my own numbers</button><button class="link" id="loser" type="button">I just closed a losing trade</button></div>
+  <div class="status"><span id="who"></span><button class="link" id="mine" type="button">Use my own numbers</button><button class="link" id="loser" type="button">I just closed a losing trade</button><button class="link" id="remind" type="button" hidden>Remind me when a cooldown ends</button><button class="primary" id="install" type="button" hidden></button></div>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" id="t-check" data-v="check" type="button">Check an order</button>
     <button role="tab" id="t-rules" data-v="rules" type="button">My rules</button>
@@ -229,6 +232,7 @@ footer{font-size:14px;color:var(--mute)}
   <p class="lede">Every checked order next to what you did with it. Four weeks with zero breaches earns the next rung on the ladder.</p>
   <div class="figs" id="figs"></div>
   <div class="scroll"><table class="stack"><thead><tr><th>When (New York)</th><th>Order</th><th>Verdict</th><th>What you did</th></tr></thead><tbody id="jrows"></tbody></table></div>
+  <div class="actions" id="printrow" hidden><button type="button" id="print">Print the journal</button></div>
   <div class="backup" id="j-backup"></div>
 </div></section>
 </main>
@@ -445,7 +449,7 @@ function logIt(action) {
   journal.push({logged_at: nyNow(), logged_for: a.as_of, decision: last.decision, order: last.order, findings: last.findings, action});
   store.set("tg.journal", journal);
   if (action === "placed") { acct.orders_today = (Number(acct.orders_today) || 0) + 1; acct._orders_day = nyNow().slice(0, 10); store.set("tg.account", acct); }
-  logged = {action, breach}; runCheck(); renderJournal();
+  logged = {action, breach}; runCheck(); renderJournal(); desktopTick();
 }
 
 /* ---------- Rules ---------- */
@@ -535,7 +539,11 @@ $("chips").innerHTML = SAMPLES.map(([l], i) => `<button type="button" data-i="${
 $("chips").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (!b) return; order = Object.assign({account: "taxable", instrument: "stock"}, clone(SAMPLES[b.dataset.i][1])); store.set("tg.order", order); logged = null; fillTicket(); runCheck(); });
 $("did").addEventListener("click", e => { const a = e.target.closest("[data-act]")?.dataset.act; if (a === "mine") useMine(); else if (a) logIt(a); });
 $("mine").addEventListener("click", useMine);
-$("loser").addEventListener("click", () => { acct.last_loss_closed_at = nyNow(); store.set("tg.account", acct); fillAccount(); runCheck(); $("loser").textContent = "Cooldown started"; });
+function startCooldown() {
+  if (acct._sample || acct.as_of) { show("account"); return; }
+  acct.last_loss_closed_at = nyNow(); store.set("tg.account", acct); fillAccount(); runCheck(); $("loser").textContent = "Cooldown started"; desktopTick();
+}
+$("loser").addEventListener("click", startCooldown);
 $("bar-go").addEventListener("click", () => $("verdict").scrollIntoView({behavior: "smooth", block: "start"}));
 $("rules").addEventListener("input", readRules); $("rules").addEventListener("change", readRules); $("rules").addEventListener("submit", e => e.preventDefault());
 $("acct").addEventListener("change", readAccount); $("acct").addEventListener("submit", e => e.preventDefault());
@@ -549,9 +557,114 @@ $("acct").addEventListener("click", e => {
 backup("rules-backup", " (constitution.json)", () => rules, o => { rules = o && typeof o === "object" ? o : clone(EXAMPLE_RULES); store.set("tg.rules", rules); fillRules(); runCheck(); }, `<button type="button" data-b="reset">Reset to the example rules</button>`);
 backup("acct-backup", " (account.json)", () => { const {_sample, _orders_day, ...a} = acct; return a; }, o => { acct = o && typeof o === "object" ? o : clone(SAMPLE_ACCOUNT); store.set("tg.account", acct); fillAccount(); showWho(); runCheck(); }, `<button type="button" data-b="reset">Load the sample account</button>`);
 backup("j-backup", " (journal.jsonl, one check per line)", () => journal.map(j => JSON.stringify(j)).join("\n"), o => { journal = Array.isArray(o) ? o : []; store.set("tg.journal", journal); renderJournal(); runCheck(); }, `<button type="button" data-b="clear">Clear the journal</button>`);
-setInterval(() => { if (!acct.as_of) { showWho(); runCheck(); } }, 30000);
+setInterval(() => { if (!acct.as_of) { showWho(); runCheck(); } desktopTick(); }, 30000);
+
+/* ---------- Mac app (Claude desktop app: Install as app) ---------- */
+let D = null, trayOn = false, trayIconUrl = null;
+function square(size, draw) { const c = document.createElement("canvas"); c.width = c.height = size; draw(c.getContext("2d"), size); return c.toDataURL("image/png"); }
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function dockIcon() {
+  return square(256, (g) => {
+    const bg = g.createLinearGradient(0, 20, 0, 236); bg.addColorStop(0, "#3443f0"); bg.addColorStop(1, "#141d9e");
+    rrect(g, 20, 20, 216, 216, 48); g.fillStyle = bg; g.fill();
+    g.save(); g.translate(128, 132); g.rotate(-0.08);
+    g.fillStyle = "rgba(0,0,0,.25)"; rrect(g, -70, -78, 144, 164, 10); g.fill();
+    g.fillStyle = "#ffffff"; rrect(g, -74, -84, 144, 164, 10); g.fill();
+    g.strokeStyle = "#1d2bd8"; g.lineWidth = 3; g.setLineDash([7, 6]); g.beginPath(); g.moveTo(-64, -58); g.lineTo(60, -58); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#c9cdf5"; [-34, -12, 10].forEach((y) => { g.fillRect(-60, y, 116, 7); });
+    g.restore();
+    g.save(); g.translate(150, 172); g.rotate(-0.26); g.strokeStyle = "#d0142e"; g.lineWidth = 9;
+    rrect(g, -58, -30, 116, 60, 9); g.stroke(); g.fillStyle = "#d0142e"; g.font = "bold 44px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("NO", 0, 3); g.restore();
+  });
+}
+function menuBarIcon() { // a template image: macOS paints it in the menu bar's own colour
+  return trayIconUrl || (trayIconUrl = square(36, (g) => { g.strokeStyle = "#000"; g.lineWidth = 3.5; rrect(g, 5, 8, 26, 20, 4); g.stroke(); g.fillStyle = "#000"; g.fillRect(10, 15, 16, 3); g.fillRect(10, 21, 10, 3); }));
+}
+function cooldown() {
+  const mins = Number(rules.cooldown_after_loss_minutes) || 0;
+  if (acct._sample || acct.as_of || !acct.last_loss_closed_at || !mins) return null;
+  const ready = Gov.clock(acct.last_loss_closed_at) + mins * 60000, now = Gov.clock(nyNow());
+  const hhmm = new Date(ready).toLocaleTimeString("en-US", {timeZone: "UTC", hour: "numeric", minute: "2-digit"}).replace(/\s(AM|PM)/, (m, x) => x === "AM" ? " a.m." : " p.m.");
+  return {left: Math.max(0, Math.ceil((ready - now) / 60000)), since: now - ready, at: hhmm};
+}
+function focusOn(view) { show(view); D.window.show().catch(() => {}); }
+function trayMenu(cd) {
+  const cap = rules.max_orders_per_day != null ? ` of ${rules.max_orders_per_day}` : "";
+  return [
+    {label: cd && cd.left ? `Cooldown: no new risk until ${cd.at}` : "No cooldown running", enabled: false},
+    {label: acct._sample ? "Sample account" : `Orders today: ${Number(acct.orders_today) || 0}${cap}`, enabled: false},
+    {type: "separator"},
+    {label: "Check an order", click: () => focusOn("check")},
+    {label: "I just closed a losing trade", click: () => { startCooldown(); D.window.show().catch(() => {}); }},
+    {label: "Journal", click: () => focusOn("journal")}];
+}
+async function desktopTick() {
+  if (!D) return;
+  const cd = cooldown();
+  D.app.dock.setBadge(cd && cd.left ? cd.left + "m" : "").catch(() => {});
+  if (trayOn) {
+    const opts = {icon: menuBarIcon(), toolTip: cd && cd.left ? `No new risk until ${cd.at}` : "No cooldown running", menu: trayMenu(cd)};
+    if (cd && cd.left) opts.title = `Cooldown ${cd.left}m`;
+    D.tray.set(opts).catch(() => {});
+  }
+  // One reminder per losing trade, and only if the cooldown ended in the last half hour.
+  if (cd && !cd.left && cd.since < 1800000 && store.get("tg.notified", "") !== acct.last_loss_closed_at) {
+    const st = await D.permissions.state("notifications").catch(() => "unavailable");
+    if (st === "granted") {
+      store.set("tg.notified", acct.last_loss_closed_at);
+      D.notification.show({body: `Cooldown over (${cd.at}). New risk is allowed again, if the reason for the trade still holds after the break.`}).catch(() => {});
+    }
+  }
+}
+async function updateRemind() {
+  const st = await D.permissions.state().catch(() => null), b = $("remind");
+  if (!st) { b.hidden = true; return; }
+  trayOn = st["menu-bar"] === "granted";
+  const denied = st.notifications === "denied" || st["menu-bar"] === "denied";
+  b.hidden = !denied && !(st.notifications === "prompt" || st["menu-bar"] === "prompt");
+  b.textContent = denied ? "Cooldown reminders are off: turn them on" : "Remind me when a cooldown ends";
+  b.dataset.denied = denied ? "1" : "";
+}
+$("remind").addEventListener("click", async () => {
+  if (!D) return;
+  if ($("remind").dataset.denied) await D.permissions.manage().catch(() => {});
+  else await D.permissions.request(["notifications", "menu-bar"]).catch(() => {});
+  await updateRemind(); desktopTick();
+});
+$("print").addEventListener("click", () => { if (D) D.window.print().catch(() => {}); });
+async function inApp(d) {
+  D = d; document.documentElement.classList.add("desk"); $("printrow").hidden = false;
+  d.window.setOptions({titleBarStyle: "hiddenInset", dragHeight: 44, width: 1180, height: 860, minWidth: 420, minHeight: 560}).catch(() => {});
+  d.app.dock.setIcon(dockIcon()).catch(() => {});
+  d.Menu.setApplicationMenu([
+    {label: "Governor", submenu: [
+      {label: "Check an order", accelerator: "CmdOrCtrl+1", click: () => show("check")},
+      {label: "My rules", accelerator: "CmdOrCtrl+2", click: () => show("rules")},
+      {label: "My account", accelerator: "CmdOrCtrl+3", click: () => show("account")},
+      {label: "Journal", accelerator: "CmdOrCtrl+4", click: () => show("journal")},
+      {type: "separator"},
+      {label: "I just closed a losing trade", accelerator: "CmdOrCtrl+L", click: startCooldown}]},
+    {role: "editMenu"}]).catch(() => {});
+  await updateRemind(); desktopTick();
+}
+async function desktopInit() {
+  let d = null;
+  try { d = window.claude && window.claude.use ? await window.claude.use("desktop") : null; } catch (e) { d = null; }
+  if (!d) return;
+  if (d.window) { inApp(d); return; }
+  const b = $("install");
+  const offer = (state) => {
+    if (state === "opened" || state === "cancelled") return;
+    const open = state === "installed" && d.install.open;
+    b.hidden = !(open || state === "available");
+    b.textContent = open ? "Open the Mac app" : "Install as a Mac app";
+    b.onclick = () => d.install[open ? "open" : "request"]().then(offer, () => {});
+  };
+  offer(await d.install.state().catch(() => "unavailable"));
+}
 
 fillTicket(); fillRules(); fillAccount(); showWho(); runCheck(); renderJournal(); show(store.get("tg.tab", "check"));
+desktopInit();
 }
 </script>
 </body>
