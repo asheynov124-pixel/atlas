@@ -1,0 +1,20 @@
+{
+  "webhook": { "version": 2, "event_type": 2, "date_created": "2026-12-01T00:00:00Z", "deprecation_date": null },
+  "payload": {
+    "alert": { "id": 48151, "name": "Kept: notice requirement", "query": "q=\"substantial compliance\" notice&type=o&court=nj njsuperctappdiv", "rate": "dly" },
+    "results": [
+      {
+        "absolute_url": "/opinion/9999901/fictional-township-v-example-builders/",
+        "caseName": "Fictional Township v. Example Builders, LLC",
+        "citation": [],
+        "cluster_id": 9999901,
+        "court": "New Jersey Superior Court Appellate Division",
+        "court_id": "njsuperctappdiv",
+        "dateFiled": "2026-11-28",
+        "docketNumber": "A-0000-25",
+        "status": "Unpublished",
+        "opinions": [{ "snippet": "NOT FOR PUBLICATION WITHOUT THE APPROVAL OF THE APPELLATE DIVISION ... substantial compliance ..." }]
+      }
+    ]
+  }
+}
