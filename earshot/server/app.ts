@@ -15,6 +15,7 @@ import { complete, listModels, stream } from './llm.js';
 import { audioResponse, cleanup, deleteAudio, ffmpeg, MAX_PART, partSeqs, putPart, silentSample, workDir } from './media.js';
 import { chatHistory, customTemplates, docFrom, getNote, getTemplate, listNotes, noteRow, promptNote, searchText } from './notes.js';
 import { internalToken, kick, noteOrigin, recommend, textSegments } from './pipeline.js';
+import { applyRetention, retentionReport } from './retention.js';
 import { getSettings, keyFor, keyStates, llmEngine, notePlatformToken, patchSettings, resolvedEngines, saveKey, type Engine } from './settings.js';
 import { testStt } from './stt.js';
 
@@ -78,6 +79,8 @@ r.on('POST', '/api/auth/passcode', async (c) => {
 
 r.on('GET', '/api/notes', async (c) => {
   const p = c.url.searchParams;
+  // The audio-retention rule rides along on the note list (at most every six hours).
+  await applyRetention().catch((err) => console.error('retention', err));
   return json(await listNotes({ folder: p.get('folder'), q: p.get('q') ?? '', trash: p.get('trash') === '1', starred: p.get('starred') === '1' }));
 });
 
@@ -152,6 +155,7 @@ r.on('PATCH', '/api/notes/:id', async (c) => {
   if (typeof b.title === 'string') set('title', b.title.slice(0, 200));
   if (typeof b.context === 'string') set('context', b.context.slice(0, 4000));
   if (typeof b.starred === 'boolean') set('starred', b.starred);
+  if (typeof b.audioHold === 'boolean') set('audio_hold', b.audioHold);
   if (typeof b.template === 'string' && n.status === 'recording') set('auto_template', b.template.slice(0, 80));
   if (b.folderId === null || typeof b.folderId === 'string') set('folder_id', b.folderId || null);
   if (b.speakers && typeof b.speakers === 'object') {
@@ -297,7 +301,7 @@ r.on('GET', '/api/notes/:id/audio', async (c) => {
 
 r.on('DELETE', '/api/notes/:id/audio', async (c) => {
   await deleteAudio(c.params.id);
-  await q.run('UPDATE es_notes SET audio_bytes = 0, updated_at = ? WHERE id = ?', now(), c.params.id);
+  await q.run('UPDATE es_notes SET audio_bytes = 0, audio_removed_at = ?, updated_at = ? WHERE id = ?', now(), now(), c.params.id);
   return json(await getNote(c.params.id));
 });
 
@@ -583,7 +587,32 @@ r.on('POST', '/api/import/url', async (c) => {
 // ---- settings ---------------------------------------------------------------------
 
 r.on('GET', '/api/settings', async () => {
-  return json({ settings: await getSettings(), keys: await keyStates(), resolved: await resolvedEngines(), cloud: CLOUD });
+  return json({
+    settings: await getSettings(),
+    keys: await keyStates(),
+    resolved: await resolvedEngines(),
+    cloud: CLOUD,
+    passcodeResetOn: auth.resetVariableSet(),
+  });
+});
+
+// ---- audio retention --------------------------------------------------------------
+
+const retentionDays = (v: unknown) => {
+  const days = Number(v);
+  if (![0, 30, 90, 180, 365].includes(days)) throw new HttpError(400, 'Choose 0, 30, 90, 180 or 365 days.');
+  return days;
+};
+
+/** What a rule would delete, before it is saved. */
+r.on('GET', '/api/retention', async (c) => json(await retentionReport(retentionDays(c.url.searchParams.get('days') ?? 0))));
+
+/** Save the rule and apply it at once. */
+r.on('POST', '/api/retention', async (c) => {
+  const days = retentionDays((await c.body()).days);
+  const settings = await patchSettings({ audioRetentionDays: days });
+  const removed = await applyRetention(true);
+  return json({ settings, removed, report: await retentionReport(days) });
 });
 
 r.on('PATCH', '/api/settings', async (c) => json(await patchSettings((await c.body()) as Partial<Settings>)));

@@ -44,6 +44,10 @@ export interface Note extends NoteSummary {
   engine: string | null;
   language: string | null;
   hasAudio: boolean;
+  /** Kept out of automatic audio deletion, e.g. for a litigation hold. */
+  audioHold: boolean;
+  /** When the audio was deleted, by hand or by the retention rule. */
+  audioRemovedAt: string | null;
   srcParts: number;
   docs: Doc[];
 }
@@ -98,6 +102,16 @@ export interface Settings {
   docLanguage: string;
   aboutMe: string;
   customBaseUrl: string;
+  /** Delete the audio of finished recordings older than this many days. 0 keeps it forever. */
+  audioRetentionDays: number;
+}
+
+/** Audio storage now, and what a retention rule of `days` would delete. */
+export interface RetentionReport {
+  days: number;
+  total: { count: number; bytes: number };
+  held: { count: number; bytes: number };
+  wouldDelete: { count: number; bytes: number };
 }
 
 export interface KeyState {

@@ -1,10 +1,11 @@
-import { Check, ChevronDown, ChevronLeft, ExternalLink, KeyRound, LogOut, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { Archive, Check, ChevronDown, ChevronLeft, ExternalLink, KeyRound, LogOut, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LANGUAGES, PROVIDERS, providerById, type Provider } from '../../shared/providers';
-import type { Health, KeyState, Length, Settings } from '../../shared/types';
+import { bytes } from '../../shared/format';
+import type { Health, KeyState, Length, RetentionReport, Settings } from '../../shared/types';
 import { ChooseTemplateSheet, templateLabel, useTemplates } from '../components/TemplatePicker';
-import { Spinner, useToast } from '../components/ui';
+import { Spinner, useConfirm, useToast } from '../components/ui';
 import { api, Api, type Resolved } from '../lib/api';
 import { applyTheme, type Theme } from '../lib/theme';
 
@@ -13,6 +14,7 @@ interface Data {
   keys: Record<string, KeyState>;
   resolved: Resolved;
   cloud: boolean;
+  passcodeResetOn: boolean;
 }
 
 export default function SettingsPage({ onSignedOut }: { onSignedOut: () => void }) {
@@ -56,6 +58,17 @@ export default function SettingsPage({ onSignedOut }: { onSignedOut: () => void 
         <h1>Settings</h1>
       </header>
       {error && <div className="banner bad">{error}</div>}
+      {data?.passcodeResetOn && (
+        <div className="banner info">
+          <div className="body">
+            <strong>Passcode reset is switched on in Vercel.</strong>
+            <div className="small">
+              It has done its job: each new passcode set there is used once. To tidy up, delete EARSHOT_NEW_PASSCODE in Vercel → earshot → Settings → Environment
+              Variables. Or change your passcode below; the variable then no longer matches anything.
+            </div>
+          </div>
+        </div>
+      )}
       {!data ? (
         <div className="empty">
           <Spinner size={22} />
@@ -66,6 +79,7 @@ export default function SettingsPage({ onSignedOut }: { onSignedOut: () => void 
           <Keys data={data} onChange={(keys, resolved) => setData({ ...data, keys, resolved })} patch={patch} />
           <Documents s={data.settings} patch={patch} />
           <AboutYou s={data.settings} patch={patch} />
+          <Recordings days={data.settings.audioRetentionDays} onSaved={(settings) => setData({ ...data, settings })} />
           <Appearance />
           <Security health={health} onSignedOut={onSignedOut} />
         </>
@@ -438,6 +452,81 @@ function AboutYou({ s, patch }: { s: Settings; patch: (p: Partial<Settings>) => 
         >
           Save
         </button>
+      </div>
+    </>
+  );
+}
+
+// ---- recordings --------------------------------------------------------------------
+
+const KEEP_CHOICES: [days: number, label: string, phrase: string][] = [
+  [0, 'Never (keep all audio)', ''],
+  [30, 'After 30 days', '30 days'],
+  [90, 'After 90 days', '90 days'],
+  [180, 'After 6 months', '6 months'],
+  [365, 'After 1 year', 'a year'],
+];
+
+function Recordings({ days, onSaved }: { days: number; onSaved: (s: Settings) => void }) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [report, setReport] = useState<RetentionReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void Api.retention(days).then(setReport).catch(() => undefined);
+  }, [days]);
+
+  const choose = async (next: number) => {
+    if (next === days) return;
+    setBusy(true);
+    try {
+      if (next > 0) {
+        const preview = await Api.retention(next);
+        const n = preview.wouldDelete.count;
+        if (n > 0) {
+          const phrase = KEEP_CHOICES.find(([d]) => d === next)?.[2] ?? `${next} days`;
+          const ok = await confirm(`Delete the audio of ${n} recording${n === 1 ? '' : 's'} now?`, {
+            body: `They are older than ${phrase} (${bytes(preview.wouldDelete.bytes)} of audio). Their transcripts and documents stay. Recordings marked Keep audio are skipped. This cannot be undone.`,
+            ok: 'Delete audio',
+            danger: true,
+          });
+          if (!ok) return;
+        }
+      }
+      const res = await Api.setRetention(next);
+      onSaved(res.settings);
+      setReport(res.report);
+      toast(res.removed.count ? `Saved. Deleted the audio of ${res.removed.count} recording${res.removed.count === 1 ? '' : 's'} (${bytes(res.removed.bytes)}).` : 'Saved.');
+    } catch (err) {
+      toast((err as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="section-title">Recordings</div>
+      <div className="card stack">
+        <div className="field" style={{ padding: '8px 0' }}>
+          <label htmlFor="keep-audio">Delete audio automatically</label>
+          <select id="keep-audio" className="select" value={days} disabled={busy} onChange={(e) => void choose(Number(e.target.value))}>
+            {KEEP_CHOICES.map(([d, label]) => (
+              <option key={d} value={d}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <span className="hint">
+            Transcripts and documents are always kept. A recording marked <strong>Keep audio</strong> is never deleted, so mark anything under a litigation hold.
+          </span>
+        </div>
+        {report && (
+          <p className="small muted" style={{ margin: 0 }}>
+            <Archive size={13} style={{ verticalAlign: -2 }} /> {report.total.count ? `Audio uses ${bytes(report.total.bytes)} for ${report.total.count} recording${report.total.count === 1 ? '' : 's'}` : 'No audio stored yet'}
+            {report.held.count ? `, ${report.held.count} marked Keep audio.` : '.'}
+          </p>
+        )}
       </div>
     </>
   );

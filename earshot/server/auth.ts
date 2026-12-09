@@ -26,8 +26,39 @@ async function matches(passcode: string, stored: string): Promise<boolean> {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
+// ---- reset from Vercel -------------------------------------------------------
+// A forgotten passcode cannot be read back: only a salted scrypt hash is kept.
+// To reset it, the owner adds EARSHOT_NEW_PASSCODE in the Vercel project's
+// environment variables and redeploys. Only someone signed in to that Vercel
+// account can do that, which is the proof of ownership. The passcode is
+// swapped in place, so the app is never left without one for a stranger to
+// claim, and each value applies once: changing the passcode later in Settings
+// is not undone while the variable is still there.
+export const RESET_VARIABLE = 'EARSHOT_NEW_PASSCODE';
+
+export function resetVariableSet(): boolean {
+  return Boolean(process.env[RESET_VARIABLE]);
+}
+
+/** The variable's value once this instance has seen it applied, so the scrypt check runs once, not per request. */
+let settled: string | null = null;
+
+async function applyResetVariable() {
+  const wanted = process.env[RESET_VARIABLE];
+  if (!wanted || wanted === settled || wanted.length < 4 || wanted.length > 200) return;
+  const used = await getSetting<string>('passcodeResetUsed');
+  if (!used || !(await matches(wanted, used))) {
+    const hash = await hashPasscode(wanted);
+    await putSetting('passcode', hash);
+    await putSetting('passcodeResetUsed', hash);
+    await q.run('DELETE FROM es_sessions');
+  }
+  settled = wanted;
+}
+
 /** The stored passcode hash: Earshot 2's own, else the one from Earshot 1. */
 async function storedHash(): Promise<string | null> {
+  await applyResetVariable();
   const mine = await getSetting<string>('passcode');
   if (mine) return mine;
   try {
@@ -58,6 +89,7 @@ function cookie(token: string, maxAge: number): string {
 
 export async function isSignedIn(req: Request): Promise<boolean> {
   if (!CLOUD && process.env.EARSHOT_OPEN === '1') return true;
+  await applyResetVariable();
   const token = tokenFrom(req);
   if (!token) return false;
   const hash = sha256(token);

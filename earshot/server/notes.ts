@@ -60,7 +60,7 @@ export async function noteRow(id: string): Promise<Row> {
 }
 
 export async function getNote(id: string): Promise<Note> {
-  const r = await q.get(`SELECT ${SUMMARY_COLS}, n.segments, n.speakers, n.bookmarks, n.context, n.engine, n.language, n.audio_bytes, n.src_parts FROM es_notes n WHERE n.id = ?`, id);
+  const r = await q.get(`SELECT ${SUMMARY_COLS}, n.segments, n.speakers, n.bookmarks, n.context, n.engine, n.language, n.audio_bytes, n.audio_hold, n.audio_removed_at, n.src_parts FROM es_notes n WHERE n.id = ?`, id);
   if (!r) throw new HttpError(404, 'That note was not found. It may have been deleted.');
   const docs = (await q.all('SELECT * FROM es_docs WHERE note_id = ? ORDER BY created_at', id)).map(docFrom);
   return {
@@ -72,6 +72,8 @@ export async function getNote(id: string): Promise<Note> {
     engine: r.engine ?? null,
     language: r.language ?? null,
     hasAudio: Number(r.audio_bytes ?? 0) > 0,
+    audioHold: Boolean(r.audio_hold),
+    audioRemovedAt: r.audio_removed_at ?? null,
     srcParts: Number(r.src_parts ?? 0),
     docs,
   };

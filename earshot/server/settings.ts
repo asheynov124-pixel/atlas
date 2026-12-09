@@ -17,6 +17,7 @@ export const DEFAULTS: Settings = {
   docLanguage: '',
   aboutMe: '',
   customBaseUrl: '',
+  audioRetentionDays: 0,
 };
 
 export async function getSettings(): Promise<Settings> {
@@ -30,6 +31,8 @@ export async function getSettings(): Promise<Settings> {
 }
 
 const LENGTHS = new Set(['brief', 'standard', 'detailed']);
+/** How long audio may be kept; 0 means forever. */
+const RETENTION_DAYS = new Set([0, 30, 90, 180, 365]);
 
 export async function patchSettings(patch: Partial<Settings>): Promise<Settings> {
   const cur = await getSettings();
@@ -40,6 +43,8 @@ export async function patchSettings(patch: Partial<Settings>): Promise<Settings>
     llm: { ...cur.llm, ...(patch.llm ?? {}) },
   };
   if (!LENGTHS.has(next.length)) next.length = 'standard';
+  next.audioRetentionDays = Number(next.audioRetentionDays ?? 0);
+  if (!RETENTION_DAYS.has(next.audioRetentionDays)) throw new HttpError(400, 'Choose how long to keep audio: never delete, 30 or 90 days, 6 months, or 1 year.');
   next.aboutMe = String(next.aboutMe ?? '').slice(0, 4000);
   next.customBaseUrl = String(next.customBaseUrl ?? '').trim().replace(/\/+$/, '');
   if (next.customBaseUrl && !/^https?:\/\//i.test(next.customBaseUrl)) {

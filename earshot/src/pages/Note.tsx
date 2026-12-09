@@ -1,4 +1,4 @@
-import { AudioLines, ChevronLeft, Download, Ellipsis, FileDown, FolderInput, MessageSquare, NotebookPen, RefreshCw, Settings as Gear, Star, Trash2, X } from 'lucide-react';
+import { AudioLines, ChevronLeft, Download, Ellipsis, FileDown, FolderInput, Lock, LockOpen, MessageSquare, NotebookPen, RefreshCw, Settings as Gear, Star, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { duration } from '../../shared/format';
@@ -166,6 +166,14 @@ export default function NotePage() {
           {note.durationSec > 0 && note.kind !== 'text' && <span>{duration(note.durationSec)}</span>}
           {engine && <span>Transcribed by {engine}</span>}
           {note.language && <span>{languageName(note.language)}</span>}
+          {note.hasAudio && note.audioHold && (
+            <span title="This audio is never deleted automatically">
+              <Lock size={12} style={{ verticalAlign: -1 }} /> Audio kept
+            </span>
+          )}
+          {!note.hasAudio && note.audioRemovedAt && note.kind !== 'text' && (
+            <span title="The transcript and documents were kept">Audio deleted {new Date(note.audioRemovedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>
+          )}
         </div>
 
         {busy && (
@@ -313,6 +321,16 @@ function NoteMenu({ note, setNote, onClose, onRetranscribe }: { note: Note; setN
               }}
             >
               <Download size={19} /> Download audio (MP3) {busy === 'audio' && <Spinner size={14} />}
+            </button>
+          )}
+          {note.hasAudio && (
+            <button
+              onClick={async () => {
+                setNote(await Api.patchNote(note.id, { audioHold: !note.audioHold }));
+                toast(note.audioHold ? 'Your delete-audio rule applies to this recording again.' : 'This audio will be kept, whatever the delete-audio rule says.');
+              }}
+            >
+              {note.audioHold ? <LockOpen size={19} /> : <Lock size={19} />} {note.audioHold ? 'Stop keeping this audio' : 'Keep audio (never delete automatically)'}
             </button>
           )}
           {note.hasAudio && (
