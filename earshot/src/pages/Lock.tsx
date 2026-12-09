@@ -7,6 +7,7 @@ export default function Lock({ setup, problem, onDone }: { setup: boolean; probl
   const [again, setAgain] = useState('');
   const [error, setError] = useState(problem ?? '');
   const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +39,26 @@ export default function Lock({ setup, problem, onDone }: { setup: boolean; probl
         <button className="btn primary block" style={{ minHeight: 48 }} disabled={busy || code.length < 4 || Boolean(problem)}>
           {busy ? <Spinner size={18} /> : setup ? 'Set passcode' : 'Open'}
         </button>
+        {!setup &&
+          (help ? (
+            <div className="small muted" style={{ textAlign: 'left' }}>
+              <p style={{ marginTop: 0 }}>
+                Nobody can look a passcode up: Earshot keeps only a scrambled fingerprint of it. Whoever runs this app can set a new one:
+              </p>
+              <ol style={{ paddingLeft: 18, margin: 0 }}>
+                <li>
+                  In Vercel, open the earshot project → Settings → Environment Variables, and add <code>EARSHOT_NEW_PASSCODE</code> with the new passcode (4 or more
+                  characters).
+                </li>
+                <li>Redeploy (Deployments → ⋯ → Redeploy).</li>
+                <li>Open Earshot with the new passcode. Every other device is signed out.</li>
+              </ol>
+            </div>
+          ) : (
+            <button type="button" className="btn small ghost" style={{ alignSelf: 'center' }} onClick={() => setHelp(true)}>
+              Forgot your passcode?
+            </button>
+          ))}
       </form>
     </div>
   );

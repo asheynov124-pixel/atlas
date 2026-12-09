@@ -209,3 +209,67 @@ test('link import refuses private addresses', async () => {
   assert.equal(done.status, 'error');
   assert.match(done.error, /private network/);
 });
+
+test('audio retention: preview, Keep audio is honoured, text is kept', async () => {
+  const { q } = await import('../server/db.js');
+  const row = await q.get(`SELECT id FROM es_notes WHERE status = 'ready' AND audio_bytes > 0 ORDER BY created_at LIMIT 1`);
+  assert.ok(row, 'a finished recording with audio');
+  const id = String(row.id);
+  // Make it look a year old.
+  await q.run('UPDATE es_notes SET created_at = ? WHERE id = ?', new Date(Date.now() - 400 * 86400_000).toISOString(), id);
+  const before = await j(await api('GET', `/api/notes/${id}`));
+  assert.equal(before.hasAudio, true);
+  assert.ok(before.segments.length > 0);
+
+  assert.equal((await api('GET', '/api/retention?days=7')).status, 400);
+  const preview = await j(await api('GET', '/api/retention?days=30'));
+  assert.ok(preview.wouldDelete.count >= 1);
+  assert.ok(preview.total.bytes >= preview.wouldDelete.bytes);
+
+  // On hold: the rule skips it.
+  assert.equal((await j(await api('PATCH', `/api/notes/${id}`, { audioHold: true }))).audioHold, true);
+  const held = await j(await api('POST', '/api/retention', { days: 30 }));
+  assert.equal(held.settings.audioRetentionDays, 30);
+  assert.equal((await j(await api('GET', `/api/notes/${id}`))).hasAudio, true);
+  assert.ok(held.report.held.count >= 1);
+
+  // Off hold: the rule deletes the audio and keeps the transcript.
+  await api('PATCH', `/api/notes/${id}`, { audioHold: false });
+  const done = await j(await api('POST', '/api/retention', { days: 30 }));
+  assert.ok(done.removed.count >= 1);
+  const after = await j(await api('GET', `/api/notes/${id}`));
+  assert.equal(after.hasAudio, false);
+  assert.ok(after.audioRemovedAt);
+  assert.deepEqual(after.segments, before.segments);
+  assert.equal(Number((await q.get('SELECT COUNT(*) AS n FROM es_blobs WHERE note_id = ?', id))?.n), 0);
+
+  await api('POST', '/api/retention', { days: 0 });
+  assert.equal((await j(await api('GET', '/api/settings'))).settings.audioRetentionDays, 0);
+});
+
+test('passcode reset from the Vercel variable: applies once, signs everyone out', async () => {
+  const signedIn = async () => (await j(await api('GET', '/api/auth/status'))).signedIn;
+  assert.equal(await signedIn(), true);
+  assert.equal((await j(await api('GET', '/api/settings'))).passcodeResetOn, false);
+
+  process.env.EARSHOT_NEW_PASSCODE = 'owner reset 1';
+  try {
+    // The next check swaps the passcode in place and signs out every session.
+    assert.equal(await signedIn(), false);
+    assert.equal((await j(await api('GET', '/api/auth/status'))).needsSetup, false);
+    cookie = '';
+    assert.equal((await api('POST', '/api/auth/login', { passcode: 'correct horse' })).status, 401);
+    assert.equal((await api('POST', '/api/auth/login', { passcode: 'owner reset 1' })).status, 200);
+    assert.equal((await j(await api('GET', '/api/settings'))).passcodeResetOn, true);
+
+    // Changing it afterwards sticks: the same variable is not applied twice.
+    assert.equal((await api('POST', '/api/auth/passcode', { current: 'owner reset 1', next: 'chosen later' })).status, 200);
+    assert.equal(await signedIn(), true);
+    cookie = '';
+    assert.equal((await api('POST', '/api/auth/login', { passcode: 'owner reset 1' })).status, 401);
+    assert.equal((await api('POST', '/api/auth/login', { passcode: 'chosen later' })).status, 200);
+  } finally {
+    delete process.env.EARSHOT_NEW_PASSCODE;
+  }
+  assert.equal(await signedIn(), true);
+});

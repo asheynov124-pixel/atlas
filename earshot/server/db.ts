@@ -39,6 +39,7 @@ const SCHEMA = [
     language TEXT, engine TEXT, stt_override TEXT,
     segments TEXT NOT NULL DEFAULT '[]', speakers TEXT NOT NULL DEFAULT '{}', bookmarks TEXT NOT NULL DEFAULT '[]',
     search_text TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '', auto_template TEXT,
+    audio_hold INTEGER NOT NULL DEFAULT 0, audio_removed_at TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, trashed_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS es_notes_created ON es_notes(created_at)`,
   `CREATE TABLE IF NOT EXISTS es_blobs (note_id TEXT NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (note_id, kind, seq))`,
@@ -53,11 +54,32 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS es_favorites (template_id TEXT PRIMARY KEY)`,
 ];
 
+/** Columns added after a table first shipped: added in place, never dropped. */
+const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
+  ['es_notes', 'audio_hold', 'INTEGER NOT NULL DEFAULT 0'],
+  ['es_notes', 'audio_removed_at', 'TEXT'],
+];
+
+async function migrate(c: Client) {
+  await c.batch(SCHEMA, 'write');
+  const has = async (table: string, column: string) =>
+    (await c.execute(`PRAGMA table_info(${table})`)).rows.some((r) => String(r.name) === column);
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    if (await has(table, column)) continue;
+    try {
+      await c.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    } catch (err) {
+      // Another instance may have added it a moment ago.
+      if (!(await has(table, column))) throw err;
+    }
+  }
+}
+
 export async function db(): Promise<Client> {
   if (!client) {
     const c = await connect();
     client = c;
-    ready = c.batch(SCHEMA, 'write').then(() => undefined);
+    ready = migrate(c);
     ready.catch(() => {
       client = null;
       ready = null;

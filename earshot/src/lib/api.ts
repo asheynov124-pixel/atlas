@@ -1,5 +1,5 @@
 // Talking to the Earshot server.
-import type { ChatMessage, Doc, Folder, KeyState, Note, NoteSummary, Recommendation, Settings } from '../../shared/types';
+import type { ChatMessage, Doc, Folder, KeyState, Note, NoteSummary, Recommendation, RetentionReport, Settings } from '../../shared/types';
 import type { Template } from '../../shared/templates';
 
 export class ApiError extends Error {
@@ -103,7 +103,7 @@ export const Api = {
     return api<NoteSummary[]>(`/api/notes?${s}`);
   },
   note: (id: string) => api<Note>(`/api/notes/${id}`),
-  patchNote: (id: string, body: Partial<Pick<Note, 'title' | 'context' | 'starred' | 'folderId' | 'speakers' | 'bookmarks'>>) =>
+  patchNote: (id: string, body: Partial<Pick<Note, 'title' | 'context' | 'starred' | 'folderId' | 'speakers' | 'bookmarks' | 'audioHold'>>) =>
     api<Note>(`/api/notes/${id}`, { method: 'PATCH', body }),
   trash: (id: string, forever = false) => api(`/api/notes/${id}${forever ? '?forever=1' : ''}`, { method: 'DELETE' }),
   restore: (id: string) => api<Note>(`/api/notes/${id}/restore`, { method: 'POST' }),
@@ -112,7 +112,10 @@ export const Api = {
   recommend: (id: string) => api<Recommendation[]>(`/api/notes/${id}/recommend`),
   createDoc: (noteId: string, templateId: string, options: Doc['options']) => api<Doc>(`/api/notes/${noteId}/docs`, { body: { templateId, options } }),
   chat: (id: string) => api<ChatMessage[]>(`/api/notes/${id}/chat`),
-  settings: () => api<{ settings: Settings; keys: Record<string, KeyState>; resolved: Resolved; cloud: boolean }>('/api/settings'),
+  settings: () => api<{ settings: Settings; keys: Record<string, KeyState>; resolved: Resolved; cloud: boolean; passcodeResetOn: boolean }>('/api/settings'),
+  retention: (days: number) => api<RetentionReport>(`/api/retention?days=${days}`),
+  setRetention: (days: number) =>
+    api<{ settings: Settings; removed: { count: number; bytes: number }; report: RetentionReport }>('/api/retention', { body: { days } }),
 };
 
 export interface Resolved {

@@ -72,3 +72,16 @@ export function fileName(title: string, ext: string): string {
   const base = title.replace(/[^\w\s.-]+/g, '').trim().replace(/\s+/g, ' ').slice(0, 80) || 'Earshot';
   return `${base}.${ext}`;
 }
+
+/** 1536 -> "2 KB", 5_400_000 -> "5.4 MB", 1_300_000_000 -> "1.3 GB". */
+export function bytes(n: number): string {
+  if (n < 1000) return `${Math.round(n)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1000;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
