@@ -80,7 +80,7 @@ async function run() {
       marks = data.marks as Mark[];
       status.textContent = `${marks.length} authorities. ${data.summary.errors} errors, ${data.summary.warnings} to check.${data.citator ? ` Checked against ${data.citator}.` : " Citation form only: the citator is off."}`;
     } else if (mode.startsWith("structure")) {
-      const data = await post("/api/brief", { paragraphs, forum, reply: mode === "structure-reply" });
+      const data = mode === "structure-appeal" ? await post("/api/appeal", { paragraphs }) : await post("/api/brief", { paragraphs, forum, reply: mode === "structure-reply" });
       shown = (data.findings as Finding[]).filter((f) => f.severity !== "info" || checked("minor"));
       marks = [];
       status.textContent = `${data.summary.errors} errors, ${data.summary.warnings} to check.`;
@@ -140,7 +140,93 @@ async function insertTable() {
   });
 }
 
+interface Hit { name: string; cite: string; court: string; year: number; published: boolean; passage: string; url?: string; citing?: number; treatment?: { kind: string; signal: string; by: string; quote: string } }
+
+/** Put the citation after the sentence the lawyer selected, as a citation sentence of its own. */
+async function insertCite(h: Hit) {
+  await Word.run(async (ctx) => {
+    const sel = ctx.document.getSelection();
+    sel.load("text");
+    await ctx.sync();
+    const lead = !sel.text ? "" : /\s$/.test(sel.text) ? "" : " ";
+    sel.insertText(`${lead}See ${h.cite}.`, "End");
+    await ctx.sync();
+  });
+  $("find-status").textContent = `Inserted: ${h.cite}. Read the case and add the pin cite before filing.`;
+}
+
+async function findAuthority() {
+  const status = $("find-status"), box = $("hits");
+  $<HTMLButtonElement>("find").disabled = true;
+  try {
+    const typed = $<HTMLInputElement>("terms").value.trim();
+    const selected = typed ? "" : await Word.run(async (ctx) => { const s = ctx.document.getSelection(); s.load("text"); await ctx.sync(); return s.text.trim(); });
+    if (!typed && !selected) { status.textContent = "Select the sentence that needs authority, or type what to look for."; return; }
+    status.textContent = "Searching the library…";
+    const data = await post("/api/find", { text: typed || selected, forum: $<HTMLSelectElement>("forum").value, published: checked("published") });
+    box.replaceChildren();
+    if (data.report) {
+      // The selection was a citation: show how later courts have treated it.
+      const el = document.createElement("div");
+      el.className = `hit ${data.status === "negative" ? "negative" : data.status === "caution" ? "caution" : ""}`;
+      el.style.whiteSpace = "pre-wrap";
+      el.textContent = data.report as string;
+      box.append(el);
+      status.textContent = `Treatment report from ${data.source}.`;
+      return;
+    }
+    for (const h of data.results as Hit[]) {
+      const el = document.createElement("div");
+      el.className = `hit ${h.treatment?.kind ?? ""}`;
+      const cite = document.createElement("div"); cite.className = "cite"; cite.textContent = h.cite;
+      if (!h.published) { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "  unpublished: not precedent, R. 1:36-3"; cite.append(tag); }
+      const passage = document.createElement("div"); passage.className = "passage"; passage.textContent = `"${h.passage}"`;
+      el.append(cite, passage);
+      if (h.treatment) { const flag = document.createElement("div"); flag.className = "flag"; flag.textContent = `${h.treatment.kind === "negative" ? "Negative treatment" : "Caution"}: ${h.treatment.signal} — ${h.treatment.by}. "${h.treatment.quote}"`; el.append(flag); }
+      else if (h.citing !== undefined) { const ok = document.createElement("div"); ok.className = "tag"; ok.textContent = `No negative treatment in the ${h.citing} citing decisions read.`; el.append(ok); }
+      const ins = document.createElement("button"); ins.textContent = "Insert cite"; ins.addEventListener("click", () => void insertCite(h).catch((e) => { status.textContent = `Could not insert: ${(e as Error).message}`; }));
+      el.append(ins);
+      if (h.url) { const a = document.createElement("a"); a.href = h.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Read the opinion"; el.append(a); }
+      box.append(el);
+    }
+    status.textContent = data.results.length ? `${Number(data.total).toLocaleString()} decisions match${data.matched === "any" ? " at least one term (too few had them all)" : ""}. Best ${data.results.length}, highest courts and published decisions first.` : "No decision in the library matches. Try fewer words, or connectors: notice /s pothole.";
+  } catch (e) {
+    status.textContent = `Could not search: ${(e as Error).message}`;
+  } finally {
+    $<HTMLButtonElement>("find").disabled = false;
+  }
+}
+
+/** Draft an argument section under the selected point heading and put it in the document after the selection. */
+async function draftSection() {
+  const status = $("draft-status"), notes = $("draft-notes");
+  $<HTMLButtonElement>("draft").disabled = true;
+  try {
+    const typed = $<HTMLInputElement>("heading").value.trim();
+    const selected = typed ? "" : await Word.run(async (ctx) => { const s = ctx.document.getSelection(); s.load("text"); await ctx.sync(); return s.text.trim(); });
+    if (!typed && !selected) { status.textContent = "Select the point heading to draft under, or type it."; return; }
+    status.textContent = "Reading the library and the record…";
+    const d = await post("/api/draft", { heading: typed || selected, forum: $<HTMLSelectElement>("forum").value, side: $<HTMLInputElement>("side").value.replace(/^writing for:\s*/i, ""), ai: checked("draft-ai") }) as { paragraphs: string[]; authorities: unknown[]; facts: unknown[]; unsupported: string[]; dropped: { text: string; why: string }[]; ai: string | null; library: boolean };
+    notes.replaceChildren();
+    if (!d.paragraphs.length) { status.textContent = d.library ? "Nothing in the library or the record matched that heading. Try the heading's key terms." : "No case-law library on this computer and nothing in the record matched. In the Litigation Suite app, choose Library > Build the Case-Law Library."; return; }
+    await Word.run(async (ctx) => {
+      let at: Word.Paragraph = ctx.document.getSelection().paragraphs.getLast();
+      for (const text of d.paragraphs) at = at.insertParagraph(text, "After");
+      await ctx.sync();
+    });
+    for (const x of d.dropped) { const el = document.createElement("div"); el.className = "hit caution"; el.textContent = `Left out: "${x.text}" Because ${x.why}.`; notes.append(el); }
+    status.textContent = `${d.ai ? "Drafted" : "Set out the sources"}: ${d.paragraphs.length} paragraph${d.paragraphs.length === 1 ? "" : "s"} from ${d.authorities.length} authorit${d.authorities.length === 1 ? "y" : "ies"} and ${d.facts.length} record passage${d.facts.length === 1 ? "" : "s"}.${d.unsupported.length ? ` ${d.unsupported.length} sentence${d.unsupported.length === 1 ? " is" : "s are"} marked [SUPPORT NEEDED].` : ""}${d.dropped.length ? ` ${d.dropped.length} left out; see below.` : ""} Read every case, check each quotation against the reporter (library text can carry scanning errors) and add pin cites before filing.`;
+  } catch (e) {
+    status.textContent = `Could not draft: ${(e as Error).message}`;
+  } finally {
+    $<HTMLButtonElement>("draft").disabled = false;
+  }
+}
+
 Office.onReady(async () => {
+  $("find").addEventListener("click", () => void findAuthority());
+  $("draft").addEventListener("click", () => void draftSection());
+  $("terms").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") void findAuthority(); });
   $("run").addEventListener("click", () => void run());
   $("comment").addEventListener("click", () => void addComments());
   $("toa").addEventListener("click", () => void insertTable().catch((e) => { $("status").textContent = `Could not insert the table: ${(e as Error).message}`; }));
@@ -150,6 +236,8 @@ Office.onReady(async () => {
   try {
     const caps = await (await fetch("/api/capabilities")).json();
     needSignIn = !!caps.signIn;
+    if (!caps.find) { $<HTMLButtonElement>("find").disabled = true; $("find-status").textContent = "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library."; }
+    $<HTMLInputElement>("draft-ai").disabled = !caps.ai; $<HTMLInputElement>("draft-ai").checked = !!caps.ai; $("draft-ai-label").textContent = caps.ai ? `Write prose (${caps.ai})` : "Sources only: no model is configured, so the draft is the quotations themselves";
     $<HTMLInputElement>("ai").disabled = !caps.ai; $("ai-label").textContent = caps.ai ? `Read each statement against its passage (${caps.ai})` : "AI reading is off: no model is configured in the firm's cloud";
     $<HTMLInputElement>("citator").disabled = !caps.citator; $("citator-label").textContent = caps.citator ? `Check existence, quotations and later treatment (${caps.citator})` : "Citator is off: no case-law source is configured";
   } catch { /* the service will report the problem when a check is run */ }

@@ -1,5 +1,8 @@
 // Local service for the Word task pane. It listens on this computer only and reads one matter folder,
 // fixed at start-up, so documents never leave the machine.
+import { agencyAppealTimeline, checkAppellateBrief } from "./appeal.ts";
+import { indexTranscript } from "./depo.ts";
+import { spotLimineIssues } from "./limine.ts";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -10,7 +13,9 @@ import { basename } from "node:path";
 import { checkForm, collectAuthorities, findAuthorities, tableOfAuthorities } from "./authorities.ts";
 import { checkBrief } from "./brief.ts";
 import { checkDocument, summarize } from "./check.ts";
-import { checkAuthority, checkQuotes, liveSource, type AuthoritySource } from "./citator.ts";
+import { checkAuthority, checkQuotes, citatorReport, liveSource, type AuthoritySource } from "./citator.ts";
+import { libraryDir, libraryMeta, librarySource, type LibrarySource } from "./library.ts";
+import { citeFor } from "./search.ts";
 import { compareWithModel } from "./compare.ts";
 import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
@@ -23,7 +28,8 @@ import { audit, tokenVerifier, type FirmUser } from "./auth.ts";
 
 export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource; /** When set, every /api call must carry a token from the firm's tenant, and is written to the matter's audit log. */ verify?: (token: string) => Promise<FirmUser> }
 
-const ADDIN = fileURLToPath(new URL("../addin/", import.meta.url));
+// The packaged app keeps the pane and workspace pages elsewhere and says where.
+const ADDIN = process.env.LS_ADDIN_DIR ? join(process.env.LS_ADDIN_DIR, "/") : fileURLToPath(new URL("../addin/", import.meta.url));
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".xml": "text/xml", ".png": "image/png" };
 
 export function createHandler(matterDir: string, opts: ServerOptions = {}) {
@@ -65,8 +71,32 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const findings = checkBrief(body.paragraphs.map((p, index) => ({ index, text: p.text })), await load(), body.forum === "dnj" ? "dnj" : "nj-state", { reply: !!body.reply });
         return send(200, { summary: summarize(findings), findings });
       }
+      if (req.method === "POST" && url.pathname === "/api/appeal") {
+        const body = (await readBody()) as { paragraphs: { text: string }[] };
+        const findings = checkAppellateBrief(body.paragraphs.map((p, index) => ({ index, text: p.text })));
+        return send(200, { summary: summarize(findings), findings });
+      }
+      // Trial preparation, read off the record: where each deposition's fights were, and passages worth a motion in limine.
+      if (req.method === "GET" && url.pathname === "/api/trial") {
+        const record = await load();
+        const depositions = record.filter((d) => d.kind === "transcript").map((d) => ({ label: d.label, title: d.title, ...indexTranscript(d) }));
+        return send(200, { depositions, limine: spotLimineIssues(record) });
+      }
+      // Deposition preparation for one witness: the exhibits that name the witness, what others said, and the elements to cover.
+      if (req.method === "GET" && url.pathname === "/api/depo-prep") {
+        const witness = (url.searchParams.get("witness") ?? "").trim();
+        if (witness.length < 2) return send(400, { error: "Give the witness's name." });
+        const record = await load(), forum: Forum = url.searchParams.get("forum") === "dnj" ? "dnj" : "nj-state";
+        const { prepareWitness } = await import("./depoprep.ts");
+        return send(200, await prepareWitness(matterDir, witness, record, forum));
+      }
+      if (req.method === "GET" && url.pathname === "/api/appeal-timeline") {
+        const served = url.searchParams.get("served") ?? "", filed = url.searchParams.get("filed") || undefined;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(served) || (filed && !/^\d{4}-\d{2}-\d{2}$/.test(filed))) return send(400, { error: "Give the date the decision was served." });
+        return send(200, agencyAppealTimeline({ served, filed }));
+      }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
-        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, signIn: !!opts.verify });
+        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify });
       if (req.method === "POST" && url.pathname === "/api/authorities") {
         const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; citator?: boolean };
         const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
@@ -89,6 +119,52 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const seen = new Set<string>();
         const marks = units.flatMap((u) => findAuthorities(u.text).filter((a) => !a.short && a.kind !== "unpublished" && !seen.has(a.key) && seen.add(a.key)).map((a) => ({ para: u.ref, text: u.text.slice(a.start, a.end), long: a.display, category: a.kind === "case" ? 1 : a.kind === "statute" ? 2 : a.kind === "rule" ? 4 : 6 })));
         return send(200, { summary: summarize(findings), findings, table: tableOfAuthorities(auths, "Paragraph"), marks, citator: body.citator && opts.source ? opts.source.name : null });
+      }
+      // Draft an argument section under the selected point heading, from checked authorities and the record only.
+      if (req.method === "POST" && url.pathname === "/api/draft") {
+        const body = (await readBody()) as { heading: string; forum?: Forum; side?: string; ai?: boolean };
+        if (!body.heading?.trim()) return send(400, { error: "Select the point heading to draft under, or type it." });
+        const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
+        const { draftSection, recordFacts } = await import("./draft.ts");
+        const lib = opts.source as Partial<LibrarySource> | undefined, authorities = [];
+        if (lib?.find && lib.searchable) {
+          const r = await lib.find(body.heading.slice(0, 1200), { limit: 18 });
+          for (const x of r.results.filter((y) => y.published).slice(0, 6)) {
+            const d = x.decision, m = d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
+            if (!m) continue;
+            const e = await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!);
+            if (e.status === "negative") continue; // a case later courts have rejected does not go in a draft
+            authorities.push({ id: `A${authorities.length + 1}`, kind: "authority" as const, cite: citeFor(d, x.date), text: x.passage, note: e.status === "caution" ? `Caution: ${e.treatments[0]?.signal ?? "questioned"} by ${e.treatments[0]?.by.name ?? "a later decision"}. Read before relying on it.` : undefined });
+          }
+        }
+        const facts = recordFacts(body.heading, await load());
+        const section = await draftSection(body.heading, forum, body.side?.trim() || "the moving party", authorities, facts, body.ai ? opts.model : undefined);
+        return send(200, { ...section, library: !!(lib?.find && lib.searchable) });
+      }
+      if (req.method === "POST" && url.pathname === "/api/find") {
+        // "Find me authority": the sentence selected in the brief, or the lawyer's own terms, against the library on this computer.
+        const body = (await readBody()) as { text: string; forum?: Forum; limit?: number; since?: number; published?: boolean };
+        const lib = opts.source as Partial<LibrarySource> | undefined;
+        if (!lib?.find || !lib.searchable) return send(409, { error: "Finding authority needs the case-law library on this computer. In the Litigation Suite app, choose Library > Build the Case-Law Library." });
+        if (!body.text?.trim()) return send(400, { error: "Select the sentence that needs authority, or type what to look for." });
+        // A bare citation is a different question: not "find me a case" but "is this one still good?"
+        const cited = body.text.length < 160 ? collectAuthorities([{ ref: 0, text: /\bv\.?\s/.test(body.text) ? body.text : `See Case v. Case, ${body.text.trim().replace(/[.;,]+$/, "")} (2000).` }]).filter((x) => x.kind === "case") : [];
+        if (cited.length === 1) {
+          const named = /\bv\.?\s/.test(body.text);
+          const e = await checkAuthority(named ? cited[0] : { ...cited[0], name: undefined }, opts.source!);
+          return send(200, { report: citatorReport(e, opts.source!.name, 5), status: e.status, results: [], total: 0, matched: "connectors", source: opts.source!.name });
+        }
+        const r = await lib.find(body.text.slice(0, 1200), { limit: Math.min(body.limit ?? 8, 25) * (body.published ? 3 : 1), after: body.since });
+        const results = [];
+        for (const x of r.results.filter((y) => !body.published || y.published).slice(0, Math.min(body.limit ?? 8, 25))) {
+          const d = x.decision, m = x.published && d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
+          const e = m ? await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!) : undefined;
+          const t = e && (e.status === "negative" || e.status === "caution") ? e.treatments[0] : undefined;
+          results.push({ name: d.name, cite: citeFor(d, x.date), court: d.court, year: +x.date.slice(0, 4), published: x.published, passage: x.passage, url: d.url,
+            treatment: t ? { kind: t.kind, signal: t.signal, by: `${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})`, quote: t.quote.slice(0, 400) } : undefined,
+            citing: e?.citingRead });
+        }
+        return send(200, { results, total: r.total, matched: r.matched, source: opts.source!.name });
       }
       if (req.method === "GET" && url.pathname === "/api/page") {
         const d = await find(url.searchParams.get("label")); const n = +(url.searchParams.get("n") ?? 0);
@@ -142,13 +218,15 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
   };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (!process.versions.electron && process.argv[1] === fileURLToPath(import.meta.url)) {
   const matter = process.env.MATTER_DIR ?? process.argv[2];
   if (!matter) { console.error("Usage: MATTER_DIR=<matter folder> npm run serve   (Word needs HTTPS: also set TLS_CERT and TLS_KEY)"); process.exit(2); }
   const port = +(process.env.PORT ?? 3443);
   const { providerFromEnv } = await import("./model.ts");
   const model = await providerFromEnv();
-  const source = process.env.COURTLISTENER_TOKEN ? liveSource(process.env.COURTLISTENER_TOKEN) : undefined;
+  const live = process.env.COURTLISTENER_TOKEN ? liveSource(process.env.COURTLISTENER_TOKEN) : undefined;
+  // The library on this computer answers first; the live service covers what it does not hold.
+  const source: AuthoritySource | undefined = (await libraryMeta()) ? await librarySource(libraryDir(), live) : live;
   // Shared use: set LS_TENANT and LS_CLIENT_ID to require a firm sign-in on every request.
   const { LS_TENANT, LS_CLIENT_ID } = process.env;
   const verify = LS_TENANT && LS_CLIENT_ID ? tokenVerifier({ tenant: LS_TENANT, clientId: LS_CLIENT_ID }) : undefined;

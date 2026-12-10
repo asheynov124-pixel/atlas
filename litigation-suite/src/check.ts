@@ -1,6 +1,6 @@
 import { docFor, findRecordCites, findUnpublished } from "./cites.ts";
 import { resolve } from "./record.ts";
-import type { Finding, Forum, Para, RecordDoc } from "./types.ts";
+import type { Finding, Forum, Para, RecordDoc, RecordCite } from "./types.ts";
 
 const RULE = {
   "nj-state": { fact: "R. 4:46-2(a)", response: "R. 4:46-2(b)" },
@@ -22,20 +22,34 @@ export interface CheckOptions { forum: Forum; /** "sumf": every numbered paragra
 export function checkDocument(paras: Para[], record: RecordDoc[], opts: CheckOptions): Finding[] {
   const findings: Finding[] = [];
   const rule = RULE[opts.forum];
+  const missing = new Map<string, { count: number; finding: Finding }>();
+  let carry: RecordCite | undefined;
   for (const p of paras) {
     if (!p.text.trim()) continue;
     const at = { para: p.index, num: p.num };
-    const cites = findRecordCites(p.text, record);
+    const cites = findRecordCites(p.text, record, carry);
+    if (cites.length) carry = cites[cites.length - 1];
     if (opts.mode === "sumf" && p.num && cites.length === 0)
       findings.push({ ...at, severity: "error", code: "NO_RECORD_CITE", message: `Paragraph ${p.num} cites nothing in the motion record. ${rule.fact} requires a record citation for each fact.` });
 
     let statement = p.text;
-    for (const c of [...cites].reverse()) statement = statement.slice(0, c.start) + statement.slice(c.end);
+    // Drop each cite and the rest of its citation sentence ("Exh. 19 § 5.1.4; Defs. 1266."), so section and Bates
+    // numbers that belong to the citation are not mistaken for facts the passage must contain.
+    for (const c of [...cites].reverse()) {
+      const tail = statement.slice(c.end).search(/\.["”’)]?\s+(?=[A-Z][a-z]+,?\s+[a-z])/);
+      statement = statement.slice(0, c.start) + (tail < 0 ? "" : statement.slice(c.end + tail));
+    }
     const passages: string[] = [];
     let pinpointed = false;
     for (const c of cites) {
       const doc = docFor(c, record);
-      if (!doc) { findings.push({ ...at, severity: "error", code: "UNKNOWN_EXHIBIT", cite: c.raw, message: `"${c.raw}" points to an exhibit that is not in the record folder.` }); continue; }
+      if (!doc) {
+        // One finding per missing exhibit, not one per cite: a statement can cite the same absent transcript a hundred times.
+        const key = c.label ?? c.alias ?? c.raw, seen = missing.get(key);
+        if (seen) { seen.count++; seen.finding.message = `Exhibit ${key} is not in the record folder. It is cited ${seen.count} times, first here; none of those cites could be checked.`; }
+        else { const finding: Finding = { ...at, severity: "error", code: "UNKNOWN_EXHIBIT", cite: c.raw, message: `"${c.raw}" points to an exhibit that is not in the record folder.` }; missing.set(key, { count: 1, finding }); findings.push(finding); }
+        continue;
+      }
       if (c.loc.kind === "whole") { findings.push({ ...at, severity: "info", code: "NO_PINPOINT", cite: c.raw, message: `"${c.raw}" has no page, line or paragraph pinpoint.` }); continue; }
       const r = resolve(doc, c.loc);
       if (!r.ok) { findings.push({ ...at, severity: "error", code: "CITE_NOT_FOUND", cite: c.raw, message: `"${c.raw}": ${r.reason}.` }); continue; }

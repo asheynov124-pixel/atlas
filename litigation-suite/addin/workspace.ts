@@ -48,9 +48,38 @@ async function marks() {
   $("marks").replaceChildren(...(m.highlights.length || m.bookmarks.length ? [...m.bookmarks.map((b) => el("div", "hit", `Bookmark: ${b}`)), ...m.highlights.map((h) => el("div", "hit", `PDF page ${h.page}: ${h.note}`))] : [el("div", "", "None yet.")]));
 }
 
-function tab(name: "search" | "mark" | "chron") {
-  for (const t of ["search", "mark", "chron"]) { $(`pane-${t}`).hidden = t !== name; $(`tab-${t}`).setAttribute("aria-selected", String(t === name)); }
+function tab(name: "search" | "mark" | "chron" | "trial") {
+  for (const t of ["search", "mark", "chron", "trial"]) { $(`pane-${t}`).hidden = t !== name; $(`tab-${t}`).setAttribute("aria-selected", String(t === name)); }
   if (name === "chron") void chron();
+  if (name === "trial") void trial();
+}
+
+type Spot = { page: number; line: number; text?: string; exhibit?: string };
+async function trial() {
+  const t = await api<{ depositions: { label: string; title: string; objections: Spot[]; instructions: Spot[]; exhibitsMarked: Spot[] }[]; limine: { issue: string; rule: string; note: string; cite: string; text: string }[] }>("/api/trial");
+  const row = (label: string, s: Spot, kind: string) => { const d = el("div", "hit"); d.append(el("b", "", `${kind}  ${s.page}:${s.line}`), document.createTextNode(s.text ?? s.exhibit ?? "")); d.addEventListener("click", () => void open(label, s.page)); return d; };
+  $("depos").replaceChildren(...(t.depositions.length ? t.depositions.flatMap((d) => [el("b", "", `Ex. ${d.label}: ${d.title} (${d.instructions.length} instructions not to answer, ${d.objections.length} objections, ${d.exhibitsMarked.length} exhibits marked)`), ...d.instructions.map((s) => row(d.label, s, "Instruction")), ...d.objections.map((s) => row(d.label, s, "Objection")), ...d.exhibitsMarked.map((s) => row(d.label, s, "Marked"))]) : [el("div", "", "No transcripts in this matter folder.")]));
+  $("limine").replaceChildren(...(t.limine.length ? t.limine.map((x) => { const d = el("div", "hit"); d.append(el("b", "", `${x.issue} (${x.rule})  [${x.cite}]`), document.createTextNode(`${x.text} ${x.note}`)); const m = x.cite.match(/Ex\. (\w+) at (\d+)/); if (m) d.addEventListener("click", () => void open(m[1], +m[2])); return d; }) : [el("div", "", "Nothing in the record tripped the issue spotter.")]));
+}
+
+async function prep() {
+  const witness = ($("witness") as HTMLInputElement).value.trim();
+  if (!witness) return;
+  $("prep-out").replaceChildren(el("div", "", "Reading the record…"));
+  try {
+    const w = await api<{ witness: string; file: string; own?: string; complaint?: string; exhibits: { label: string; title: string; pages: number[]; passages: { page: number; text: string }[] }[]; said: { cite: string; text: string }[]; topics: { claim: string; element: string; passages: { cite: string; text: string }[] }[] }>(`/api/depo-prep?witness=${encodeURIComponent(witness)}`);
+    const rows: HTMLElement[] = [el("b", "", `Saved in the matter folder as "${w.file}". ${w.exhibits.length} exhibit${w.exhibits.length === 1 ? " names" : "s name"} ${w.witness}; ${w.topics.length} element${w.topics.length === 1 ? "" : "s"} to cover${w.complaint ? "" : " (no complaint in the folder, so no elements)"}.`)];
+    for (const x of w.exhibits) for (const q of x.passages) { const d = el("div", "hit"); d.append(el("b", "", `Ex. ${x.label} at ${q.page}`), document.createTextNode(q.text)); d.addEventListener("click", () => void open(x.label, q.page)); rows.push(d); }
+    for (const s of w.said) { const d = el("div", "hit"); d.append(el("b", "", s.cite), document.createTextNode(s.text)); rows.push(d); }
+    $("prep-out").replaceChildren(...rows);
+  } catch (e) { $("prep-out").replaceChildren(el("div", "", String((e as Error).message ?? e))); }
+}
+
+async function appeal() {
+  const served = ($("served") as HTMLInputElement).value, filed = ($("filed") as HTMLInputElement).value;
+  if (!served) { $("appeal-out").textContent = "Enter the date the decision was served."; return; }
+  const f = await api<{ severity: string; message: string }[]>(`/api/appeal-timeline?served=${served}${filed ? `&filed=${filed}` : ""}`);
+  $("appeal-out").replaceChildren(...f.map((x) => { const d = el("div", "hit"); d.append(el("b", "", x.severity === "error" ? "Late: " : x.severity === "warn" ? "Deadline: " : ""), document.createTextNode(x.message)); return d; }));
 }
 
 async function chron() {
@@ -85,6 +114,9 @@ void (async () => {
   $("astext").addEventListener("change", show);
   $("q").addEventListener("input", search);
   $("save").addEventListener("click", () => void save());
-  for (const t of ["search", "mark", "chron"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
+  $("appeal").addEventListener("click", () => void appeal());
+  $("prep").addEventListener("click", () => void prep());
+  $("witness").addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") void prep(); });
+  for (const t of ["search", "mark", "chron", "trial"] as const) $(`tab-${t}`).addEventListener("click", () => tab(t));
   if (list[0]) await open(list[0].label);
 })();

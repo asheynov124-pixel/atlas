@@ -23,7 +23,10 @@ export function indexTranscript(doc: RecordDoc): TranscriptIndex {
     if (/\bobjection\b|\bobject to\b/i.test(l.text)) out.objections.push(l);
     if (/(?:instruct|direct)\w*\s+(?:you|the witness|him|her)\s+not to answer|don'?t answer/i.test(l.text)) out.instructions.push(l);
     const ex = l.text.match(/\b(?:marked|mark)\b.*?\b(?:Exhibit\s+)?([A-Z]{1,2}-?\d{1,3}|\d{1,3})\b.*\b(?:identification|exhibit)\b|\bExhibit\s+([A-Z]{0,2}-?\d{1,3})\b.*\bmarked\b/i);
-    if (ex) out.exhibitsMarked.push({ page: l.page, line: l.line, exhibit: ex[1] ?? ex[2] });
+    // The reporter's own parenthetical: "(CBP Deposition Exhibit Number 5, ... marked for identification.)"
+    const rep = l.text.match(/^\(.*\bExhibit\s+(?:Number|No\.?)\s+([A-Z]{0,2}-?\d{1,3})\b/i);
+    const id = rep?.[1] ?? ex?.[1] ?? ex?.[2];
+    if (id && !out.exhibitsMarked.some((e) => e.exhibit === id)) out.exhibitsMarked.push({ page: l.page, line: l.line, exhibit: id });
   }
   return out;
 }
@@ -37,7 +40,17 @@ export function searchTranscript(doc: RecordDoc, phrase: string): (Spot & { text
 const text = (doc: RecordDoc, from: number, to: number) =>
   doc.pages.filter((p) => p.n >= from && p.n <= to).map((p) => `--- page ${p.n} ---\n${Object.entries(p.lines ?? {}).map(([l, t]) => `${l}  ${t}`).join("\n") || p.text}`).join("\n");
 
-const passage = (doc: RecordDoc, a: Spot, b: Spot) => { const r = resolve(doc, { kind: "pageline", p1: a.page, l1: a.line, p2: b.page, l2: b.line }); return r.ok ? r.passage : ""; };
+/**
+ * The words between two spots. An exhibit is usually an excerpt, so a topic may run across pages that were never
+ * filed (60 to 66 with 61 to 65 left out); the passage is then the lines that are there, provided both ends exist.
+ */
+const passage = (doc: RecordDoc, a: Spot, b: Spot) => {
+  const r = resolve(doc, { kind: "pageline", p1: a.page, l1: a.line, p2: b.page, l2: b.line });
+  if (r.ok) return r.passage;
+  const has = (s: Spot) => doc.pages.find((p) => p.n === s.page)?.lines?.[s.line] !== undefined;
+  if (!has(a) || !has(b) || a.page > b.page) return "";
+  return eachLine(doc).filter((l) => (l.page > a.page || (l.page === a.page && l.line >= a.line)) && (l.page < b.page || (l.page === b.page && l.line <= b.line))).map((l) => l.text).join(" ");
+};
 
 const Topics = z.object({ topics: z.array(z.object({
   title: z.string(), startPage: z.number().int(), startLine: z.number().int(), endPage: z.number().int(), endLine: z.number().int(),

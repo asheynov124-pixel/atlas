@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>Settings</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<style>
+  body{font:14px -apple-system,Segoe UI,sans-serif;margin:22px;color:#1d1d1f} h2{font-size:15px;margin:18px 0 4px}
+  p{margin:4px 0 8px;color:#555;font-size:12.5px;line-height:1.4} input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #bbb;border-radius:6px;font:13px ui-monospace,monospace}
+  .row{display:flex;gap:8px;align-items:center} .row input{flex:1} button{padding:6px 14px;border-radius:6px;border:1px solid #999;background:#fff;font-size:13px}
+  button.primary{background:#0a5cd6;color:#fff;border-color:#0a5cd6} .foot{margin-top:22px;display:flex;justify-content:flex-end;gap:8px} .warn{color:#8a5a00}
+  @media (prefers-color-scheme:dark){body{background:#1e1e1e;color:#eee}p{color:#aaa}input,button{background:#2a2a2a;color:#eee;border-color:#555}}
+</style>
+<h2>AI features: Claude API key</h2>
+<p>From console.anthropic.com. <span class="warn">A personal key is for testing on the practice matter and public filings, not client documents.</span></p>
+<div class="row"><input id="claude" type="password" autocomplete="off"><button id="clearClaude">Remove</button></div>
+<h2>Citator and research: CourtListener token</h2>
+<p>Free at courtlistener.com (Profile &gt; API). Only citations and search terms are sent, never your documents.</p>
+<div class="row"><input id="cl" type="password" autocomplete="off"><button id="clearCl">Remove</button></div>
+<p id="store"></p>
+<div class="foot"><button id="cancel">Cancel</button><button class="primary" id="save">Save</button></div>
+<script>
+  const $ = (id) => document.getElementById(id), out = {};
+  suite.get().then((s) => {
+    $("claude").placeholder = s.hasClaude ? "A key is saved. Type a new one to replace it." : "sk-ant-…";
+    $("cl").placeholder = s.hasCourtListener ? "A token is saved. Type a new one to replace it." : "Paste the token";
+    $("store").textContent = s.canStore ? "Keys are encrypted with this computer's keychain." : "This computer has no keychain available, so keys cannot be saved.";
+    $("save").disabled = !s.canStore;
+  });
+  $("clearClaude").onclick = () => { out.claudeKey = null; $("claude").value = ""; $("claude").placeholder = "Will be removed when you save"; };
+  $("clearCl").onclick = () => { out.courtListener = null; $("cl").value = ""; $("cl").placeholder = "Will be removed when you save"; };
+  $("cancel").onclick = () => window.close();
+  $("save").onclick = async () => { if ($("claude").value) out.claudeKey = $("claude").value; if ($("cl").value) out.courtListener = $("cl").value; await suite.save(out); window.close(); };
+</script>

@@ -163,3 +163,14 @@ test("citator on 20 whole opinions fetched from the live case-law service: every
   for (const r of rows) assert.equal(r.worst === "negative", r.it.knownTreatment === "negative", r.it.citing.name);
   assert.match(rows.find((r) => r.it.citing.name.includes("Witt"))!.proof, /no longer applies/);
 });
+
+test("real-filing lessons: 'F. 2d.' with a stray period, a short cite 'F. 2d at 850', and one finding per missing exhibit", async () => {
+  const a = findAuthorities("Andrews v. City of Philadelphia, 895 F. 2d. 1469, 1480 (3d. Cir. 1990); Colburn, 915 F. 2d at 850.");
+  assert.ok(a.some((x) => x.volume === 895 && x.page === 1469 && x.year === 1990));
+  assert.ok(!a.some((x) => x.reporter === "F." ));
+  const { checkDocument } = await import("../src/check.ts");
+  const f = checkDocument([{ index: 0, num: "1", text: "1. He ran. (Exhibit “3” at 25:2-6; Exhibit “3” at 30:1.)" }, { index: 1, num: "2", text: "2. She saw. (Exhibit “3” at 41:7.)" }], [], { forum: "dnj", mode: "sumf" });
+  const miss = f.filter((x) => x.code === "UNKNOWN_EXHIBIT");
+  assert.equal(miss.length, 1);
+  assert.match(miss[0].message, /cited 3 times/);
+});

@@ -10,5 +10,5 @@
     "types": ["node", "office-js"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "addin", "scripts", "test"]
+  "include": ["app/**/*.ts", "src", "addin", "scripts", "test"]
 }
