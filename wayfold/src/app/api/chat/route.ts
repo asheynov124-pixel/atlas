@@ -74,7 +74,8 @@ export async function POST(request: Request) {
   let client: Anthropic;
   try {
     client = new Anthropic({ apiKey: await gatewayKey(), baseURL: "https://ai-gateway.vercel.sh" });
-  } catch {
+  } catch (err) {
+    console.error("no gateway credentials", err instanceof Error ? err.message : String(err));
     return Response.json({ error: "Wayfold can't reach Claude: no AI Gateway credentials on the server." }, { status: 500 });
   }
 
@@ -111,6 +112,7 @@ export async function POST(request: Request) {
       } catch (err) {
         let message = "Something went wrong reaching Claude.";
         if (err instanceof Anthropic.APIError) {
+          console.error("gateway error", err.status, JSON.stringify(err.error ?? err.message).slice(0, 500));
           if (err.status === 402) message = "The AI Gateway is out of credit. Top it up in Vercel to keep chatting.";
           else if (err.status === 401 || err.status === 403) message = "Wayfold isn't authorized with the AI Gateway.";
           else if (err.status === 429) message = "Too many requests right now. Wait a moment and try again.";
@@ -118,6 +120,8 @@ export async function POST(request: Request) {
           else message = `Request failed (${err.status ?? "network"}).`;
         } else if (err instanceof Error && err.name === "AbortError") {
           message = "Stopped.";
+        } else {
+          console.error("chat error", err instanceof Error ? err.message : String(err));
         }
         send(controller, { error: message });
       } finally {
