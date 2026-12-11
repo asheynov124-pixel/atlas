@@ -15,6 +15,7 @@ export type Msg = {
   error?: string;
   streaming?: boolean;
   council?: CouncilPart[];
+  skillId?: string;
 };
 
 export type Chat = {
@@ -25,6 +26,7 @@ export type Chat = {
   dim: number; // 1 = original dimension
   rootId: string; // all dimensions of one conversation share a root
   forkedFrom?: string; // title of the dimension this came from
+  skillId?: string; // a skill switched on for this conversation
   createdAt: number;
   updatedAt: number;
   messages: Msg[];

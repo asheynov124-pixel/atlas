@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { AGENTS, MODELS, costUSD, isAgentId, isModelKey, type ModelKey } from "@/lib/crew";
+import { skillsPack } from "@/lib/skills-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -23,6 +24,23 @@ async function makeClient(): Promise<Anthropic> {
 // Gateway ids look like "anthropic/claude-opus-5.5"; the Anthropic API wants "claude-opus-5-5".
 function modelId(gatewayId: string): string {
   return DIRECT ? gatewayId.replace(/^anthropic\//, "").replace(/\./g, "-") : gatewayId;
+}
+
+function skillBlock(skillId: string): string {
+  const pack = skillsPack();
+  const info = pack.index.find((k) => k.id === skillId);
+  const body = pack.bodies[skillId];
+  if (!info || !body) return "";
+  return [
+    `## Skill in use: ${info.name}`,
+    "Adi switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
+    "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here. Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what Adi should do instead (for example, run it in Claude Code), then carry on.",
+    "If the skill needs material Adi hasn't given yet (a draft, facts, a record), ask for it before you start.",
+    "",
+    `<skill name="${skillId}">`,
+    body,
+    "</skill>",
+  ].join("\n");
 }
 
 function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined): string {
@@ -54,7 +72,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined): s
 }
 
 export async function POST(request: Request) {
-  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown };
+  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -64,6 +82,7 @@ export async function POST(request: Request) {
   const agentId = isAgentId(body.agentId) ? body.agentId : "blip";
   const modelKey: ModelKey = isModelKey(body.model) ? body.model : AGENTS[agentId].model;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
+  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
 
   const raw = Array.isArray(body.messages) ? body.messages : [];
   const messages: InMsg[] = raw
@@ -101,7 +120,13 @@ export async function POST(request: Request) {
           {
             model: modelId(model.id),
             max_tokens: mode === "council" ? 4000 : 32000,
-            system: systemPrompt(agentId, mode),
+            // The skill block is large and identical turn to turn, so it's cached.
+            system: skill
+              ? [
+                  { type: "text", text: systemPrompt(agentId, mode) },
+                  { type: "text", text: skill, cache_control: { type: "ephemeral" } },
+                ]
+              : systemPrompt(agentId, mode),
             output_config: { effort: model.effort },
             messages,
           },
@@ -113,12 +138,15 @@ export async function POST(request: Request) {
           }
         }
         const final = await s.finalMessage();
-        const inTok = final.usage.input_tokens + (final.usage.cache_creation_input_tokens ?? 0) + (final.usage.cache_read_input_tokens ?? 0);
+        const u = final.usage;
+        const inTok = u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+        // Price cache writes at 1.25x and cache reads at 0.1x of normal input.
+        const billedIn = u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
         const outTok = final.usage.output_tokens;
         let note: string | undefined;
         if (final.stop_reason === "refusal") note = "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
         if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
-        send(controller, { done: true, cost: costUSD(modelKey, inTok, outTok), inTok, outTok, model: modelKey, note });
+        send(controller, { done: true, cost: costUSD(modelKey, billedIn, outTok), inTok, outTok, model: modelKey, note });
       } catch (err) {
         let message = "Something went wrong reaching Claude.";
         if (err instanceof Anthropic.APIError) {

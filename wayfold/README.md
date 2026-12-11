@@ -18,7 +18,18 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 | `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required) |
 | `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5) |
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
+| `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
+
+## Skills
+
+Your own uploaded Claude skills ride along, encrypted, in `src/lib/skills-pack.ts`. To refresh them after you add or edit skills:
+
+```bash
+WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- ~/.claude/plugins/synced/<id>
+```
+
+Pick one with the Skills button or by typing `/` in the message box. It stays on for that chat until you turn it off.
 
 ## What's where
 

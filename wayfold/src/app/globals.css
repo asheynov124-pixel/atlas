@@ -177,3 +177,39 @@ button{font:inherit}
 @keyframes pop-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .pop-in{animation:pop-in .16s ease-out}
 @media (prefers-reduced-motion:reduce){.pop-in{animation:none}}
+
+/* Skills */
+.px-skills{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;border:1px solid #2B332E;border-radius:8px;background:transparent;color:#C6CCC7;font:inherit;font-size:15px;cursor:pointer}
+.px-skills:hover,.px-skills[aria-expanded=true]{border-color:#3A443E;background:#131815;color:#ECEEE9}
+.px-skills svg{color:#F2C14E}
+.skill-av{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(242,193,78,.14);color:#F2C14E;flex:none}
+.kbd{font:12px/1 ui-monospace,monospace;padding:3px 6px;border:1px solid #2B332E;border-radius:5px;color:#8E9791}
+.skill-pop{width:min(560px,100%);padding:0;gap:0;overflow:hidden}
+.skill-search{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #222A25;color:#F2C14E}
+.skill-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#ECEEE9;font:inherit;font-size:16px}
+.skill-search input::placeholder{color:#6F7872}
+.skill-x{border:0;background:transparent;color:#8E9791;font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
+.skill-list{max-height:min(52vh,440px);overflow-y:auto;padding:6px}
+.skill-group{padding:12px 10px 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#6F7872}
+.skill-row{display:block;width:100%;padding:9px 10px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer;font:inherit}
+.skill-row b{display:block;font-weight:500;font-size:15px;color:#ECEEE9}
+.skill-row span{display:block;margin-top:2px;font-size:13.5px;line-height:1.4;color:#8E9791;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.skill-row.cur{background:#1A201C}
+.skill-row.on b::after{content:" ✓";color:#8BE04E}
+.skill-none{padding:18px 10px;color:#8E9791;font-size:14.5px}
+.skill-on{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 6px 6px 10px;border:1px solid rgba(242,193,78,.35);border-radius:8px;background:rgba(242,193,78,.07);color:#F2C14E;font-size:14px;width:fit-content;max-width:100%}
+.skill-on span{color:#D4D9D4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.skill-on b{font-weight:500;color:#ECEEE9}
+.skill-on button{border:0;background:transparent;color:#8E9791;font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
+.skill-on button:hover{color:#ECEEE9}
+.skill-tag{color:#C9A44A}
+.skill-strip{width:100%;margin-top:22px;text-align:left}
+.skill-strip .px-label{display:block;margin-bottom:8px}
+.skill-chips{display:flex;flex-wrap:wrap;gap:8px}
+.skill-chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid #2B332E;border-radius:8px;background:transparent;color:#C6CCC7;font:inherit;font-size:14px;cursor:pointer}
+.skill-chip svg{color:#F2C14E}
+.skill-chip:hover{border-color:#3A443E;background:#131815;color:#ECEEE9}
+.skill-chip.on{border-color:#F2C14E;color:#ECEEE9}
+.skill-chip.more{color:#8E9791}
+@media (max-width:560px){.px-skills span{display:none}.px-skills{padding:0 10px}.skill-row span{white-space:normal}}
+@media (max-width:440px){.sel.model{display:none}.composer-row .sel{max-width:118px}}

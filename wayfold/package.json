@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync-skills": "node scripts/sync-skills.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
@@ -16,7 +17,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
@@ -24,5 +26,7 @@
     "@types/react-dom": "19.3.0",
     "typescript": "6.0.3"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AGENTS, COUNCIL, CREW, MODELS, type AgentId, type ModelKey } from "@/lib/crew";
@@ -18,12 +18,16 @@ import {
 } from "@/lib/store";
 import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
 
+type SkillInfo = { id: string; name: string; blurb: string; group: string; pinned: boolean };
+const GROUP_ORDER = ["Think & plan", "Write & voice", "Build apps", "Create & media", "Litigation"];
+const BOLT = "M13 2 4 14h7l-1 8 9-12h-7z";
+
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 
 type StreamResult = { text: string; cost: number; note?: string; error?: string };
 
 async function streamReply(
-  args: { agentId: AgentId; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string },
+  args: { agentId: AgentId; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string },
   onText: (full: string) => void,
   signal: AbortSignal,
 ): Promise<StreamResult> {
@@ -112,10 +116,24 @@ export default function Wayfold() {
   const [warping, setWarping] = useState(false);
   const [spent, setSpent] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
+  const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
+  const [SKILLS, setSkills] = useState<SkillInfo[]>([]);
+  const SKILL_BY_ID = useMemo(() => Object.fromEntries(SKILLS.map((k) => [k.id, k])) as Record<string, SkillInfo>, [SKILLS]);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [skillQuery, setSkillQuery] = useState("");
+  const [skillCursor, setSkillCursor] = useState(0);
+  const skillSearchRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+
+  useEffect(() => {
+    fetch("/api/skills")
+      .then((r) => (r.ok ? r.json() : { skills: [] }))
+      .then((d: { skills?: SkillInfo[] }) => setSkills(d.skills ?? []))
+      .catch(() => setSkills([]));
+  }, []);
 
   useEffect(() => {
     setChats(loadChats());
@@ -131,6 +149,27 @@ export default function Wayfold() {
   const agentId: AgentId = active ? active.agentId : newAgent;
   const model: ModelKey = active ? active.model : newModel;
   const agent = AGENTS[agentId];
+  const skillId = active ? active.skillId : newSkill;
+  const skill: SkillInfo | undefined = skillId ? SKILL_BY_ID[skillId] : undefined;
+
+  const skillMatches = useMemo(() => {
+    const q = skillQuery.trim().toLowerCase();
+    const list = q
+      ? SKILLS.map((k) => {
+          const n = k.name.toLowerCase();
+          const rank = n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) || k.id.includes(q) ? 2 : (k.blurb + " " + k.group).toLowerCase().includes(q) ? 3 : 9;
+          return { k, rank };
+        })
+          .filter((x) => x.rank < 9)
+          .sort((a, b) => a.rank - b.rank)
+          .map((x) => x.k)
+      : [
+          ...SKILLS.filter((k) => k.pinned),
+          ...GROUP_ORDER.flatMap((g) => SKILLS.filter((k) => !k.pinned && k.group === g)),
+          ...SKILLS.filter((k) => !k.pinned && !GROUP_ORDER.includes(k.group)),
+        ];
+    return list;
+  }, [skillQuery, SKILLS]);
 
   const fluidPct = Math.max(0, Math.round((1 - spent / TANK_USD) * 100));
 
@@ -175,14 +214,62 @@ export default function Wayfold() {
     else setNewModel(m);
   }
 
+  function setSkill(id: string | undefined) {
+    if (active) patchChat(active.id, (c) => ({ ...c, skillId: id }));
+    else setNewSkill(id);
+  }
+
+  function openSkills(query = "") {
+    setPortalOpen(false);
+    setSkillQuery(query);
+    setSkillCursor(0);
+    setSkillsOpen(true);
+  }
+
+  // Focus the search box the moment the picker renders, so typing after "/" lands in it.
+  useLayoutEffect(() => {
+    if (skillsOpen) skillSearchRef.current?.focus();
+  }, [skillsOpen]);
+
+  function chooseSkill(k: SkillInfo) {
+    setSkill(k.id);
+    setSkillsOpen(false);
+    setSkillQuery("");
+    setTimeout(() => taRef.current?.focus(), 20);
+  }
+
+  function onSkillKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSkillCursor((i) => Math.min(i + 1, skillMatches.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSkillCursor((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const k = skillMatches[skillCursor];
+      if (k) chooseSkill(k);
+    } else if (e.key === "Escape" || (e.key === "Backspace" && !skillQuery)) {
+      e.preventDefault();
+      setSkillsOpen(false);
+      taRef.current?.focus();
+    }
+  }
+
+  useEffect(() => {
+    document.getElementById(`sk-${skillCursor}`)?.scrollIntoView({ block: "nearest" });
+  }, [skillCursor]);
+
   function newChat(withAgent?: AgentId) {
     setActiveId(null);
     if (withAgent) {
       setNewAgent(withAgent);
       setNewModel(AGENTS[withAgent].model);
     }
+    setNewSkill(undefined);
     setSideOpen(false);
     setPortalOpen(false);
+    setSkillsOpen(false);
     setTimeout(() => taRef.current?.focus(), 50);
   }
 
@@ -202,6 +289,7 @@ export default function Wayfold() {
       title: text.slice(0, 60) || "New chat",
       agentId: newAgent,
       model: newModel,
+      skillId: newSkill,
       dim: 1,
       createdAt: now,
       updatedAt: now,
@@ -214,14 +302,14 @@ export default function Wayfold() {
 
   async function runReply(chat: Chat, mode?: string) {
     const msgId = uid();
-    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: chat.agentId, model: chat.model, streaming: true };
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
     stick.current = true;
     const r = await streamReply(
-      { agentId: chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode },
+      { agentId: chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId },
       (full) => patchMsg(chat.id, msgId, (m) => ({ ...m, content: full })),
       ctrl.signal,
     );
@@ -245,7 +333,7 @@ export default function Wayfold() {
         const setPart = (fn: (p: (typeof council)[number]) => (typeof council)[number]) =>
           patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
         const r = await streamReply(
-          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council" },
+          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId },
           (full) => setPart((p) => ({ ...p, content: full })),
           ctrl.signal,
         );
@@ -415,6 +503,24 @@ export default function Wayfold() {
               </button>
             ))}
           </div>
+          {SKILLS.length > 0 && (
+            <div className="side-sec">
+              <span className="px-label">Skills</span>
+              <button
+                className="crewrow"
+                onClick={() => {
+                  setSideOpen(false);
+                  openSkills();
+                }}
+              >
+                <span className="skill-av">
+                  <Icon d={BOLT} size={14} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>All {SKILLS.length} skills</span>
+                <kbd className="kbd">/</kbd>
+              </button>
+            </div>
+          )}
           {todays.length > 0 && (
             <div className="side-sec">
               <span className="px-label">Today</span>
@@ -485,6 +591,22 @@ export default function Wayfold() {
                   </button>
                 ))}
               </div>
+              {SKILLS.some((k) => k.pinned) && (
+                <div className="skill-strip">
+                  <span className="px-label">Or start with a skill</span>
+                  <div className="skill-chips">
+                    {SKILLS.filter((k) => k.pinned).map((k) => (
+                      <button key={k.id} className={`skill-chip${k.id === newSkill ? " on" : ""}`} onClick={() => chooseSkill(k)} title={k.blurb}>
+                        <Icon d={BOLT} size={13} />
+                        {k.name}
+                      </button>
+                    ))}
+                    <button className="skill-chip more" onClick={() => openSkills()}>
+                      All {SKILLS.length} →
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className={`thread${warping ? "" : " pn-arrived"}`} key={active.id}>
@@ -541,6 +663,7 @@ export default function Wayfold() {
                         <AgentAv agent={AGENTS[m.agentId]} />
                         <b>{AGENTS[m.agentId].name}</b>
                         {m.model && m.model !== AGENTS[m.agentId].model && <span>· {MODELS[m.model].label}</span>}
+                        {m.skillId && SKILL_BY_ID[m.skillId] && <span className="skill-tag">· {SKILL_BY_ID[m.skillId].name}</span>}
                       </div>
                     )}
                     {m.error ? (
@@ -596,21 +719,96 @@ export default function Wayfold() {
                 </button>
               </div>
             )}
+            {skillsOpen && (
+              <div className="portal-pop skill-pop pop-in" role="dialog" aria-label="Skills">
+                <div className="skill-search">
+                  <Icon d={BOLT} size={16} />
+                  <input
+                    ref={skillSearchRef}
+                    autoFocus
+                    value={skillQuery}
+                    onChange={(e) => {
+                      setSkillQuery(e.target.value);
+                      setSkillCursor(0);
+                    }}
+                    onKeyDown={onSkillKey}
+                    placeholder={`Search ${SKILLS.length} skills…`}
+                    aria-label="Search skills"
+                  />
+                  <button className="skill-x" onClick={() => setSkillsOpen(false)} aria-label="Close skills">
+                    ×
+                  </button>
+                </div>
+                <div className="skill-list">
+                  {skillMatches.length === 0 && <div className="skill-none">No skill matches “{skillQuery}”.</div>}
+                  {skillMatches.map((k, i) => {
+                    const prev = skillMatches[i - 1];
+                    const label = skillQuery.trim() ? null : k.pinned ? (i === 0 ? "Power tools" : null) : !prev || prev.pinned || prev.group !== k.group ? k.group : null;
+                    return (
+                      <div key={k.id}>
+                        {label && <div className="skill-group">{label}</div>}
+                        <button
+                          id={`sk-${i}`}
+                          className={`skill-row${i === skillCursor ? " cur" : ""}${k.id === skillId ? " on" : ""}`}
+                          onMouseEnter={() => setSkillCursor(i)}
+                          onClick={() => chooseSkill(k)}
+                        >
+                          <b>{k.name}</b>
+                          <span>{k.blurb}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="px-composer">
+              {skill && (
+                <div className="skill-on">
+                  <Icon d={BOLT} size={14} />
+                  <span>
+                    Using <b>{skill.name}</b>
+                  </span>
+                  <button onClick={() => setSkill(undefined)} aria-label={`Turn off ${skill.name}`}>
+                    ×
+                  </button>
+                </div>
+              )}
               <textarea
                 ref={taRef}
                 rows={1}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (SKILLS.length && v.startsWith("/") && !draft) {
+                    setDraft("");
+                    openSkills(v.slice(1));
+                    return;
+                  }
+                  setDraft(v);
+                }}
                 onKeyDown={onKey}
-                placeholder={`Message ${agent.name}…`}
+                placeholder={skill ? `What should ${agent.name} work on?` : `Message ${agent.name}…`}
                 aria-label="Message"
               />
               <div className="composer-row">
-                <button className="px-portal" onClick={() => setPortalOpen((v) => !v)} aria-expanded={portalOpen}>
+                <button
+                  className="px-portal"
+                  onClick={() => {
+                    setSkillsOpen(false);
+                    setPortalOpen((v) => !v);
+                  }}
+                  aria-expanded={portalOpen}
+                >
                   <Swirl size={18} />
                   Portal
                 </button>
+                {SKILLS.length > 0 && (
+                  <button className="px-skills" onClick={() => (skillsOpen ? setSkillsOpen(false) : openSkills())} aria-expanded={skillsOpen} aria-label="Skills">
+                    <Icon d={BOLT} size={16} />
+                    <span>Skills</span>
+                  </button>
+                )}
                 <span className="grow" />
                 <select className="sel" value={agentId} onChange={(e) => setAgent(e.target.value as AgentId)} aria-label="Crew member">
                   {CREW.map((a) => (
