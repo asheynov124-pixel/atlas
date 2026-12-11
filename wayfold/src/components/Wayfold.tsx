@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AGENTS, COUNCIL, CREW, MODELS, type AgentId, type ModelKey } from "@/lib/crew";
+import { AGENTS, COUNCIL, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
 import {
   TANK_USD,
   addSpent,
@@ -21,17 +21,23 @@ import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
 type SkillInfo = { id: string; name: string; blurb: string; group: string; pinned: boolean };
 const GROUP_ORDER = ["Think & plan", "Write & voice", "Build apps", "Create & media", "Litigation"];
 const BOLT = "M13 2 4 14h7l-1 8 9-12h-7z";
+const BRAIN = "M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10.5 3 3 0 0 0 5 13a3 3 0 0 0 1 4.5A3 3 0 0 0 9 20a3 3 0 0 0 3-2V6a2 2 0 0 0-3-2zM15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 3 3 3 0 0 1-1 2.5 3 3 0 0 1-1 4.5A3 3 0 0 1 15 20a3 3 0 0 1-3-2";
+const GLOBE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 
-type StreamResult = { text: string; cost: number; note?: string; error?: string };
+type Source = { url: string; title: string };
+type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[] };
+type Live = { text: string; thinking: string; status: string };
 
 async function streamReply(
-  args: { agentId: AgentId; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string },
-  onText: (full: string) => void,
+  args: { agentId: AgentId; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string; thinking?: ThinkKey },
+  onUpdate: (live: Live) => void,
   signal: AbortSignal,
 ): Promise<StreamResult> {
   let text = "";
+  let thinking = "";
+  let status = "";
   let res: Response;
   try {
     res = await fetch("/api/chat", {
@@ -66,12 +72,19 @@ async function streamReply(
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
-        const ev = JSON.parse(line) as { t?: string; done?: boolean; cost?: number; note?: string; error?: string };
+        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; done?: boolean; cost?: number; note?: string; error?: string; sources?: Source[] };
         if (ev.t) {
           text += ev.t;
-          onText(text);
+          status = "";
+          onUpdate({ text, thinking, status });
+        } else if (ev.th) {
+          thinking += ev.th;
+          onUpdate({ text, thinking, status: status || "Thinking" });
+        } else if (typeof ev.st === "string") {
+          status = ev.st;
+          onUpdate({ text, thinking, status });
         } else if (ev.done) {
-          out = { text, cost: ev.cost ?? 0, note: ev.note };
+          out = { text, cost: ev.cost ?? 0, note: ev.note, thinking, sources: ev.sources?.length ? ev.sources : undefined };
         } else if (ev.error) {
           out = { text, cost: 0, error: text ? undefined : ev.error, note: text ? ev.error : undefined };
         }
@@ -81,7 +94,21 @@ async function streamReply(
     if (e instanceof Error && e.name === "AbortError") return { text, cost: 0, note: "Stopped." };
     return { text, cost: 0, error: text ? undefined : "The connection dropped.", note: text ? "The connection dropped." : undefined };
   }
-  return { ...out, text };
+  return { ...out, text, thinking: thinking || undefined };
+}
+
+function lastLine(t: string): string {
+  const lines = t.trim().split(/\n+/).filter((l) => l.trim());
+  const l = (lines[lines.length - 1] ?? "").replace(/[*_#`>]/g, "").trim();
+  return l.length > 140 ? "…" + l.slice(-140) : l;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
 
 function greeting(): string {
@@ -117,6 +144,9 @@ export default function Wayfold() {
   const [spent, setSpent] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
   const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
+  const [newThink, setNewThink] = useState<ThinkKey>("auto");
+  const [thinkOpen, setThinkOpen] = useState(false);
+  const [openThoughts, setOpenThoughts] = useState<Record<string, boolean>>({});
   const [SKILLS, setSkills] = useState<SkillInfo[]>([]);
   const SKILL_BY_ID = useMemo(() => Object.fromEntries(SKILLS.map((k) => [k.id, k])) as Record<string, SkillInfo>, [SKILLS]);
   const [skillsOpen, setSkillsOpen] = useState(false);
@@ -135,6 +165,25 @@ export default function Wayfold() {
       .catch(() => setSkills([]));
   }, []);
 
+  // Pin the app to the visible screen. On phones the keyboard and browser bars change it,
+  // and iOS would otherwise scroll the whole page and push the top bar out of reach.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const fit = () => {
+      document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+      document.documentElement.style.setProperty("--vvtop", `${vv.offsetTop}px`);
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+    };
+  }, []);
+
   useEffect(() => {
     setChats(loadChats());
     setSpent(loadSpent());
@@ -150,6 +199,7 @@ export default function Wayfold() {
   const model: ModelKey = active ? active.model : newModel;
   const agent = AGENTS[agentId];
   const skillId = active ? active.skillId : newSkill;
+  const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
   const skill: SkillInfo | undefined = skillId ? SKILL_BY_ID[skillId] : undefined;
 
   const skillMatches = useMemo(() => {
@@ -219,10 +269,19 @@ export default function Wayfold() {
     else setNewSkill(id);
   }
 
+  function setThink(k: ThinkKey) {
+    if (active) patchChat(active.id, (c) => ({ ...c, think: k }));
+    else setNewThink(k);
+    setThinkOpen(false);
+    setTimeout(() => taRef.current?.focus(), 20);
+  }
+
   function openSkills(query = "") {
     setPortalOpen(false);
+    setThinkOpen(false);
     setSkillQuery(query);
     setSkillCursor(0);
+    setThinkOpen(false);
     setSkillsOpen(true);
   }
 
@@ -267,6 +326,8 @@ export default function Wayfold() {
       setNewModel(AGENTS[withAgent].model);
     }
     setNewSkill(undefined);
+    setNewThink("auto");
+    setThinkOpen(false);
     setSideOpen(false);
     setPortalOpen(false);
     setSkillsOpen(false);
@@ -290,6 +351,7 @@ export default function Wayfold() {
       agentId: newAgent,
       model: newModel,
       skillId: newSkill,
+      think: newThink,
       dim: 1,
       createdAt: now,
       updatedAt: now,
@@ -302,18 +364,18 @@ export default function Wayfold() {
 
   async function runReply(chat: Chat, mode?: string) {
     const msgId = uid();
-    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId };
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, status: "Thinking" };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
     stick.current = true;
     const r = await streamReply(
-      { agentId: chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId },
-      (full) => patchMsg(chat.id, msgId, (m) => ({ ...m, content: full })),
+      { agentId: chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId, thinking: chat.think },
+      (live) => patchMsg(chat.id, msgId, (m) => ({ ...m, content: live.text, thinking: live.thinking, status: live.status })),
       ctrl.signal,
     );
-    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, cost: r.cost, note: r.note, error: r.error }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: r.note, error: r.error, thinking: r.thinking, sources: r.sources }));
     charge(r.cost);
     setBusy(false);
     abortRef.current = null;
@@ -333,8 +395,8 @@ export default function Wayfold() {
         const setPart = (fn: (p: (typeof council)[number]) => (typeof council)[number]) =>
           patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
         const r = await streamReply(
-          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId },
-          (full) => setPart((p) => ({ ...p, content: full })),
+          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think },
+          (live) => setPart((p) => ({ ...p, content: live.text })),
           ctrl.signal,
         );
         setPart((p) => ({ ...p, content: r.text, done: true, error: r.error, cost: r.cost }));
@@ -568,6 +630,11 @@ export default function Wayfold() {
         <div
           className={`scroll${warping ? " pn-warping" : ""}`}
           ref={scrollRef}
+          onPointerDown={() => {
+            setPortalOpen(false);
+            setSkillsOpen(false);
+            setThinkOpen(false);
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -666,12 +733,49 @@ export default function Wayfold() {
                         {m.skillId && SKILL_BY_ID[m.skillId] && <span className="skill-tag">· {SKILL_BY_ID[m.skillId].name}</span>}
                       </div>
                     )}
+                    {m.thinking && (!m.streaming || m.content) && (
+                      <button className="thought-tog" onClick={() => setOpenThoughts((o) => ({ ...o, [m.id]: !o[m.id] }))} aria-expanded={!!openThoughts[m.id]}>
+                        <Icon d={BRAIN} size={15} />
+                        {openThoughts[m.id] ? "Hide thinking" : "Show thinking"}
+                        {m.think && m.think !== "auto" && <span>· {THINKING[m.think].label}</span>}
+                      </button>
+                    )}
+                    {m.thinking && openThoughts[m.id] && (!m.streaming || m.content) && (
+                      <div className="thought">
+                        <Markdown text={m.thinking} />
+                      </div>
+                    )}
+                    {m.streaming && !m.content && (
+                      <div className="live-status">
+                        <span className="pulse" />
+                        <span className="live-label">
+                          {m.status === "Searching the web" || m.status === "Reading sources" ? <Icon d={GLOBE} size={14} /> : null}
+                          {m.status || "Thinking"}…
+                        </span>
+                        {m.thinking && <span className="live-thought">{lastLine(m.thinking)}</span>}
+                      </div>
+                    )}
                     {m.error ? (
                       <div className="err">{m.error}</div>
                     ) : (
-                      <div className="px-prose">
-                        <Markdown text={m.content} />
-                        {m.streaming && <span className="caret" />}
+                      (m.content || !m.streaming) && (
+                        <div className="px-prose">
+                          <Markdown text={m.content} />
+                          {m.streaming && <span className="caret" />}
+                        </div>
+                      )
+                    )}
+                    {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
+                    {m.sources && m.sources.length > 0 && (
+                      <div className="sources">
+                        <span className="px-label">Sources</span>
+                        {m.sources.map((src, k) => (
+                          <a key={src.url} href={src.url} target="_blank" rel="noreferrer">
+                            <b>{k + 1}</b>
+                            <span>{src.title}</span>
+                            <em>{hostOf(src.url)}</em>
+                          </a>
+                        ))}
                       </div>
                     )}
                     {m.note && <div className="note">{m.note}</div>}
@@ -717,6 +821,32 @@ export default function Wayfold() {
                     <small>Reroll the last answer from a different angle, in a new branch.</small>
                   </span>
                 </button>
+              </div>
+            )}
+            {thinkOpen && (
+              <div className="portal-pop think-pop pop-in" role="dialog" aria-label="Thinking">
+                <div className="think-head">How hard should {agent.name} think?</div>
+                <div className="think-sec">Depth</div>
+                <div className="think-grid">
+                  {THINK_KEYS.filter((k) => THINKING[k].kind === "depth").map((k) => (
+                    <button key={k} className={`think-opt${k === think ? " on" : ""}`} onClick={() => setThink(k)}>
+                      <b>{THINKING[k].label}</b>
+                      <span>{k === "auto" ? `${MODELS[model].label}'s default` : THINKING[k].blurb}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="think-sec">Specialist modes</div>
+                <div className="think-grid modes">
+                  {THINK_KEYS.filter((k) => THINKING[k].kind === "mode").map((k) => (
+                    <button key={k} className={`think-opt${k === think ? " on" : ""}`} onClick={() => setThink(k)}>
+                      <b>
+                        {THINKING[k].label}
+                        {THINKING[k].web && <Icon d={GLOBE} size={13} />}
+                      </b>
+                      <span>{THINKING[k].blurb}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {skillsOpen && (
@@ -796,6 +926,7 @@ export default function Wayfold() {
                   className="px-portal"
                   onClick={() => {
                     setSkillsOpen(false);
+                    setThinkOpen(false);
                     setPortalOpen((v) => !v);
                   }}
                   aria-expanded={portalOpen}
@@ -809,6 +940,19 @@ export default function Wayfold() {
                     <span>Skills</span>
                   </button>
                 )}
+                <button
+                  className={`px-think${think !== "auto" ? " set" : ""}`}
+                  onClick={() => {
+                    setPortalOpen(false);
+                    setSkillsOpen(false);
+                    setThinkOpen((v) => !v);
+                  }}
+                  aria-expanded={thinkOpen}
+                  aria-label={`Thinking: ${THINKING[think].label}`}
+                >
+                  <Icon d={THINKING[think].web ? GLOBE : BRAIN} size={16} />
+                  <span>{THINKING[think].label}</span>
+                </button>
                 <span className="grow" />
                 <select className="sel" value={agentId} onChange={(e) => setAgent(e.target.value as AgentId)} aria-label="Crew member">
                   {CREW.map((a) => (
