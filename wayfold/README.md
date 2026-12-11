@@ -1,0 +1,29 @@
+# Wayfold
+
+A multiverse chat app: a crew of seven Claude-powered agents, a Portal button that forks a chat into a new dimension (or asks three agents at once, or rerolls an answer), and a daily tank of portal fluid that measures spend.
+
+## Run it
+
+```
+npm install
+WAYFOLD_PASSCODE=pick-one AI_GATEWAY_API_KEY=... npm run dev
+```
+
+On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the deployment's OIDC token.
+
+## Settings
+
+| Variable | What it does |
+|---|---|
+| `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required) |
+| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5) |
+| `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel |
+
+## What's where
+
+- `src/lib/crew.ts`: the seven agents, their prompts, models and prices
+- `src/app/api/chat/route.ts`: streams a reply from Claude through AI Gateway and reports its cost
+- `src/components/Wayfold.tsx`: the whole app UI (sidebar, chat, Portal, fluid meter)
+- `src/proxy.ts`, `src/app/api/login`: the passcode lock
+
+Chats live in the browser (localStorage) for now; accounts and sync come next.
