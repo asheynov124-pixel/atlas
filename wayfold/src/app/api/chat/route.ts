@@ -10,9 +10,19 @@ type InMsg = { role: "user" | "assistant"; content: string };
 const MAX_MESSAGES = 200;
 const MAX_CHARS = 400_000;
 
-async function gatewayKey(): Promise<string> {
-  if (process.env.AI_GATEWAY_API_KEY) return process.env.AI_GATEWAY_API_KEY;
-  return getVercelOidcToken();
+// Two ways to reach Claude: your own Anthropic API key (direct), or Vercel AI Gateway
+// (an AI_GATEWAY_API_KEY, or the deployment's OIDC token).
+const DIRECT = !!process.env.ANTHROPIC_API_KEY;
+
+async function makeClient(): Promise<Anthropic> {
+  if (DIRECT) return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const key = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
+  return new Anthropic({ apiKey: key, baseURL: "https://ai-gateway.vercel.sh" });
+}
+
+// Gateway ids look like "anthropic/claude-opus-5.5"; the Anthropic API wants "claude-opus-5-5".
+function modelId(gatewayId: string): string {
+  return DIRECT ? gatewayId.replace(/^anthropic\//, "").replace(/\./g, "-") : gatewayId;
 }
 
 function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined): string {
@@ -73,7 +83,7 @@ export async function POST(request: Request) {
 
   let client: Anthropic;
   try {
-    client = new Anthropic({ apiKey: await gatewayKey(), baseURL: "https://ai-gateway.vercel.sh" });
+    client = await makeClient();
   } catch (err) {
     console.error("no gateway credentials", err instanceof Error ? err.message : String(err));
     return Response.json({ error: "Wayfold can't reach Claude: no AI Gateway credentials on the server." }, { status: 500 });
@@ -89,7 +99,7 @@ export async function POST(request: Request) {
       try {
         const s = client.messages.stream(
           {
-            model: model.id,
+            model: modelId(model.id),
             max_tokens: mode === "council" ? 4000 : 32000,
             system: systemPrompt(agentId, mode),
             output_config: { effort: model.effort },
@@ -113,8 +123,10 @@ export async function POST(request: Request) {
         let message = "Something went wrong reaching Claude.";
         if (err instanceof Anthropic.APIError) {
           console.error("gateway error", err.status, JSON.stringify(err.error ?? err.message).slice(0, 500));
-          if (err.status === 402) message = "The AI Gateway is out of credit. Top it up in Vercel to keep chatting.";
-          else if (err.status === 401 || err.status === 403) message = "Wayfold isn't authorized with the AI Gateway.";
+          const detail = JSON.stringify(err.error ?? err.message);
+          if (/free tier/i.test(detail)) message = "Claude needs AI Gateway credit: the free tier doesn't include Claude models. Add credit in Vercel (AI Gateway → Top up).";
+          else if (err.status === 402) message = "The AI Gateway is out of credit. Top it up in Vercel to keep chatting.";
+          else if (err.status === 401 || err.status === 403) message = DIRECT ? "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in Vercel." : "Wayfold isn't authorized with the AI Gateway.";
           else if (err.status === 429) message = "Too many requests right now. Wait a moment and try again.";
           else if (err.status && err.status >= 500) message = "Claude is having trouble right now. Try again in a moment.";
           else message = `Request failed (${err.status ?? "network"}).`;

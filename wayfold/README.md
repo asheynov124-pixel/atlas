@@ -17,7 +17,8 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 |---|---|
 | `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required) |
 | `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5) |
-| `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel |
+| `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
+| `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
 
 ## What's where
 
