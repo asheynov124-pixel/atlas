@@ -1,0 +1,33 @@
+# Runs the Private Foundry's 20 checks (Gemini's spec plus every fix) on any change to it, or to
+# the trade governor it depends on. To run by hand: Actions tab -> "Private Foundry" -> Run workflow.
+name: Private Foundry
+
+on:
+  push:
+    paths: ["private-foundry/**", "proving-ground/schwab-copilot/**", ".github/workflows/private-foundry.yml"]
+  pull_request:
+    paths: ["private-foundry/**", "proving-ground/schwab-copilot/**", ".github/workflows/private-foundry.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify (starts its own throwaway server)
+        working-directory: private-foundry
+        run: |
+          set -o pipefail
+          python verify.py | tee verify.txt
+      - name: Put the results on the Summary page
+        if: always()
+        working-directory: private-foundry
+        run: |
+          { echo '## Private Foundry verification'; echo '```'; cat verify.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

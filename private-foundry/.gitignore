@@ -1,0 +1,5 @@
+# Runtime state: the SQLite database and the halt lockfile
+data/
+# Generated on first run by make_icons.py
+public/icons/
+__pycache__/
