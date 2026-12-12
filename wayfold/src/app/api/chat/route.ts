@@ -166,11 +166,24 @@ export async function POST(request: Request) {
             { signal: request.signal },
           );
 
+        // The AI Gateway documents the 2025 search tool and ignores newer ones it doesn't know,
+        // so it gets that version; a direct Anthropic key gets the current one.
+        const webTools: BetaToolUnion[] = DIRECT
+          ? [
+              { type: "web_search_20260318", name: "web_search", max_uses: 8 },
+              { type: "web_search_20250305", name: "web_search", max_uses: 5 },
+            ]
+          : [
+              { type: "web_search_20250305", name: "web_search", max_uses: 5 },
+              { type: "web_search_20250305", name: "web_search", max_uses: 1 },
+            ];
+        let webStep = 0;
+
         // Web search can pause a long turn (stop_reason "pause_turn"); continue it a few times.
         for (let round = 0; round < 5; round++) {
           let s;
           try {
-            s = runTurn(useWeb ? [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }] : undefined);
+            s = runTurn(useWeb ? [webTools[webStep]] : undefined);
             for await (const event of s) {
               if (event.type === "content_block_delta") {
                 if (event.delta.type === "text_delta") send(controller, { t: event.delta.text });
@@ -184,10 +197,14 @@ export async function POST(request: Request) {
             }
           } catch (err) {
             // If the route to Claude can't run web search, answer without it rather than fail.
+            // Try the next, older search tool first; drop search only when none is accepted.
             if (useWeb && round === 0 && err instanceof Anthropic.APIError && err.status === 400) {
-              console.error("web search unavailable", JSON.stringify(err.error ?? err.message).slice(0, 300));
-              useWeb = false;
-              note = "Live web search isn't available on this connection, so this answer is from Claude's own knowledge.";
+              console.error("web search tool refused", webTools[webStep].type, JSON.stringify(err.error ?? err.message).slice(0, 300));
+              if (webStep < webTools.length - 1) webStep++;
+              else {
+                useWeb = false;
+                note = "Live web search isn't available on this connection, so this answer is from Claude's own knowledge.";
+              }
               round--;
               continue;
             }
