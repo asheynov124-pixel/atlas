@@ -74,11 +74,17 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, th
   return lines.join("\n");
 }
 
-function collectSources(content: BetaContentBlock[], into: Map<string, string>) {
+/** Gather cited pages; also keep every page the search returned, as a fallback when nothing is cited. */
+function collectSources(content: BetaContentBlock[], cited: Map<string, string>, found: Map<string, string>) {
   for (const block of content) {
-    if (block.type !== "text" || !block.citations) continue;
-    for (const c of block.citations) {
-      if (c.type === "web_search_result_location" && c.url && !into.has(c.url)) into.set(c.url, c.title || new URL(c.url).hostname);
+    if (block.type === "text" && block.citations) {
+      for (const c of block.citations) {
+        if (c.type === "web_search_result_location" && c.url && !cited.has(c.url)) cited.set(c.url, c.title || new URL(c.url).hostname);
+      }
+    } else if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+      for (const r of block.content) {
+        if (r.type === "web_search_result" && r.url && !found.has(r.url)) found.set(r.url, r.title || new URL(r.url).hostname);
+      }
     }
   }
 }
@@ -151,6 +157,7 @@ export async function POST(request: Request) {
         let searches = 0;
         let note: string | undefined;
         const sources = new Map<string, string>();
+        const found = new Map<string, string>();
         const runTurn = (tools: BetaToolUnion[] | undefined) =>
           client.beta.messages.stream(
             {
@@ -217,7 +224,7 @@ export async function POST(request: Request) {
           billedIn += u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
           outTok += u.output_tokens;
           searches += u.server_tool_use?.web_search_requests ?? 0;
-          collectSources(final.content, sources);
+          collectSources(final.content, sources, found);
           if (final.stop_reason === "pause_turn") {
             convo.push({ role: "assistant", content: final.content });
             continue;
@@ -235,7 +242,7 @@ export async function POST(request: Request) {
           outTok,
           model: modelKey,
           note,
-          sources: [...sources].slice(0, 12).map(([url, title]) => ({ url, title })),
+          sources: [...(sources.size ? sources : found)].slice(0, sources.size ? 12 : 6).map(([url, title]) => ({ url, title })),
         });
       } catch (err) {
         let message = "Something went wrong reaching Claude.";
