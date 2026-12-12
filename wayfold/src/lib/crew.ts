@@ -3,7 +3,9 @@
 
 export type ModelKey = "opus" | "sonnet" | "haiku";
 
-export const MODELS: Record<ModelKey, { id: string; label: string; inPerM: number; outPerM: number; effort: "low" | "medium" | "high" }> = {
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export const MODELS: Record<ModelKey, { id: string; label: string; inPerM: number; outPerM: number; effort: Effort }> = {
   opus: { id: "anthropic/claude-opus-5.5", label: "Opus 5.5", inPerM: 4, outPerM: 20, effort: "medium" },
   sonnet: { id: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5", inPerM: 2, outPerM: 10, effort: "medium" },
   haiku: { id: "anthropic/claude-haiku-5.5", label: "Haiku 5.5", inPerM: 0.1, outPerM: 0.5, effort: "low" },
@@ -117,4 +119,83 @@ export function isModelKey(x: unknown): x is ModelKey {
 export function costUSD(model: ModelKey, inputTokens: number, outputTokens: number): number {
   const m = MODELS[model];
   return (inputTokens * m.inPerM + outputTokens * m.outPerM) / 1_000_000;
+}
+
+// Thinking: five depths (Claude's effort levels) and four specialist modes that pair a depth with a method.
+export type ThinkKey = "auto" | "quick" | "balanced" | "deep" | "deeper" | "max" | "research" | "build" | "write" | "decide";
+
+export type ThinkOption = {
+  label: string;
+  blurb: string;
+  kind: "depth" | "mode";
+  effort: Effort | null; // null = the crew member's usual depth
+  web?: boolean; // live web search
+  prompt?: string;
+};
+
+export const THINKING: Record<ThinkKey, ThinkOption> = {
+  auto: { label: "Auto", kind: "depth", effort: null, blurb: "Each crew member's usual depth." },
+  quick: { label: "Quick", kind: "depth", effort: "low", blurb: "Fast answers with light thinking." },
+  balanced: { label: "Balanced", kind: "depth", effort: "medium", blurb: "Thinks when it helps. Good for everyday work." },
+  deep: { label: "Deep", kind: "depth", effort: "high", blurb: "Works hard questions through before answering." },
+  deeper: { label: "Deeper", kind: "depth", effort: "xhigh", blurb: "Long, careful reasoning for tricky problems." },
+  max: { label: "Max", kind: "depth", effort: "max", blurb: "Everything it has. Slowest and costliest." },
+  research: {
+    label: "Research",
+    kind: "mode",
+    effort: "high",
+    web: true,
+    blurb: "Searches the live web, cross-checks sources and cites them.",
+    prompt: [
+      "Research mode is on, and you have live web search.",
+      "Search before you answer anything time-sensitive, factual or specific; run several focused searches rather than one broad one, and prefer primary sources (official sites, filings, papers, the original report) over summaries of them.",
+      "Cross-check important claims against a second source. Where sources disagree, say so and say which you trust and why.",
+      "Lead with the answer in two or three sentences, then the supporting detail. Link sources inline at the claim they support.",
+      "Separate what is established from what is reported, estimated or uncertain, and give dates for anything that changes over time.",
+      "End with a short 'What I'd check next' line when real gaps remain.",
+    ].join(" "),
+  },
+  build: {
+    label: "Build",
+    kind: "mode",
+    effort: "xhigh",
+    blurb: "App building: a plan, then complete runnable code and how to ship it.",
+    prompt: [
+      "Build mode is on: Adi is building software and wants working results, explained in plain English.",
+      "Start with one line restating what will be built, then a short plan (stack, files, data) that picks the simplest thing that works.",
+      "Write complete, runnable code: every file with its path, no placeholders, no TODOs, no '...rest unchanged'. Keep secrets out of code and use environment variables.",
+      "Then give plain-English steps to run it, how to check it works, and the one or two things most likely to break and how to fix them.",
+      "If a requirement is unclear in a way that changes the build, ask one focused question first; otherwise make a sensible choice and say what you chose.",
+    ].join(" "),
+  },
+  write: {
+    label: "Write",
+    kind: "mode",
+    effort: "high",
+    blurb: "One finished draft in plain, sharp English, no AI tells.",
+    prompt: [
+      "Write mode is on. Deliver one finished draft, not an outline or a menu of options.",
+      "Write in plain English: concrete nouns, active verbs, varied sentence length, and the point first. Cut throat-clearing, hedges and filler.",
+      "Avoid the tells of machine writing: words like delve, tapestry, landscape, robust, seamless, leverage; 'it's not X, it's Y' constructions; triplets for rhythm; and em-dash habits.",
+      "Match the audience and format the request implies. After the draft, offer at most two alternative angles, one line each.",
+    ].join(" "),
+  },
+  decide: {
+    label: "Decide",
+    kind: "mode",
+    effort: "high",
+    blurb: "Weighs real options and commits to a recommendation.",
+    prompt: [
+      "Decide mode is on: help Adi make a decision, not just understand it.",
+      "Frame the decision in one sentence, including what success looks like. Lay out two to four genuinely different options, including doing nothing when that is real.",
+      "Compare them on the factors that actually matter here (cost, time, risk, reversibility, upside), in a compact table when that helps.",
+      "Then commit: recommend one, give your confidence, name the strongest argument against it, say what new fact would change your mind, and give the first concrete step.",
+    ].join(" "),
+  },
+};
+
+export const THINK_KEYS = Object.keys(THINKING) as ThinkKey[];
+
+export function isThinkKey(x: unknown): x is ThinkKey {
+  return typeof x === "string" && x in THINKING;
 }

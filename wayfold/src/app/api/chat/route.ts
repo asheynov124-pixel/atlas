@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
-import { AGENTS, MODELS, costUSD, isAgentId, isModelKey, type ModelKey } from "@/lib/crew";
+import type { BetaContentBlock, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { AGENTS, MODELS, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type ModelKey, type ThinkKey } from "@/lib/crew";
 import { skillsPack } from "@/lib/skills-server";
 
 export const runtime = "nodejs";
@@ -43,7 +44,7 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined): string {
+function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, think: ThinkKey): string {
   const agent = AGENTS[agentId];
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -65,14 +66,25 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined): s
       "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
     );
   }
+  const methodPrompt = THINKING[think].prompt;
+  if (methodPrompt) lines.push("", methodPrompt);
   if (mode === "reroll") {
     lines.push("", "This is an alternate-dimension take: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
   return lines.join("\n");
 }
 
+function collectSources(content: BetaContentBlock[], into: Map<string, string>) {
+  for (const block of content) {
+    if (block.type !== "text" || !block.citations) continue;
+    for (const c of block.citations) {
+      if (c.type === "web_search_result_location" && c.url && !into.has(c.url)) into.set(c.url, c.title || new URL(c.url).hostname);
+    }
+  }
+}
+
 export async function POST(request: Request) {
-  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown };
+  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -83,6 +95,7 @@ export async function POST(request: Request) {
   const modelKey: ModelKey = isModelKey(body.model) ? body.model : AGENTS[agentId].model;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
   const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
+  const think: ThinkKey = isThinkKey(body.thinking) ? body.thinking : "auto";
 
   const raw = Array.isArray(body.messages) ? body.messages : [];
   const messages: InMsg[] = raw
@@ -113,40 +126,100 @@ export async function POST(request: Request) {
   const send = (controller: ReadableStreamDefaultController, obj: unknown) =>
     controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
 
+  const opt = THINKING[think];
+  const effort = opt.effort ?? model.effort;
+  const maxTokens = mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
+  // The skill block is large and identical turn to turn, so it's cached.
+  const sys = systemPrompt(agentId, mode, think);
+  const system = skill
+    ? [
+        { type: "text" as const, text: sys },
+        { type: "text" as const, text: skill, cache_control: { type: "ephemeral" as const } },
+      ]
+    : sys;
+  // Server-side refusal fallback is a beta of the Anthropic API itself; use it when calling Anthropic directly.
+  const fallback = DIRECT && modelKey !== "haiku";
+
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        const s = client.messages.stream(
-          {
-            model: modelId(model.id),
-            max_tokens: mode === "council" ? 4000 : 32000,
-            // The skill block is large and identical turn to turn, so it's cached.
-            system: skill
-              ? [
-                  { type: "text", text: systemPrompt(agentId, mode) },
-                  { type: "text", text: skill, cache_control: { type: "ephemeral" } },
-                ]
-              : systemPrompt(agentId, mode),
-            output_config: { effort: model.effort },
-            messages,
-          },
-          { signal: request.signal },
-        );
-        for await (const event of s) {
-          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-            send(controller, { t: event.delta.text });
-          }
-        }
-        const final = await s.finalMessage();
-        const u = final.usage;
-        const inTok = u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-        // Price cache writes at 1.25x and cache reads at 0.1x of normal input.
-        const billedIn = u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
-        const outTok = final.usage.output_tokens;
+        const convo: BetaMessageParam[] = messages.map((m) => ({ role: m.role, content: m.content }));
+        let useWeb = !!opt.web;
+        let billedIn = 0;
+        let inTok = 0;
+        let outTok = 0;
+        let searches = 0;
         let note: string | undefined;
-        if (final.stop_reason === "refusal") note = "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
-        if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
-        send(controller, { done: true, cost: costUSD(modelKey, billedIn, outTok), inTok, outTok, model: modelKey, note });
+        const sources = new Map<string, string>();
+        const runTurn = (tools: BetaToolUnion[] | undefined) =>
+          client.beta.messages.stream(
+            {
+              model: modelId(model.id),
+              max_tokens: maxTokens,
+              system,
+              thinking: { type: "adaptive", display: "summarized" },
+              output_config: { effort },
+              messages: convo,
+              ...(tools ? { tools } : {}),
+              ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            },
+            { signal: request.signal },
+          );
+
+        // Web search can pause a long turn (stop_reason "pause_turn"); continue it a few times.
+        for (let round = 0; round < 5; round++) {
+          let s;
+          try {
+            s = runTurn(useWeb ? [{ type: "web_search_20260318", name: "web_search", max_uses: 8 }] : undefined);
+            for await (const event of s) {
+              if (event.type === "content_block_delta") {
+                if (event.delta.type === "text_delta") send(controller, { t: event.delta.text });
+                else if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
+              } else if (event.type === "content_block_start") {
+                if (event.content_block.type === "server_tool_use") send(controller, { st: "Searching the web" });
+                else if (event.content_block.type === "web_search_tool_result") send(controller, { st: "Reading sources" });
+                else if (event.content_block.type === "thinking") send(controller, { st: "Thinking" });
+                else if (event.content_block.type === "text") send(controller, { st: "" });
+              }
+            }
+          } catch (err) {
+            // If the route to Claude can't run web search, answer without it rather than fail.
+            if (useWeb && round === 0 && err instanceof Anthropic.APIError && err.status === 400) {
+              console.error("web search unavailable", JSON.stringify(err.error ?? err.message).slice(0, 300));
+              useWeb = false;
+              note = "Live web search isn't available on this connection, so this answer is from Claude's own knowledge.";
+              round--;
+              continue;
+            }
+            throw err;
+          }
+          const final = await s.finalMessage();
+          const u = final.usage;
+          inTok += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+          // Price cache writes at 1.25x and cache reads at 0.1x of normal input.
+          billedIn += u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
+          outTok += u.output_tokens;
+          searches += u.server_tool_use?.web_search_requests ?? 0;
+          collectSources(final.content, sources);
+          if (final.stop_reason === "pause_turn") {
+            convo.push({ role: "assistant", content: final.content });
+            continue;
+          }
+          if (final.stop_reason === "refusal") note = "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
+          if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
+          break;
+        }
+        // Web search is billed at $10 per 1,000 searches.
+        const cost = costUSD(modelKey, billedIn, outTok) + searches * 0.01;
+        send(controller, {
+          done: true,
+          cost,
+          inTok,
+          outTok,
+          model: modelKey,
+          note,
+          sources: [...sources].slice(0, 12).map(([url, title]) => ({ url, title })),
+        });
       } catch (err) {
         let message = "Something went wrong reaching Claude.";
         if (err instanceof Anthropic.APIError) {

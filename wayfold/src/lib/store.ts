@@ -1,6 +1,6 @@
 "use client";
 
-import type { AgentId, ModelKey } from "./crew";
+import type { AgentId, ModelKey, ThinkKey } from "./crew";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; cost?: number };
 
@@ -16,6 +16,10 @@ export type Msg = {
   streaming?: boolean;
   council?: CouncilPart[];
   skillId?: string;
+  thinking?: string; // summary of Claude's reasoning
+  think?: ThinkKey; // depth or mode used
+  status?: string; // live: Thinking, Searching the web…
+  sources?: { url: string; title: string }[];
 };
 
 export type Chat = {
@@ -27,6 +31,7 @@ export type Chat = {
   rootId: string; // all dimensions of one conversation share a root
   forkedFrom?: string; // title of the dimension this came from
   skillId?: string; // a skill switched on for this conversation
+  think?: ThinkKey; // thinking depth or mode for this conversation
   createdAt: number;
   updatedAt: number;
   messages: Msg[];
