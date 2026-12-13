@@ -128,11 +128,14 @@ export function checkResponses(paras: Para[], forum: Forum, kind: "rogs" | "rfp"
   for (const r of splitResponses(paras)) {
     const at = { para: r.para, num: r.num };
     const objections = [...new Set([...r.text.matchAll(BOILER)].map((m) => m[1].toLowerCase()))];
-    const explains = /\bbecause\b|\bin that\b|\binsofar as\b|\bto the extent (?:that )?it (?:seeks|requests|calls)/i.test(r.text);
+    // The reason has to sit in the sentence that makes the objection; a reason given for a different objection does not carry over.
+    const WHY = /\bbecause\b|\bin that\b|\binsofar as\b|\bas it\b|\bto the extent (?:that )?(?:it|they)\b|\buse of the (?:term|phrase|word)|\bwould require\b|\bit is unclear\b|\bfails to\b/i;
+    const bare = [...new Set(r.text.split(/(?<=[.;])\s+/).filter((x) => !WHY.test(x)).flatMap((x) => [...x.matchAll(BOILER)].map((m) => m[1].toLowerCase())))];
+    const explains = !bare.length;
     const subjectTo = /subject to(?: and without waiv\w+)?|without waiv\w+|notwithstanding/i.test(r.text);
     const saysWithheld = /\b(?:no|not)\b[^.]{0,60}\bwithh[eo]ld|\bwithh[eo]ld(?:ing)?\b[^.]{0,80}\b(?:on the basis|pursuant|privilege)|are being withheld|will be withheld/i.test(r.text);
     if (objections.length && !explains)
-      out.push({ ...at, severity: "warn", code: "BOILERPLATE", message: `Objects that the request is ${objections.join(", ")} without saying why.${forum === "dnj" ? " Fed. R. Civ. P. 33(b)(4) and 34(b)(2)(B) require the grounds to be stated with specificity." : " An objection should state its reasons so the request can be narrowed or the objection tested."}` });
+      out.push({ ...at, severity: "warn", code: "BOILERPLATE", message: `Objects that the request is ${bare.join(", ")} without saying why.${forum === "dnj" ? " Fed. R. Civ. P. 33(b)(4) and 34(b)(2)(B) require the grounds to be stated with specificity." : " An objection should state its reasons so the request can be narrowed or the objection tested."}` });
     if (objections.length && subjectTo && !saysWithheld)
       out.push({ ...at, severity: "error", code: "WITHHOLDING_UNSTATED", message: `Answers "subject to" objections without saying whether anything is being withheld.${forum === "dnj" && kind === "rfp" ? " Fed. R. Civ. P. 34(b)(2)(C) requires that statement." : forum === "nj-state" && kind === "rfp" ? " R. 4:18-1(c) requires a certification that the production is complete and accurate; ask for it." : " The requesting party cannot tell whether the answer is complete."}` });
     if (/\bprivilege|work[- ]product\b/i.test(r.text) && !/privilege log/i.test(r.text))

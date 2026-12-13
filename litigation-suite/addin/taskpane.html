@@ -21,12 +21,41 @@
     .finding.error { border-color: #b3261e; } .finding.warn { border-color: #c77700; }
     .finding .where { font-weight: 600; }
     .finding .passage { color: #444; font-style: italic; margin-top: 4px; }
+    fieldset { border: 1px solid #c9d3e0; border-radius: 4px; margin: 0 0 12px; padding: 8px; }
+    legend { font-weight: 600; padding: 0 4px; }
+    #terms { width: 100%; box-sizing: border-box; font: inherit; padding: 5px; margin-bottom: 6px; }
+    .hit { border-left: 4px solid #1d4f91; background: #f3f6fa; padding: 6px 8px; margin-bottom: 6px; }
+    .hit.negative { border-color: #b3261e; } .hit.caution { border-color: #c77700; }
+    .hit .cite { font-weight: 600; } .hit .tag { color: #666; font-weight: 400; }
+    .hit .passage { color: #333; margin: 4px 0; } .hit .flag { color: #8a1c14; margin: 4px 0; }
+    .hit button { padding: 2px 8px; margin-right: 6px; } .hit a { color: #1d4f91; }
   </style>
 </head>
 <body>
   <h1>Litigation Suite</h1>
+  <fieldset id="find-box">
+    <legend>Find me authority · check a cite</legend>
+    <input id="terms" placeholder='Select a sentence or a cite, or type: pothole /p "palpably unreasonable"' aria-label="Search terms" />
+    <div class="row">
+      <button id="find">Find authority</button>
+      <label class="opt"><input type="checkbox" id="published" checked /> Published only</label>
+    </div>
+    <div id="find-status" class="opt">Reads the case-law library on this computer. Nothing leaves it.</div>
+    <div id="hits"></div>
+  </fieldset>
+  <fieldset id="draft-box">
+    <legend>Draft a section</legend>
+    <input id="heading" placeholder="Select the point heading in the brief, or type it here" aria-label="Point heading" />
+    <input id="side" placeholder="Writing for: the defendant Township" aria-label="Writing for" />
+    <div class="row">
+      <button id="draft">Draft under this heading</button>
+      <label class="opt"><input type="checkbox" id="draft-ai" disabled /> <span id="draft-ai-label">Write prose (AI is off)</span></label>
+    </div>
+    <div id="draft-status" class="opt">Uses only authorities the citator has read and facts in the matter folder, each with its cite.</div>
+    <div id="draft-notes"></div>
+  </fieldset>
   <div class="row">
-    <select id="mode" aria-label="Check"><option value="sumf">Record cites: statement of facts</option><option value="brief">Record cites: brief</option><option value="authorities">Authorities: cases, statutes, rules</option><option value="structure">Brief structure and support</option><option value="structure-reply">Reply brief structure and support</option></select>
+    <select id="mode" aria-label="Check"><option value="sumf">Record cites: statement of facts</option><option value="brief">Record cites: brief</option><option value="authorities">Authorities: cases, statutes, rules</option><option value="structure">Brief structure and support</option><option value="structure-reply">Reply brief structure and support</option><option value="structure-appeal">Appellate Division brief: point headings and parts</option></select>
     <select id="forum" aria-label="Court"><option value="nj-state">NJ Superior Court</option><option value="dnj">D.N.J.</option></select>
   </div>
   <div class="row">

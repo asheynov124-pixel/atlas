@@ -1,7 +1,8 @@
 // The one door every AI feature goes through. It is shut by default: with no provider configured the suite
 // runs its deterministic checks only and no document text leaves the machine. When opened, it talks to a
-// model deployed inside a cloud account the firm controls (Microsoft Foundry or Amazon Bedrock), never to a
-// consumer endpoint.
+// model deployed inside a cloud account the firm controls (Microsoft Foundry or Amazon Bedrock). A third setting,
+// "anthropic", uses a personal Claude API key: it is for testing on the sample matter and public filings, is not a
+// firm-controlled cloud, and labels itself that way everywhere its name is shown.
 import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
@@ -40,6 +41,7 @@ export function sdkProvider(client: Anthropic, model: string, name: string): Mod
  * Reads the provider from the environment. Returns undefined when AI is off (the default).
  *   LS_MODEL_PROVIDER=foundry  ANTHROPIC_FOUNDRY_RESOURCE=<resource>  (key or Entra ID per the Foundry SDK)
  *   LS_MODEL_PROVIDER=bedrock  AWS_REGION=<region>                    (standard AWS credential chain)
+ *   LS_MODEL_PROVIDER=anthropic  ANTHROPIC_API_KEY=<key>              (personal testing only; not firm-controlled)
  *   LS_MODEL=<deployment or model id>  (default claude-opus-5-5; Bedrock adds the "anthropic." prefix)
  */
 export async function providerFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<ModelProvider | undefined> {
@@ -57,7 +59,12 @@ export async function providerFromEnv(env: NodeJS.ProcessEnv = process.env): Pro
     const id = model.startsWith("anthropic.") ? model : `anthropic.${model}`;
     return sdkProvider(client as unknown as Anthropic, id, `bedrock:${env.AWS_REGION ?? "default"}/${id}`);
   }
-  throw new Error(`Unknown LS_MODEL_PROVIDER "${which}". Use "foundry", "bedrock" or "off".`);
+  if (which === "anthropic") {
+    if (!env.ANTHROPIC_API_KEY) throw new Error("LS_MODEL_PROVIDER=anthropic needs a Claude API key in ANTHROPIC_API_KEY.");
+    const { default: Client } = await import("@anthropic-ai/sdk");
+    return sdkProvider(new Client({ apiKey: env.ANTHROPIC_API_KEY }), model, `personal Claude API key, testing only, not firm cloud: ${model}`);
+  }
+  throw new Error(`Unknown LS_MODEL_PROVIDER "${which}". Use "foundry", "bedrock", "anthropic" or "off".`);
 }
 
 /** A stand-in for tests and demos: answers from a function instead of a model. */

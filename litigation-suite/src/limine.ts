@@ -1,7 +1,7 @@
 // Trial motions and the charge. The issue spotter reads the record for evidence that usually draws a motion in
 // limine and reports each spot with its cite. The charge outline turns an element map into requests to charge.
 import { Document, Packer, Paragraph, TextRun } from "docx";
-import { sentences } from "./citator.ts";
+import { sentences, stripCourtStamp } from "./citator.ts";
 import type { Claim } from "./elements.ts";
 import type { RecordDoc } from "./types.ts";
 
@@ -28,8 +28,11 @@ export function spotLimineIssues(record: RecordDoc[]): LimineSpot[] {
   for (const d of record)
     for (const p of d.pages) {
       const lines = p.lines ? Object.entries(p.lines).map(([l, t]) => ({ l: +l, t })) : undefined;
-      for (const s of sentences(p.text.replace(/\n/g, " ")))
+      for (const s of sentences(stripCourtStamp(p.text.replace(/\n/g, " ")))) {
+        // An officer reciting training and assignments mentions arrests and narcotics without anyone having been arrested or impaired.
+        const resume = /\b(?:training|trained|course|curriculum|instruction|academy|seminar|assigned to|certifi(?:ed|cation)|I learned)\b/i.test(s);
         for (const i of ISSUES) {
+          if (resume && (i.id === "conviction" || i.id === "intoxication")) continue;
           const m = s.match(i.re);
           if (!m) continue;
           // Hearsay-in-report applies to documents, not to a witness's own testimony.
@@ -37,6 +40,7 @@ export function spotLimineIssues(record: RecordDoc[]): LimineSpot[] {
           const line = lines?.find((x) => x.t.includes(m[0].split(/\s+/)[0]))?.l;
           out.push({ issue: i.label, rule: i.rule, note: i.note, cite: `Ex. ${d.label} at ${p.n}${line ? `:${line}` : ""}`, text: s.trim().slice(0, 300) });
         }
+      }
     }
   return out;
 }

@@ -4,20 +4,41 @@ import { readDocx } from "./docx.ts";
 import type { Locator, RecordDoc, RecordPage } from "./types.ts";
 
 /** Text lines of each PDF page, top to bottom. */
+const STAMP = /Case \d:\d{2}-cv-\S+|Document ?\d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|Page ?ID:? ?\d+|\s/g;
+
 export async function pdfLines(file: string): Promise<string[][]> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const pdf = await getDocument({ data: new Uint8Array(await readFile(file)), useSystemFonts: true, verbosity: 0 }).promise;
+  const bytes = new Uint8Array(await readFile(file));
+  const pdf = await getDocument({ data: bytes.slice(), useSystemFonts: true, verbosity: 0 }).promise;
   const pages: string[][] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const content = await (await pdf.getPage(i)).getTextContent();
-    const rows = new Map<number, { x: number; s: string }[]>();
-    for (const it of content.items as { str: string; transform: number[] }[]) {
+    const rows = new Map<number, { x: number; w: number; h: number; s: string }[]>();
+    for (const it of content.items as { str: string; transform: number[]; width?: number; height?: number }[]) {
       if (!it.str.trim()) continue;
       const y = Math.round(it.transform[5] / 3) * 3;
       if (!rows.has(y)) rows.set(y, []);
-      rows.get(y)!.push({ x: it.transform[4], s: it.str });
+      rows.get(y)!.push({ x: it.transform[4], w: it.width ?? 0, h: it.height || Math.abs(it.transform[3]) || 10, s: it.str });
     }
-    pages.push([...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r.sort((a, b) => a.x - b.x).map((c) => c.s).join(" ")));
+    // Some PDFs store a word as several runs of letters. Runs that touch are one word; a space goes only where the
+    // page shows a gap.
+    const join = (r: { x: number; w: number; h: number; s: string }[]) => {
+      let line = "", end = -Infinity;
+      for (const c of r.sort((a, b) => a.x - b.x)) {
+        const touching = c.w > 0 && end > -Infinity && c.x - end < Math.max(0.5, c.h * 0.1);
+        line += !line || touching || /\s$/.test(line) || /^\s/.test(c.s) ? c.s : ` ${c.s}`;
+        end = c.w > 0 ? c.x + c.w : -Infinity;
+      }
+      return line.replace(/\s+/g, " ").trim();
+    };
+    pages.push([...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => join(r)));
+  }
+  // A page whose only text is the court's filing stamp is a photograph of a page: read the photograph.
+  const scanned = pages.map((l, i) => (l.join("").replace(STAMP, "").length < 40 ? i + 1 : 0)).filter(Boolean);
+  if (scanned.length && process.env.LS_NO_OCR !== "1") {
+    const { readScannedPages } = await import("./ocr.ts");
+    const read = await readScannedPages(bytes, pdf, scanned, (m) => process.stderr.write(`${basename(file)}: ${m}\n`)).catch(() => new Map<number, string[]>());
+    for (const [n, lines] of read) if (lines.length) pages[n - 1] = lines;
   }
   return pages;
 }
