@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
 import type { BetaContentBlock, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { AGENTS, MODELS, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type ModelKey, type ThinkKey } from "@/lib/crew";
+import { ASSISTANT, MODELS, THINKING, costUSD, isModelKey, isThinkKey, type ModelKey, type ThinkKey } from "@/lib/crew";
 import { skillsPack } from "@/lib/skills-server";
 
 export const runtime = "nodejs";
@@ -44,8 +44,7 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, think: ThinkKey): string {
-  const agent = AGENTS[agentId];
+function systemPrompt(mode: string | undefined, think: ThinkKey): string {
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
@@ -54,18 +53,12 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, th
     timeZone: "America/New_York",
   });
   const lines = [
-    agent.prompt,
+    ASSISTANT.prompt,
     "",
-    "You are one of seven agents in Wayfold, a chat app where conversations can fork into alternate dimensions. The user is Adelin.",
+    "Wayfold is a chat app where a conversation can fork into a new branch. The user is Adelin.",
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
-  if (mode === "council") {
-    lines.push(
-      "",
-      "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
-    );
-  }
   const methodPrompt = THINKING[think].prompt;
   if (methodPrompt) lines.push("", methodPrompt);
   if (mode === "reroll") {
@@ -97,8 +90,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Bad request." }, { status: 400 });
   }
 
-  const agentId = isAgentId(body.agentId) ? body.agentId : "blip";
-  const modelKey: ModelKey = isModelKey(body.model) ? body.model : AGENTS[agentId].model;
+  // Every chat, including ones saved when Wayfold had a crew, now talks to the one assistant.
+  const modelKey: ModelKey = isModelKey(body.model) ? body.model : ASSISTANT.model;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
   const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
   const think: ThinkKey = isThinkKey(body.thinking) ? body.thinking : "auto";
@@ -136,7 +129,7 @@ export async function POST(request: Request) {
   const effort = opt.effort ?? model.effort;
   const maxTokens = mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
   // The skill block is large and identical turn to turn, so it's cached.
-  const sys = systemPrompt(agentId, mode, think);
+  const sys = systemPrompt(mode, think);
   const system = skill
     ? [
         { type: "text" as const, text: sys },

@@ -1,5 +1,5 @@
-// The crew: seven agents, each a personality prompt on top of a Claude model.
-// Shared by the server (system prompts) and the client (names, colours, glyphs).
+// Wayfold has one assistant. The older crew entries remain only so chats saved before the
+// change still load and show their past side-by-side answers; nothing new uses them.
 
 export type ModelKey = "opus" | "sonnet" | "haiku";
 
@@ -93,20 +93,21 @@ export const CREW: Agent[] = [
   },
   {
     id: "blip",
-    name: "Blip",
-    job: "Your guide",
+    name: "Wayfold",
+    job: "Your assistant",
     color: "#B4F47F",
     glyph: "M12 3s-7 8-7 12.5A7 7 0 0 0 19 15.5C19 11 12 3 12 3z",
-    model: "haiku",
-    hello: "Hi! I'm Blip. Ask me anything, or ask me who on the crew to talk to.",
+    model: "sonnet",
+    hello: "What are we working on?",
     prompt:
-      "You are Blip, a small, friendly droplet of portal fluid who guides people around Wayfold. You answer everyday questions quickly and warmly. When a request would be better handled by a specialist, answer briefly and suggest who: Dr. Voss (research), Chassis (building apps and code), Vee (social posts), Quill (writing and editing), Milo (second opinions and fact checks), Pip (inbox, calendar, to-dos). Wayfold features: the Portal button can fork a chat into a new dimension (an alternate branch), ask the crew (three agents answer the same question side by side), or reroll the last answer. Usage is measured in portal fluid, which refills every night.",
+      "You are Wayfold, a capable all-round assistant. Adapt to the task: research, writing and editing, code, planning, second opinions. Answer in plain, direct English, lead with the answer, and use structure only when it helps. Say when you are unsure, and never invent facts or sources.",
   },
 ];
 
 export const AGENTS = Object.fromEntries(CREW.map((a) => [a.id, a])) as Record<AgentId, Agent>;
 
-export const COUNCIL: AgentId[] = ["voss", "quill", "milo"];
+/** The assistant every chat uses. */
+export const ASSISTANT = AGENTS.blip;
 
 export function isAgentId(x: unknown): x is AgentId {
   return typeof x === "string" && x in AGENTS;
@@ -128,13 +129,13 @@ export type ThinkOption = {
   label: string;
   blurb: string;
   kind: "depth" | "mode";
-  effort: Effort | null; // null = the crew member's usual depth
+  effort: Effort | null; // null = the model's usual depth
   web?: boolean; // live web search
   prompt?: string;
 };
 
 export const THINKING: Record<ThinkKey, ThinkOption> = {
-  auto: { label: "Auto", kind: "depth", effort: null, blurb: "Each crew member's usual depth." },
+  auto: { label: "Auto", kind: "depth", effort: null, blurb: "Picks a sensible depth for the model." },
   quick: { label: "Quick", kind: "depth", effort: "low", blurb: "Fast answers with light thinking." },
   balanced: { label: "Balanced", kind: "depth", effort: "medium", blurb: "Thinks when it helps. Good for everyday work." },
   deep: { label: "Deep", kind: "depth", effort: "high", blurb: "Works hard questions through before answering." },

@@ -120,10 +120,6 @@ button{font:inherit}
 .portal-pop .px-opt{min-height:60px}
 .portal-pop .px-opt small{display:block;font-size:14px;color:#8E9791;margin-top:2px}
 .empty{max-width:780px;margin:0 auto;padding:12vh 24px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
-.crewgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%;margin-top:22px;text-align:left}
-.crewgrid .px-card{padding:14px;display:flex;gap:12px;align-items:flex-start}
-.crewgrid b{display:block;font-weight:500;font-size:15.5px;color:#ECEEE9}
-.crewgrid span{font-size:14px;color:#8E9791}
 .warp{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .warp .ring{width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(180,244,127,.55),rgba(63,217,201,.25) 45%,transparent 70%)}
 .dim-banner{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid #2C4422;background:rgba(139,224,78,.06);border-radius:10px;font-size:14.5px;color:#C9F99E}
@@ -154,8 +150,7 @@ button{font:inherit}
   .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:45}
   .menu-btn{display:inline-flex}
   .council{grid-template-columns:1fr}
-  .crewgrid{grid-template-columns:1fr 1fr}
-  .thread{padding:22px 16px 16px}
+    .thread{padding:22px 16px 16px}
   .composer-wrap{padding:0 10px max(10px,env(safe-area-inset-bottom))}
   .px-user{max-width:88%}
   .empty{padding-top:8vh}
@@ -165,14 +160,9 @@ button{font:inherit}
   .composer-row{flex-wrap:nowrap;gap:4px;padding:6px 8px 8px}
   .composer-row .px-portal{padding:0 11px;gap:6px}
   .sel{max-width:112px;padding:0 24px 0 8px;font-size:14.5px;background-position:right 7px center}
-  .crewgrid{gap:8px;margin-top:14px}
-  .crewgrid .px-card{padding:11px;gap:10px}
-  .crewgrid .px-card span span{display:none}
-  .crewgrid .px-av{width:30px!important;height:30px!important}
-  .empty{gap:10px}
+          .empty{gap:10px}
   .fine{font-size:12.5px}
 }
-@media (max-width:380px){.sel.model{display:none}}
 
 @keyframes pop-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .pop-in{animation:pop-in .16s ease-out}
@@ -212,7 +202,7 @@ button{font:inherit}
 .skill-chip.on{border-color:#F2C14E;color:#ECEEE9}
 .skill-chip.more{color:#8E9791}
 @media (max-width:560px){.px-skills span{display:none}.px-skills{padding:0 10px}.skill-row span{white-space:normal}}
-@media (max-width:440px){.sel.model{display:none}.composer-row .sel{max-width:118px}}
+@media (max-width:440px){.composer-row .sel{max-width:118px}}
 
 /* Thinking */
 .px-think{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;border:1px solid #2B332E;border-radius:8px;background:transparent;color:#C6CCC7;font:inherit;font-size:15px;cursor:pointer;white-space:nowrap}
