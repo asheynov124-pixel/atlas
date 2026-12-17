@@ -178,7 +178,7 @@ export type ThinkOption = {
 };
 
 export const THINKING: Record<ThinkKey, ThinkOption> = {
-  auto: { label: "Auto", kind: "depth", effort: null, blurb: "Each crew member's usual depth." },
+  auto: { label: "Standard", kind: "depth", effort: null, blurb: "Each crew member's usual depth." },
   quick: { label: "Quick", kind: "depth", effort: "low", blurb: "Fast answers with light thinking." },
   balanced: { label: "Balanced", kind: "depth", effort: "medium", blurb: "Thinks when it helps. Good for everyday work." },
   deep: { label: "Deep", kind: "depth", effort: "high", blurb: "Works hard questions through before answering." },
