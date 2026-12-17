@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
 import type { BetaContentBlock, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { ASSISTANT, MODELS, THINKING, costUSD, isModelKey, isThinkKey, type ModelKey, type ThinkKey } from "@/lib/crew";
+import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
 import { skillsPack } from "@/lib/skills-server";
 
 export const runtime = "nodejs";
@@ -44,7 +44,8 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(mode: string | undefined, think: ThinkKey): string {
+function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined): string {
+  const agent = AGENTS[agentId];
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
@@ -53,13 +54,19 @@ function systemPrompt(mode: string | undefined, think: ThinkKey): string {
     timeZone: "America/New_York",
   });
   const lines = [
-    ASSISTANT.prompt,
+    agent.prompt,
     "",
-    "Wayfold is a chat app where a conversation can fork into a new branch. The user is Adelin.",
+    "You are one of seven agents in Wayfold, a chat app where conversations can fork into alternate dimensions. The user is Adelin.",
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
-  const methodPrompt = THINKING[think].prompt;
+  if (mode === "council") {
+    lines.push(
+      "",
+      "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
+    );
+  }
+  const methodPrompt = method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
   if (mode === "reroll") {
     lines.push("", "This is an alternate-dimension take: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
@@ -90,8 +97,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Bad request." }, { status: 400 });
   }
 
-  // Every chat, including ones saved when Wayfold had a crew, now talks to the one assistant.
-  const modelKey: ModelKey = isModelKey(body.model) ? body.model : ASSISTANT.model;
+  const wantsAuto = body.agentId === "auto";
+  let agentId: AgentId = isAgentId(body.agentId) ? body.agentId : "blip";
+  const askedModel: ModelKey | undefined = isModelKey(body.model) ? body.model : undefined;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
   const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
   const think: ThinkKey = isThinkKey(body.thinking) ? body.thinking : "auto";
@@ -120,16 +128,42 @@ export async function POST(request: Request) {
     return Response.json({ error: "Wayfold can't reach Claude: no AI Gateway credentials on the server." }, { status: 500 });
   }
 
+  // Auto: a quick Haiku call picks the crew member, who then answers on their own model.
+  let routeCost = 0;
+  if (wantsAuto) {
+    const last = messages[messages.length - 1].content.slice(0, 4000);
+    try {
+      const r = await client.messages.create({
+        model: modelId(MODELS.haiku.id),
+        max_tokens: 8,
+        system: ROUTER_PROMPT,
+        messages: [{ role: "user", content: last }],
+      });
+      const word = r.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim().toLowerCase();
+      const hit = (Object.keys(AGENTS) as AgentId[]).find((id) => word.startsWith(id));
+      if (hit) agentId = hit;
+      routeCost = costUSD("haiku", r.usage.input_tokens, r.usage.output_tokens);
+    } catch (err) {
+      console.error("router failed", err instanceof Error ? err.message : String(err));
+    }
+  }
+  const modelKey: ModelKey = wantsAuto ? AGENTS[agentId].model : (askedModel ?? AGENTS[agentId].model);
+  const agent = AGENTS[agentId];
+
   const model = MODELS[modelKey];
   const encoder = new TextEncoder();
   const send = (controller: ReadableStreamDefaultController, obj: unknown) =>
     controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
 
+  // Depth comes from the thinking picker; the method (web search, build plan…) comes from the
+  // crew member, unless an older chat saved a specialist mode in its thinking setting.
   const opt = THINKING[think];
-  const effort = opt.effort ?? model.effort;
+  const method: ThinkKey | undefined = opt.kind === "mode" ? think : agent.method;
+  const methodOpt = method ? THINKING[method] : undefined;
+  const effort = (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
   const maxTokens = mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
   // The skill block is large and identical turn to turn, so it's cached.
-  const sys = systemPrompt(mode, think);
+  const sys = systemPrompt(agentId, mode, method);
   const system = skill
     ? [
         { type: "text" as const, text: sys },
@@ -143,7 +177,9 @@ export async function POST(request: Request) {
     async start(controller) {
       try {
         const convo: BetaMessageParam[] = messages.map((m) => ({ role: m.role, content: m.content }));
-        let useWeb = !!opt.web;
+        // Three-takes answers stay short and fast, so they skip web search.
+        let useWeb = !!methodOpt?.web && mode !== "council";
+        if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
         let billedIn = 0;
         let inTok = 0;
         let outTok = 0;
@@ -227,7 +263,7 @@ export async function POST(request: Request) {
           break;
         }
         // Web search is billed at $10 per 1,000 searches.
-        const cost = costUSD(modelKey, billedIn, outTok) + searches * 0.01;
+        const cost = costUSD(modelKey, billedIn, outTok) + searches * 0.01 + routeCost;
         send(controller, {
           done: true,
           cost,

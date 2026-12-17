@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AGENTS, ASSISTANT, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
+import { AGENTS, COUNCIL, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import {
   TANK_USD,
   addSpent,
@@ -16,7 +16,7 @@ import {
   type Chat,
   type Msg,
 } from "@/lib/store";
-import { AgentAv, I, Icon, Logo, Swirl } from "./Glyphs";
+import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
 
 type SkillInfo = { id: string; name: string; blurb: string; group: string; pinned: boolean };
 const GROUP_ORDER = ["Think & plan", "Write & voice", "Build apps", "Create & media", "Litigation"];
@@ -28,10 +28,10 @@ const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 
 type Source = { url: string; title: string };
 type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[] };
-type Live = { text: string; thinking: string; status: string };
+type Live = { text: string; thinking: string; status: string; agent?: AgentId; model?: ModelKey };
 
 async function streamReply(
-  args: { agentId: AgentId; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string; thinking?: ThinkKey },
+  args: { agentId: Pick; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string; thinking?: ThinkKey },
   onUpdate: (live: Live) => void,
   signal: AbortSignal,
 ): Promise<StreamResult> {
@@ -72,8 +72,10 @@ async function streamReply(
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
-        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; done?: boolean; cost?: number; note?: string; error?: string; sources?: Source[] };
-        if (ev.t) {
+        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; agent?: AgentId; model?: ModelKey; done?: boolean; cost?: number; note?: string; error?: string; sources?: Source[] };
+        if (ev.agent) {
+          onUpdate({ text, thinking, status, agent: ev.agent, model: ev.model });
+        } else if (ev.t) {
           text += ev.t;
           status = "";
           onUpdate({ text, thinking, status });
@@ -135,7 +137,8 @@ export default function Wayfold() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
-  const [newModel, setNewModel] = useState<ModelKey>(ASSISTANT.model);
+  const [newAgent, setNewAgent] = useState<Pick>("auto");
+  const [newModel, setNewModel] = useState<ModelKey>(AGENTS.blip.model);
   const [busy, setBusy] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
@@ -194,7 +197,9 @@ export default function Wayfold() {
   }, [chats, loaded]);
 
   const active = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
+  const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
   const model: ModelKey = active ? active.model : newModel;
+  const agent = pick === "auto" ? null : AGENTS[pick];
   const skillId = active ? active.skillId : newSkill;
   const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
   const skill: SkillInfo | undefined = skillId ? SKILL_BY_ID[skillId] : undefined;
@@ -246,6 +251,19 @@ export default function Wayfold() {
 
   function charge(usd: number) {
     if (usd > 0) setSpent(addSpent(usd));
+  }
+
+  function setAgent(id: Pick) {
+    if (id === "auto") {
+      if (active) patchChat(active.id, (c) => ({ ...c, autoPick: true }));
+      else setNewAgent("auto");
+      return;
+    }
+    if (active) patchChat(active.id, (c) => ({ ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
+    else {
+      setNewAgent(id);
+      setNewModel(AGENTS[id].model);
+    }
   }
 
   function setModel(m: ModelKey) {
@@ -308,8 +326,10 @@ export default function Wayfold() {
     document.getElementById(`sk-${skillCursor}`)?.scrollIntoView({ block: "nearest" });
   }, [skillCursor]);
 
-  function newChat() {
+  function newChat(withAgent?: AgentId) {
     setActiveId(null);
+    setNewAgent(withAgent ?? "auto");
+    if (withAgent) setNewModel(AGENTS[withAgent].model);
     setNewSkill(undefined);
     setNewThink("auto");
     setThinkOpen(false);
@@ -333,7 +353,8 @@ export default function Wayfold() {
       id,
       rootId: id,
       title: text.slice(0, 60) || "New chat",
-      agentId: ASSISTANT.id,
+      agentId: newAgent === "auto" ? "blip" : newAgent,
+      autoPick: newAgent === "auto",
       model: newModel,
       skillId: newSkill,
       think: newThink,
@@ -349,19 +370,56 @@ export default function Wayfold() {
 
   async function runReply(chat: Chat, mode?: string) {
     const msgId = uid();
-    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: ASSISTANT.id, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, status: "Thinking" };
+    const auto = !!chat.autoPick;
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, status: auto ? "Picking who answers" : "Thinking" };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
     stick.current = true;
     const r = await streamReply(
-      { agentId: ASSISTANT.id, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId, thinking: chat.think },
-      (live) => patchMsg(chat.id, msgId, (m) => ({ ...m, content: live.text, thinking: live.thinking, status: live.status })),
+      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId, thinking: chat.think },
+      (live) => {
+        if (live.agent) {
+          const who = live.agent;
+          const m2 = live.model ?? AGENTS[who].model;
+          patchChat(chat.id, (c) => ({ ...c, agentId: who, model: m2, autoPick: false }));
+          patchMsg(chat.id, msgId, (m) => ({ ...m, agentId: who, model: m2, picked: true, status: "Thinking" }));
+          return;
+        }
+        patchMsg(chat.id, msgId, (m) => ({ ...m, content: live.text, thinking: live.thinking, status: live.status }));
+      },
       ctrl.signal,
     );
     patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: r.note, error: r.error, thinking: r.thinking, sources: r.sources }));
     charge(r.cost);
+    setBusy(false);
+    abortRef.current = null;
+  }
+
+  async function runCouncil(chat: Chat) {
+    const msgId = uid();
+    const council = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
+    patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, council }] }));
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setBusy(true);
+    stick.current = true;
+    const history = toApiMessages(chat.messages, NAMES);
+    await Promise.all(
+      COUNCIL.map(async (id) => {
+        const setPart = (fn: (p: (typeof council)[number]) => (typeof council)[number]) =>
+          patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
+        const r = await streamReply(
+          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think },
+          (live) => setPart((p) => ({ ...p, content: live.text })),
+          ctrl.signal,
+        );
+        setPart((p) => ({ ...p, content: r.text, done: true, error: r.error, cost: r.cost }));
+        charge(r.cost);
+      }),
+    );
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false }));
     setBusy(false);
     abortRef.current = null;
   }
@@ -422,6 +480,21 @@ export default function Wayfold() {
     });
     if (lastUser < 0) return;
     fork(active, lastUser, true);
+  }
+
+  function portalCouncil() {
+    if (busy) return;
+    const text = draft.trim();
+    const hasUser = active?.messages.some((m) => m.role === "user");
+    if (!text && !hasUser) {
+      setPortalOpen(false);
+      taRef.current?.focus();
+      return;
+    }
+    setDraft("");
+    setPortalOpen(false);
+    const chat = commitUser(text);
+    void runCouncil(chat);
   }
 
   function removeChat(id: string) {
@@ -499,6 +572,16 @@ export default function Wayfold() {
           New chat
         </button>
         <div className="side-scroll">
+          <div className="side-sec">
+            <span className="px-label">Crew</span>
+            {CREW.map((a) => (
+              <button key={a.id} className="crewrow" onClick={() => newChat(a.id)} title={a.does}>
+                <AgentAv agent={a} />
+                <span style={{ flex: 1, minWidth: 0 }}>{a.name}</span>
+                <span className="crew-role">{a.role}</span>
+              </button>
+            ))}
+          </div>
           {SKILLS.length > 0 && (
             <div className="side-sec">
               <span className="px-label">Skills</span>
@@ -576,9 +659,45 @@ export default function Wayfold() {
         >
           {!active ? (
             <div className="empty">
-              <Logo size={56} />
+              <Blip size={58} />
               <h1 className="px-display">{greeting()}</h1>
-              <p className="px-lead">{ASSISTANT.hello}</p>
+              <p className="px-lead">
+                {agent ? (
+                  <>
+                    {agent.name}: “{agent.hello}”
+                  </>
+                ) : (
+                  "Ask anything and Auto hands it to the right crew member. Or pick one:"
+                )}
+              </p>
+              <div className="crewgrid">
+                {CREW.filter((a) => a.id !== "blip").map((a) => (
+                  <button
+                    key={a.id}
+                    className="px-card"
+                    onClick={() => setAgent(a.id === newAgent ? "auto" : a.id)}
+                    style={a.id === newAgent ? { borderColor: a.color } : undefined}
+                    aria-pressed={a.id === newAgent}
+                  >
+                    <AgentAv agent={a} size={36} />
+                    <span>
+                      <b>{a.role}</b>
+                      <em style={{ color: a.color }}>{a.name}</em>
+                      <span>{a.does}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {agent && (
+                <div className="crew-try">
+                  <button className="try-ex" onClick={() => setDraft(agent.example)}>
+                    Try: “{agent.example}”
+                  </button>
+                  <button className="try-auto" onClick={() => setAgent("auto")}>
+                    Back to Auto
+                  </button>
+                </div>
+              )}
               {SKILLS.some((k) => k.pinned) && (
                 <div className="skill-strip">
                   <span className="px-label">Or start with a skill</span>
@@ -616,7 +735,7 @@ export default function Wayfold() {
                   <div key={m.id} className="msg-a">
                     <div className="who">
                       <Icon d={I.crew} size={18} />
-                      <b>Side-by-side answers</b>
+                      <b>Three takes</b>
                     </div>
                     <div className="council">
                       {m.council.map((p) => (
@@ -624,6 +743,7 @@ export default function Wayfold() {
                           <div className="who" style={{ marginBottom: 10 }}>
                             <AgentAv agent={AGENTS[p.agentId]} />
                             <b>{AGENTS[p.agentId].name}</b>
+                            <span className="role-tag">{AGENTS[p.agentId].role}</span>
                           </div>
                           {p.error ? (
                             <div className="err">{p.error}</div>
@@ -648,9 +768,11 @@ export default function Wayfold() {
                   <div key={m.id} className="msg-a">
                     {m.agentId && (
                       <div className="who">
-                        <Logo size={22} />
-                        <b>{ASSISTANT.name}</b>
-                        {m.model && <span>· {MODELS[m.model].label}</span>}
+                        <AgentAv agent={AGENTS[m.agentId]} />
+                        <b>{AGENTS[m.agentId].name}</b>
+                        <span className="role-tag">{AGENTS[m.agentId].role}</span>
+                        {m.picked && <span className="picked-tag">Auto picked</span>}
+                        {m.model && m.model !== AGENTS[m.agentId].model && <span>· {MODELS[m.model].label}</span>}
                         {m.skillId && SKILL_BY_ID[m.skillId] && <span className="skill-tag">· {SKILL_BY_ID[m.skillId].name}</span>}
                       </div>
                     )}
@@ -728,6 +850,13 @@ export default function Wayfold() {
                     <small>{active ? "Copy this chat and take it somewhere else. The original stays put." : "Start a chat first."}</small>
                   </span>
                 </button>
+                <button className="px-opt" onClick={portalCouncil} disabled={busy}>
+                  <Icon d={I.crew} size={20} />
+                  <span>
+                    Get three takes
+                    <small>Research (Dr. Voss), Write (Quill) and Second opinion (Milo) answer {draft.trim() ? "your message" : "your last question"} side by side.</small>
+                  </span>
+                </button>
                 <button className="px-opt" onClick={portalReroll} disabled={!active || busy || !active.messages.some((m) => m.role === "user")}>
                   <Icon d={I.reroll} size={20} />
                   <span>
@@ -739,7 +868,7 @@ export default function Wayfold() {
             )}
             {thinkOpen && (
               <div className="portal-pop think-pop pop-in" role="dialog" aria-label="Thinking">
-                <div className="think-head">How hard should it think?</div>
+                <div className="think-head">How hard should {agent ? agent.name : "they"} think?</div>
                 <div className="think-sec">Depth</div>
                 <div className="think-grid">
                   {THINK_KEYS.filter((k) => THINKING[k].kind === "depth").map((k) => (
@@ -749,17 +878,10 @@ export default function Wayfold() {
                     </button>
                   ))}
                 </div>
-                <div className="think-sec">Specialist modes</div>
-                <div className="think-grid modes">
-                  {THINK_KEYS.filter((k) => THINKING[k].kind === "mode").map((k) => (
-                    <button key={k} className={`think-opt${k === think ? " on" : ""}`} onClick={() => setThink(k)}>
-                      <b>
-                        {THINKING[k].label}
-                        {THINKING[k].web && <Icon d={GLOBE} size={13} />}
-                      </b>
-                      <span>{THINKING[k].blurb}</span>
-                    </button>
-                  ))}
+                <div className="think-note">
+                  {agent?.method
+                    ? `${agent.name} always works the same way: ${agent.does.charAt(0).toLowerCase()}${agent.does.slice(1)}`
+                    : "Each crew member brings their own way of working: Dr. Voss searches the web, Chassis plans and builds, Quill drafts, Milo weighs the options."}
                 </div>
               </div>
             )}
@@ -832,7 +954,7 @@ export default function Wayfold() {
                   setDraft(v);
                 }}
                 onKeyDown={onKey}
-                placeholder={skill ? "What should it work on?" : "Ask anything…"}
+                placeholder={agent ? (skill ? `What should ${agent.name} work on?` : `Ask ${agent.name}…`) : skill ? "What should it work on?" : "Ask anything…"}
                 aria-label="Message"
               />
               <div className="composer-row">
@@ -868,6 +990,14 @@ export default function Wayfold() {
                   <span>{THINKING[think].label}</span>
                 </button>
                 <span className="grow" />
+                <select className="sel" value={pick} onChange={(e) => setAgent(e.target.value as Pick)} aria-label="Who answers">
+                  <option value="auto">Auto</option>
+                  {CREW.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.role} · {a.name}
+                    </option>
+                  ))}
+                </select>
                 <select className="sel model" value={model} onChange={(e) => setModel(e.target.value as ModelKey)} aria-label="Model">
                   {(Object.keys(MODELS) as ModelKey[]).map((k) => (
                     <option key={k} value={k}>
