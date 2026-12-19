@@ -20,6 +20,7 @@ export type Msg = {
   think?: ThinkKey; // depth or mode used
   status?: string; // live: Thinking, Searching the web…
   sources?: { url: string; title: string }[];
+  picked?: boolean; // Auto chose this crew member
 };
 
 export type Chat = {
@@ -31,6 +32,7 @@ export type Chat = {
   rootId: string; // all dimensions of one conversation share a root
   forkedFrom?: string; // title of the dimension this came from
   skillId?: string; // a skill switched on for this conversation
+  autoPick?: boolean; // Auto picks the crew member on the next message
   think?: ThinkKey; // thinking depth or mode for this conversation
   createdAt: number;
   updatedAt: number;

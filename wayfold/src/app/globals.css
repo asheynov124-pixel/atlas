@@ -124,6 +124,16 @@ button{font:inherit}
 .crewgrid .px-card{padding:14px;display:flex;gap:12px;align-items:flex-start}
 .crewgrid b{display:block;font-weight:500;font-size:15.5px;color:#ECEEE9}
 .crewgrid span{font-size:14px;color:#8E9791}
+.crewgrid em{display:block;font-style:normal;font-size:13.5px;margin:1px 0 3px}
+.crewgrid .px-card[aria-pressed="true"]{background:#131815}
+.crew-try{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px}
+.crew-try button{border:1px solid #2B332E;border-radius:8px;background:transparent;color:#C6CCC7;font:inherit;font-size:14.5px;padding:7px 12px;cursor:pointer}
+.crew-try button:hover{border-color:#3A443E;color:#ECEEE9}
+.crew-try .try-auto{border-color:transparent;color:#8E9791}
+.crew-role{font-size:12.5px;color:#6F7872}
+.role-tag{font-size:12.5px;color:#AEB6B0;border:1px solid #2B332E;border-radius:6px;padding:1px 7px}
+.picked-tag{font-size:12.5px;color:#8BE04E}
+.think-note{font-size:13.5px;line-height:1.45;color:#8E9791;padding:10px 4px 2px;border-top:1px solid #222925;margin-top:6px}
 .warp{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .warp .ring{width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(180,244,127,.55),rgba(63,217,201,.25) 45%,transparent 70%)}
 .dim-banner{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid #2C4422;background:rgba(139,224,78,.06);border-radius:10px;font-size:14.5px;color:#C9F99E}
