@@ -78,12 +78,20 @@ final class ScreenshotTour: XCTestCase {
     }
 
     private func openTab(_ app: XCUIApplication, id: String, label: String) {
-        let byID = element(app, id)
-        if byID.waitForExistence(timeout: 3), byID.isHittable { byID.tap(); return }
-        let tabButton = app.tabBars.buttons[label].firstMatch
-        if tabButton.waitForExistence(timeout: 3) { tabButton.tap(); return }
-        let anyButton = app.buttons[label].firstMatch
-        if anyButton.waitForExistence(timeout: 3) { anyButton.tap(); return }
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                // iOS 26 shrinks the tab bar to one button after a scroll down; scrolling back up restores it.
+                app.swipeDown(velocity: .slow)
+                sleep(1)
+            }
+            let byID = element(app, id)
+            if byID.waitForExistence(timeout: 3), byID.isHittable { byID.tap(); return }
+            let tabButton = app.tabBars.buttons[label].firstMatch
+            if tabButton.exists, tabButton.isHittable { tabButton.tap(); return }
+            let anyButton = app.buttons[label].firstMatch
+            if anyButton.exists, anyButton.isHittable { anyButton.tap(); return }
+        }
+        snap(app, "tab-missing-\(label.lowercased())")
         XCTFail("Could not open tab \(label)")
     }
 
