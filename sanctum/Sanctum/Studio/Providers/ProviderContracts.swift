@@ -114,48 +114,129 @@ extension StudioProvider {
     func voices() async throws -> [StudioVoice] { [] }
 }
 
-/// API keys live in the Keychain (this device only, never synced, never logged).
+/// API keys live in the Keychain (this device only, never synced, never logged), kept per vault slot. A cloud
+/// key decides whose account a vault's photos and prompts are processed under (and so whose request history and
+/// generation records hold them), so a key saved in one vault never changes another vault's. The primary vault
+/// keeps the original Keychain accounts (account = provider id, e.g. `openai`), so existing keys carry over
+/// unchanged; another slot adds `.<slot>` (`openai.decoy`), like `HarborSettings` and `LocalBackendSettings`.
 enum APIKeyStore {
-    static func key(for providerID: String) -> String? {
-        guard let stored = StudioKeychain.read(account: providerID) else { return nil }
+    static func account(for providerID: String, slot: VaultSlot) -> String {
+        slot == .primary ? providerID : "\(providerID).\(slot.rawValue)"
+    }
+
+    static func key(for providerID: String, slot: VaultSlot,
+                    secrets: any StudioKeySecretStore = StudioKeychainStore()) -> String? {
+        guard let stored = secrets.readKey(account: account(for: providerID, slot: slot)) else { return nil }
         let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
-    static func setKey(_ key: String?, for providerID: String) {
+
+    static func setKey(_ key: String?, for providerID: String, slot: VaultSlot,
+                       secrets: any StudioKeySecretStore = StudioKeychainStore()) {
+        let keychainAccount = account(for: providerID, slot: slot)
         let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if trimmed.isEmpty {
-            StudioKeychain.delete(account: providerID)
+            secrets.deleteKey(account: keychainAccount)
         } else {
-            StudioKeychain.write(trimmed, account: providerID)
+            secrets.writeKey(trimmed, account: keychainAccount)
         }
     }
+
+    /// The cloud providers that take a key (`StudioProviders.all(for:)` entries with `requiresAPIKey`).
+    static let providerIDs = ["xai", "openai", "gemini", "elevenlabs"]
+
+    /// Forgets one slot's keys. Other slots keep theirs.
+    static func clear(slot: VaultSlot, secrets: any StudioKeySecretStore = StudioKeychainStore()) {
+        for id in providerIDs { secrets.deleteKey(account: account(for: id, slot: slot)) }
+    }
+
+    /// Erase everything: forgets every slot's keys.
+    static func clearAll(secrets: any StudioKeySecretStore = StudioKeychainStore()) {
+        for slot in VaultSlot.allCases { clear(slot: slot, secrets: secrets) }
+    }
 }
 
-/// Non-secret local backend settings (UserDefaults).
+/// Where Studio API keys are kept. The app uses the Keychain (`StudioKeychainStore`); tests inject their own.
+protocol StudioKeySecretStore {
+    func readKey(account: String) -> String?
+    func writeKey(_ key: String, account: String)
+    func deleteKey(account: String)
+}
+
+struct StudioKeychainStore: StudioKeySecretStore {
+    func readKey(account: String) -> String? { StudioKeychain.read(account: account) }
+    func writeKey(_ key: String, account: String) { _ = StudioKeychain.write(key, account: account) }
+    func deleteKey(account: String) { StudioKeychain.delete(account: account) }
+}
+
+/// Non-secret local backend settings (UserDefaults), kept per vault slot: an address saved in one vault never
+/// changes where another vault's photos are sent. The primary vault keeps the original keys
+/// (`studio.drawthings.url`, `studio.comfy.url`, `studio.comfy.checkpoint`); another slot adds `.<slot>`, like
+/// `HarborSettings`.
 enum LocalBackendSettings {
-    /// e.g. "http://100.101.102.103:7860" or "http://my-mac.local:7860"
-    static var drawThingsBaseURL: String {
-        get { UserDefaults.standard.string(forKey: "studio.drawthings.url") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "studio.drawthings.url") }
+    private static let drawThingsBaseKey = "studio.drawthings.url"
+    private static let comfyBaseKey = "studio.comfy.url"
+
+    private static func scoped(_ key: String, _ slot: VaultSlot) -> String {
+        slot == .primary ? key : "\(key).\(slot.rawValue)"
     }
-    static var comfyBaseURL: String {
-        get { UserDefaults.standard.string(forKey: "studio.comfy.url") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "studio.comfy.url") }
+
+    static func drawThingsKey(for slot: VaultSlot) -> String { scoped(drawThingsBaseKey, slot) }
+    static func comfyKey(for slot: VaultSlot) -> String { scoped(comfyBaseKey, slot) }
+    static func comfyCheckpointKey(for slot: VaultSlot) -> String { scoped(ComfyUIProvider.checkpointKey, slot) }
+
+    /// e.g. "http://100.101.102.103:7860" or "http://192.168.1.20:7860" (see `StudioLocalURL.parse`).
+    static func drawThingsBaseURL(for slot: VaultSlot, defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: drawThingsKey(for: slot)) ?? ""
+    }
+
+    static func setDrawThingsBaseURL(_ value: String, for slot: VaultSlot, defaults: UserDefaults = .standard) {
+        defaults.set(value, forKey: drawThingsKey(for: slot))
+    }
+
+    static func comfyBaseURL(for slot: VaultSlot, defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: comfyKey(for: slot)) ?? ""
+    }
+
+    static func setComfyBaseURL(_ value: String, for slot: VaultSlot, defaults: UserDefaults = .standard) {
+        defaults.set(value, forKey: comfyKey(for: slot))
+    }
+
+    /// The ComfyUI checkpoint file name chosen for this slot, or "" for "first one installed".
+    static func comfyCheckpoint(for slot: VaultSlot, defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: comfyCheckpointKey(for: slot)) ?? ""
+    }
+
+    /// Forgets one slot's addresses. Other slots keep theirs.
+    static func clear(slot: VaultSlot, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: drawThingsKey(for: slot))
+        defaults.removeObject(forKey: comfyKey(for: slot))
+        defaults.removeObject(forKey: comfyCheckpointKey(for: slot))
+    }
+
+    /// Erase everything: forgets every slot's addresses.
+    static func clearAll(defaults: UserDefaults = .standard) {
+        for slot in VaultSlot.allCases { clear(slot: slot, defaults: defaults) }
     }
 }
 
-/// Registry used by the Studio UI.
+/// Registry used by the Studio UI. Every provider reads that vault slot's own settings (computer addresses for
+/// the local ones, API keys for the cloud ones), so the list is built per slot.
 enum StudioProviders {
-    /// All providers, on-device first, then your computer, then cloud.
-    static var all: [any StudioProvider] { registry }
-    private static let registry: [any StudioProvider] = [
-        // On-device: none here (Apple Image Playground is a sheet in the Studio UI, not a provider).
-        DrawThingsProvider(),
-        ComfyUIProvider(),
-        XAIProvider(),
-        OpenAIProvider(),
-        GeminiProvider(),
-        ElevenLabsProvider(),
-    ]
-    static func provider(id: String) -> (any StudioProvider)? { all.first { $0.id == id } }
+    /// All providers for `slot`, on-device first, then your computer, then cloud.
+    static func all(for slot: VaultSlot) -> [any StudioProvider] {
+        [
+            // On-device: none here (Apple Image Playground is a sheet in the Studio UI, not a provider).
+            DrawThingsProvider(slot: slot),
+            ComfyUIProvider(slot: slot),
+            XAIProvider(slot: slot),
+            OpenAIProvider(slot: slot),
+            GeminiProvider(slot: slot),
+            ElevenLabsProvider(slot: slot),
+        ]
+    }
+
+    static func provider(id: String, slot: VaultSlot) -> (any StudioProvider)? {
+        all(for: slot).first { $0.id == id }
+    }
 }

@@ -255,9 +255,9 @@ This path mirrors `LockManager.defaultRootDirectory()` + `VaultSlot.primary.rawV
 
 ```swift
             case .nightShift(let ids):
-                NightShiftView(itemIDs: ids)
+                NightShiftView(itemIDs: ids, slot: vaultSlot)
             case .bringToLife(let id):
-                BringToLifeSheet(itemID: id)
+                BringToLifeSheet(itemID: id, slot: vaultSlot)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
 ```
@@ -266,7 +266,7 @@ This path mirrors `LockManager.defaultRootDirectory()` + `VaultSlot.primary.rawV
 
 ```swift
             case .multiverse(let seed):
-                MultiverseView(seedItemID: seed)
+                MultiverseView(seedItemID: seed, slot: vaultSlot)
 ```
 
 ## Step 6. `Sanctum/App/RootView.swift` (disguise-fun)

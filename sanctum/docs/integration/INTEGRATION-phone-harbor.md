@@ -71,7 +71,7 @@ func inboxKeys() -> (publicKey: Data, privateKey: Curve25519.KeyAgreement.Privat
     private var macMirrorSection: some View {
         Section {
             NavigationLink {
-                MacMirrorView()
+                MacMirrorView(slot: store.session.slot)
             } label: {
                 SettingsLabel("Mac Mirror", symbol: "laptopcomputer")
             }
@@ -127,7 +127,7 @@ and in `var id`: `case .nightShift: return "nightshift"`.
 - in `.sheet(item: sheetBinding)` add
 ```swift
             case .nightShift(let ids):
-                NightShiftView(itemIDs: ids)
+                NightShiftView(itemIDs: ids, slot: vaultSlot)
 ```
 
 `Sanctum/UI/Library/MediaSelectionActions.swift`:

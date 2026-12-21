@@ -3,6 +3,8 @@
 // - Maps non-2xx answers to StudioError.http with the provider's own error message.
 // - Never logs API keys, prompts, payloads or response bodies (only service name + status code).
 // - Honours Task cancellation (URLSession's async API cancels the request; we map it to .cancelled).
+// - `ownComputer` traffic (Draw Things, ComfyUI) bypasses any configured HTTP proxy, and plain HTTP to a MagicDNS
+//   name is sent only while that name resolves to a Tailscale address (TailnetNameCheck).
 
 import Foundation
 import os
@@ -19,13 +21,20 @@ struct StudioHTTP: Sendable {
     /// Shown in error messages, e.g. "OpenAI".
     let serviceName: String
     var profile: Profile = .standard
+    /// A backend on the owner's own computer (Draw Things, ComfyUI), usually over plain HTTP: uses sessions that
+    /// ignore any system or VPN-profile HTTP proxy, and checks MagicDNS names before sending (see `data(for:)`).
+    /// Cloud providers leave it off and keep the system's proxy settings.
+    var ownComputer = false
 
     private static let logger = Logger(subsystem: "app.sanctum", category: "studio.http")
 
     static let standardSession = makeSession(requestTimeout: 120, resourceTimeout: 600)
     static let longSession = makeSession(requestTimeout: 600, resourceTimeout: 900)
+    static let directStandardSession = makeSession(requestTimeout: 120, resourceTimeout: 600, direct: true)
+    static let directLongSession = makeSession(requestTimeout: 600, resourceTimeout: 900, direct: true)
 
-    private static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
+    private static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval,
+                                    direct: Bool = false) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = requestTimeout
         config.timeoutIntervalForResource = resourceTimeout
@@ -34,13 +43,33 @@ struct StudioHTTP: Sendable {
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.waitsForConnectivity = false
+        // Photos and prompts for the owner's own computer go straight there, never through a proxy.
+        if direct { config.connectionProxyDictionary = [:] }
         return URLSession(configuration: config)
     }
 
     private var session: URLSession {
-        switch profile {
-        case .standard: return Self.standardSession
-        case .long: return Self.longSession
+        switch (profile, ownComputer) {
+        case (.standard, false): return Self.standardSession
+        case (.long, false): return Self.longSession
+        case (.standard, true): return Self.directStandardSession
+        case (.long, true): return Self.directLongSession
+        }
+    }
+
+    /// The text shown when a `…ts.net` address doesn't resolve into Tailscale's ranges.
+    static let nameNotOnTailnetMessage =
+        "Your Mac's name didn't resolve to a Tailscale address. Turn on Tailscale on this iPhone, or use the Mac's 100.x address."
+
+    /// Plain HTTP to a MagicDNS name only while it resolves to Tailscale addresses (otherwise a hostile network's
+    /// resolver could send it elsewhere). https, address literals and other hosts pass without a lookup.
+    private func requireTailnetRoute(for request: URLRequest) async throws {
+        guard ownComputer, let url = request.url, url.scheme?.lowercased() == "http", let host = url.host else { return }
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if await TailnetNameCheck.shared.outcome(for: bare) == .notOnTailnet {
+            let name = serviceName
+            Self.logger.error("\(name, privacy: .public) host name didn't resolve to a tailnet address; nothing sent")
+            throw StudioError.notConfigured(Self.nameNotOnTailnetMessage)
         }
     }
 
@@ -86,6 +115,7 @@ struct StudioHTTP: Sendable {
         let name = serviceName
         do {
             try Task.checkCancellation()
+            try await requireTailnetRoute(for: request)
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw StudioError.invalidResponse("\(name) did not answer over HTTP.")

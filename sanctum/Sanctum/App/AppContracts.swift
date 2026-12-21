@@ -617,19 +617,35 @@ final class AppModel {
         updateShield()
     }
 
-    /// Everything the extras keep outside the vault folder: the Mac pairing (Keychain token, host), the per-slot
-    /// mirror ids and run records, the mirror hash caches (a path list of the old vault), the background mirror
+    /// Everything the extras keep outside the vault folder: every slot's Mac pairing (Keychain token, host),
+    /// Studio computer addresses and Studio API keys, the per-slot mirror ids and run records, the mirror hash caches (a path list of the old vault), the background mirror
     /// request, Night shift job lists, the share extension's inbox key and any drops sealed to it, and the panic
     /// and disguise switches. A new vault set up afterwards starts clean: the extension can't keep sealing to the
     /// old key and the night mirror can't overwrite the old Mac copy under the old mirror id.
     private func eraseExtrasState() async {
         await MirrorEngine.shared.eraseLocalState()
-        HarborSettings.clear()
+        HarborSettings.clearAll()
+        LocalBackendSettings.clearAll()
+        APIKeyStore.clearAll()
         HarborVaultID.clearAll()
         NightShiftClient.forgetAll()
         InboxImporter.eraseSharedState()
         PanicSettings.resetToDefaults()
         DisguiseSettings.resetToDefaults()
+    }
+
+    /// After the decoy vault is removed: forgets the per-slot state the extras kept for it outside the vault
+    /// folder (its Mac pairing, Studio addresses and API keys, mirror id, mirror run record and hash cache, Night
+    /// shift jobs), so a decoy created later starts like a new vault and never mirrors over the old one's copy on
+    /// the Mac. The primary's are untouched. Test instances never touch the system's state.
+    func eraseExtrasState(for slot: VaultSlot) async {
+        guard attachesToSystem, slot != .primary else { return }
+        await MirrorEngine.shared.eraseLocalState(for: slot)
+        HarborSettings.clear(slot: slot)
+        LocalBackendSettings.clear(slot: slot)
+        APIKeyStore.clear(slot: slot)
+        HarborVaultID.clear(slot: slot)
+        NightShiftClient.forgetAll(slot: slot)
     }
 
     /// Break-in photo settings live in the encrypted VaultSettings, but LockManager needs them while locked.

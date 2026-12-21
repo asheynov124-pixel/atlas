@@ -48,9 +48,9 @@ struct MainTabsView: View {
             case .settings:
                 SettingsView()
             case .nightShift(let ids):
-                NightShiftView(itemIDs: ids)
+                NightShiftView(itemIDs: ids, slot: vaultSlot)
             case .bringToLife(let id):
-                BringToLifeSheet(itemID: id)
+                BringToLifeSheet(itemID: id, slot: vaultSlot)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             default:
@@ -64,14 +64,18 @@ struct MainTabsView: View {
             case .editor(let id):
                 EditorView(itemID: id)
             case .studioComposer(let seed):
-                StudioComposerView(seedItemID: seed)
+                StudioComposerView(seedItemID: seed, slot: vaultSlot)
             case .multiverse(let seed):
-                MultiverseView(seedItemID: seed)
+                MultiverseView(seedItemID: seed, slot: vaultSlot)
             default:
                 EmptyView()
             }
         }
     }
+
+    /// The open vault. Studio screens are bound to it when they appear, so their Draw Things and ComfyUI
+    /// addresses are that vault's own (`LocalBackendSettings` is per slot).
+    private var vaultSlot: VaultSlot { app.store?.session.slot ?? .primary }
 
     // `AppModel.sheet` is one value; split it by presentation style.
 

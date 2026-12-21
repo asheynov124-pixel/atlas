@@ -23,6 +23,9 @@ enum HarborError: Error, Equatable, LocalizedError {
     case alreadySent
     /// Harbor answered 403: it only talks to devices on the tailnet (or the LAN with `--allow-lan`).
     case offTailnet
+    /// The pairing names a MagicDNS host (`…ts.net`) that didn't resolve, or resolved to an address outside
+    /// Tailscale's ranges. Nothing was sent.
+    case nameNotOnTailnet
     case notFound
     case hashMismatch
     case tooLarge
@@ -49,6 +52,8 @@ enum HarborError: Error, Equatable, LocalizedError {
             return "Your Mac already received this. Check Night shift for the job before sending it again."
         case .offTailnet:
             return "Your Mac only answers devices on your tailnet. Turn on Tailscale on this iPhone and try again."
+        case .nameNotOnTailnet:
+            return "Your Mac's name didn't resolve to a Tailscale address. Turn on Tailscale on this iPhone, or pair using the Mac's 100.x address."
         case .notFound:
             return "Your Mac doesn't have that file."
         case .hashMismatch:
@@ -204,6 +209,17 @@ struct HarborPairing: Equatable, Sendable {
             && labels.allSatisfy { !$0.isEmpty && $0.count <= 63 && $0.allSatisfy(allowed.contains) }
     }
 
+    /// An IPv4 or IPv6 address literal (lowercase, no brackets, no zone), as opposed to a host name.
+    static func isAddressLiteral(_ host: String) -> Bool {
+        host.contains(":") ? ipv6Bytes(host) != nil : ipv4Octets(host) != nil
+    }
+
+    /// A MagicDNS machine name (`<machine>.<tailnet>.ts.net`): a tailnet host that is a name, not an address.
+    /// Plain HTTP goes to one only after `TailnetNameCheck` has seen it resolve into Tailscale's ranges.
+    static func isTailnetName(_ host: String) -> Bool {
+        !isAddressLiteral(host) && isTailnetHost(host)
+    }
+
     /// The four octets of a dotted-quad IPv4 literal (no leading zeros), or nil for anything else.
     private static func ipv4Octets(_ host: String) -> [Int]? {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
@@ -236,62 +252,110 @@ struct HarborPairing: Equatable, Sendable {
     }
 }
 
-/// Where the pairing lives: host and name in UserDefaults, token in the Keychain.
+/// Where a slot's pairing lives: host and name in UserDefaults, token in the Keychain. Each vault slot has its
+/// own pairing, so a session in one vault can never read, replace or remove another vault's Mac. The primary
+/// vault keeps the original keys (`harbor.host`, `harbor.name`, `harbor.lan`) and Keychain account (`token`),
+/// so existing pairings carry over unchanged; any other slot adds `.<slot>` to each (`harbor.host.decoy`,
+/// account `token.decoy`), like `mirror.vaultID.<slot>`.
 enum HarborSettings {
-    static let hostKey = "harbor.host"
-    static let nameKey = "harbor.name"
+    private static let baseHostKey = "harbor.host"
+    private static let baseNameKey = "harbor.name"
     /// Set only when the pairing came from a `lan=1` link with a LAN host.
-    static let lanKey = "harbor.lan"
+    private static let baseLanKey = "harbor.lan"
 
-    static func load(defaults: UserDefaults = .standard) -> HarborPairing? {
-        let allowsLAN = defaults.bool(forKey: lanKey)
-        guard let stored = defaults.string(forKey: hostKey),
+    private static func scoped(_ key: String, _ slot: VaultSlot) -> String {
+        slot == .primary ? key : "\(key).\(slot.rawValue)"
+    }
+
+    static func hostKey(for slot: VaultSlot) -> String { scoped(baseHostKey, slot) }
+    static func nameKey(for slot: VaultSlot) -> String { scoped(baseNameKey, slot) }
+    static func lanKey(for slot: VaultSlot) -> String { scoped(baseLanKey, slot) }
+
+    static func load(slot: VaultSlot, defaults: UserDefaults = .standard,
+                     tokens: any HarborTokenStore = HarborKeychainStore()) -> HarborPairing? {
+        let allowsLAN = defaults.bool(forKey: lanKey(for: slot))
+        guard let stored = defaults.string(forKey: hostKey(for: slot)),
               let endpoint = HarborPairing.parseEndpoint(stored, allowLAN: allowsLAN),
-              let token = HarborKeychain.readToken() else { return nil }
+              let token = tokens.readToken(account: HarborKeychain.account(for: slot)) else { return nil }
         return HarborPairing(host: endpoint.host, port: endpoint.port, token: token,
-                             name: defaults.string(forKey: nameKey), vaultHint: nil,
+                             name: defaults.string(forKey: nameKey(for: slot)), vaultHint: nil,
                              allowsLAN: allowsLAN && !HarborPairing.isTailnetHost(endpoint.host))
     }
 
-    static var isPaired: Bool { load() != nil }
+    static func isPaired(slot: VaultSlot, defaults: UserDefaults = .standard,
+                         tokens: any HarborTokenStore = HarborKeychainStore()) -> Bool {
+        load(slot: slot, defaults: defaults, tokens: tokens) != nil
+    }
 
-    static func save(_ pairing: HarborPairing, displayName: String? = nil, defaults: UserDefaults = .standard) throws {
-        try HarborKeychain.writeToken(pairing.token)
-        defaults.set(pairing.hostAndPort, forKey: hostKey)
+    /// The Mac's name as stored when the slot was paired.
+    static func displayName(slot: VaultSlot, defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: nameKey(for: slot))
+    }
+
+    static func save(_ pairing: HarborPairing, displayName: String? = nil, slot: VaultSlot,
+                     defaults: UserDefaults = .standard, tokens: any HarborTokenStore = HarborKeychainStore()) throws {
+        try tokens.writeToken(pairing.token, account: HarborKeychain.account(for: slot))
+        defaults.set(pairing.hostAndPort, forKey: hostKey(for: slot))
         if pairing.allowsLAN {
-            defaults.set(true, forKey: lanKey)
+            defaults.set(true, forKey: lanKey(for: slot))
         } else {
-            defaults.removeObject(forKey: lanKey)
+            defaults.removeObject(forKey: lanKey(for: slot))
         }
         if let name = displayName ?? pairing.name {
-            defaults.set(name, forKey: nameKey)
+            defaults.set(name, forKey: nameKey(for: slot))
         } else {
-            defaults.removeObject(forKey: nameKey)
+            defaults.removeObject(forKey: nameKey(for: slot))
         }
     }
 
-    static func clear(defaults: UserDefaults = .standard) {
-        HarborKeychain.deleteToken()
-        defaults.removeObject(forKey: hostKey)
-        defaults.removeObject(forKey: nameKey)
-        defaults.removeObject(forKey: lanKey)
+    /// Forgets one slot's pairing. Other slots keep theirs.
+    static func clear(slot: VaultSlot, defaults: UserDefaults = .standard,
+                      tokens: any HarborTokenStore = HarborKeychainStore()) {
+        tokens.deleteToken(account: HarborKeychain.account(for: slot))
+        defaults.removeObject(forKey: hostKey(for: slot))
+        defaults.removeObject(forKey: nameKey(for: slot))
+        defaults.removeObject(forKey: lanKey(for: slot))
+    }
+
+    /// Erase everything: forgets every slot's pairing.
+    static func clearAll(defaults: UserDefaults = .standard, tokens: any HarborTokenStore = HarborKeychainStore()) {
+        for slot in VaultSlot.allCases { clear(slot: slot, defaults: defaults, tokens: tokens) }
     }
 }
 
-/// Tiny dedicated Keychain helper (service `app.sanctum.harbor`, account `token`,
-/// AfterFirstUnlockThisDeviceOnly so the night-time background mirror can read it).
+/// Where pairing tokens are kept. The app uses the Keychain (`HarborKeychainStore`); tests inject their own.
+protocol HarborTokenStore {
+    func readToken(account: String) -> String?
+    func writeToken(_ token: String, account: String) throws
+    func deleteToken(account: String)
+}
+
+struct HarborKeychainStore: HarborTokenStore {
+    func readToken(account: String) -> String? { HarborKeychain.readToken(account: account) }
+    func writeToken(_ token: String, account: String) throws { try HarborKeychain.writeToken(token, account: account) }
+    func deleteToken(account: String) { HarborKeychain.deleteToken(account: account) }
+}
+
+/// Tiny dedicated Keychain helper (service `app.sanctum.harbor`, AfterFirstUnlockThisDeviceOnly so the night-time
+/// background mirror can read it). The primary vault's token is account `token`; another slot's is
+/// `token.<slot>` (`account(for:)`).
 enum HarborKeychain {
     static let service = "app.sanctum.harbor"
-    static let account = "token"
+    /// The primary vault's account, unchanged from before tokens were kept per slot.
+    static let primaryAccount = "token"
 
-    private static func baseQuery() -> [String: Any] {
+    static func account(for slot: VaultSlot) -> String {
+        slot == .primary ? primaryAccount : "\(primaryAccount).\(slot.rawValue)"
+    }
+
+    private static func baseQuery(account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    static func readToken() -> String? {
-        var query = baseQuery()
+    static func readToken(account: String) -> String? {
+        var query = baseQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
@@ -300,23 +364,129 @@ enum HarborKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func writeToken(_ token: String) throws {
+    static func writeToken(_ token: String, account: String) throws {
         let data = Data(token.utf8)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        let updateStatus = SecItemUpdate(baseQuery() as CFDictionary, attributes as CFDictionary)
+        let updateStatus = SecItemUpdate(baseQuery(account: account) as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecSuccess { return }
         guard updateStatus == errSecItemNotFound else { throw HarborError.keychain(updateStatus) }
-        var add = baseQuery()
+        var add = baseQuery(account: account)
         add.merge(attributes) { _, new in new }
         let addStatus = SecItemAdd(add as CFDictionary, nil)
         guard addStatus == errSecSuccess else { throw HarborError.keychain(addStatus) }
     }
 
-    static func deleteToken() {
-        SecItemDelete(baseQuery() as CFDictionary)
+    static func deleteToken(account: String) {
+        SecItemDelete(baseQuery(account: account) as CFDictionary)
+    }
+}
+
+// MARK: - Tailnet name check
+
+/// Plain HTTP to a MagicDNS name (`<machine>.<tailnet>.ts.net`) stays inside WireGuard only if the name resolves
+/// to a Tailscale address. With Tailscale off on the phone, the normal resolver answers instead and a hostile
+/// network could hand out its own address. So before Sanctum sends anything over plain HTTP to such a name, it
+/// resolves the name itself (off the main thread) and requires every address to be in 100.64.0.0/10 or
+/// fd7a:115c:a1e0::/48. A pass is remembered for `ttl` seconds; a failure never is. Address literals, and hosts
+/// that aren't `…ts.net` names, aren't looked up (`.notAName`).
+final class TailnetNameCheck: @unchecked Sendable {
+    // @unchecked: all mutable state is behind `lock`; `resolver` and `now` are @Sendable.
+    enum Outcome: Equatable, Sendable {
+        /// Not a MagicDNS name: an address literal or another host, which other rules already govern.
+        case notAName
+        /// Every address the name resolved to is a Tailscale address.
+        case onTailnet
+        /// The name didn't resolve, or at least one address is outside Tailscale's ranges.
+        case notOnTailnet
+    }
+
+    /// Resolves a host name to numeric addresses, or nil when it doesn't resolve. Blocking.
+    typealias Resolver = @Sendable (String) -> [String]?
+
+    static let shared = TailnetNameCheck()
+
+    private let lock = NSLock()
+    private var verifiedUntil: [String: Date] = [:]
+    private let ttl: TimeInterval
+    private let resolver: Resolver
+    private let now: @Sendable () -> Date
+
+    init(ttl: TimeInterval = 60, now: @escaping @Sendable () -> Date = { Date() },
+         resolver: @escaping Resolver = { TailnetNameCheck.systemResolve($0) }) {
+        self.ttl = ttl
+        self.now = now
+        self.resolver = resolver
+    }
+
+    func outcome(for rawHost: String) async -> Outcome {
+        let host = rawHost.lowercased()
+        guard HarborPairing.isTailnetName(host) else { return .notAName }
+        if isVerified(host) { return .onTailnet }
+        let resolver = self.resolver
+        let addresses = await Task.detached(priority: .userInitiated) { resolver(host) }.value
+        let result = Self.classify(addresses)
+        if result == .onTailnet { remember(host) }
+        return result
+    }
+
+    /// `.onTailnet` only for a non-empty list of Tailscale address literals.
+    static func classify(_ addresses: [String]?) -> Outcome {
+        guard let addresses, !addresses.isEmpty else { return .notOnTailnet }
+        let allTailnet = addresses.allSatisfy { address in
+            let literal = address.lowercased()
+            return HarborPairing.isAddressLiteral(literal) && HarborPairing.isTailnetHost(literal)
+        }
+        return allTailnet ? .onTailnet : .notOnTailnet
+    }
+
+    /// Forgets every remembered pass (tests, or after the network changes).
+    func reset() {
+        lock.lock()
+        defer { lock.unlock() }
+        verifiedUntil.removeAll()
+    }
+
+    private func isVerified(_ host: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let until = verifiedUntil[host] else { return false }
+        if until > now() { return true }
+        verifiedUntil[host] = nil
+        return false
+    }
+
+    private func remember(_ host: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        verifiedUntil[host] = now().addingTimeInterval(ttl)
+    }
+
+    /// getaddrinfo + getnameinfo(NI_NUMERICHOST): every address the system resolver returns for `host`.
+    static func systemResolve(_ host: String) -> [String]? {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return nil }
+        defer { freeaddrinfo(first) }
+        var addresses: [String] = []
+        var cursor: UnsafeMutablePointer<addrinfo>? = first
+        while let entry = cursor {
+            if let address = entry.pointee.ai_addr {
+                let capacity = 1025   // NI_MAXHOST
+                var buffer = [CChar](repeating: 0, count: capacity)
+                guard getnameinfo(address, entry.pointee.ai_addrlen, &buffer, socklen_t(capacity),
+                                  nil, 0, NI_NUMERICHOST) == 0 else {
+                    return ["unreadable"]   // an address we can't read can't be shown to be on the tailnet
+                }
+                addresses.append(String(cString: buffer))
+            }
+            cursor = entry.pointee.ai_next
+        }
+        return addresses
     }
 }
 
@@ -340,9 +510,15 @@ enum HarborVaultID {
         defaults.set(id, forKey: key(for: slot))
     }
 
+    /// Forgets one slot's mirror id (removing the decoy), so a vault created in that slot later never mirrors
+    /// over the old one's copy on the Mac. Other slots keep theirs.
+    static func clear(slot: VaultSlot, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key(for: slot))
+    }
+
     /// Erase everything: forgets every slot's mirror id, so a new vault never mirrors under the old one.
     static func clearAll(defaults: UserDefaults = .standard) {
-        for slot in VaultSlot.allCases { defaults.removeObject(forKey: key(for: slot)) }
+        for slot in VaultSlot.allCases { clear(slot: slot, defaults: defaults) }
     }
 
     /// A UUID in canonical lowercase form, or nil.
@@ -629,11 +805,12 @@ final class HarborClient: @unchecked Sendable {
     let pairing: HarborPairing
     private let baseURL: URL
     private let session: URLSession
+    private let nameCheck: TailnetNameCheck
 
     private static let maxUploadBytes: Int64 = 8 * 1024 * 1024 * 1024
 
     /// `bulk` sessions skip Low Data Mode networks (mirror and restore); others don't.
-    init(pairing: HarborPairing, bulk: Bool = false) throws {
+    init(pairing: HarborPairing, bulk: Bool = false, nameCheck: TailnetNameCheck = .shared) throws {
         // Every pairing passes here, however it was made or restored: never send the token off the tailnet.
         guard HarborPairing.isAllowedHost(pairing.host.lowercased(), allowLAN: pairing.allowsLAN),
               let baseURL = pairing.baseURL else { throw HarborError.invalidLink }
@@ -648,13 +825,17 @@ final class HarborClient: @unchecked Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
+        // Straight to the Mac: a system or VPN-profile HTTP proxy must never see these plain-HTTP requests.
+        configuration.connectionProxyDictionary = [:]
         if bulk { configuration.allowsConstrainedNetworkAccess = false }
         self.session = URLSession(configuration: configuration)
+        self.nameCheck = nameCheck
     }
 
-    /// A client for the stored pairing, or nil when not paired.
-    static func paired(bulk: Bool = false) -> HarborClient? {
-        guard let pairing = HarborSettings.load() else { return nil }
+    /// A client for `slot`'s stored pairing, or nil when that slot isn't paired. Each vault has its own pairing;
+    /// a task that holds the client stays bound to the Mac it was made for.
+    static func paired(slot: VaultSlot, bulk: Bool = false) -> HarborClient? {
+        guard let pairing = HarborSettings.load(slot: slot) else { return nil }
         return try? HarborClient(pairing: pairing, bulk: bulk)
     }
 
@@ -836,6 +1017,7 @@ final class HarborClient: @unchecked Sendable {
     /// request on its own after a dropped connection), signs it afresh and tries once more.
     private func exchange<T>(_ request: URLRequest, idempotent: Bool? = nil, discard: (T) -> Void = { _ in },
                              _ run: (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, URLResponse) {
+        try await requireTailnetRoute()
         let first = try await perform { try await run(request) }
         guard Self.isReplayRefusal(first.1) else { return first }
         // A replay refusal means Harbor already received this exact request. Re-sending is only safe when the
@@ -845,6 +1027,18 @@ final class HarborClient: @unchecked Sendable {
         try Task.checkCancellation()
         let again = HarborSigner.signed(request, token: pairing.token)
         return try await perform { try await run(again) }
+    }
+
+    /// A `…ts.net` pairing is only used while that name resolves into Tailscale's ranges (see `TailnetNameCheck`).
+    /// Address literals pass without a lookup.
+    private func requireTailnetRoute() async throws {
+        switch await nameCheck.outcome(for: pairing.host) {
+        case .notAName, .onTailnet:
+            return
+        case .notOnTailnet:
+            harborLogger.notice("Harbor host name didn't resolve to a tailnet address; nothing sent")
+            throw HarborError.nameNotOnTailnet
+        }
     }
 
     private static func isIdempotent(_ request: URLRequest) -> Bool {

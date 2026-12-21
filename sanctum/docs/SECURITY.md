@@ -150,20 +150,131 @@ layer 3 means even another device on the same tailnet can't act as the phone.
   owner's own computer. ATS is not what limits Harbor to the tailnet: `HarborPairing.isAllowedHost` and
   `HarborClient` do, before any request is made.
 - The `ts.net` exception (`NSIncludesSubdomains`, `NSExceptionAllowsInsecureHTTPLoads`) lets the app use plain
-  HTTP to MagicDNS names such as `my-mac.tail1234.ts.net`, which ATS treats as internet hosts. Those names resolve
-  to tailnet addresses, so the traffic is inside WireGuard.
+  HTTP to MagicDNS names such as `my-mac.tail1234.ts.net`, which ATS treats as internet hosts. It is still needed
+  (a pairing or a Studio address may be a MagicDNS name). ATS can't say where a name resolves, so the exception
+  alone would allow plain HTTP to any `…ts.net` answer. The resolution check (`TailnetNameCheck`, see "Plain
+  HTTP to the Mac: proxies and MagicDNS" below) narrows it: nothing is sent to such a name unless every address it
+  resolves to is in Tailscale's ranges. That is an address-range check, not proof the packets travel inside
+  Tailscale; see the residual risks there.
 Neither setting weakens ATS for any other host: everything else Sanctum talks to stays HTTPS-only.
 
 **Residual risks.**
 - **MagicDNS with Tailscale off.** If the phone pairs with a `…ts.net` name and Tailscale is off on the phone,
-  that name is looked up through the normal resolver; a hostile network could answer with its own address. The
-  request would then go over plain HTTP outside the tunnel. It is still signed, so the attacker can't reuse it or
-  learn the token, but could see what it carries (a night-shift body is plaintext). `harbor pair` therefore
-  writes the Tailscale IP, not the name. TODO: refuse to send to a `ts.net` name unless it resolves into
-  100.64.0.0/10 or fd7a:115c:a1e0::/48.
+  that name is looked up through the normal resolver, and a hostile network could answer with its own address.
+  Fixed: the phone now resolves the name first and refuses to send unless every address is a Tailscale address
+  (see "Plain HTTP to the Mac: proxies and MagicDNS"). `harbor pair` still writes the Tailscale IP, not the name.
 - **`--allow-lan` is plaintext.** Anyone on that network can read night-shift photos and see mirror file names and
   sizes (mirror contents stay ciphertext), though not forge or replay requests. Use it only on a trusted network.
 - **Clock.** A phone or Mac whose clock is more than two minutes off gets refused until it is corrected; the phone
   says so.
 - **Existing pairings.** A pairing stored with a LAN or `.local` address no longer loads and has to be made again
   over Tailscale. A Mac on an older Harbor (bearer tokens) must be updated: the phone says so.
+
+## Studio computer addresses (STUDIO-LOCAL-URL)
+
+**Finding (automated review, HIGH).** `StudioLocalURL.parse` took any http or https host for Draw Things and
+ComfyUI, and the docs suggested typing a `.local` name. Prompts and photos go to that address, usually over plain
+HTTP, and anyone on the same Wi-Fi can answer for a `.local` or one-word name (mDNS, LLMNR, NetBIOS), or the address
+could be a public host.
+
+**Fix.** `StudioLocalURL.check` decides, and `parse` returns nothing for a refused address:
+- **Plain http** only to hosts `HarborPairing.isAllowedHost(_, allowLAN: true)` accepts: Tailscale addresses
+  (100.64.0.0/10, fd7a:115c:a1e0::/48), `<machine>.<tailnet>.ts.net` names, and private address literals (10/8,
+  172.16/12, 192.168/16, 169.254/16, 127/8, fc00::/7, fe80::/10, ::1). A `…ts.net` name is also resolved before
+  each request (next section).
+- **https** additionally to a fully qualified internet name, whose certificate then has to match.
+- Never a `.local` name, a one-word name (`studio-mac`, `localhost`), a public IP literal (either scheme), or a
+  name with a trailing dot.
+Studio Settings shows why an address was refused under its field, in plain words (for `.local`: "Use your Mac's
+Tailscale address (100.x.y.z or name.tailnet.ts.net) or its local IP like 192.168.1.20. Names ending in .local can
+be answered by anyone on the same Wi-Fi."), and Test connection stays off for it. A refused address is still saved
+as typed; the provider is then simply not ready. The docs no longer suggest `.local`.
+
+**Residual risk.** A private LAN literal (192.168.x.y) over plain http is readable by anyone on that network, and
+a device that takes over that address (ARP spoofing) receives the prompt and photo. Tailscale addresses don't have
+this problem; the settings text recommends them first. An address saved before this change that is now refused
+stops working until it is re-entered.
+
+## Mac pairing and Studio settings per vault slot (SLOT-SETTINGS)
+
+**Finding (automated review, HIGH).** The Harbor pairing (UserDefaults `harbor.host`, `harbor.name`, `harbor.lan`
+and the Keychain token) and the Studio Draw Things and ComfyUI addresses were global. Someone in the decoy vault
+could pair "their" Mac, or type a Studio address, and so redirect where the primary vault's night mirror,
+Night shift photos and Studio prompts went; unpairing in the decoy also turned off the primary's automatic
+mirroring. A follow-up review found the same problem with the Studio cloud API keys (`APIKeyStore`): the decoy's
+Studio Settings showed which providers the real vault had set up and could remove those keys or replace them with
+the attacker's own. The provider's host stays fixed, but the account owner is who receives the data: later
+primary-vault Studio, Bring to life and Multiverse requests would have sent real photos and prompts under the
+attacker's account, whose request history and generation records (ElevenLabs keeps a history, for example) the
+attacker can read.
+
+**Fix.** Both are kept per vault slot:
+- `HarborSettings.load/save/clear(slot:)`, `HarborClient.paired(slot:)`, `HarborKeychain.account(for:)`. The
+  primary keeps its keys and Keychain account (`token`), so existing pairings carry over with no migration; the
+  decoy uses `harbor.host.decoy` (etc.) and account `token.decoy`, the same pattern as `mirror.vaultID.<slot>`.
+  The token store is injectable (`HarborTokenStore`) for tests.
+- `LocalBackendSettings.drawThingsBaseURL(for:)` and friends; the primary keeps `studio.drawthings.url`,
+  `studio.comfy.url` and `studio.comfy.checkpoint`.
+- `APIKeyStore.key/setKey(for:slot:)`: the primary keeps its Keychain accounts (service `app.sanctum.studio`,
+  account = provider id, e.g. `openai`), so existing keys carry over with no migration; the decoy uses
+  `<provider id>.decoy`. The store is injectable (`StudioKeySecretStore`) for tests. Studio Settings reads, saves
+  and removes only the open vault's keys.
+- `StudioProviders.all(for:)` builds every provider for one slot (Draw Things and ComfyUI with that slot's
+  addresses, Grok Imagine, OpenAI, Gemini and ElevenLabs with that slot's keys). The composer, Multiverse, Bring to life and Studio Settings get the open vault's slot when they appear
+  (`MainTabsView`, `StudioHomeView`).
+- Every call site passes its slot: Mac Mirror, the pairing panel, Night shift (submit, status polling, cancel,
+  collect), the post-unlock inbox import and the mirror run. Restore from Mac (onboarding, no vault open, installs
+  into the primary) uses the primary slot explicitly, as do automatic and background mirroring, which only ever
+  cover the primary vault.
+- Long-running work stays with the slot it started in: the mirror run and Night shift's upload hold the client
+  made for their slot, and Night shift's polling uses the slot the sheet opened with.
+- Unpairing in one vault clears only that vault's pairing; it cancels a run only if that run is for the same vault,
+  and turns automatic mirroring off only in the primary.
+- Erase Everything clears every slot's pairing, Studio addresses and API keys (`HarborSettings.clearAll`,
+  `LocalBackendSettings.clearAll`, `APIKeyStore.clearAll`) along with the mirror ids, run records, hash caches and
+  Night shift jobs. Removing the decoy clears the decoy's share of all of these (`AppModel.eraseExtrasState(for:)`),
+  so a decoy created later starts as never paired and never mirrored, and gets a new mirror id instead of
+  overwriting the old decoy's copy on the Mac. The panic switch to the decoy changes none of them.
+- The decoy's screens work as before; it simply starts unpaired, with no Studio addresses or keys, like a new
+  vault.
+- Tests: `SanctumTests/SlotScopedSettingsTests.swift` (injected UserDefaults suite and token store).
+
+**Residual risk.** Like the rest of the decoy (CK-9), the per-slot keys (`harbor.host.decoy`, Keychain account
+`token.decoy`, Studio account `<provider id>.decoy`) show anyone who can read the app container or a device
+backup that a decoy has been set up. Studio API keys the primary had before this change stay the primary's; a
+decoy that used them before now shows no keys and needs its own.
+
+## Plain HTTP to the Mac: proxies and MagicDNS (HARBOR-HTTP)
+
+**Finding (automated review, MEDIUM).** Harbor's plain-HTTP requests followed the system HTTP proxy (a Wi-Fi proxy
+or a configuration profile would see night-shift photos and mirror metadata), and a `…ts.net` pairing trusted
+whatever the resolver answered.
+
+**Fix.**
+1. Every Harbor `URLSessionConfiguration` (normal and bulk) sets `connectionProxyDictionary = [:]`, so requests
+   go straight to the Mac. Studio's Draw Things and ComfyUI requests (`StudioHTTP(ownComputer: true)`) use their
+   own sessions with the same setting; cloud providers keep the system's proxy settings.
+2. Before any request to a `<machine>.<tailnet>.ts.net` name, `TailnetNameCheck` resolves it with `getaddrinfo`
+   off the main thread and requires every address to be in 100.64.0.0/10 or fd7a:115c:a1e0::/48. Otherwise
+   nothing is sent and Harbor reports `HarborError.nameNotOnTailnet`: "Your Mac's name didn't resolve to a
+   Tailscale address. Turn on Tailscale on this iPhone, or pair using the Mac's 100.x address." (Studio shows the
+   same advice.) A pass is remembered for 60 seconds; a failure never is. IP literals skip the check. Studio checks
+   plain http only; https to a `…ts.net` name is protected by its certificate.
+3. The ATS `ts.net` exception stays (see "App Transport Security" above); this check narrows it to names that
+   resolve into Tailscale's ranges. It cannot prove the connection goes through Tailscale (next section).
+
+**Residual risks.**
+- **Check, then connect.** URLSession resolves the name again when it connects. A resolver that answers the check
+  with a tailnet address and the connection with another one (within the 60 s cache, or racing the lookup) could
+  still redirect a request. Requests stay signed (layer 3), so the token can't be learned or reused either way.
+- **Tailscale off on the iPhone.** While Tailscale is on, MagicDNS answers the name itself and 100.64.0.0/10 is
+  routed into WireGuard. With it off, the name is looked up through the local network's DNS, and 100.x addresses
+  go out the normal route. Usually that lookup simply fails and the check refuses the request. But someone who
+  controls both the network's DNS and its router could answer with a 100.x address and route that address to
+  themselves; the check would pass and night-shift photos and mirror file names and sizes would travel in plain
+  HTTP to them (the signature still stops them reusing the token or forging requests). The same holds for a Mac
+  paired by its 100.x address. The protection here is Tailscale being on, which the app cannot verify. Studio's
+  https option and the Mac's own Tailscale ACLs are the stronger choices on untrusted networks.
+- **Proxies outside URLSession's settings.** A VPN that routes all traffic (not Tailscale) is below this setting
+  and can still see plain HTTP to a LAN address; tailnet traffic is inside WireGuard regardless.
+

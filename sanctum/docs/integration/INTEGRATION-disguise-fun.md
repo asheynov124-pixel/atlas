@@ -82,7 +82,7 @@ It's a normal sheet, not a full-screen cover.
 
 ```swift
             case .bringToLife(let id):
-                BringToLifeSheet(itemID: id)
+                BringToLifeSheet(itemID: id, slot: vaultSlot)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
 ```
@@ -285,7 +285,7 @@ compiles and works before this step.
   0.5, and `lockNow()` runs with animations disabled. The decoy action does nothing when the decoy is already
   open. It falls back to plain lock when no decoy or no panic key exists. The existing vault setting
   `lockWhenFaceDown` is honoured as a face-down trigger that always locks.
-- **Bring to life.** Providers are `StudioProviders.all` filtered by `isReady()` and by having an `.imageToVideo`
+- **Bring to life.** Providers are `StudioProviders.all(for: slot)` (the open vault) filtered by `isReady()` and by having an `.imageToVideo`
   model. The order is xai, then gemini, then openai, then the rest. Today that means Grok Imagine, Gemini, and
   ElevenLabs (Veo); OpenAI currently has no video model, so it never appears. A "Change" menu appears when more
   than one is ready. The photo is redrawn as a JPEG (long edge ≤ 1536 px), which also drops EXIF and GPS.

@@ -19,9 +19,10 @@ struct MultiverseView: View {
     @State private var portalStartedAt: Date?
     @FocusState private var promptFocused: Bool
 
-    init(seedItemID: UUID?) {
+    /// `slot` is the open vault: Draw Things and ComfyUI use that vault's saved addresses.
+    init(seedItemID: UUID?, slot: VaultSlot) {
         self.seedItemID = seedItemID
-        _session = State(initialValue: MultiverseSession(seedItemID: seedItemID))
+        _session = State(initialValue: MultiverseSession(seedItemID: seedItemID, providers: StudioProviders.all(for: slot)))
     }
 
     var body: some View {

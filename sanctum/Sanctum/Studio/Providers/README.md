@@ -4,26 +4,29 @@ Each provider turns a `StudioRequest` into `[StudioOutput]` (bytes plus the righ
 user's own key or their own computer. Facts come from the briefs in `docs/research/`. Where a brief's
 Verification section disagrees with its body, the Verification section wins.
 
-`StudioProviders.all` is ordered on-device (none), then your computer, then cloud:
-Draw Things, ComfyUI, Grok Imagine, OpenAI, Gemini, ElevenLabs.
+`StudioProviders.all(for: slot)` is ordered on-device (none), then your computer, then cloud:
+Draw Things, ComfyUI, Grok Imagine, OpenAI, Gemini, ElevenLabs. Every provider is built for the open vault's
+slot: Draw Things and ComfyUI read that slot's addresses (`LocalBackendSettings` is per slot) and the cloud
+providers that slot's API keys (`APIKeyStore` is per slot), so a vault can't change where, or under whose account,
+another vault's prompts and photos go.
 
 ## Files
 
 | File | What it holds |
 |---|---|
-| `ProviderContracts.swift` | Shared contract. Stubs filled in: `APIKeyStore`, `StudioProviders.all`. |
-| `StudioKeychain.swift` | Generic-password Keychain helper. Service `app.sanctum.studio`, account = provider id, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never synced. |
-| `StudioHTTP.swift` | Ephemeral `URLSession`s (no cache, no cookies). `.standard` 120 s request / 600 s resource; `.long` 600 s / 900 s for long synchronous calls. JSON and multipart builders. A non-2xx answer becomes `StudioError.http` with the provider's own message. Logs only the service name and status, never keys, prompts or bodies. Cancellation maps to `.cancelled`. |
+| `ProviderContracts.swift` | Shared contract. Stubs filled in: `APIKeyStore` (per slot, injectable `StudioKeySecretStore`), `LocalBackendSettings` (per slot), `StudioProviders.all(for:)`. |
+| `StudioKeychain.swift` | Generic-password Keychain helper. Service `app.sanctum.studio`, account = provider id for the primary vault and `<provider id>.<slot>` for another, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never synced. |
+| `StudioHTTP.swift` | Ephemeral `URLSession`s (no cache, no cookies). `.standard` 120 s request / 600 s resource; `.long` 600 s / 900 s for long synchronous calls. JSON and multipart builders. `ownComputer: true` (Draw Things, ComfyUI) uses separate sessions that ignore any HTTP proxy and checks that a `…ts.net` name resolves to a Tailscale address before plain HTTP goes to it. A non-2xx answer becomes `StudioError.http` with the provider's own message. Logs only the service name and status, never keys, prompts or bodies. Cancellation maps to `.cancelled`. |
 | `StudioMultipart.swift` | `multipart/form-data` builder. |
 | `StudioPolling.swift` | Poll loop: every 5 s by default, progress callback, `StudioError.timedOut` after 10 minutes. |
 | `StudioMedia.swift` | Type sniffing (png, jpeg, gif, webp, heic, mp4, mov, mp3, wav), base64, output builders. Input photos are always re-encoded upright through ImageIO, which also drops GPS and other metadata before anything is sent. |
-| `StudioProviderSupport.swift` | Key lookup, prompt checks, clamps, fan-out (one call per image where a model returns one image), local address parsing. |
+| `StudioProviderSupport.swift` | Key lookup, prompt checks, clamps, fan-out (one call per image where a model returns one image), local address parsing (`StudioLocalURL`: plain http only to Tailscale or private addresses, https also to an internet name; never `.local`, one-word names or a public IP). |
 | One file per provider | See below. Each starts with a comment block citing its brief. |
 
 ## Providers
 
 ### Draw Things (`drawthings`, your computer, no key). Brief: `draw-things-local.md` §1
-- `POST /sdapi/v1/txt2img` and `POST /sdapi/v1/img2img` against `LocalBackendSettings.drawThingsBaseURL`.
+- `POST /sdapi/v1/txt2img` and `POST /sdapi/v1/img2img` against `LocalBackendSettings.drawThingsBaseURL(for: slot)`.
   `DrawThingsProvider.probe(baseURL:)` calls `GET /sdapi/v1/options` with a 6 s timeout.
 - Only an allow-list of keys is sent: `prompt`, `negative_prompt`, `model`, `width`, `height`, `seed`,
   `strength`, `batch_count`, `init_images`. The four keys that always fail are never sent.
@@ -94,6 +97,8 @@ Draw Things, ComfyUI, Grok Imagine, OpenAI, Gemini, ElevenLabs.
   entry for `100.64.0.0/10` with `NSExceptionAllowsInsecureHTTPLoads = YES`, for Tailscale addresses
   over plain HTTP. Whether the first key alone covers Tailscale is unverified.
 - Info.plist `NSLocalNetworkUsageDescription`.
-- Settings UI writes `LocalBackendSettings.drawThingsBaseURL`, `LocalBackendSettings.comfyBaseURL`, and
-  optionally UserDefaults `studio.comfy.checkpoint`. Setup help should say: Draw Things API Server on,
+- Settings UI writes `LocalBackendSettings.setDrawThingsBaseURL(_:for:)` and `setComfyBaseURL(_:for:)` for the
+  open vault's slot (the primary keeps `studio.drawthings.url` / `studio.comfy.url`, another slot adds `.<slot>`),
+  and shows `StudioLocalURL.problem(_:defaultPort:)` under an address it refuses. The ComfyUI checkpoint is read
+  from `studio.comfy.checkpoint` (primary) or `studio.comfy.checkpoint.<slot>`. Setup help should say: Draw Things API Server on,
   protocol HTTP, **Bridge Mode off** (it sends prompts and photos to Draw Things' cloud).

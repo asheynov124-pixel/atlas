@@ -53,7 +53,8 @@ final class MultiverseSession {
     @ObservationIgnored private var didLoadSeed = false
     private let logger = Logger(subsystem: "app.sanctum", category: "multiverse")
 
-    init(seedItemID: UUID?, providers: [any StudioProvider] = StudioProviders.all) {
+    /// `providers` comes from `StudioProviders.all(for:)` with the open vault's slot.
+    init(seedItemID: UUID?, providers: [any StudioProvider]) {
         self.seedItemID = seedItemID
         self.providers = providers
     }

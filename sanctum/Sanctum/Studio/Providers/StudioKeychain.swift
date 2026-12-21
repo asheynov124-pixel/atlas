@@ -1,5 +1,6 @@
 // Keychain storage for Studio API keys, used only by `APIKeyStore`.
-// Generic passwords, service "app.sanctum.studio", account = provider id,
+// Generic passwords, service "app.sanctum.studio", account = provider id for the primary vault and
+// "<provider id>.<slot>" for another vault (`APIKeyStore.account(for:slot:)`),
 // readable after first unlock, this device only, never synced to iCloud.
 
 import Foundation

@@ -21,9 +21,12 @@ struct ComfyUIProvider: StudioProvider {
     let symbol = "point.3.connected.trianglepath.dotted"
     let locality = Locality.yourComputer
     let requiresAPIKey = false
+    /// The vault whose saved address and checkpoint this provider uses (`LocalBackendSettings` is per slot).
+    let slot: VaultSlot
 
     static let defaultPort = 8188
-    /// UserDefaults key for the checkpoint file name chosen in settings.
+    /// UserDefaults key for the primary vault's checkpoint file name; other slots use
+    /// `LocalBackendSettings.comfyCheckpointKey(for:)`.
     static let checkpointKey = "studio.comfy.checkpoint"
     /// Model id meaning "use the checkpoint from settings, else the first one installed".
     static let defaultModelID = "default"
@@ -33,11 +36,16 @@ struct ComfyUIProvider: StudioProvider {
                     capabilities: [.textToImage]),
     ]
 
-    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
+    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long, ownComputer: true) }
 
-    func isReady() -> Bool { Self.baseURL() != nil }
+    func isReady() -> Bool { configuredBaseURL() != nil }
 
-    static func baseURL(_ text: String = LocalBackendSettings.comfyBaseURL) -> URL? {
+    private func configuredBaseURL() -> URL? {
+        Self.baseURL(LocalBackendSettings.comfyBaseURL(for: slot))
+    }
+
+    /// The address as typed, if `StudioLocalURL` accepts it.
+    static func baseURL(_ text: String) -> URL? {
         StudioLocalURL.parse(text, defaultPort: defaultPort)
     }
 
@@ -45,7 +53,7 @@ struct ComfyUIProvider: StudioProvider {
         guard request.capability == .textToImage else {
             throw StudioError.unsupported("ComfyUI here makes images from a description only.")
         }
-        guard let base = Self.baseURL() else {
+        guard let base = configuredBaseURL() else {
             throw StudioError.notConfigured("Add your ComfyUI address in Studio settings, for example http://100.101.102.103:8188.")
         }
         let prompt = try StudioPrompt.requireText(StudioPrompt.trimmed(request.prompt))
@@ -107,7 +115,7 @@ struct ComfyUIProvider: StudioProvider {
     private func resolveCheckpoint(_ request: StudioRequest, base: URL) async throws -> String {
         let requested = StudioPrompt.trimmed(request.modelID)
         if !requested.isEmpty, requested != Self.defaultModelID { return requested }
-        let saved = StudioPrompt.trimmed(UserDefaults.standard.string(forKey: Self.checkpointKey))
+        let saved = StudioPrompt.trimmed(LocalBackendSettings.comfyCheckpoint(for: slot))
         if !saved.isEmpty { return saved }
         guard let first = try await Self.checkpoints(base: base, http: http).first else {
             throw StudioError.notConfigured("ComfyUI has no checkpoints installed. Add one to its models/checkpoints folder.")
@@ -120,7 +128,7 @@ struct ComfyUIProvider: StudioProvider {
         guard let base = Self.baseURL(baseURL) else {
             throw StudioError.notConfigured("That ComfyUI address doesn't look right.")
         }
-        return try await checkpoints(base: base, http: StudioHTTP(serviceName: "ComfyUI"))
+        return try await checkpoints(base: base, http: StudioHTTP(serviceName: "ComfyUI", ownComputer: true))
     }
 
     private static func checkpoints(base: URL, http: StudioHTTP) async throws -> [String] {
@@ -189,7 +197,7 @@ struct ComfyUIProvider: StudioProvider {
         guard let url = try? StudioLocalURL.endpoint(base, "interrupt") else { return }
         let request = StudioHTTP.request(url, method: "POST")
         Task.detached {
-            _ = try? await StudioHTTP(serviceName: "ComfyUI").data(for: request)
+            _ = try? await StudioHTTP(serviceName: "ComfyUI", ownComputer: true).data(for: request)
         }
     }
 

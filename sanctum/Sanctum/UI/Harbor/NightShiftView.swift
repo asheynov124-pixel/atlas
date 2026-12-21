@@ -3,6 +3,8 @@ import SwiftUI
 /// Night shift: restyle selected photos on your Mac with Draw Things. Presented as a sheet (own NavigationStack).
 struct NightShiftView: View {
     let itemIDs: [UUID]
+    /// The vault open when the sheet appeared. Its own Mac and job list; polling and requests stay with it.
+    let slot: VaultSlot
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -16,10 +18,14 @@ struct NightShiftView: View {
     @State private var statuses: [String: HarborJobStatus] = [:]
     @State private var missingJobs: Set<String> = []
     @State private var hello: HarborHello? = nil
-    @State private var isPaired = HarborSettings.isPaired
+    @State private var isPaired: Bool
     @State private var submitTask: Task<Void, Never>? = nil
 
-    private var slot: VaultSlot { app.store?.session.slot ?? .primary }
+    init(itemIDs: [UUID], slot: VaultSlot) {
+        self.itemIDs = itemIDs
+        self.slot = slot
+        _isPaired = State(initialValue: HarborSettings.isPaired(slot: slot))
+    }
     private var selectedStyle: NightShiftStyle {
         NightShiftStyle.presets.first { $0.id == selectedStyleID } ?? NightShiftStyle.presets[0]
     }
@@ -107,7 +113,7 @@ struct NightShiftView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             NavigationLink {
-                MacMirrorView()
+                MacMirrorView(slot: slot)
             } label: {
                 Label("Pair your Mac", systemImage: "laptopcomputer")
                     .font(SanctumFont.body(17, weight: .semibold))
@@ -119,7 +125,7 @@ struct NightShiftView: View {
         }
         .padding(18)
         .sanctumCard()
-        .onAppear { isPaired = HarborSettings.isPaired }
+        .onAppear { isPaired = HarborSettings.isPaired(slot: slot) }
     }
 
     private var summary: some View {
@@ -379,7 +385,7 @@ struct NightShiftView: View {
     }
 
     private func loadHello() async {
-        guard isPaired, let client = HarborClient.paired() else { return }
+        guard isPaired, let client = HarborClient.paired(slot: slot) else { return }
         hello = try? await client.hello()
     }
 
@@ -398,7 +404,7 @@ struct NightShiftView: View {
             if let current = statuses[job.id], current.isFinished { continue }
             if missingJobs.contains(job.id) { continue }
             do {
-                statuses[job.id] = try await NightShiftClient.status(jobID: job.id)
+                statuses[job.id] = try await NightShiftClient.status(jobID: job.id, slot: slot)
             } catch HarborError.notFound {
                 missingJobs.insert(job.id)
             } catch {

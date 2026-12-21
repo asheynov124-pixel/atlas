@@ -6,6 +6,8 @@ import VisionKit
 /// Pair with Harbor: scan the QR that `harbor pair` prints, or paste its `sanctum-harbor://` line.
 /// Verifies the Mac answers `/v1/hello` with the token before saving anything.
 struct HarborPairingPanel: View {
+    /// The vault this pairing is saved for. Each vault keeps its own Mac (`HarborSettings`).
+    let slot: VaultSlot
     var onPaired: (HarborPairing, HarborHello) -> Void
 
     @State private var linkText = ""
@@ -118,7 +120,7 @@ struct HarborPairingPanel: View {
         do {
             let client = try HarborClient(pairing: pairing)
             let hello = try await client.hello()
-            try HarborSettings.save(pairing, displayName: hello.name)
+            try HarborSettings.save(pairing, displayName: hello.name, slot: slot)
             linkText = ""
             Haptics.success()
             onPaired(pairing, hello)

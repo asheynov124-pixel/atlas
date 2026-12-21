@@ -7,8 +7,12 @@ struct RestoreFromMacView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
-    @State private var isPaired = HarborSettings.isPaired
-    @State private var macName: String? = UserDefaults.standard.string(forKey: HarborSettings.nameKey)
+    // Onboarding: no vault is open, and the restore installs into the primary slot, so this screen uses the
+    // primary slot's pairing (`MirrorEngine.restore` and `checkRecoveryKey` do too).
+    private static let slot = VaultSlot.primary
+
+    @State private var isPaired = HarborSettings.isPaired(slot: RestoreFromMacView.slot)
+    @State private var macName: String? = HarborSettings.displayName(slot: RestoreFromMacView.slot)
     @State private var vaults: [HarborVaultSummary]? = nil
     @State private var isLoadingVaults = false
     @State private var vaultID = ""
@@ -42,7 +46,7 @@ struct RestoreFromMacView: View {
                         }
                         restoreButton
                     } else {
-                        HarborPairingPanel { pairing, hello in
+                        HarborPairingPanel(slot: Self.slot) { pairing, hello in
                             withAnimation(Theme.spring) {
                                 isPaired = true
                                 macName = hello.name
@@ -102,7 +106,7 @@ struct RestoreFromMacView: View {
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
             Button("Change") {
-                HarborSettings.clear()
+                HarborSettings.clear(slot: Self.slot)
                 withAnimation(Theme.spring) {
                     isPaired = false
                     vaults = nil
@@ -239,7 +243,7 @@ struct RestoreFromMacView: View {
     // MARK: Actions
 
     private func loadVaults() async {
-        guard let client = HarborClient.paired() else { return }
+        guard let client = HarborClient.paired(slot: Self.slot) else { return }
         isLoadingVaults = true
         defer { isLoadingVaults = false }
         do {

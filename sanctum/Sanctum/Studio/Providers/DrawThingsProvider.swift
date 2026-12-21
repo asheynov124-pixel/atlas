@@ -22,6 +22,8 @@ struct DrawThingsProvider: StudioProvider {
     let symbol = "desktopcomputer"
     let locality = Locality.yourComputer
     let requiresAPIKey = false
+    /// The vault whose saved address this provider uses (`LocalBackendSettings` is per slot).
+    let slot: VaultSlot
 
     static let defaultPort = 7860
     /// Model id meaning "whatever is selected in Draw Things": the `model` key is left out.
@@ -33,11 +35,16 @@ struct DrawThingsProvider: StudioProvider {
                     capabilities: [.textToImage, .editImage]),
     ]
 
-    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
+    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long, ownComputer: true) }
 
-    func isReady() -> Bool { Self.baseURL() != nil }
+    func isReady() -> Bool { configuredBaseURL() != nil }
 
-    static func baseURL(_ text: String = LocalBackendSettings.drawThingsBaseURL) -> URL? {
+    private func configuredBaseURL() -> URL? {
+        Self.baseURL(LocalBackendSettings.drawThingsBaseURL(for: slot))
+    }
+
+    /// The address as typed, if `StudioLocalURL` accepts it.
+    static func baseURL(_ text: String) -> URL? {
         StudioLocalURL.parse(text, defaultPort: defaultPort)
     }
 
@@ -49,7 +56,7 @@ struct DrawThingsProvider: StudioProvider {
         var request = StudioHTTP.request(url)
         request.timeoutInterval = 6
         do {
-            let json = try await StudioHTTP(serviceName: "Draw Things").jsonObject(for: request)
+            let json = try await StudioHTTP(serviceName: "Draw Things", ownComputer: true).jsonObject(for: request)
             return !json.isEmpty
         } catch {
             return false
@@ -57,7 +64,7 @@ struct DrawThingsProvider: StudioProvider {
     }
 
     func run(_ request: StudioRequest, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
-        guard let base = Self.baseURL() else {
+        guard let base = configuredBaseURL() else {
             throw StudioError.notConfigured("Add your Draw Things address in Studio settings, for example http://100.101.102.103:7860.")
         }
         let prompt = try StudioPrompt.requireText(StudioPrompt.trimmed(request.prompt))

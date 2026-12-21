@@ -10,7 +10,10 @@ struct StudioHomeView: View {
     /// Bumped when settings close so provider readiness is read again.
     @State private var refreshToken = 0
 
-    private let providers: [any StudioProvider] = StudioProviders.all
+    /// The open vault; Draw Things and ComfyUI read that vault's saved addresses.
+    private var slot: VaultSlot { app.store?.session.slot ?? .primary }
+
+    private var providers: [any StudioProvider] { StudioProviders.all(for: slot) }
 
     var body: some View {
         NavigationStack {
@@ -38,7 +41,7 @@ struct StudioHomeView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AXID.studioHome)
         .sheet(isPresented: $showSettings, onDismiss: { refreshToken += 1 }) {
-            StudioSettingsView()
+            StudioSettingsView(slot: slot)
         }
     }
 

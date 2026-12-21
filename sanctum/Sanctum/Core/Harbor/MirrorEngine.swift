@@ -135,7 +135,7 @@ final class MirrorEngine {
     }
 
     private static func restingState(for slot: VaultSlot, lastSuccess: Date?) -> State {
-        if !HarborSettings.isPaired { return .notPaired }
+        if !HarborSettings.isPaired(slot: slot) { return .notPaired }
         if let lastSuccess { return .upToDate(lastSuccess) }
         return .idle
     }
@@ -169,7 +169,7 @@ final class MirrorEngine {
     /// Foreground catch-up after unlock (AppModel hook): with automatic mirroring on, mirrors the primary vault
     /// when the last success is older than 20 hours or the last run skipped files iOS kept locked.
     func mirrorIfDue(store: VaultStore) async {
-        guard isAutomatic, HarborSettings.isPaired, !isRunning,
+        guard isAutomatic, HarborSettings.isPaired(slot: .primary), !isRunning,
               store.session.slot == .primary else { return }
         let stale = lastSuccess(for: .primary).map { Date().timeIntervalSince($0) > 20 * 3600 } ?? true
         guard stale || skippedLockedFiles(for: .primary) > 0 else { return }
@@ -211,12 +211,35 @@ final class MirrorEngine {
         state = .idle
     }
 
+    /// Removing the decoy: stops a run for `slot` (waiting for it to wind down so it can't write after the
+    /// cleanup) and forgets that slot's run record, mirrored size, skipped-file count and hash cache, so a vault
+    /// created in that slot later starts as never mirrored. Other slots, and automatic mirroring (primary only),
+    /// are untouched.
+    func eraseLocalState(for slot: VaultSlot) async {
+        if let runTask, runningSlot == slot {
+            runTask.cancel()
+            _ = await runTask.value
+        }
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: Self.lastSuccessKey(slot))
+        defaults.removeObject(forKey: Self.bytesKey(slot))
+        MirrorHashCache.remove(slot: slot)
+        skippedBySlot[slot] = nil
+        if stateSlot == slot, !isRunning {
+            mirroredBytes = 0
+            stateSlot = nil
+            state = .idle
+        }
+    }
+
     /// Core run, also used by the background task (which has no VaultStore, only the ciphertext folder).
     /// Returns true when the Mac is fully up to date.
     @discardableResult
     func mirror(slotDirectory: URL, slot: VaultSlot, startedInForeground: Bool = false) async -> Bool {
         guard runTask == nil else { return false }
-        guard let client = HarborClient.paired(bulk: true) else {
+        // The slot's own pairing. The run holds this client to the end, so it stays with the Mac it started on
+        // even if the pairing changes meanwhile.
+        guard let client = HarborClient.paired(slot: slot, bulk: true) else {
             stateSlot = slot
             state = .notPaired
             return false
@@ -366,7 +389,9 @@ final class MirrorEngine {
     /// (`app.lock.reloadState()` then `app.lock.unlock(recoveryKey:)`). Installs nothing unless every file arrived.
     func restore(into rootDirectory: URL, vaultID: String) async throws {
         guard restoreProgress == nil, !isRunning else { throw MirrorError.alreadyRunning }
-        guard let client = HarborClient.paired(bulk: true) else { throw HarborError.notPaired }
+        // Restore runs from onboarding, before any vault exists, and installs into the primary slot: it uses the
+        // primary slot's pairing.
+        guard let client = HarborClient.paired(slot: .primary, bulk: true) else { throw HarborError.notPaired }
         guard let vault = HarborVaultID.normalized(vaultID) else { throw MirrorError.noMirror }
 
         let primary = rootDirectory.appendingPathComponent(VaultSlot.primary.rawValue, isDirectory: true)
@@ -420,7 +445,8 @@ final class MirrorEngine {
 
     /// Downloads only keys.json and checks the Recovery Key against it before a long restore.
     func checkRecoveryKey(_ recoveryKey: RecoveryKey, vaultID: String) async throws -> Bool {
-        guard let client = HarborClient.paired() else { throw HarborError.notPaired }
+        // Part of Restore from Mac (onboarding, primary slot only), like `restore`.
+        guard let client = HarborClient.paired(slot: .primary) else { throw HarborError.notPaired }
         guard let vault = HarborVaultID.normalized(vaultID) else { throw MirrorError.noMirror }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-mirror", isDirectory: true)
         let destination = folder.appendingPathComponent("keys-\(UUID().uuidString).json", isDirectory: false)
@@ -548,9 +574,7 @@ final class MirrorHashCache: @unchecked Sendable {
     private var isDirty = false
 
     init(slot: VaultSlot) {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        url = caches?.appendingPathComponent("sanctum-mirror", isDirectory: true)
-            .appendingPathComponent("hashes-\(slot.rawValue).json", isDirectory: false)
+        url = Self.fileURL(slot: slot)
         if let url, let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode([String: Entry].self, from: data) {
             entries = decoded
@@ -572,6 +596,18 @@ final class MirrorHashCache: @unchecked Sendable {
         let before = entries.count
         entries = entries.filter { paths.contains($0.key) }
         if entries.count != before { isDirty = true }
+    }
+
+    private static func fileURL(slot: VaultSlot) -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("sanctum-mirror", isDirectory: true)
+            .appendingPathComponent("hashes-\(slot.rawValue).json", isDirectory: false)
+    }
+
+    /// Removing the decoy: its cached hashes are a path list of the removed vault. Other slots keep theirs.
+    static func remove(slot: VaultSlot) {
+        guard let url = fileURL(slot: slot) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// Erase everything: the cached hashes are a path list of the old vault.
@@ -632,7 +668,8 @@ enum MirrorBackground {
     /// Re-arms the request if the user turned automatic mirroring on (call when the app goes to background).
     @MainActor
     static func scheduleIfEnabled() {
-        if MirrorEngine.shared.isAutomatic, HarborSettings.isPaired { schedule() }
+        // Automatic mirroring covers the primary vault only (see `handle`).
+        if MirrorEngine.shared.isAutomatic, HarborSettings.isPaired(slot: .primary) { schedule() }
     }
 
     static func nextNight(after date: Date, calendar: Calendar = .current) -> Date {

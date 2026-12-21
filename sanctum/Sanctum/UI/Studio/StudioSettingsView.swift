@@ -5,11 +5,29 @@ import SwiftUI
 struct StudioSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private let providers: [any StudioProvider] = StudioProviders.all
+    /// The open vault. API keys (`APIKeyStore`) and Draw Things and ComfyUI addresses (`LocalBackendSettings`)
+    /// are saved per vault, so changing them here never touches another vault's.
+    let slot: VaultSlot
 
-    @State private var drawThingsURL = LocalBackendSettings.drawThingsBaseURL
-    @State private var comfyURL = LocalBackendSettings.comfyBaseURL
+    @State private var drawThingsURL: String
+    @State private var comfyURL: String
     @State private var probe: ProbeState = .idle
+
+    init(slot: VaultSlot) {
+        self.slot = slot
+        _drawThingsURL = State(initialValue: LocalBackendSettings.drawThingsBaseURL(for: slot))
+        _comfyURL = State(initialValue: LocalBackendSettings.comfyBaseURL(for: slot))
+    }
+
+    private var providers: [any StudioProvider] { StudioProviders.all(for: slot) }
+
+    private var drawThingsProblem: String? {
+        StudioLocalURL.problem(drawThingsURL, defaultPort: DrawThingsProvider.defaultPort)
+    }
+
+    private var comfyProblem: String? {
+        StudioLocalURL.problem(comfyURL, defaultPort: ComfyUIProvider.defaultPort)
+    }
 
     private enum ProbeState: Equatable {
         case idle, testing, reachable, unreachable
@@ -25,6 +43,7 @@ struct StudioSettingsView: View {
                     Section {
                         ForEach(keyedProviders, id: \.id) { provider in
                             APIKeyRow(providerID: provider.id,
+                                      slot: slot,
                                       name: provider.displayName,
                                       symbol: provider.symbol,
                                       locality: provider.locality)
@@ -87,14 +106,20 @@ struct StudioSettingsView: View {
                 } label: {
                     Label("Test connection", systemImage: "antenna.radiowaves.left.and.right")
                 }
-                .disabled(drawThingsURL.trimmingCharacters(in: .whitespaces).isEmpty || probe == .testing)
+                .disabled(drawThingsURL.trimmingCharacters(in: .whitespaces).isEmpty || drawThingsProblem != nil
+                          || probe == .testing)
                 Spacer()
                 probeStatus
             }
         } header: {
             Text("Draw Things on your Mac")
         } footer: {
-            Text("In Draw Things on your Mac: Settings → API Server → enable HTTP, then use your Mac's Tailscale address, e.g. http://100.x.y.z:7860")
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = drawThingsProblem {
+                    Text(problem).foregroundStyle(Theme.danger)
+                }
+                Text("In Draw Things on your Mac: Settings → API Server → enable HTTP, then use your Mac's Tailscale address, e.g. http://100.x.y.z:7860, or its local IP on your own Wi-Fi.")
+            }
         }
     }
 
@@ -109,7 +134,12 @@ struct StudioSettingsView: View {
         } header: {
             Text("ComfyUI")
         } footer: {
-            Text("Start ComfyUI with --listen so other devices can reach it, then enter its address (port 8188 by default).")
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = comfyProblem {
+                    Text(problem).foregroundStyle(Theme.danger)
+                }
+                Text("Start ComfyUI with --listen so other devices can reach it, then enter its Tailscale or local IP address (port 8188 by default).")
+            }
         }
     }
 
@@ -134,13 +164,14 @@ struct StudioSettingsView: View {
     // MARK: Actions
 
     private func saveURLs() {
-        LocalBackendSettings.drawThingsBaseURL = drawThingsURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        LocalBackendSettings.comfyBaseURL = comfyURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Saved as typed, even when refused: the provider then isn't ready and the footer says why.
+        LocalBackendSettings.setDrawThingsBaseURL(drawThingsURL.trimmingCharacters(in: .whitespacesAndNewlines), for: slot)
+        LocalBackendSettings.setComfyBaseURL(comfyURL.trimmingCharacters(in: .whitespacesAndNewlines), for: slot)
     }
 
     private func testDrawThings() {
         saveURLs()
-        let url = LocalBackendSettings.drawThingsBaseURL
+        let url = LocalBackendSettings.drawThingsBaseURL(for: slot)
         probe = .testing
         Task {
             let reachable = await DrawThingsProvider.probe(baseURL: url)
@@ -170,6 +201,8 @@ private struct LocalityExplainer: View {
 /// One provider's key: paste or type it, save to the Keychain, or remove it.
 private struct APIKeyRow: View {
     let providerID: String
+    /// The open vault: its own key is read, saved and removed (`APIKeyStore` is per slot).
+    let slot: VaultSlot
     let name: String
     let symbol: String
     let locality: Locality
@@ -224,10 +257,10 @@ private struct APIKeyRow: View {
             }
         }
         .padding(.vertical, 4)
-        .onAppear { hasKey = !(APIKeyStore.key(for: providerID) ?? "").isEmpty }
+        .onAppear { hasKey = !(APIKeyStore.key(for: providerID, slot: slot) ?? "").isEmpty }
         .confirmationDialog("Remove the \(name) key from this iPhone?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
             Button("Remove Key", role: .destructive) {
-                APIKeyStore.setKey(nil, for: providerID)
+                APIKeyStore.setKey(nil, for: providerID, slot: slot)
                 hasKey = false
                 Haptics.warning()
             }
@@ -237,9 +270,9 @@ private struct APIKeyRow: View {
     private func save() {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        APIKeyStore.setKey(key, for: providerID)
+        APIKeyStore.setKey(key, for: providerID, slot: slot)
         draft = ""
-        hasKey = !(APIKeyStore.key(for: providerID) ?? "").isEmpty
+        hasKey = !(APIKeyStore.key(for: providerID, slot: slot) ?? "").isEmpty
         if hasKey { Haptics.success() } else { Haptics.error() }
     }
 }

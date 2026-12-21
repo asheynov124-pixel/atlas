@@ -36,7 +36,8 @@ mv Staging/SanctumTests/MultiverseSessionTests.swift SanctumTests/
 All new type names start with `Multiverse` (plus `Universe` and `UniverseState`), so they don't
 collide with the Studio composer's helpers. The code depends only on the shared contracts
 (`ProviderContracts.swift`, `AppContracts.swift`, `DesignContracts.swift`, `Models.swift`,
-`StorageContracts.swift`), `Eyebrow`, and `StudioProviders.all`.
+`StorageContracts.swift`), `Eyebrow`, and `StudioProviders.all(for:)` (the open vault's slot, passed in by
+`MainTabsView`).
 
 ## 2. AppSheet case — `Sanctum/App/AppContracts.swift`
 
@@ -71,9 +72,9 @@ In `.fullScreenCover(item: coverBinding)`, add a case before `default:`:
 
 ```swift
             case .studioComposer(let seed):
-                StudioComposerView(seedItemID: seed)
+                StudioComposerView(seedItemID: seed, slot: vaultSlot)
             case .multiverse(let seed):              // ← add
-                MultiverseView(seedItemID: seed)     // ← add
+                MultiverseView(seedItemID: seed, slot: vaultSlot)     // ← add
             default:
                 EmptyView()
 ```

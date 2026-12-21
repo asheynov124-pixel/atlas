@@ -5,23 +5,30 @@ import UIKit
 struct MacMirrorView: View {
     @Environment(AppModel.self) private var app
 
-    @State private var pairing: HarborPairing? = HarborSettings.load()
+    /// The open vault. Each vault has its own pairing (`HarborSettings`); this screen shows and changes only it.
+    let slot: VaultSlot
+
+    @State private var pairing: HarborPairing?
     @State private var hello: HarborHello? = nil
     @State private var helloError: String? = nil
     @State private var confirmsUnpair = false
     @State private var copiedID = false
 
+    init(slot: VaultSlot) {
+        self.slot = slot
+        _pairing = State(initialValue: HarborSettings.load(slot: slot))
+    }
+
     private var engine: MirrorEngine { MirrorEngine.shared }
-    private var slot: VaultSlot { app.store?.session.slot ?? .primary }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 if pairing == nil {
-                    HarborPairingPanel { _, newHello in
+                    HarborPairingPanel(slot: slot) { _, newHello in
                         withAnimation(Theme.spring) {
-                            pairing = HarborSettings.load()
+                            pairing = HarborSettings.load(slot: slot)
                             hello = newHello
                             helloError = nil
                         }
@@ -159,7 +166,7 @@ struct MacMirrorView: View {
     private var macCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Eyebrow("Your Mac")
-            detailRow("Name", value: hello?.name ?? UserDefaults.standard.string(forKey: HarborSettings.nameKey) ?? "Mac")
+            detailRow("Name", value: hello?.name ?? HarborSettings.displayName(slot: slot) ?? "Mac")
             detailRow("Address", value: pairing?.hostAndPort ?? "—")
             if pairing?.allowsLAN == true {
                 lanWarningRow
@@ -347,10 +354,13 @@ struct MacMirrorView: View {
     }
 
     private func unpair() {
-        engine.cancel()
-        engine.isAutomatic = false
-        MirrorBackground.cancel()
-        HarborSettings.clear()
+        // Only this vault's Mac. Another vault's pairing, its run and automatic mirroring (primary only) stay.
+        if engine.isRunning(for: slot) { engine.cancel() }
+        if slot == .primary {
+            engine.isAutomatic = false
+            MirrorBackground.cancel()
+        }
+        HarborSettings.clear(slot: slot)
         withAnimation(Theme.spring) {
             pairing = nil
             hello = nil

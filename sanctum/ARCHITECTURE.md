@@ -48,7 +48,7 @@ No `fatalError("unimplemented")` may remain anywhere when you finish. Do not edi
 | `CollectionsView()` (albums, Favourites, Videos, Live, Studio, Break-ins, Recently Deleted) | library-viewer | tab `.collections` |
 | `SearchView()` | library-viewer | tab `.search` |
 | `StudioHomeView()` | studio-ui | tab `.studio` |
-| `StudioComposerView(seedItemID: UUID?)` | studio-ui | `AppSheet.studioComposer` |
+| `StudioComposerView(seedItemID: UUID?, slot: VaultSlot)` | studio-ui | `AppSheet.studioComposer` |
 | `EditorView(itemID: UUID)` | studio-ui | `AppSheet.editor` |
 | `ImportSheet()` | import-camera | `AppSheet.importer` |
 | `PrivateCameraView()` | import-camera | `AppSheet.camera` |

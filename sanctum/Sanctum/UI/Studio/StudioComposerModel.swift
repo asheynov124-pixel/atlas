@@ -66,9 +66,10 @@ final class StudioComposerModel {
     private var runTask: Task<Void, Never>?
     private var didConfigure = false
 
-    init(seedItemID: UUID?) {
+    /// `slot` is the open vault: Draw Things and ComfyUI use that vault's saved addresses for this model's life.
+    init(seedItemID: UUID?, slot: VaultSlot) {
         self.seedItemID = seedItemID
-        self.providers = StudioProviders.all
+        self.providers = StudioProviders.all(for: slot)
     }
 
     // MARK: Derived

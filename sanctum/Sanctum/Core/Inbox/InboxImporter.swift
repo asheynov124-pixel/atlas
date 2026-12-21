@@ -116,7 +116,9 @@ enum InboxImporter {
             return 0
         }
         if store.session.slot == .primary { publishPublicKey(keys.publicKey) }
-        return await importPending(store: store, inboxPrivateKey: keys.privateKey, harbor: HarborClient.paired())
+        // This vault's own Mac only: another vault's pairing is never asked for this vault's inbox.
+        return await importPending(store: store, inboxPrivateKey: keys.privateKey,
+                                   harbor: HarborClient.paired(slot: store.session.slot))
     }
 
     /// True while an import is walking the inbox. Every import goes through `importPending`, which holds it.

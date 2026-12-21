@@ -127,9 +127,14 @@ enum NightShiftClient {
 
     private static func key(_ slot: VaultSlot) -> String { "nightshift.jobs.\(slot.rawValue)" }
 
+    /// Drops one slot's job list (removing the decoy). Other slots keep theirs.
+    static func forgetAll(slot: VaultSlot) {
+        UserDefaults.standard.removeObject(forKey: key(slot))
+    }
+
     /// Erase everything: drops every slot's job list.
     static func forgetAll() {
-        for slot in VaultSlot.allCases { UserDefaults.standard.removeObject(forKey: key(slot)) }
+        for slot in VaultSlot.allCases { forgetAll(slot: slot) }
     }
 
     // MARK: Building and submitting
@@ -164,7 +169,9 @@ enum NightShiftClient {
     /// Builds and submits a job. Throws `HarborError.notPaired` when there's no Mac.
     static func submit(style: NightShiftStyle, intensity: Double, itemIDs: [UUID],
                        store: VaultStore) async throws -> NightShiftJobRecord {
-        guard let client = HarborClient.paired() else { throw HarborError.notPaired }
+        // Bound to the vault open now: its own Mac, mirror id and job list, even if the upload outlasts it.
+        let slot = store.session.slot
+        guard let client = HarborClient.paired(slot: slot) else { throw HarborError.notPaired }
         guard let publicKey = InboxKeys.publicKey(slotDirectory: store.session.directory) else {
             throw NightShiftError.noInboxKey
         }
@@ -172,25 +179,26 @@ enum NightShiftClient {
         try Task.checkCancellation()
         guard !items.isEmpty else { throw NightShiftError.nothingToSend }
 
-        let vault = HarborVaultID.ensure(for: store.session.slot)
+        let vault = HarborVaultID.ensure(for: slot)
         let request = HarborJobRequest(vault: vault,
                                        recipientPublicKey: publicKey.base64EncodedString(),
                                        style: style.jobStyle(intensity: intensity),
                                        items: items)
         let jobID = try await client.submitJob(request)
         let record = NightShiftJobRecord(id: jobID, styleID: style.id, itemCount: items.count, submittedAt: Date())
-        remember(record, slot: store.session.slot)
+        remember(record, slot: slot)
         nightShiftLogger.info("Night shift job submitted with \(items.count, privacy: .public) items")
         return record
     }
 
-    static func status(jobID: String) async throws -> HarborJobStatus {
-        guard let client = HarborClient.paired() else { throw HarborError.notPaired }
+    /// The job's status on `slot`'s Mac (the one it was submitted to).
+    static func status(jobID: String, slot: VaultSlot) async throws -> HarborJobStatus {
+        guard let client = HarborClient.paired(slot: slot) else { throw HarborError.notPaired }
         return try await client.jobStatus(jobID)
     }
 
     static func cancel(jobID: String, slot: VaultSlot) async throws {
-        guard let client = HarborClient.paired() else { throw HarborError.notPaired }
+        guard let client = HarborClient.paired(slot: slot) else { throw HarborError.notPaired }
         try await client.cancelJob(jobID)
         forget(jobID, slot: slot)
     }
@@ -200,7 +208,7 @@ enum NightShiftClient {
     static func collectResults(store: VaultStore) async -> Int {
         guard let keys = InboxKeys.forSession(store.session) else { return 0 }
         return await InboxImporter.importPending(store: store, inboxPrivateKey: keys.privateKey,
-                                                 harbor: HarborClient.paired())
+                                                 harbor: HarborClient.paired(slot: store.session.slot))
     }
 
     // MARK: Image work (off the main actor)

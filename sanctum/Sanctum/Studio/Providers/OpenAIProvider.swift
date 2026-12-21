@@ -19,6 +19,8 @@ struct OpenAIProvider: StudioProvider {
     let symbol = "wand.and.stars"
     let locality = Locality.cloud
     let requiresAPIKey = true
+    /// The vault whose saved API key this provider uses (`APIKeyStore` is per slot).
+    let slot: VaultSlot
 
     static let baseURL = URL(string: "https://api.openai.com/v1")
     static let defaultModel = "gpt-image-2.6-flare"
@@ -35,10 +37,10 @@ struct OpenAIProvider: StudioProvider {
     /// Generations can take up to 2 minutes, so they use the long-timeout session.
     private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
 
-    func isReady() -> Bool { StudioKeys.has(id) }
+    func isReady() -> Bool { StudioKeys.has(id, slot: slot) }
 
     func run(_ request: StudioRequest, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
-        let key = try StudioKeys.require(id, name: displayName)
+        let key = try StudioKeys.require(id, name: displayName, slot: slot)
         guard let base = Self.baseURL else { throw StudioError.notConfigured("OpenAI address is invalid.") }
         switch request.capability {
         case .textToImage:

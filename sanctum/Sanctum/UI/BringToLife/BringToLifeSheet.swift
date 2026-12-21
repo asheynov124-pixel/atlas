@@ -97,6 +97,8 @@ final class BringToLifeModel {
     }
 
     let itemID: UUID
+    /// The open vault: its saved Studio addresses decide which services are ready.
+    let slot: VaultSlot
 
     private(set) var photo: UIImage? = nil
     private(set) var photoAspect: CGFloat = 1
@@ -130,8 +132,9 @@ final class BringToLifeModel {
     @ObservationIgnored private var resultCandidate: Candidate? = nil
     @ObservationIgnored private var resultPreset: BringToLifePreset = .gentleBreeze
 
-    init(itemID: UUID) {
+    init(itemID: UUID, slot: VaultSlot) {
         self.itemID = itemID
+        self.slot = slot
     }
 
     var selectedCandidate: Candidate? {
@@ -144,7 +147,7 @@ final class BringToLifeModel {
     // MARK: Loading
 
     func load(store: VaultStore?) async {
-        candidates = Self.readyCandidates()
+        candidates = Self.readyCandidates(slot: slot)
         if selectedProviderID == nil || !candidates.contains(where: { $0.id == selectedProviderID }) {
             selectedProviderID = candidates.first?.id
         }
@@ -170,10 +173,10 @@ final class BringToLifeModel {
     }
 
     /// Ready providers with an image-to-video model, preferring Grok Imagine, then Gemini, then OpenAI.
-    static func readyCandidates() -> [Candidate] {
+    static func readyCandidates(slot: VaultSlot) -> [Candidate] {
         let preferred = ["xai", "gemini", "openai"]
         var found: [(rank: Int, order: Int, candidate: Candidate)] = []
-        for (order, provider) in StudioProviders.all.enumerated() where provider.isReady() {
+        for (order, provider) in StudioProviders.all(for: slot).enumerated() where provider.isReady() {
             guard let model = provider.models.first(where: { $0.capabilities.contains(.imageToVideo) }) else { continue }
             let candidate = Candidate(id: provider.id, providerName: provider.displayName, symbol: provider.symbol,
                                       locality: provider.locality, modelID: model.id, modelName: model.displayName)
@@ -227,7 +230,7 @@ final class BringToLifeModel {
 
     func generate() {
         guard canGenerate, let jpeg, let candidate = selectedCandidate,
-              let provider = StudioProviders.provider(id: candidate.id) else { return }
+              let provider = StudioProviders.provider(id: candidate.id, slot: slot) else { return }
         discardResult()
         let chosen = preset
         let request = StudioRequest(capability: .imageToVideo,
@@ -422,9 +425,9 @@ struct BringToLifeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: BringToLifeModel
 
-    init(itemID: UUID) {
+    init(itemID: UUID, slot: VaultSlot) {
         self.itemID = itemID
-        _model = State(initialValue: BringToLifeModel(itemID: itemID))
+        _model = State(initialValue: BringToLifeModel(itemID: itemID, slot: slot))
     }
 
     private let presetColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]

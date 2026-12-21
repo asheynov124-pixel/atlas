@@ -167,6 +167,9 @@ struct SecuritySettingsSection: View {
         defer { isBusy = false }
         do {
             try await lock.setDecoyPIN(nil)
+            // The decoy's own Mac pairing, Studio settings, mirror id and records go with it; the primary's are
+            // untouched.
+            await app.eraseExtrasState(for: .decoy)
             Haptics.success()
             app.showToast("Decoy vault removed")
         } catch {

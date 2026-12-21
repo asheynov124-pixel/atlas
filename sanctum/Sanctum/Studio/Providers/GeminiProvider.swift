@@ -20,6 +20,8 @@ struct GeminiProvider: StudioProvider {
     let symbol = "sparkles"
     let locality = Locality.cloud
     let requiresAPIKey = true
+    /// The vault whose saved API key this provider uses (`APIKeyStore` is per slot).
+    let slot: VaultSlot
 
     static let host = "generativelanguage.googleapis.com"
     static let defaultImageModel = "gemini-nano-banana-3"
@@ -37,10 +39,10 @@ struct GeminiProvider: StudioProvider {
     /// 4K output and video can take minutes on a single synchronous call.
     private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
 
-    func isReady() -> Bool { StudioKeys.has(id) }
+    func isReady() -> Bool { StudioKeys.has(id, slot: slot) }
 
     func run(_ request: StudioRequest, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
-        let key = try StudioKeys.require(id, name: displayName)
+        let key = try StudioKeys.require(id, name: displayName, slot: slot)
         switch request.capability {
         case .textToImage, .editImage:
             return try await images(request, key: key, progress: progress)

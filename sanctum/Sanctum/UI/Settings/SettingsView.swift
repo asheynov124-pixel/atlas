@@ -172,7 +172,7 @@ private struct SettingsList: View {
     private var macMirrorSection: some View {
         Section {
             NavigationLink {
-                MacMirrorView()
+                MacMirrorView(slot: store.session.slot)
             } label: {
                 SettingsLabel("Mac Mirror", symbol: "laptopcomputer")
             }

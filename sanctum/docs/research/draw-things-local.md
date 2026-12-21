@@ -224,7 +224,7 @@ Official docs: https://docs.comfy.org/development/comfyui-server/comms_routes
    - `DrawThingsHTTPBackend`, using `/sdapi/v1/options`, `txt2img` and `img2img`
    - `ComfyUIBackend`, using `/prompt` + `/ws` or `/history` + `/view` + `/upload/image`
 2. Settings screen:
-   - Host (IP, `.local`, or `*.ts.net`), Port (defaults 7860 and 8188), and an HTTP/HTTPS toggle.
+   - Host (Tailscale IP, `*.ts.net` name, or a private LAN IP such as 192.168.1.20), Port (defaults 7860 and 8188), and an HTTP/HTTPS toggle. Not a `.local` or one-word name: anyone on the same Wi-Fi can answer for those, and the prompt and photo go over plain HTTP. (As built, Sanctum refuses them; see `docs/SECURITY.md`, "Studio computer addresses".)
    - A **Test connection** button that calls `GET /sdapi/v1/options` or `GET /system_stats`. It shows the current Draw Things model, plus a model picker for ComfyUI.
    - Inline setup help: "Settings → Advanced → API Server → Protocol: HTTP, Server Online: on, **Bridge Mode: off**". Recommend IP "localhost only" plus `tailscale serve --bg 7860` for encrypted remote access.
 3. Draw Things request rules:

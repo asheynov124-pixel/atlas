@@ -4,6 +4,8 @@ import SwiftUI
 
 struct StudioComposerView: View {
     let seedItemID: UUID?
+    /// The vault that was open when the composer appeared; its settings and providers stay bound to it.
+    let slot: VaultSlot
 
     @Environment(AppModel.self) private var app
     @State private var model: StudioComposerModel
@@ -13,9 +15,10 @@ struct StudioComposerView: View {
     @State private var toast: String?
     @FocusState private var promptFocused: Bool
 
-    init(seedItemID: UUID?) {
+    init(seedItemID: UUID?, slot: VaultSlot) {
         self.seedItemID = seedItemID
-        _model = State(initialValue: StudioComposerModel(seedItemID: seedItemID))
+        self.slot = slot
+        _model = State(initialValue: StudioComposerModel(seedItemID: seedItemID, slot: slot))
     }
 
     var body: some View {
@@ -46,7 +49,7 @@ struct StudioComposerView: View {
         .preferredColorScheme(.dark)
         .animation(Theme.spring, value: toast)
         .sheet(isPresented: $showSettings, onDismiss: { model.settingsDidClose() }) {
-            StudioSettingsView()
+            StudioSettingsView(slot: slot)
         }
         .onDisappear {
             audio.stop()

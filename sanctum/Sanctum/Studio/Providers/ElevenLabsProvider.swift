@@ -24,6 +24,8 @@ struct ElevenLabsProvider: StudioProvider {
     let symbol = "waveform"
     let locality = Locality.cloud
     let requiresAPIKey = true
+    /// The vault whose saved API key this provider uses (`APIKeyStore` is per slot).
+    let slot: VaultSlot
 
     static let baseURL = "https://api.elevenlabs.io"
     static let defaultSpeechModel = "eleven_multilingual_v2"
@@ -52,10 +54,10 @@ struct ElevenLabsProvider: StudioProvider {
     /// Music and long speech are single synchronous calls that can run for minutes.
     private var longHTTP: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
 
-    func isReady() -> Bool { StudioKeys.has(id) }
+    func isReady() -> Bool { StudioKeys.has(id, slot: slot) }
 
     func run(_ request: StudioRequest, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
-        let key = try StudioKeys.require(id, name: displayName)
+        let key = try StudioKeys.require(id, name: displayName, slot: slot)
         do {
             switch request.capability {
             case .speech:
@@ -79,7 +81,7 @@ struct ElevenLabsProvider: StudioProvider {
     // MARK: - Voices
 
     func voices() async throws -> [StudioVoice] {
-        let key = try StudioKeys.require(id, name: displayName)
+        let key = try StudioKeys.require(id, name: displayName, slot: slot)
         var voices: [StudioVoice] = []
         var seen = Set<String>()
         var pageToken: String?
