@@ -1,0 +1,296 @@
+Test Case '-[SanctumTests.AppShellTests testAutoPromptFiresOncePerArmingAndOnlyWhileActive]' passed (0.007 seconds).
+Test Case '-[SanctumTests.AppShellTests testDecoySessionCannotEraseEverything]' passed (0.435 seconds).
+Test Case '-[SanctumTests.AppShellTests testDeferredOpenIsDroppedWhenTheAppGoesToTheBackground]' passed (0.527 seconds).
+Test Case '-[SanctumTests.AppShellTests testFailedOpenStopsTheAutoPromptLoop]' passed (0.002 seconds).
+Test Case '-[SanctumTests.AppShellTests testGoingToTheBackgroundCancelsAPINStillBeingChecked]' passed (0.421 seconds).
+Test Case '-[SanctumTests.AppShellTests testGracePeriodEndsBeforeBackgroundTimeRunsOut]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testLegacyPlaintextPromptsAreDeleted]' passed (0.012 seconds).
+Test Case '-[SanctumTests.AppShellTests testLockDuringOpenLeavesNothingOpen]' passed (0.369 seconds).
+Test Case '-[SanctumTests.AppShellTests testLockRearmsTheFaceIDAutoPromptAndForgetsStudioPrompts]' passed (0.388 seconds).
+Test Case '-[SanctumTests.AppShellTests testNoFaceIDAutoPromptDuringAScreenRecording]' passed (0.368 seconds).
+Test Case '-[SanctumTests.AppShellTests testNoGracePeriodLocksOnBackground]' passed (0.005 seconds).
+Test Case '-[SanctumTests.AppShellTests testOnboardingOpensEvenAfterATripOutOfTheApp]' passed (0.401 seconds).
+Test Case '-[SanctumTests.AppShellTests testOnboardingRecoveryKeySurvivesATripOutOfTheApp]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testReturnLocksOnlyAfterTheGracePeriod]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldCoversPrivateContentWhileCaptured]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldLatchesOverPrivateContentAndSurvivesALockInTheBackground]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldStaysOffTheLockScreenForTheFaceIDSheet]' passed (0.002 seconds).
+Test Case '-[SanctumTests.AppShellTests testStudioPromptsLiveInMemoryAndAreForgottenOnLock]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockDuringAScreenRecordingDoesNotOpen]' passed (0.377 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockDuringAScreenRecordingOpensWhenTheOwnerAllowsIt]' passed (0.410 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockIntoTheOtherSlotDuringAnOpenStillOpensIt]' passed (0.411 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockOnlyOpensInTheForegroundWithoutARecording]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockThatFinishesInTheBackgroundDoesNotOpen]' passed (0.388 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockWhileInactiveOpensOnlyOnceActiveAgain]' passed (0.413 seconds).
+	 Executed 24 tests, with 0 failures (0 unexpected) in 4.946 (5.609) seconds
+Test Case '-[SanctumTests.BootstrapTests testBundleLoads]' passed (0.001 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Case '-[SanctumTests.CalculatorEngineTests testAddition]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testAllClearResets]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testArithmeticIsNeverACandidate]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testBackspace]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testBackspaceTrimsCandidate]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testCandidateAfterClearOrEquals]' passed (0.005 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testChainingShowsRunningResult]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testClearEntryKeepsPendingOperation]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testDecimals]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testDigitsThenEqualsIsPINCandidate]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testDisplayStopsAtNineDigits]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testDivideByZeroIsErrorAndRecovers]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testGroupingWhileTyping]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testHighlightedOperator]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testLargeResultUsesScientificNotation]' passed (0.096 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testLeadingZerosAreKept]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testMultiplicationBindsTighter]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testOperatorReplacement]' passed (0.000 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testOtherKeysNeverReturnACandidate]' passed (0.000 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testPercent]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testPINLongerThanDisplayStillCounts]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testRepeatedEqualsRepeatsLastOperation]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testShortOrLongDigitRunsAreNotCandidates]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CalculatorEngineTests testToggleSign]' passed (0.002 seconds).
+	 Executed 24 tests, with 0 failures (0 unexpected) in 0.130 (1.031) seconds
+Test Case '-[SanctumTests.CryptoTests testBlobKeysAreDistinctAndDeterministic]' passed (0.007 seconds).
+Test Case '-[SanctumTests.CryptoTests testCalibrationAndRandomBytes]' passed (0.019 seconds).
+Test Case '-[SanctumTests.CryptoTests testConcurrentReads]' passed (0.009 seconds).
+Test Case '-[SanctumTests.CryptoTests testDefaultChunkSizeFileRoundTrip]' passed (0.020 seconds).
+Test Case '-[SanctumTests.CryptoTests testDroppingTheFinalChunkFails]' passed (0.007 seconds).
+Test Case '-[SanctumTests.CryptoTests testFlippedByteFailsAuthentication]' passed (0.010 seconds).
+Test Case '-[SanctumTests.CryptoTests testIntruderSealRoundTrip]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CryptoTests testPBKDF2KnownAnswer]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CryptoTests testRandomAccessAcrossChunkBoundaries]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyKnownEncoding]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyLenientCharacters]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyRejectsBadInput]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyRoundTrip]' passed (0.254 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryWrappingKeyIsStable]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CryptoTests testRemovingAWholeChunkFails]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CryptoTests testRoundTripAtChunkBoundaries]' passed (0.006 seconds).
+Test Case '-[SanctumTests.CryptoTests testSealOpen]' passed (0.012 seconds).
+Test Case '-[SanctumTests.CryptoTests testSingleLargeAppendAndHeaderLayout]' passed (0.064 seconds).
+Test Case '-[SanctumTests.CryptoTests testSwappedChunksFail]' passed (0.003 seconds).
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.428 (1.070) seconds
+Test Case '-[SanctumTests.DisguiseCatalogTests testAlternateIconNamesAreUnique]' passed (0.001 seconds).
+Test Case '-[SanctumTests.DisguiseCatalogTests testIconNameMapping]' passed (0.000 seconds).
+Test Case '-[SanctumTests.DisguiseCatalogTests testNearestAspect]' passed (0.001 seconds).
+Test Case '-[SanctumTests.DisguiseCatalogTests testPresetsHaveUsableDurationsAndPrompts]' passed (0.001 seconds).
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.016) seconds
+Test Case '-[SanctumTests.HarborPairingTests testAcceptsTailnetHostsOnlyByDefault]' passed (0.013 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testClientRefusesPublicHostEvenWhenBuiltDirectly]' passed (0.025 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testClientTalksToLANOnlyWithTheFlag]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testDefaultPortAndMagicDNS]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testFindsLinkInsidePastedText]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testIPv6Host]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testLANHostsNeedTheLANFlag]' passed (0.003 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testParsesFullLink]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testPathRules]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testRejectsBadLinks]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testVaultHint]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborPairingTests testVaultIDNormalisation]' passed (0.001 seconds).
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.048 (0.570) seconds
+Test Case '-[SanctumTests.HarborSignerTests testKnownAnswers]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborSignerTests testLedgerForgetsAfterTheReplayWindow]' passed (0.001 seconds).
+Test Case '-[SanctumTests.HarborSignerTests testRepeatsMoveToTheNextSecondAndKeepTheBodyHash]' passed (0.002 seconds).
+Test Case '-[SanctumTests.HarborSignerTests testSignedRequestCarriesHeadersAndNoToken]' passed (0.038 seconds).
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.041 (0.042) seconds
+Test Case '-[SanctumTests.InboxHeaderTests testBadDateIsRejected]' passed (0.005 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testDateWithoutFractionDecodes]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testEncodingIsCanonical]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testGenerationIsEmbeddedAsAJSONObject]' passed (0.002 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testInvalidParentIDIsDropped]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testMacStyleHeaderDecodes]' passed (0.004 seconds).
+Test Case '-[SanctumTests.InboxHeaderTests testMissingDateIsRejected]' passed (0.001 seconds).
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.016 (0.054) seconds
+Test Case '-[SanctumTests.InboxMetadataMapperTests testDropCannotClaimIntruderOrDemoSource]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testFilenamesAreSanitised]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testFutureDatesAreClamped]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testGarbageGenerationIsIgnored]' passed (0.003 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testLivePhotoLandsAsStill]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testUnknownKindFallsBackByType]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxMetadataMapperTests testUnknownUTIBecomesData]' passed (0.001 seconds).
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.008 (0.044) seconds
+Test Case '-[SanctumTests.InboxSealTests testBadMagicIsRejected]' passed (0.002 seconds).
+Test Case '-[SanctumTests.InboxSealTests testByteLayoutMatchesSpec]' passed (0.002 seconds).
+Test Case '-[SanctumTests.InboxSealTests testEachSealUsesAFreshEphemeralKey]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testEmptyPayloadRoundTrip]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testFlippedCiphertextByteIsRejected]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testFlippedTagIsRejected]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testInvalidRecipientKeyThrows]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testRoundTrip]' passed (0.002 seconds).
+Test Case '-[SanctumTests.InboxSealTests testSlicedInputOpens]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testTamperedEphemeralKeyIsRejected]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testTruncatedContainerIsRejected]' passed (0.001 seconds).
+Test Case '-[SanctumTests.InboxSealTests testWrongKeyIsRejected]' passed (0.001 seconds).
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.016 (0.056) seconds
+Test Case '-[SanctumTests.InboxSharedVectorTests testOpensTheSharedVector]' passed (0.002 seconds).
+Test Case '-[SanctumTests.InboxSharedVectorTests testPhoneHeaderMatchesTheVectorShape]' passed (0.006 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
+Test Case '-[SanctumTests.IntelligenceTests testBestOfEmptyIsNil]' passed (0.002 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testBestOfPrefersFavourite]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testBestOfPrefersMorePixelsThenSharper]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testBurstsIgnoreDistantPairsAndDisallowedItems]' passed (0.003 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testBurstsNeedCloseTimeAndModerateDistance]' passed (0.002 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testDisjointSetsUnion]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testExactDuplicatesNeedSameSizeAndTinyDistance]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testExactRejectsVisuallyDifferentSameSizeFiles]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testGroupingCancelsCleanly]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testKeeperIsListedFirstAndOthersExcludeIt]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testLaplacianVarianceRejectsTinyOrShortInput]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testLaplacianVarianceSeesEdges]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testNearestOrdersByDistanceAndRespectsLimitAndCutoff]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testPromptCarriesOnlyTheFactsGiven]' passed (0.003 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testRankExpandedFindsNeighbourMatchesAndSkipsLiteralOnes]' passed (0.002 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testRankExpandedMatchesCaptionWords]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testRankExpandedNeedsEveryWord]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSanitizedCaption]' passed (0.008 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSanitizedKeywordsFoldsDedupsAndCaps]' passed (0.003 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testScreenshotDetection]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSeasonsFlipInTheSouth]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSidecarFileReadWriteAndMissingFile]' passed (0.015 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSidecarKeyIsDeterministicPerMasterKey]' passed (0.001 seconds).
+Test Case '-[SanctumTests.IntelligenceTests testSidecarRoundTripsAndRejectsWrongKey]' passed (0.004 seconds).
+	 Executed 24 tests, with 0 failures (0 unexpected) in 0.052 (0.260) seconds
+Test Case '-[SanctumTests.LibraryGroupingTests testABusyDaySplitsItsMonthAndTheLaterRunSaysEarlier]' passed (0.009 seconds).
+Test Case '-[SanctumTests.LibraryGroupingTests testByDayKeepsOneSectionPerDay]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LibraryGroupingTests testThresholdIsConfigurableAndSectionsCoverEveryIndexInOrder]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LibraryGroupingTests testTodayAndYesterdayOnlyWhenTheyHaveItems]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LibraryGroupingTests testTodayYesterdayBusyDaysAndMonthRollUps]' passed (0.001 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.011 (0.099) seconds
+Test Case '-[SanctumTests.LockManagerTests testBiometricNoticeStartsClearAndCanBeAcknowledged]' passed (0.150 seconds).
+Test Case '-[SanctumTests.LockManagerTests testBurnPINAttemptRunsAFullDerivation]' passed (0.104 seconds).
+Test Case '-[SanctumTests.LockManagerTests testCancelledPendingUnlockDoesNotOpenTheVault]' passed (0.136 seconds).
+Test Case '-[SanctumTests.LockManagerTests testCancellingChecksCannotAvoidTheLockout]' passed (0.140 seconds).
+Test Case '-[SanctumTests.LockManagerTests testChangedEnrolmentTurnsFaceIDOffInsteadOfRenewing]' passed (0.002 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyCheckIsChargedAndOnlyItsOwnSuccessRefundsIt]' passed (0.144 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINChangeRefusesWhenTheEscrowIsUnreadable]' passed (0.035 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINErrorsAreReportedAccurately]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINOpensDecoySlot]' passed (0.070 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyUnlockDoesNotResetTheLockout]' passed (0.075 seconds).
+Test Case '-[SanctumTests.LockManagerTests testEraseEverything]' passed (0.041 seconds).
+Test Case '-[SanctumTests.LockManagerTests testFreshRootNeedsSetup]' passed (0.006 seconds).
+Test Case '-[SanctumTests.LockManagerTests testIntruderPhotosAreOpenedOnUnlock]' passed (0.042 seconds).
+Test Case '-[SanctumTests.LockManagerTests testKeychainDeviceOnlyRoundTrip]' passed (0.028 seconds).
+Test Case '-[SanctumTests.LockManagerTests testKillingTheAppMidCheckKeepsTheCharge]' passed (0.162 seconds).
+Test Case '-[SanctumTests.LockManagerTests testLockoutIgnoresWallClockChanges]' passed (0.114 seconds).
+Test Case '-[SanctumTests.LockManagerTests testMissingCopyIsOnlyRecreatedForAProvenUnchangedEnrolment]' passed (0.002 seconds).
+Test Case '-[SanctumTests.LockManagerTests testPepperReadErrorDoesNotReplaceThePepper]' passed (0.084 seconds).
+Test Case '-[SanctumTests.LockManagerTests testPINAttemptIsChargedBeforeTheDerivationStarts]' passed (0.145 seconds).
+Test Case '-[SanctumTests.LockManagerTests testPresentCopyIsKeptOrTightened]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryKeyCandidateOnlyReplacesTheOldOneAfterCommit]' passed (0.061 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryKeyCannotBeReplacedFromTheDecoy]' passed (0.034 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryUnlockRequiresNewPIN]' passed (0.094 seconds).
+Test Case '-[SanctumTests.LockManagerTests testScreenRecordingSettingIsMirroredAndErased]' passed (0.083 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSetUpLockAndUnlockWithPIN]' passed (0.084 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSetUpTwiceAndShortPINAreRejected]' passed (0.054 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSuccessfulPINResetsFailures]' passed (0.067 seconds).
+Test Case '-[SanctumTests.LockManagerTests testUnlockThatStraddlesALockIsDiscarded]' passed (0.080 seconds).
+Test Case '-[SanctumTests.LockManagerTests testWrongPINCountsAndLocksOut]' passed (0.090 seconds).
+	 Executed 29 tests, with 0 failures (0 unexpected) in 2.129 (2.385) seconds
+Test Case '-[SanctumTests.MirrorPlanTests testDeletesOnlyRemovedBlobs]' passed (0.003 seconds).
+Test Case '-[SanctumTests.MirrorPlanTests testEmptyLocalBlobListNeverWipesTheMac]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MirrorPlanTests testLockedFilesAreCountedAndNotDeleted]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MirrorPlanTests testNextNightIsOneAMAndNeverTooSoon]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MirrorPlanTests testSizeChangeForcesUpload]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MirrorPlanTests testUploadsChangedFilesInSafeOrder]' passed (0.001 seconds).
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.007 (0.098) seconds
+Test Case '-[SanctumTests.MultiverseSessionTests testCancelAllStopsRunningUniverses]' passed (0.192 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testDefaultSelectionPutsLocalProvidersFirst]' passed (0.002 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testElapsedFormatting]' passed (0.000 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testForkToCloudNeedsConsentThenKeepsForkOrigin]' passed (0.129 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testForkWithLocalProvidersStartsNextGeneration]' passed (0.107 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testGenerateFansOutAndFinishes]' passed (0.048 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testGenerateNeedsAPrompt]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testGenerationMetaRecordsProvenance]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testNotReadyProvidersAreNotSelected]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testPromptCandidatesIncludeTextOnlyProviders]' passed (0.001 seconds).
+Test Case '-[SanctumTests.MultiverseSessionTests testSelectionIsCappedAtFour]' passed (0.003 seconds).
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.485 (0.490) seconds
+Test Case '-[SanctumTests.NightShiftMetadataTests testReencodeStripsLocationAndCameraMetadata]' passed (0.016 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
+Test Case '-[SanctumTests.PanicDecoyLockTests testChangingTheDecoyPINKeepsAnEnabledPanicCopyWorking]' passed (0.064 seconds).
+Test Case '-[SanctumTests.PanicDecoyLockTests testDisablingOrRemovingTheDecoyRemovesThePanicCopy]' passed (0.066 seconds).
+Test Case '-[SanctumTests.PanicDecoyLockTests testPanicOpensOnlyTheDecoyAfterALock]' passed (0.036 seconds).
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.166 (0.167) seconds
+Test Case '-[SanctumTests.PanicMotionDetectorTests testAlreadyFaceDownNeverFires]' passed (0.001 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testBriefFlipDoesNotFire]' passed (0.000 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testFaceDownDisabled]' passed (0.000 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testFaceDownFiresAfterHold]' passed (0.001 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testFaceDownRearmsAfterTurningUp]' passed (0.001 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testOneLongPeakCountsOnce]' passed (0.001 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testPanicActionDefaultsToLock]' passed (0.006 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testShakeDisabled]' passed (0.001 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testShakeNeedsThreeQuickPeaks]' passed (0.002 seconds).
+Test Case '-[SanctumTests.PanicMotionDetectorTests testSlowPeaksAreNotAShake]' passed (0.001 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.013 (0.087) seconds
+Test Case '-[SanctumTests.SearchSuggestionTests testCanonicalKeys]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchSuggestionTests testChipSpellingFindsEveryMemberOfItsWordFamily]' passed (0.005 seconds).
+Test Case '-[SanctumTests.SearchSuggestionTests testChipsThatFindTheSameItemsAreOneAndTheEarlierTokenWins]' passed (0.004 seconds).
+Test Case '-[SanctumTests.SearchSuggestionTests testFilenameKindSourceAndFavouriteTokensNeverBecomeChips]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchSuggestionTests testPluralsAndSpellingsCollapseToOneChip]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchSuggestionTests testStudioPromptWordsAreNotChipsAndTheLimitHolds]' passed (0.055 seconds).
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.067 (0.071) seconds
+Test Case '-[SanctumTests.SearchTests testDerivedTokensMatchKindFavouriteAndDate]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchTests testEveryWordMustPrefixMatchAndExactMatchesRankFirst]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchTests testStoredTokensAndHelpers]' passed (0.008 seconds).
+Test Case '-[SanctumTests.SearchTests testSuggestionsAreFrequentTokensWithoutDates]' passed (0.001 seconds).
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.011 (0.012) seconds
+Test Case '-[SanctumTests.ShareDropRoundTripTests testSealedDropOpensWithHeader]' passed (0.009 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
+Test Case '-[SanctumTests.ShareItemClassifierTests testAudio]' passed (0.003 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testClassifyByExtension]' passed (0.004 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testFallsBackToAnyImage]' passed (0.003 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testFilename]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testGenericFileIsDecidedLater]' passed (0.082 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testGIFKeepsAnimation]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testJPEGBeforeOtherImageTypes]' passed (0.000 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testMemoryBudget]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testMovieWhenMovieLeads]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testPlainTextIsNotKept]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testPrefersOriginalHEICOverJPEG]' passed (0.002 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testStillWhenImageLeads]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testSummary]' passed (0.001 seconds).
+Test Case '-[SanctumTests.ShareItemClassifierTests testVideoSizeLimit]' passed (0.048 seconds).
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.147 (0.158) seconds
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testIsCurrentFollowsTheAppsOpenVault]' passed (0.042 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseDeletesCopiesWhenItGoesAwayUnreleased]' passed (0.006 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseDeletesRealTemporaryPlaintextCopies]' passed (0.113 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseNeverDeletesFilesOutsideTheTemporaryDirectory]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseReleaseDeletesTheRequestFolderOnce]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testPresentationRuleRequiresTheSameOpenVault]' passed (0.027 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testShareFromAClosedVaultIsRefusedEvenIfStillReferencedAsCurrent]' passed (0.103 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testShareWhileLockedIsRefusedAndItsCopiesDeleted]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testStaleShareAfterReUnlockIsRefusedAndItsCopiesDeleted]' passed (0.064 seconds).
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.364 (0.367) seconds
+Test Case '-[SanctumTests.StorageTests testAddDataAndTemporaryPlaintextIsWipedOnTearDown]' passed (0.035 seconds).
+Test Case '-[SanctumTests.StorageTests testAddPopulatesItemAndSealsBlobs]' passed (0.017 seconds).
+Test Case '-[SanctumTests.StorageTests testAddRacingTearDownIsNeverLost]' passed (0.072 seconds).
+Test Case '-[SanctumTests.StorageTests testAlbumOperations]' passed (0.039 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportAndRestore]' passed (0.119 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportCopiesOnlyReferencedBlobs]' passed (0.048 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportRefusesWhenAnOriginalIsMissing]' passed (0.021 seconds).
+Test Case '-[SanctumTests.StorageTests testCameraCapturesAreNeverDeduplicated]' passed (0.048 seconds).
+Test Case '-[SanctumTests.StorageTests testDuplicateImportReturnsExistingItem]' passed (0.031 seconds).
+Test Case '-[SanctumTests.StorageTests testExpiredTrashIsPurgedOnLoad]' passed (0.067 seconds).
+Test Case '-[SanctumTests.StorageTests testFlushDurablyWritesAVerifiedIndex]' passed (0.026 seconds).
+Test Case '-[SanctumTests.StorageTests testIndexPersistsAcrossInstances]' passed (0.022 seconds).
+Test Case '-[SanctumTests.StorageTests testPurgeWritesIndexThenDeletesBlobs]' passed (0.050 seconds).
+Test Case '-[SanctumTests.StorageTests testReimportReplacesEntryWhoseBlobsAreMissing]' passed (0.030 seconds).
+Test Case '-[SanctumTests.StorageTests testRestoreRefusesADecoyKeyFile]' passed (0.033 seconds).
+Test Case '-[SanctumTests.StorageTests testRestoreRefusesAnIncompleteBackup]' passed (0.047 seconds).
+Test Case '-[SanctumTests.StorageTests testStoreRefusesWorkAfterTearDown]' passed (0.033 seconds).
+Test Case '-[SanctumTests.StorageTests testStoresForTheSameSlotShareOneIndexWriter]' passed (0.002 seconds).
+Test Case '-[SanctumTests.StorageTests testTemporaryPlaintextCopiesAreFreshAndDiscardable]' passed (0.068 seconds).
+Test Case '-[SanctumTests.StorageTests testTrashRestoreAndPurgeRemoveBlobs]' passed (0.077 seconds).
+Test Case '-[SanctumTests.StorageTests testWipeAllPlaintextTempClearsImportAndPlaintextAreas]' passed (0.002 seconds).
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.888 (1.098) seconds
+	 Executed 260 tests, with 0 failures (0 unexpected) in 10.008 (13.929) seconds
+	 Executed 260 tests, with 0 failures (0 unexpected) in 10.008 (13.931) seconds
+Test Case '-[SanctumUITests.ScreenshotTour test01_Onboarding]' passed (19.830 seconds).
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:22: error: -[SanctumUITests.ScreenshotTour test02_LockAndLibrary] : Failed to get screenshot: Timed out while requesting screenshot.
+Test Case '-[SanctumUITests.ScreenshotTour test02_LockAndLibrary]' failed (169.324 seconds).
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:244: error: -[SanctumUITests.ScreenshotTour test03_Extras] : failed - Mac Mirror (harbor.mirror.view) did not open from Settings
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:43: error: -[SanctumUITests.ScreenshotTour test03_Extras] : failed - Could not tap settings.close
+Test Case '-[SanctumUITests.ScreenshotTour test03_Extras]' failed (153.603 seconds).
+	 Executed 3 tests, with 3 failures (0 unexpected) in 342.756 (342.764) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 342.756 (342.765) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 342.756 (342.766) seconds
