@@ -1,0 +1,129 @@
+# Sanctum iOS: compile, run unit + UI tests in the Simulator, capture screenshots,
+# build an unsigned .ipa for sideloading (AltStore / Sideloadly re-sign it with a free Apple ID).
+# Results are published to the `sanctum-ci` branch (force-pushed, latest run only):
+#   summary.md, build.log, test.log, screenshots/*.png, Sanctum-unsigned.ipa
+name: Sanctum iOS
+
+on:
+  push:
+    paths: ["sanctum/**", ".github/workflows/sanctum.yml"]
+  pull_request:
+    paths: ["sanctum/**", ".github/workflows/sanctum.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sanctum-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      SANCTUM_BUNDLE_ID: app.sanctum.vault
+      SANCTUM_TEAM_ID: ""
+    defaults:
+      run:
+        working-directory: sanctum
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          mkdir -p ci-out/screenshots
+          xcodebuild -version > ci-out/xcode-version.txt
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: ./scripts/generate.sh
+
+      - name: Pick simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          best=None
+          for rt,devs in d.items():
+              if "iOS" not in rt: continue
+              for x in devs:
+                  if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]:
+                      key=(rt, x["name"])
+                      if best is None or key>best[0]: best=(key,x["udid"])
+          print(best[1] if best else "")')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$UDID" | tee ci-out/simulator.txt
+
+      - name: Build for testing
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Sanctum.xcodeproj -scheme Sanctum \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ci-out/build-full.log | xcbeautify --renderer github-actions || BUILD_FAILED=1
+          grep -E "error:|warning: .*(deprecated|never used)" ci-out/build-full.log | sort -u | head -400 > ci-out/build.log || true
+          if [ -n "$BUILD_FAILED" ]; then echo "failed=1" >> "$GITHUB_OUTPUT"; exit 1; fi
+
+      - name: Test (unit + screenshot tour)
+        if: steps.build.outcome == 'success'
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Sanctum.xcodeproj -scheme Sanctum \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            -resultBundlePath ci-out/Test.xcresult 2>&1 | tee ci-out/test-full.log | xcbeautify --renderer github-actions || echo "TESTS FAILED" >> ci-out/test-status.txt
+          grep -E "Test Case .*(passed|failed)|error:|XCTAssert|Executed" ci-out/test-full.log | head -400 > ci-out/test.log || true
+
+      - name: Export screenshots
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          xcrun xcresulttool export attachments --path ci-out/Test.xcresult --output-path ci-out/attach || true
+          python3 - <<'PY'
+          import json, os, shutil
+          src = "ci-out/attach"; dst = "ci-out/screenshots"
+          man = os.path.join(src, "manifest.json")
+          if os.path.exists(man):
+              for test in json.load(open(man)):
+                  for a in test.get("attachments", []):
+                      name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                      base = name.split("_0_")[0] if "_0_" in name else os.path.splitext(name)[0]
+                      shutil.copy(os.path.join(src, a["exportedFileName"]), os.path.join(dst, base + ".png"))
+          PY
+          ls ci-out/screenshots
+
+      - name: Build unsigned device .ipa
+        if: steps.build.outcome == 'success'
+        run: |
+          set -o pipefail
+          xcodebuild build -project Sanctum.xcodeproj -scheme Sanctum -configuration Release \
+            -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tail -5
+          mkdir -p Payload && cp -R build-device/Build/Products/Release-iphoneos/Sanctum.app Payload/
+          zip -qry ci-out/Sanctum-unsigned.ipa Payload && ls -lh ci-out/Sanctum-unsigned.ipa
+
+      - name: Publish results to sanctum-ci branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          cd ci-out
+          rm -rf Test.xcresult attach build-full.log test-full.log
+          {
+            echo "# Sanctum CI"
+            echo "commit: ${{ github.sha }}"
+            echo "ref: ${{ github.ref_name }}"
+            echo "build: ${{ steps.build.outcome }}"
+            cat test-status.txt 2>/dev/null || echo "tests: see test.log"
+            cat xcode-version.txt simulator.txt 2>/dev/null
+          } > summary.md
+          git init -q . && git checkout -q -b sanctum-ci
+          git config user.name "sanctum-ci" && git config user.email "ci@users.noreply.github.com"
+          git add -A && git commit -qm "CI results for ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" sanctum-ci
