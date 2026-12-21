@@ -10,12 +10,13 @@ extension VaultKeyFile {
         try JSONDecoder().decode(VaultKeyFile.self, from: Data(contentsOf: url))
     }
 
-    /// Atomic write. Readable after first unlock so the lock screen can start before the vault is opened.
+    /// Atomic write, NSFileProtectionComplete: unreadable while the phone is locked, so an after-first-unlock
+    /// extraction can't take it (CK-4). The lock screen only runs on an unlocked phone; LockManager re-reads the
+    /// file when protected data becomes available after a launch while locked.
     func write(to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try SecureFile.write(try encoder.encode(self), to: url,
-                             protection: .completeFileProtectionUntilFirstUserAuthentication)
+        try SecureFile.write(try encoder.encode(self), to: url, protection: .completeFileProtection)
     }
 
     /// The MasterKey behind the recovery envelope, or nil if the key is wrong or there is no envelope.

@@ -2,13 +2,17 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Shows a Recovery Key exactly once. On first setup the user must prove they kept it:
-/// hold "I've saved it" for three seconds, then type the key's last group.
+/// Shows a Recovery Key exactly once. On first setup, and before a replacement key is saved (DL-6), the user must
+/// prove they kept it: hold "I've saved it" for three seconds, then type the key's last group.
 struct RecoveryKeyView: View {
     let key: RecoveryKey
     let isFirstTime: Bool
+    /// The hold-and-type check is shown (always on first setup).
+    let requiresConfirmation: Bool
     /// Called when the user is done. Without it the view dismisses itself.
     var onFinished: (() -> Void)? = nil
+    /// Shown as "Keep my current key" when set: the candidate key is thrown away and nothing changes.
+    var onCancel: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
@@ -23,7 +27,20 @@ struct RecoveryKeyView: View {
     init(key: RecoveryKey, isFirstTime: Bool, onFinished: (() -> Void)? = nil) {
         self.key = key
         self.isFirstTime = isFirstTime
+        self.requiresConfirmation = isFirstTime
         self.onFinished = onFinished
+        self.onCancel = nil
+    }
+
+    /// A replacement key that is not saved yet: `onFinished` runs only after the check succeeds, so the caller
+    /// writes the new envelope after the user has proven they kept the key.
+    init(key: RecoveryKey, isFirstTime: Bool, confirmationRequired: Bool,
+         onCancel: @escaping () -> Void, onFinished: @escaping () -> Void) {
+        self.key = key
+        self.isFirstTime = isFirstTime
+        self.requiresConfirmation = isFirstTime || confirmationRequired
+        self.onFinished = onFinished
+        self.onCancel = onCancel
     }
 
     private var groups: [String] {
@@ -31,6 +48,16 @@ struct RecoveryKeyView: View {
     }
 
     private var lastGroup: String { groups.last ?? "" }
+
+    private var headerText: String {
+        if isFirstTime {
+            return String(localized: "If you ever forget your PIN, this is the only way back in. It also restores your encrypted backups on a new iPhone. Sanctum can't show it again, and nobody — including us — can recover it for you.")
+        }
+        if onCancel != nil {
+            return String(localized: "Save this key, then finish the check below. Nothing changes until you do: your current Recovery Key keeps working until then. Backups you've already made still open only with your current key, so keep it until you've replaced or deleted them.")
+        }
+        return String(localized: "Save this key now — Sanctum can't show it again. Backups made before today still open only with your previous Recovery Key.")
+    }
 
     private var shareText: String {
         """
@@ -48,12 +75,18 @@ struct RecoveryKeyView: View {
                 header
                 keyCard
                 actions
-                if isFirstTime {
+                if requiresConfirmation {
                     confirmation
                 } else {
                     Button("Done") { finish() }
                         .buttonStyle(SanctumButtonStyle(kind: .primary))
                         .accessibilityIdentifier(AXID.onboardingContinue)
+                }
+                if let onCancel {
+                    Button("Keep my current key") { onCancel() }
+                        .buttonStyle(SanctumButtonStyle(kind: .plain))
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("recoverykey.cancel")
                 }
             }
             .padding(.horizontal, Theme.gutter)
@@ -72,9 +105,7 @@ struct RecoveryKeyView: View {
             Text("Your Recovery Key")
                 .font(SanctumFont.display(34))
                 .foregroundStyle(Theme.textPrimary)
-            Text(isFirstTime
-                 ? "If you ever forget your PIN, this is the only way back in. It also restores your encrypted backups on a new iPhone. Sanctum can't show it again, and nobody — including us — can recover it for you."
-                 : "Your previous Recovery Key no longer works. Save this one now — Sanctum can't show it again.")
+            Text(headerText)
                 .font(SanctumFont.body(16))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

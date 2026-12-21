@@ -54,7 +54,11 @@ private struct SettingsList: View {
             BackupSettingsSection(store: store)
             studioSection
             aboutSection
-            DangerZoneSection()
+            // Erase Everything removes every slot and Keychain item, so it never appears in the decoy (DL-7);
+            // AppModel.eraseEverything refuses a decoy session as well.
+            if isPrimarySlot {
+                DangerZoneSection()
+            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

@@ -54,7 +54,8 @@ enum StudioMode: String, CaseIterable, Identifiable, Sendable {
 
     var isAudio: Bool { self == .voice || self == .sound || self == .music }
 
-    /// Storage key for the last prompt typed in this mode (same store @AppStorage uses).
+    /// Legacy UserDefaults key earlier builds stored the last prompt under (plaintext). Only used to delete
+    /// those values: prompts now live in memory only (`StudioPromptMemory`).
     var lastPromptKey: String { "studio.lastPrompt.\(rawValue)" }
 
     static func mode(for capability: StudioCapability) -> StudioMode {

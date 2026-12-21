@@ -26,15 +26,11 @@ struct RootView: View {
         }
     }
 
-    /// The lock screen, splash and early onboarding have nothing private on them, and the Face ID sheet
-    /// makes the scene inactive, so covering them would only flash the shield behind the system prompt.
+    /// Fallback for `PrivacyShieldWindow` (which covers sheets and covers too). AppModel already leaves the
+    /// lock screen, splash and early onboarding uncovered: the Face ID sheet makes the scene inactive, and
+    /// covering them would only flash the shield behind the system prompt.
     private var showsShield: Bool {
-        guard app.isPrivacyShieldVisible else { return false }
-        switch phase {
-        case .main, .opening, .chooseNewPIN: return true
-        case .onboarding: return app.isCompletingOnboarding   // the Recovery Key is on screen
-        case .locked, .splash: return false
-        }
+        app.isPrivacyShieldVisible
     }
 
     var body: some View {

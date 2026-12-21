@@ -2,10 +2,14 @@
 // Keep every public name and signature; replace the bodies, add private helpers / new files freely.
 //
 // Unlock ladder (any rung unwraps the slot's MasterKey):
-//   1. Face ID / Touch ID — MasterKey copy in Keychain, SecAccessControl .biometryAny, WhenPasscodeSetThisDeviceOnly.
-//   2. PIN — KeyEnvelope in keys.json: PBKDF2(PIN) mixed with a device-bound 32-byte pepper kept in the Keychain
-//      (AfterFirstUnlockThisDeviceOnly), so a copied keys.json cannot be brute-forced off the phone.
-//      Escalating lockout after wrong PINs (5 → 1 min, 6 → 5 min, 7 → 15 min, 8+ → 1 h), persisted.
+//   1. Face ID / Touch ID — MasterKey copy in Keychain, SecAccessControl .biometryCurrentSet,
+//      WhenPasscodeSetThisDeviceOnly. Changing the enrolled faces/fingers invalidates it; the next PIN / passcode /
+//      Recovery Key unlock silently stores a fresh copy if the user still has Face ID turned on.
+//   2. PIN — KeyEnvelope in keys.json (NSFileProtectionComplete): PBKDF2(PIN) mixed with a device-bound 32-byte
+//      pepper kept in the Keychain (WhenUnlockedThisDeviceOnly), so a copied keys.json cannot be brute-forced off
+//      the phone, nor taken from a locked phone. Every PIN check runs two full derivations (decoy or a dummy).
+//      Escalating lockout after wrong PINs (5 → 1 min, 6 → 5 min, 7 → 15 min, 8+ → 1 h), persisted, measured with
+//      wall + monotonic clocks so clock changes can't shorten it, and reset only by a primary-vault unlock.
 //   3. iPhone passcode (optional) — MasterKey copy in Keychain with .devicePasscode access control.
 //   4. Recovery Key — KeyEnvelope wrapped by RecoveryKey.wrappingKey. Not device-bound: also opens backups on a new phone.
 //   After a recovery-key or passcode unlock the UI asks for a new PIN.
@@ -46,8 +50,8 @@ struct VaultKeyFile: Codable, Sendable {
 }
 
 enum KeychainAccess: Sendable {
-    case deviceOnly                 // kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, no user prompt
-    case biometry                   // .biometryAny, WhenPasscodeSetThisDeviceOnly
+    case deviceOnly                 // kSecAttrAccessibleWhenUnlockedThisDeviceOnly, no user prompt
+    case biometry                   // .biometryCurrentSet, WhenPasscodeSetThisDeviceOnly
     case devicePasscode             // .devicePasscode, WhenPasscodeSetThisDeviceOnly
 }
 

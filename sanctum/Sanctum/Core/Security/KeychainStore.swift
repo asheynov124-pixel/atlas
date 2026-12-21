@@ -12,9 +12,12 @@ enum KeychainStore {
         query[kSecValueData as String] = data
         switch access {
         case .deviceOnly:
-            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            // Readable only while the phone is unlocked (CK-4): an after-first-unlock extraction of a locked
+            // phone can't take the pepper.
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         case .biometry:
-            query[kSecAttrAccessControl as String] = try accessControl(.biometryAny)
+            // Invalidated when a face or finger is added or removed (CK-2), so a newly enrolled face can't open it.
+            query[kSecAttrAccessControl as String] = try accessControl(.biometryCurrentSet)
         case .devicePasscode:
             query[kSecAttrAccessControl as String] = try accessControl(.devicePasscode)
         }
@@ -42,6 +45,17 @@ enum KeychainStore {
 
     static func delete(account: String) {
         SecItemDelete(baseQuery(account: account) as CFDictionary)
+    }
+
+    /// Moves an unprompted item to kSecAttrAccessibleWhenUnlockedThisDeviceOnly in place (no delete-and-add, so
+    /// the secret is never briefly missing). True when the item now has that class or doesn't exist.
+    @discardableResult
+    static func makeAccessibleOnlyWhenUnlocked(account: String) -> Bool {
+        let attributes: [String: Any] = [
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(baseQuery(account: account) as CFDictionary, attributes as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     /// Never prompts: protected items report as existing without being read.
@@ -93,12 +107,23 @@ enum KeychainStore {
 /// Unprompted secret storage used for the PIN pepper. Injectable so unit tests can run hermetically.
 protocol SecretStore: Sendable {
     func set(_ data: Data, account: String) throws
+    /// Throws `KeychainError.notFound` when there is no item; other errors mean "couldn't read right now".
     func get(account: String) throws -> Data
     func delete(account: String)
+    /// Upgrades an existing item to the strictest unprompted protection class. True when done (or nothing to do).
+    func tightenAccess(account: String) -> Bool
 }
 
-/// The production store: device-only Keychain items (AfterFirstUnlockThisDeviceOnly).
+extension SecretStore {
+    func tightenAccess(account: String) -> Bool { true }
+}
+
+/// The production store: device-only Keychain items (WhenUnlockedThisDeviceOnly).
 struct KeychainSecretStore: SecretStore {
+    func tightenAccess(account: String) -> Bool {
+        KeychainStore.makeAccessibleOnlyWhenUnlocked(account: account)
+    }
+
     func set(_ data: Data, account: String) throws {
         try KeychainStore.set(data, account: account, access: .deviceOnly)
     }

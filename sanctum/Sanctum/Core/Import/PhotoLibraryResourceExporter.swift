@@ -9,6 +9,10 @@ enum PhotoLibraryResourceExporter {
     struct Selection {
         let main: PHAssetResource
         let paired: PHAssetResource?
+        /// Non-nil when the asset has resources this selection leaves out (the other version of an edit, a RAW,
+        /// extra parts) or its Live Photo motion is missing. Deleting the asset from Photos would lose them, so
+        /// such an asset is never offered for deletion. The text completes "kept in Photos: …".
+        var keepInPhotosReason: String? = nil
     }
 
     /// Returns nil when the asset can't be fetched (no or limited library access), so the caller can
@@ -76,7 +80,8 @@ enum PhotoLibraryResourceExporter {
             fileURL: mainURL,
             metadata: metadata,
             bytes: bytes,
-            displayName: filename.isEmpty ? (kind == .video ? "A video" : "A photo") : filename
+            displayName: filename.isEmpty ? (kind == .video ? "A video" : "A photo") : filename,
+            keepInPhotosReason: selection.keepInPhotosReason
         )
     }
 
@@ -98,7 +103,10 @@ enum PhotoLibraryResourceExporter {
         case .video:
             let order: [PHAssetResourceType] = preferUnedited ? [.video, .fullSizeVideo] : [.fullSizeVideo, .video]
             guard let main = first(order) else { return nil }
-            return Selection(main: main, paired: nil)
+            var selection = Selection(main: main, paired: nil)
+            selection.keepInPhotosReason = keepReason(resources: resources, main: main, paired: nil,
+                                                      missingMotion: false)
+            return selection
 
         case .image:
             let order: [PHAssetResourceType] = preferUnedited
@@ -106,15 +114,48 @@ enum PhotoLibraryResourceExporter {
                 : [.fullSizePhoto, .photo, .alternatePhoto]
             guard let main = first(order) else { return nil }
             var paired: PHAssetResource? = nil
-            if asset.mediaSubtypes.contains(.photoLive) {
+            let isLive = asset.mediaSubtypes.contains(.photoLive)
+            if isLive {
                 let stillIsEdited = main.type == .fullSizePhoto
                 paired = first(stillIsEdited ? [.fullSizePairedVideo, .pairedVideo] : [.pairedVideo, .fullSizePairedVideo])
             }
-            return Selection(main: main, paired: paired)
+            var selection = Selection(main: main, paired: paired)
+            selection.keepInPhotosReason = keepReason(resources: resources, main: main, paired: paired,
+                                                      missingMotion: isLive && paired == nil)
+            return selection
 
         default:
             return nil
         }
+    }
+
+    /// Resource types that only exist because the asset was edited in Photos.
+    private static let editResourceTypes: Set<PHAssetResourceType> = [
+        .fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo, .adjustmentData,
+        .adjustmentBasePhoto, .adjustmentBasePairedVideo, .adjustmentBaseVideo
+    ]
+
+    /// Deleting a PHAsset removes every resource it has, so the asset is deletable only when the vault gets all
+    /// of them. Safest rule (DL-4): every resource must be the exported still/video or its paired motion.
+    /// An edited asset always stays in Photos: the vault keeps one version (the edit, or the unedited original
+    /// with `preferUnedited`) and Photos keeps the other together with the edit history.
+    static func keepReason(resources: [PHAssetResource], main: PHAssetResource, paired: PHAssetResource?,
+                           missingMotion: Bool) -> String? {
+        let leftOut = resources.filter { resource in resource !== main && resource !== paired }
+        if resources.contains(where: { editResourceTypes.contains($0.type) }) {
+            let kept = editResourceTypes.contains(main.type) ? "the edited version" : "the unedited original"
+            return "it's edited in Photos, and Sanctum stored only \(kept)"
+        }
+        if leftOut.contains(where: { $0.type == .alternatePhoto }) {
+            return "it has a RAW file Sanctum doesn't store"
+        }
+        if missingMotion {
+            return "its Live Photo motion couldn't be found"
+        }
+        if !leftOut.isEmpty {
+            return "it has parts Sanctum doesn't store"
+        }
+        return nil
     }
 
     static func fileExtension(for resource: PHAssetResource) -> String {

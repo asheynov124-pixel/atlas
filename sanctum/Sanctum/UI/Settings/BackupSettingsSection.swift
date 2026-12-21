@@ -38,7 +38,10 @@ struct BackupSettingsSection: View {
         } header: {
             Eyebrow("Backup")
         } footer: {
-            Text("Backups stay encrypted wherever you put them and open only with your Recovery Key. To restore, choose “Restore from a backup” on the welcome screen of a new iPhone, or after Erase Everything.")
+            // The decoy has no Erase Everything (DL-7), so its footer does not mention it.
+            Text(store.session.slot == .decoy
+                 ? "Backups stay encrypted wherever you put them and open only with your Recovery Key. To restore, choose “Restore from a backup” on the welcome screen of a new iPhone."
+                 : "Backups stay encrypted wherever you put them and open only with your Recovery Key. To restore, choose “Restore from a backup” on the welcome screen of a new iPhone, or after Erase Everything.")
         }
         .listRowBackground(Theme.surface)
     }

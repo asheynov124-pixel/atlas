@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Slow-drifting 3×3 mesh gradient used as cinematic backdrop art (onboarding, lock screen).
-/// Static when Reduce Motion is on.
+/// Static when Reduce Motion is on, or under `-SanctumStillMotion` (UI tests).
 struct AmbientGradient: View {
     var palette: AmbientPalette = .dusk
     /// Seconds for one full drift cycle. Long on purpose: it should feel like weather, not animation.
@@ -10,8 +10,9 @@ struct AmbientGradient: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate / period * 2 * .pi
+        let still = reduceMotion || MotionPolicy.isStill
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: still)) { context in
+            let phase = still ? 0.9 : context.date.timeIntervalSinceReferenceDate / period * 2 * .pi
             MeshGradient(
                 width: 3,
                 height: 3,

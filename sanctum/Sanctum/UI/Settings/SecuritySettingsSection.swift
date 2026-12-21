@@ -11,7 +11,7 @@ struct SecuritySettingsSection: View {
     @State private var isBusy = false
     @State private var confirmsNewRecoveryKey = false
     @State private var confirmsRemoveDecoy = false
-    @State private var presentedKey: PresentedRecoveryKey? = nil
+    @State private var recoverySheet: RecoveryKeySheet? = nil
 
     private var lock: LockManager { app.lock }
     private var hasBiometry: Bool { lock.biometryType != LABiometryType.none }
@@ -65,11 +65,11 @@ struct SecuritySettingsSection: View {
         }
         .listRowBackground(Theme.surface)
         .onAppear(perform: refresh)
-        .confirmationDialog("Create a new Recovery Key?", isPresented: $confirmsNewRecoveryKey, titleVisibility: .visible) {
-            Button("Create New Key") { Task { await regenerateRecoveryKey() } }
+        .confirmationDialog("Replace your Recovery Key?", isPresented: $confirmsNewRecoveryKey, titleVisibility: .visible) {
+            Button("Continue") { showRecoveryKeyCandidate() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your current Recovery Key will stop working, including for backups you've already made.")
+            Text("You'll see the new key first. It replaces your current key on this iPhone only after you confirm you've saved it. Backups you've already made still open only with your current key, so keep that key until you've replaced or deleted those backups.")
         }
         .confirmationDialog("Remove the decoy vault?", isPresented: $confirmsRemoveDecoy, titleVisibility: .visible) {
             Button("Remove Decoy Vault", role: .destructive) { Task { await removeDecoy() } }
@@ -77,9 +77,18 @@ struct SecuritySettingsSection: View {
         } message: {
             Text("The decoy PIN stops working and everything in the decoy vault is deleted.")
         }
-        .sheet(item: $presentedKey) { presented in
-            RecoveryKeyView(key: presented.key, isFirstTime: false)
-                .interactiveDismissDisabled()
+        .sheet(item: $recoverySheet) { sheet in
+            switch sheet.content {
+            case .candidate(let key):
+                RecoveryKeyView(key: key, isFirstTime: false, confirmationRequired: true,
+                                onCancel: { recoverySheet = nil },
+                                onFinished: { Task { await commitRecoveryKey(key) } })
+                    .disabled(isBusy)
+                    .interactiveDismissDisabled()
+            case .freshBackup:
+                FreshBackupSheet(store: app.store) { recoverySheet = nil }
+                    .interactiveDismissDisabled()
+            }
         }
     }
 
@@ -126,16 +135,29 @@ struct SecuritySettingsSection: View {
         refresh()
     }
 
-    private func regenerateRecoveryKey() async {
+    /// Phase 1 (DL-6): show a candidate key. Nothing is written until the user passes the check.
+    private func showRecoveryKeyCandidate() {
+        do {
+            let key = try lock.makeRecoveryKeyCandidate()
+            recoverySheet = RecoveryKeySheet(content: .candidate(key))
+        } catch {
+            Haptics.error()
+            app.showToast("Couldn't create a new Recovery Key")
+        }
+    }
+
+    /// Phase 2: the user saved and typed back the key; only now is the new envelope written.
+    private func commitRecoveryKey(_ key: RecoveryKey) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         do {
-            let key = try await lock.regenerateRecoveryKey()
-            presentedKey = PresentedRecoveryKey(key: key)
+            try await lock.commitRecoveryKey(key)
+            recoverySheet = RecoveryKeySheet(content: .freshBackup)
         } catch {
             Haptics.error()
-            app.showToast("Couldn't create a new Recovery Key")
+            recoverySheet = nil
+            app.showToast("Couldn't save the new key. Your current Recovery Key still works.")
         }
     }
 
@@ -155,7 +177,65 @@ struct SecuritySettingsSection: View {
     }
 }
 
-private struct PresentedRecoveryKey: Identifiable {
+private struct RecoveryKeySheet: Identifiable {
+    enum Content {
+        case candidate(RecoveryKey)
+        case freshBackup
+    }
     let id = UUID()
-    let key: RecoveryKey
+    let content: Content
+}
+
+/// After a Recovery Key change: says plainly which key opens which backup and offers a backup made with the new key.
+private struct FreshBackupSheet: View {
+    let store: VaultStore?
+    let onDone: () -> Void
+
+    @State private var exporter = BackupExportModel()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Eyebrow("New Recovery Key saved", color: Theme.accent)
+                Text("Make a fresh backup")
+                    .font(SanctumFont.display(30))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Your new key now opens this iPhone's vault. Backups you made before today still open only with your previous Recovery Key — the new key can't open them, and the old key still can. Make a fresh backup now, then delete the old ones or keep the old key with them.")
+                    .font(SanctumFont.body(16))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let store {
+                    if exporter.isExporting {
+                        ProgressView(value: exporter.progress)
+                            .tint(Theme.accent)
+                    } else if exporter.exportedURL == nil {
+                        Button("Make a fresh backup now") {
+                            Task { await exporter.export(store: store) }
+                        }
+                        .buttonStyle(SanctumButtonStyle(kind: .primary))
+                    }
+                    if let url = exporter.exportedURL {
+                        ShareLink(item: url, preview: SharePreview("Sanctum backup", image: Image(systemName: "lock.doc"))) {
+                            Label("Save or share the backup", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(SanctumButtonStyle(kind: .primary))
+                    }
+                    if let error = exporter.errorMessage {
+                        Text(error)
+                            .font(SanctumFont.body(14))
+                            .foregroundStyle(Theme.danger)
+                    }
+                }
+
+                Button(exporter.exportedURL == nil ? "Not now" : "Done") { onDone() }
+                    .buttonStyle(SanctumButtonStyle(kind: .plain))
+                    .frame(maxWidth: .infinity)
+                    .disabled(exporter.isExporting)
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, 28)
+        }
+        .sanctumBackground()
+    }
 }

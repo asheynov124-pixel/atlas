@@ -13,7 +13,7 @@ final class ScreenshotTour: XCTestCase {
 
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-SanctumDemo"] + extra
+        app.launchArguments = ["-SanctumDemo", "-SanctumStillMotion"] + extra
         app.launch()
         return app
     }

@@ -12,7 +12,6 @@ struct LockScreenView: View {
     @State private var shakes: CGFloat = 0
     @State private var showsForgotPIN = false
     @State private var isPromptingBiometrics = false
-    @State private var wasInBackground = false
 
     private var lock: LockManager { app.lock }
     private var pinLength: Int { min(max(lock.pinLength, 4), 8) }
@@ -38,22 +37,21 @@ struct LockScreenView: View {
             ForgotPINSheet()
         }
         .task {
-            // Auto-prompt once on appear (not in demo mode, so screenshots stay deterministic).
+            // Auto-prompt on appear (not in demo mode, so screenshots stay deterministic). AppModel decides:
+            // only while the app is active, once per lock event or foreground activation, and never right after
+            // the vault failed to open (LOCK-10, LOCK-11). A lock screen created in the background therefore
+            // prompts when the app comes back, through onChange below.
             guard !app.isDemo else { return }
             try? await Task.sleep(for: .milliseconds(350))
-            await promptBiometricsIfEnabled()
+            guard !Task.isCancelled else { return }
+            await autoPromptBiometrics()
         }
         .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                wasInBackground = true
-            case .active:
-                if wasInBackground {
-                    wasInBackground = false
-                    if !app.isDemo { Task { await promptBiometricsIfEnabled() } }
-                }
-            default:
-                break
+            guard phase == .active, !app.isDemo else { return }
+            Task {
+                // Let the activation settle so UIApplication reports .active.
+                try? await Task.sleep(for: .milliseconds(150))
+                await autoPromptBiometrics()
             }
         }
     }
@@ -164,8 +162,9 @@ struct LockScreenView: View {
         }
     }
 
-    private func promptBiometricsIfEnabled() async {
-        guard canUseBiometrics, !showsForgotPIN else { return }
+    private func autoPromptBiometrics() async {
+        guard canUseBiometrics, !showsForgotPIN, !isPromptingBiometrics, !isChecking else { return }
+        guard app.consumeBiometricAutoPrompt() else { return }
         await promptBiometrics()
     }
 

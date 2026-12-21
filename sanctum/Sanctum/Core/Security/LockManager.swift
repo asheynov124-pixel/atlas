@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import LocalAuthentication
 import Observation
+import UIKit
 import os
 
 private let lockLogger = Logger(subsystem: "app.sanctum", category: "lock")
@@ -18,6 +19,29 @@ enum LockManagerError: Error, Equatable {
     case passcodeUnavailable
     /// The operation needs the primary vault (e.g. recovery key or decoy management from the decoy).
     case unavailableInThisVault
+    /// A decoy vault exists but its escrowed key can't be read, so changing its PIN would have to start an empty
+    /// decoy (deleting its contents). Remove the decoy explicitly first if that is what the user wants.
+    case decoyEscrowUnreadable
+}
+
+/// A break-in photo opened from `<slot>/intruders/`. The sealed file stays on disk until the caller has saved the
+/// photo into the vault and calls `LockManager.confirmIntruderPhotosImported(_:)`.
+struct IntruderPhoto: Sendable {
+    let date: Date
+    let jpeg: Data
+    let fileURL: URL
+}
+
+/// Wall clock plus a monotonic clock that keeps running while the phone sleeps (and restarts at boot).
+/// Lockouts only count time that both clocks agree has passed, so changing Settings › Date & Time never shortens one.
+struct LockClock: Sendable {
+    var now: @Sendable () -> Date
+    var monotonic: @Sendable () -> TimeInterval
+
+    static let system = LockClock(
+        now: { Date() },
+        monotonic: { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 }
+    )
 }
 
 @MainActor
@@ -40,6 +64,11 @@ final class LockManager {
         self.defaultsPrefix = "sanctum.lock." + namespace + "."
         Self.prepareDirectory(root)
         reloadState()
+        // keys.json is NSFileProtectionComplete (CK-4): a launch while the phone is locked (prewarming) can't read it.
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.reloadKeyFilesIfNeeded() }
+        }
     }
 
     private(set) var state: LockState = .locked
@@ -77,6 +106,8 @@ final class LockManager {
 
     /// Testing hook: fixed PBKDF2 iterations instead of device calibration.
     @ObservationIgnored var iterationsOverride: Int? = nil
+    /// Testing hook: the clocks the lockout is measured with.
+    @ObservationIgnored var clock: LockClock = .system
 
     // MARK: Private state
 
@@ -88,8 +119,20 @@ final class LockManager {
     private var decoyKeys: VaultKeyFile? = nil
     private var biometricEnabled = false
     private var passcodeEnabled = false
+    /// Bumped by every lock: an unlock whose slow work straddles a lock is discarded (LOCK-12).
+    @ObservationIgnored private var lockEpoch = 0
+    /// The running lockout: seconds still to serve, measured from (wall, monotonic). Nil when not locked out.
+    @ObservationIgnored private var lockoutAnchor: LockoutAnchor? = nil
+
+    private struct LockoutAnchor {
+        var remaining: TimeInterval
+        var wall: Date
+        var monotonic: TimeInterval
+    }
 
     private static let attemptsBeforeLockout = 5
+    /// Version of the biometric Keychain copy's access control (2 = .biometryCurrentSet).
+    private static let biometryPolicyVersion = 2
 
     // MARK: - Setup
 
@@ -119,6 +162,7 @@ final class LockManager {
         try file.write(to: keyFileURL(.primary))
         primaryKeys = file
 
+        biometricWanted = false
         if enableBiometrics {
             do { try storeBiometricCopy(of: masterKey) } catch {
                 lockLogger.notice("Biometric unlock not enabled during setup")
@@ -135,24 +179,54 @@ final class LockManager {
 
     /// Re-reads keys.json and Keychain flags, e.g. after BackupService restored a vault into `rootDirectory`.
     func reloadState() {
-        primaryKeys = try? VaultKeyFile.load(from: keyFileURL(.primary))
-        decoyKeys = try? VaultKeyFile.load(from: keyFileURL(.decoy))
-        biometricEnabled = KeychainStore.exists(account: account(.primary, "mk.biometry"))
-        passcodeEnabled = KeychainStore.exists(account: account(.primary, "mk.passcode"))
+        loadKeyFiles()
         loadLockout()
         if session == nil { state = primaryExists ? .locked : .needsSetup }
+    }
+
+    private func loadKeyFiles() {
+        primaryKeys = Self.loadKeyFile(at: keyFileURL(.primary))
+        decoyKeys = Self.loadKeyFile(at: keyFileURL(.decoy))
+        biometricEnabled = KeychainStore.exists(account: account(.primary, "mk.biometry"))
+        passcodeEnabled = KeychainStore.exists(account: account(.primary, "mk.passcode"))
+        // Installs from before the "wanted" flag: an existing biometric item means the user turned it on.
+        if UserDefaults.standard.object(forKey: defaultsPrefix + "biometricWanted") == nil, biometricEnabled {
+            biometricWanted = true
+        }
+    }
+
+    /// Picks up key files that couldn't be read earlier (launch while the phone was locked, or a restore).
+    private func reloadKeyFilesIfNeeded() {
+        let primaryMissing = primaryKeys == nil && primaryExists
+        let decoyMissing = decoyKeys == nil && FileManager.default.fileExists(atPath: keyFileURL(.decoy).path)
+        guard primaryMissing || decoyMissing else { return }
+        loadKeyFiles()
+        if session == nil { state = primaryExists ? .locked : .needsSetup }
+    }
+
+    /// Loads a key file and upgrades files written by older builds to NSFileProtectionComplete.
+    private static func loadKeyFile(at url: URL) -> VaultKeyFile? {
+        guard let file = try? VaultKeyFile.load(from: url) else { return nil }
+        SecureFile.applyProtection(.complete, to: url)
+        return file
     }
 
     // MARK: - Unlock ladder
 
     func unlockWithBiometrics() async -> Bool {
+        reloadKeyFilesIfNeeded()
         guard primaryKeys != nil, biometricEnabled else { return false }
         let itemAccount = account(.primary, "mk.biometry")
         let prompt = String(localized: "Unlock your vault")
+        let epoch = lockEpoch
         do {
             let raw = try await Self.detached { try KeychainStore.get(account: itemAccount, prompt: prompt) }
+            guard epoch == lockEpoch else { return false }
             return finishKeychainUnlock(raw, requiresNewPIN: false)
         } catch KeychainError.notFound {
+            // .biometryCurrentSet items disappear when a face or finger is added or removed. The user still wants
+            // Face ID, so the next PIN / passcode / Recovery Key unlock silently stores a fresh copy.
+            KeychainStore.delete(account: itemAccount)
             biometricEnabled = false
             return false
         } catch {
@@ -161,11 +235,8 @@ final class LockManager {
     }
 
     func unlock(pin: String) async -> PINResult {
-        if let until = lockedOutUntil {
-            if until > Date() { return .lockedOut(until: until) }
-            lockedOutUntil = nil
-            saveLockout()
-        }
+        reloadKeyFilesIfNeeded()
+        if evaluateLockout() != nil, let until = lockedOutUntil { return .lockedOut(until: until) }
         guard let primary = primaryKeys else {
             return .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts))
         }
@@ -173,14 +244,27 @@ final class LockManager {
         let store = secretStore
         let primaryPepper = account(.primary, "pepper")
         let decoyPepper = account(.decoy, "pepper")
+        let epoch = lockEpoch
 
-        // Both envelopes are always tried when a decoy exists, so timing does not reveal which one opened.
+        // Always two full PIN derivations, whether or not a decoy exists and whether or not a pepper can be read,
+        // so timing reveals neither which slot opened nor that a decoy exists (LOCK-08).
         let outcome = await Self.detachedValue { () -> PINOutcome in
             let primaryKey = VaultKeyOps.openPIN(primary, pin: pin, pepperAccount: primaryPepper, store: store)
-            let decoyKey = decoy.flatMap { VaultKeyOps.openPIN($0, pin: pin, pepperAccount: decoyPepper, store: store) }
+            let decoyKey: MasterKey?
+            if let decoy {
+                decoyKey = VaultKeyOps.openPIN(decoy, pin: pin, pepperAccount: decoyPepper, store: store)
+            } else {
+                VaultKeyOps.burnPINAttempt(pin: pin, iterations: primary.pin.iterations)
+                decoyKey = nil
+            }
             if let primaryKey { return .primary(primaryKey) }
             if let decoyKey { return .decoy(decoyKey) }
             return .noMatch
+        }
+
+        // The vault was locked (backgrounded, screen recording) while the PIN was being checked: don't open it.
+        guard epoch == lockEpoch else {
+            return .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts))
         }
 
         switch outcome {
@@ -188,6 +272,8 @@ final class LockManager {
             establishSession(.primary, masterKey: masterKey, requiresNewPIN: false)
             return .success
         case .decoy(let masterKey):
+            // Deliberately keeps failedAttempts and any lockout: the decoy PIN must not reset the
+            // brute-force limit on the primary PIN (CK-1 / LOCK-03).
             establishSession(.decoy, masterKey: masterKey, requiresNewPIN: false)
             return .success
         case .noMatch:
@@ -196,11 +282,14 @@ final class LockManager {
     }
 
     func unlockWithDevicePasscode() async -> Bool {
+        reloadKeyFilesIfNeeded()
         guard primaryKeys != nil, passcodeEnabled else { return false }
         let itemAccount = account(.primary, "mk.passcode")
         let prompt = String(localized: "Unlock your vault with your iPhone passcode")
+        let epoch = lockEpoch
         do {
             let raw = try await Self.detached { try KeychainStore.get(account: itemAccount, prompt: prompt) }
+            guard epoch == lockEpoch else { return false }
             return finishKeychainUnlock(raw, requiresNewPIN: true)
         } catch KeychainError.notFound {
             passcodeEnabled = false
@@ -211,12 +300,14 @@ final class LockManager {
     }
 
     func unlock(recoveryKey: RecoveryKey) async -> Bool {
+        reloadKeyFilesIfNeeded()
         guard let masterKey = primaryKeys?.openRecovery(with: recoveryKey) else { return false }
         establishSession(.primary, masterKey: masterKey, requiresNewPIN: true)
         return true
     }
 
     func lock() {
+        lockEpoch &+= 1
         session = nil
         mustChooseNewPIN = false
         state = primaryExists ? .locked : .needsSetup
@@ -261,6 +352,7 @@ final class LockManager {
         } else {
             KeychainStore.delete(account: account(.primary, "mk.biometry"))
             biometricEnabled = false
+            biometricWanted = false
         }
     }
 
@@ -275,15 +367,25 @@ final class LockManager {
         }
     }
 
-    func regenerateRecoveryKey() async throws -> RecoveryKey {
+    /// Step 1 of replacing the Recovery Key: a fresh key to show the user. Nothing is written, so the current
+    /// key keeps opening this vault until `commitRecoveryKey(_:)` (DL-6). Primary vault only.
+    func makeRecoveryKeyCandidate() throws -> RecoveryKey {
+        guard let current = session else { throw LockManagerError.notUnlocked }
+        guard current.slot == .primary else { throw LockManagerError.unavailableInThisVault }
+        guard primaryKeys != nil else { throw LockManagerError.keyFileMissing }
+        return RecoveryKey.generate()
+    }
+
+    /// Step 2, after the user has saved and confirmed `recoveryKey`: re-wraps this vault's MasterKey under it.
+    /// From then on the old key no longer opens this iPhone's vault, but backups exported earlier carry their own
+    /// keys.json and still open with the OLD key (the MasterKey is not rotated — see docs/SECURITY.md).
+    func commitRecoveryKey(_ recoveryKey: RecoveryKey) async throws {
         guard let current = session else { throw LockManagerError.notUnlocked }
         guard current.slot == .primary else { throw LockManagerError.unavailableInThisVault }
         guard var file = primaryKeys else { throw LockManagerError.keyFileMissing }
-        let recoveryKey = RecoveryKey.generate()
         file.recovery = try VaultKeyOps.makeRecoveryEnvelope(masterKey: current.masterKey, recoveryKey: recoveryKey)
         try file.write(to: keyFileURL(.primary))
         primaryKeys = file
-        return recoveryKey
     }
 
     /// Creates, re-keys (same decoy contents) or, with nil, deletes the decoy vault and everything in it.
@@ -302,9 +404,11 @@ final class LockManager {
         try Self.validate(pin)
         guard let primary = primaryKeys else { throw LockManagerError.keyFileMissing }
 
-        // Keep the existing decoy (and its contents) when its MasterKey is escrowed; otherwise start a fresh one.
+        // Keep the existing decoy (and its contents) via its escrowed MasterKey. Without a readable escrow, refuse
+        // rather than silently replace it with an empty decoy (CK-10); the user can remove the decoy explicitly.
         let escrowed = decoyKeys == nil ? nil : readDecoyEscrow(primaryKey: current.masterKey)
-        let existing = escrowed == nil ? nil : decoyKeys
+        if decoyKeys != nil, escrowed == nil { throw LockManagerError.decoyEscrowUnreadable }
+        let existing = decoyKeys
         let decoyMasterKey = escrowed ?? MasterKey.generate()
         let pepper = try pepperForWriting(.decoy)
         let store = secretStore
@@ -325,29 +429,41 @@ final class LockManager {
                                                iterations: rounds, recoveryKey: nil)
         }
 
-        if existing == nil { try? fileManager.removeItem(at: slotDirectory(.decoy)) }
-        try fileManager.createDirectory(at: slotDirectory(.decoy), withIntermediateDirectories: true)
-        try file.write(to: keyFileURL(.decoy))
+        // Escrow first: a decoy key file is never on disk without a matching escrow (CK-10).
         let escrow = try VaultKeyOps.seal(decoyMasterKey.rawRepresentation,
                                           key: VaultKeyOps.decoyEscrowKey(current.masterKey))
         try SecureFile.write(escrow, to: decoyEscrowURL)
+        if existing == nil { try? fileManager.removeItem(at: slotDirectory(.decoy)) }
+        try fileManager.createDirectory(at: slotDirectory(.decoy), withIntermediateDirectories: true)
+        try file.write(to: keyFileURL(.decoy))
         decoyKeys = file
     }
 
-    /// Opens sealed break-in photos for the unlocked slot and deletes the sealed copies.
-    func takeIntruderPhotos() -> [(date: Date, jpeg: Data)] {
+    /// Opens the sealed break-in photos for the unlocked slot, oldest first. Nothing is deleted here: once a photo
+    /// is safely in the vault, pass it to `confirmIntruderPhotosImported(_:)`. Files that can't be opened stay on
+    /// disk for a later unlock (LOCK-06 / CK-11).
+    func takeIntruderPhotos() -> [IntruderPhoto] {
         guard let current = session,
               let privateKey = keyFile(for: current.slot)?.intruderPrivateKey(using: current.masterKey) else { return [] }
-        let fileManager = FileManager.default
-        guard let urls = try? fileManager.contentsOfDirectory(at: intruderDirectory(current.slot),
-                                                              includingPropertiesForKeys: nil) else { return [] }
-        var photos: [(date: Date, jpeg: Data)] = []
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: intruderDirectory(current.slot),
+                                                                      includingPropertiesForKeys: nil) else { return [] }
+        var photos: [IntruderPhoto] = []
         for url in urls where url.pathExtension == IntruderSeal.fileExtension {
-            guard let sealed = try? Data(contentsOf: url) else { continue }   // keep it for the next unlock
-            if let photo = try? IntruderSeal.open(sealed, privateKey: privateKey) { photos.append(photo) }
-            try? fileManager.removeItem(at: url)
+            guard let sealed = try? Data(contentsOf: url),
+                  let photo = try? IntruderSeal.open(sealed, privateKey: privateKey) else { continue }
+            photos.append(IntruderPhoto(date: photo.date, jpeg: photo.jpeg, fileURL: url))
         }
         return photos.sorted { $0.date < $1.date }
+    }
+
+    /// Deletes the sealed originals of break-in photos the caller has added to the vault and saved.
+    func confirmIntruderPhotosImported(_ photos: [IntruderPhoto]) {
+        guard let current = session else { return }
+        let directory = intruderDirectory(current.slot).resolvingSymlinksInPath().standardizedFileURL.path
+        for photo in photos
+        where photo.fileURL.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == directory {
+            try? FileManager.default.removeItem(at: photo.fileURL)
+        }
     }
 
     /// Destroys every slot, key and Keychain item. Irreversible.
@@ -355,10 +471,12 @@ final class LockManager {
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: root.path) { try fileManager.removeItem(at: root) }
         for slot in VaultSlot.allCases { deleteKeychainItems(for: slot) }
-        for suffix in ["failed", "until", "intruderEnabled", "intruderThreshold"] {
+        for suffix in ["failed", "until", "lockRemaining", "lockWall", "lockMono", "intruderEnabled",
+                       "intruderThreshold", "biometricWanted", "biometryPolicy", "biometryState", "pepperAccessV2"] {
             UserDefaults.standard.removeObject(forKey: defaultsPrefix + suffix)
         }
         Self.prepareDirectory(root)
+        lockEpoch &+= 1
         session = nil
         primaryKeys = nil
         decoyKeys = nil
@@ -366,6 +484,7 @@ final class LockManager {
         passcodeEnabled = false
         failedAttempts = 0
         lockedOutUntil = nil
+        lockoutAnchor = nil
         mustChooseNewPIN = false
         state = .needsSetup
     }
@@ -384,9 +503,15 @@ final class LockManager {
         session = VaultSession(slot: slot, masterKey: masterKey, directory: directory)
         state = .unlocked(slot)
         mustChooseNewPIN = requiresNewPIN
+        tightenPepperAccessIfNeeded()
+        // Only the real vault clears the wrong-PIN counter and lockout. A decoy unlock leaves them exactly as they
+        // were, so knowing the decoy PIN gives no extra guesses at the primary one (CK-1 / LOCK-03).
+        guard slot == .primary else { return }
         failedAttempts = 0
         lockedOutUntil = nil
+        lockoutAnchor = nil
         saveLockout()
+        renewBiometricCopyIfNeeded(masterKey)
     }
 
     private func finishKeychainUnlock(_ raw: Data, requiresNewPIN: Bool) -> Bool {
@@ -400,7 +525,9 @@ final class LockManager {
         failedAttempts += 1
         let result: PINResult
         if let duration = Self.lockoutDuration(afterFailures: failedAttempts) {
-            let until = Date().addingTimeInterval(duration)
+            let now = clock.now()
+            lockoutAnchor = LockoutAnchor(remaining: duration, wall: now, monotonic: clock.monotonic())
+            let until = now.addingTimeInterval(duration)
             lockedOutUntil = until
             result = .lockedOut(until: until)
         } else {
@@ -420,6 +547,34 @@ final class LockManager {
         return 60 * 60
     }
 
+    /// Seconds of lockout still to serve, or nil. Time only counts when the wall clock AND the monotonic clock
+    /// agree it has passed: moving the date forward, moving it back, or rebooting (the monotonic clock restarts)
+    /// can only lengthen a lockout, never shorten it (LOCK-07 / CK-5). Re-anchors so served time is kept.
+    @discardableResult
+    private func evaluateLockout() -> TimeInterval? {
+        guard let anchor = lockoutAnchor else {
+            lockedOutUntil = nil
+            return nil
+        }
+        let now = clock.now()
+        let monotonic = clock.monotonic()
+        let elapsed = max(0, min(now.timeIntervalSince(anchor.wall), monotonic - anchor.monotonic))
+        let remaining = anchor.remaining - elapsed
+        if remaining <= 0 {
+            lockoutAnchor = nil
+            lockedOutUntil = nil
+        } else {
+            lockoutAnchor = LockoutAnchor(remaining: remaining, wall: now, monotonic: monotonic)
+            // Keep the shown deadline stable against sub-second clock jitter; move it when the clocks really diverge.
+            let deadline = now.addingTimeInterval(remaining)
+            if lockedOutUntil.map({ abs($0.timeIntervalSince(deadline)) >= 1 }) ?? true {
+                lockedOutUntil = deadline
+            }
+        }
+        saveLockout()
+        return remaining > 0 ? remaining : nil
+    }
+
     /// One photo when the threshold is reached, then one per lockout. Always sealed to the primary vault.
     private func captureIntruderIfNeeded() {
         guard intruderCaptureEnabled, let publicKey = primaryKeys?.intruderPublicKey else { return }
@@ -434,17 +589,36 @@ final class LockManager {
     private func loadLockout() {
         let defaults = UserDefaults.standard
         failedAttempts = defaults.integer(forKey: defaultsPrefix + "failed")
-        let until = defaults.double(forKey: defaultsPrefix + "until")
-        lockedOutUntil = until > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970: until) : nil
+        if defaults.object(forKey: defaultsPrefix + "lockRemaining") != nil {
+            lockoutAnchor = LockoutAnchor(
+                remaining: defaults.double(forKey: defaultsPrefix + "lockRemaining"),
+                wall: Date(timeIntervalSince1970: defaults.double(forKey: defaultsPrefix + "lockWall")),
+                monotonic: defaults.double(forKey: defaultsPrefix + "lockMono"))
+        } else if defaults.object(forKey: defaultsPrefix + "until") != nil {
+            // Older builds stored a wall-clock deadline. Serve whatever is left of it from now on.
+            let until = defaults.double(forKey: defaultsPrefix + "until")
+            let remaining = until - clock.now().timeIntervalSince1970
+            lockoutAnchor = remaining > 0
+                ? LockoutAnchor(remaining: remaining, wall: clock.now(), monotonic: clock.monotonic())
+                : nil
+        } else {
+            lockoutAnchor = nil
+        }
+        evaluateLockout()
     }
 
     private func saveLockout() {
         let defaults = UserDefaults.standard
         defaults.set(failedAttempts, forKey: defaultsPrefix + "failed")
-        if let lockedOutUntil {
-            defaults.set(lockedOutUntil.timeIntervalSince1970, forKey: defaultsPrefix + "until")
+        defaults.removeObject(forKey: defaultsPrefix + "until")
+        if let lockoutAnchor {
+            defaults.set(lockoutAnchor.remaining, forKey: defaultsPrefix + "lockRemaining")
+            defaults.set(lockoutAnchor.wall.timeIntervalSince1970, forKey: defaultsPrefix + "lockWall")
+            defaults.set(lockoutAnchor.monotonic, forKey: defaultsPrefix + "lockMono")
         } else {
-            defaults.removeObject(forKey: defaultsPrefix + "until")
+            for suffix in ["lockRemaining", "lockWall", "lockMono"] {
+                defaults.removeObject(forKey: defaultsPrefix + suffix)
+            }
         }
     }
 
@@ -460,19 +634,84 @@ final class LockManager {
         KeychainStore.delete(account: account(slot, "mk.passcode"))
     }
 
-    /// The slot's existing pepper, or a new one stored in the Keychain.
+    /// The slot's existing pepper, or a new one stored in the Keychain — but only when there is none
+    /// (errSecItemNotFound). Any other Keychain error is rethrown: replacing a pepper that merely failed to read
+    /// would orphan the PIN envelope sealed with it (DL-10). Without a pepper that envelope can't be opened
+    /// anyway, so storing a new one first loses nothing.
     private func pepperForWriting(_ slot: VaultSlot) throws -> Data {
         let pepperAccount = account(slot, "pepper")
-        if let existing = try? secretStore.get(account: pepperAccount), existing.count == 32 { return existing }
+        do {
+            let existing = try secretStore.get(account: pepperAccount)
+            if existing.count == 32 { return existing }
+            // A malformed pepper can't open any envelope; replacing it loses nothing.
+        } catch KeychainError.notFound {
+            // No pepper yet: create one below.
+        }
         let pepper = KeyDerivation.randomBytes(32)
         try secretStore.set(pepper, account: pepperAccount)
         return pepper
+    }
+
+    /// Peppers written by older builds were AfterFirstUnlock; move them to WhenUnlocked (CK-4). Runs once,
+    /// while unlocked (the phone is unlocked, so the items are readable and updatable).
+    private func tightenPepperAccessIfNeeded() {
+        let key = defaultsPrefix + "pepperAccessV2"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let done = VaultSlot.allCases.allSatisfy { secretStore.tightenAccess(account: account($0, "pepper")) }
+        if done { UserDefaults.standard.set(true, forKey: key) }
+    }
+
+    /// The user's choice, independent of whether the Keychain item still exists (it vanishes when the enrolled
+    /// faces or fingers change).
+    private var biometricWanted: Bool {
+        get { UserDefaults.standard.bool(forKey: defaultsPrefix + "biometricWanted") }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsPrefix + "biometricWanted") }
+    }
+
+    private var storedBiometryPolicy: Int {
+        get { UserDefaults.standard.integer(forKey: defaultsPrefix + "biometryPolicy") }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsPrefix + "biometryPolicy") }
     }
 
     private func storeBiometricCopy(of masterKey: MasterKey) throws {
         guard biometryType != .none else { throw LockManagerError.biometryUnavailable }
         try KeychainStore.set(masterKey.rawRepresentation, account: account(.primary, "mk.biometry"), access: .biometry)
         biometricEnabled = true
+        biometricWanted = true
+        storedBiometryPolicy = Self.biometryPolicyVersion
+        UserDefaults.standard.set(Self.currentBiometryState(), forKey: defaultsPrefix + "biometryState")
+    }
+
+    /// Opaque fingerprint of the enrolled faces / fingers (not a secret; changes whenever enrolment changes).
+    private static func currentBiometryState() -> Data? {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
+        return context.evaluatedPolicyDomainState
+    }
+
+    /// After a primary unlock: if Face ID / Touch ID is wanted but its Keychain copy is gone (enrolment changed)
+    /// or still uses the old .biometryAny policy, store a fresh .biometryCurrentSet copy without asking, so a
+    /// re-enrolled face only costs one PIN entry (CK-2).
+    private func renewBiometricCopyIfNeeded(_ masterKey: MasterKey) {
+        guard biometricWanted else { return }
+        let itemAccount = account(.primary, "mk.biometry")
+        let present = KeychainStore.exists(account: itemAccount)
+        // An invalidated .biometryCurrentSet item can still report as present; the enrolment fingerprint tells.
+        let storedState = UserDefaults.standard.data(forKey: defaultsPrefix + "biometryState")
+        let currentState = Self.currentBiometryState()
+        let enrolmentChanged = storedState != nil && currentState != nil && storedState != currentState
+        guard !present || enrolmentChanged || storedBiometryPolicy < Self.biometryPolicyVersion else {
+            biometricEnabled = true
+            return
+        }
+        do {
+            try storeBiometricCopy(of: masterKey)
+            if present { lockLogger.notice("Biometric unlock moved to the current-enrolment policy") }
+            else { lockLogger.notice("Biometric unlock renewed after an enrolment change") }
+        } catch {
+            biometricEnabled = KeychainStore.exists(account: itemAccount)
+        }
     }
 
     private func storePasscodeCopy(of masterKey: MasterKey) throws {

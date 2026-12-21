@@ -9,7 +9,13 @@ import os
 struct ImportReport: Sendable {
     var imported: [UUID] = []
     /// PHAsset local identifiers that were imported successfully and can be deleted from Photos.
+    /// Only full-fidelity library exports that hold every resource of the asset are listed (DL-3, DL-4).
     var deletableAssetIdentifiers: [String] = []
+    /// The vault item secured for each deletable asset; checked on disk before anything is deleted (DL-1).
+    var deletableItemIDs: [String: UUID] = [:]
+    /// Items secured in the vault whose Photos original is kept on purpose, with the reason
+    /// ("IMG_0042.HEIC: it's edited in Photos, and Sanctum stored only the edited version.").
+    var keptInPhotos: [String] = []
     var failures: [String] = []
     var bytes: Int64 = 0
     var startedAt: Date = Date()
@@ -30,6 +36,7 @@ final class ImportCoordinator {
     init(store: VaultStore) {
         self.store = store
         // Leftover plaintext from an interrupted import or recording; nothing can be in flight before unlock.
+        // (Also wiped at launch, on store load and on lock; see VaultStore.wipeAllPlaintextTemp.)
         ImportTempStorage.wipe()
     }
 
@@ -77,9 +84,13 @@ final class ImportCoordinator {
     }
 
     /// Asks Photos to delete the imported originals (system confirmation sheet). Returns how many were deleted.
+    /// First makes sure the vault really holds them: the index is written, fsync'd and re-read
+    /// (`VaultStore.flushDurably`), and every item's sealed original (plus motion for Live Photos) is on disk.
+    /// If any check fails nothing is deleted and the error says why.
     func deleteOriginalsFromPhotos() async throws -> Int {
         let identifiers = report.deletableAssetIdentifiers
         guard !identifiers.isEmpty else { return 0 }
+        try await confirmVaultCopies(of: identifiers)
 
         var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if status == .notDetermined {
@@ -103,11 +114,34 @@ final class ImportCoordinator {
             throw error
         }
         report.deletableAssetIdentifiers = []
+        report.deletableItemIDs = [:]
         return count
     }
 
     func cancel() {
         currentTask?.cancel()
+    }
+
+    /// Throws unless every identifier maps to an item that is in the saved index with complete blobs.
+    private func confirmVaultCopies(of identifiers: [String]) async throws {
+        var itemIDs: [UUID] = []
+        var unmapped = 0
+        for identifier in identifiers {
+            if let itemID = report.deletableItemIDs[identifier] {
+                itemIDs.append(itemID)
+            } else {
+                unmapped += 1
+            }
+        }
+        guard unmapped == 0 else { throw SanctumImportError.vaultCopiesMissing(unmapped) }
+        do {
+            try await store.flushDurably(verifying: itemIDs)
+        } catch {
+            logger.error("Vault index could not be confirmed before deleting originals: \(String(describing: error), privacy: .public)")
+            throw SanctumImportError.vaultNotSaved
+        }
+        let missing = itemIDs.filter { !store.hasCompleteBlobs(for: $0) }.count
+        guard missing == 0 else { throw SanctumImportError.vaultCopiesMissing(missing) }
     }
 
     /// Back to `.idle` with an empty report. While an import runs this only stops it; call again once it ends.
@@ -220,8 +254,12 @@ final class ImportCoordinator {
         if let itemID = outcome.itemID {
             report.imported.append(itemID)
             report.bytes += outcome.bytes
-            if let assetIdentifier = outcome.assetIdentifier {
+            if let assetIdentifier = outcome.assetIdentifier, report.deletableItemIDs[assetIdentifier] == nil {
                 report.deletableAssetIdentifiers.append(assetIdentifier)
+                report.deletableItemIDs[assetIdentifier] = itemID
+            }
+            if let note = outcome.keptInPhotosNote {
+                report.keptInPhotos.append(note)
             }
         } else if outcome.wasCancelled {
             cancelledJobs += 1

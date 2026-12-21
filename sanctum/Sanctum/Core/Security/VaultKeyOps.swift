@@ -32,10 +32,21 @@ enum VaultKeyOps {
         return try? MasterKey(rawRepresentation: raw)
     }
 
-    /// Tries `pin` against a slot's key file, reading that slot's pepper from `store`.
+    /// Tries `pin` against a slot's key file, reading that slot's pepper from `store`. When the pepper can't be
+    /// read the full derivation still runs (with a random pepper that can't match), so the time taken never
+    /// depends on which Keychain items exist (LOCK-08).
     static func openPIN(_ file: VaultKeyFile, pin: String, pepperAccount: String, store: any SecretStore) -> MasterKey? {
-        guard let pepper = try? store.get(account: pepperAccount) else { return nil }
+        let pepper = (try? store.get(account: pepperAccount)) ?? KeyDerivation.randomBytes(32)
         return openPINEnvelope(file.pin, pin: pin, pepper: pepper, slot: file.slot)
+    }
+
+    /// Spends exactly the work of one failed PIN check (PBKDF2 at `iterations`, HKDF, one AES-GCM open) on a
+    /// random envelope. Used in place of the decoy check when there is no decoy, so a wrong PIN takes the same
+    /// time with or without one.
+    static func burnPINAttempt(pin: String, iterations: Int) {
+        let dummy = KeyEnvelope(salt: KeyDerivation.randomBytes(16), iterations: max(1, iterations),
+                                sealedMasterKey: KeyDerivation.randomBytes(12 + 32 + 16))
+        _ = openPINEnvelope(dummy, pin: pin, pepper: KeyDerivation.randomBytes(32), slot: .decoy)
     }
 
     /// The recovery envelope is plain AES-GCM under `RecoveryKey.wrappingKey` (no salt, no stretching),

@@ -164,6 +164,8 @@ final class StorageTests: XCTestCase {
         store.emptyTrash()
         XCTAssertTrue(store.allItems.isEmpty)
         XCTAssertNil(store.item(id: item.id))
+        // Blobs go only once an index without the item is on disk (DL-4/purge ordering).
+        await store.flush()
         for variant in BlobVariant.allCases {
             XCTAssertFalse(blobExists(store, item.id, variant), "\(variant) blob must be deleted")
         }
@@ -231,14 +233,19 @@ final class StorageTests: XCTestCase {
         XCTAssertNil(store.cachedThumbnail(for: item.id))
     }
 
+    /// A real key file (CK-8: restore now requires a full primary VaultKeyFile whose recovery envelope opens it).
+    private func writeRealKeyFile(for session: VaultSession, slot: VaultSlot = .primary,
+                                  recoveryKey: RecoveryKey) throws {
+        let file = try VaultKeyOps.makeKeyFile(slot: slot, masterKey: session.masterKey, pin: "1470",
+                                               pepper: KeyDerivation.randomBytes(32), iterations: 1_000,
+                                               recoveryKey: recoveryKey)
+        try file.write(to: VaultPaths(root: session.directory).keysURL)
+    }
+
     func testBackupExportAndRestore() async throws {
         let session = try makeSession()
         let recoveryKey = RecoveryKey.generate()
-        let sealed = try AES.GCM.seal(session.masterKey.rawRepresentation, using: recoveryKey.wrappingKey)
-        let combined = try XCTUnwrap(sealed.combined)
-        let envelope = KeyEnvelope(salt: Data(), iterations: 0, sealedMasterKey: combined)
-        struct RecoveryOnly: Encodable { var recovery: KeyEnvelope }
-        try JSONEncoder().encode(RecoveryOnly(recovery: envelope)).write(to: VaultPaths(root: session.directory).keysURL)
+        try writeRealKeyFile(for: session, recoveryKey: recoveryKey)
 
         let store = try await makeLoadedStore(session: session)
         let item = try await addPhoto(to: store, png: makePNG())
@@ -271,5 +278,271 @@ final class StorageTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? BackupError, .destinationExists)
         }
+    }
+
+    /// CK-8: a backup whose index lists an item with a missing or damaged blob is refused before anything is installed.
+    func testRestoreRefusesAnIncompleteBackup() async throws {
+        let session = try makeSession()
+        let recoveryKey = RecoveryKey.generate()
+        try writeRealKeyFile(for: session, recoveryKey: recoveryKey)
+        let store = try await makeLoadedStore(session: session)
+        let missing = try await addPhoto(to: store, png: makePNG())
+        let damaged = try await store.add(data: makePNG(), metadata: ImportMetadata(
+            kind: .photo, uti: "public.png", source: .camera, createdAt: captureDate))
+
+        let backups = try makeTemporaryDirectory("backups-incomplete")
+        let package = try await BackupService.exportBackup(of: store, to: backups, progress: { _ in })
+        let packaged = VaultPaths(root: package)
+        try FileManager.default.removeItem(at: packaged.blobURL(for: missing.id, variant: .original))
+        let damagedURL = packaged.blobURL(for: damaged.id, variant: .original)
+        var bytes = try Data(contentsOf: damagedURL)
+        bytes[SNC1Format.headerSize] ^= 0xFF   // inside the first chunk
+        try bytes.write(to: damagedURL)
+
+        let newRoot = try makeTemporaryDirectory("restore-incomplete")
+        do {
+            try await BackupService.restoreBackup(from: package, recoveryKey: recoveryKey, into: newRoot)
+            XCTFail("An incomplete backup must be refused")
+        } catch {
+            XCTAssertEqual(error as? BackupError, .incomplete(missingItems: 2))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: newRoot.appendingPathComponent("primary").path))
+    }
+
+    /// CK-8: only a main-vault key file can be restored as the primary slot.
+    func testRestoreRefusesADecoyKeyFile() async throws {
+        let session = try makeSession()
+        let recoveryKey = RecoveryKey.generate()
+        try writeRealKeyFile(for: session, slot: .decoy, recoveryKey: recoveryKey)
+        let store = try await makeLoadedStore(session: session)
+        _ = try await addPhoto(to: store, png: makePNG())
+
+        let backups = try makeTemporaryDirectory("backups-decoy")
+        let package = try await BackupService.exportBackup(of: store, to: backups, progress: { _ in })
+        let newRoot = try makeTemporaryDirectory("restore-decoy")
+        do {
+            try await BackupService.restoreBackup(from: package, recoveryKey: recoveryKey, into: newRoot)
+            XCTFail("A decoy key file must be refused")
+        } catch {
+            XCTAssertEqual(error as? BackupError, .invalidPackage)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: newRoot.appendingPathComponent("primary").path))
+    }
+
+    // MARK: Audit fixes (storage-import)
+
+    private func writeDummyKeyFile(for store: VaultStore) throws {
+        try Data("{}".utf8).write(to: store.paths.keysURL)
+    }
+
+    private func indexOnDisk(_ store: VaultStore) throws -> VaultIndex? {
+        try IndexCodec.read(from: store.paths.indexURL, key: store.session.masterKey.indexKey)
+    }
+
+    /// DL-8: camera and Studio captures are never collapsed into an existing item.
+    func testCameraCapturesAreNeverDeduplicated() async throws {
+        let store = try await makeLoadedStore()
+        let png = makePNG()
+        let metadata = ImportMetadata(kind: .photo, uti: "public.png", source: .camera,
+                                      createdAt: captureDate, originalFilename: "capture.png")
+        let first = try await store.add(data: png, metadata: metadata)
+        let second = try await store.add(data: png, metadata: metadata)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertEqual(store.allItems.count, 2)
+
+        var studio = metadata
+        studio.source = .studio
+        let third = try await store.add(data: png, metadata: studio)
+        let fourth = try await store.add(data: png, metadata: studio)
+        XCTAssertNotEqual(third.id, fourth.id)
+        XCTAssertEqual(store.allItems.count, 4)
+    }
+
+    /// DL-5: an index entry whose sealed original vanished doesn't swallow a re-import.
+    func testReimportReplacesEntryWhoseBlobsAreMissing() async throws {
+        let store = try await makeLoadedStore()
+        let png = makePNG()
+        let first = try await addPhoto(to: store, png: png)
+        try FileManager.default.removeItem(at: store.paths.blobURL(for: first.id, variant: .original))
+        XCTAssertFalse(store.hasCompleteBlobs(for: first.id))
+
+        let second = try await addPhoto(to: store, png: png)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertNil(store.item(id: first.id))
+        XCTAssertEqual(store.allItems.map(\.id), [second.id])
+        XCTAssertTrue(store.hasCompleteBlobs(for: second.id))
+        let original = try await store.originalData(for: second.id)
+        XCTAssertEqual(original, png)
+    }
+
+    /// DL-2 / LOCK-04: a torn-down store refuses writes and plaintext requests.
+    func testStoreRefusesWorkAfterTearDown() async throws {
+        let store = try await makeLoadedStore()
+        let item = try await store.add(data: makePNG(), metadata: photoMetadata())
+        await store.tearDown()
+        XCTAssertTrue(store.isClosed)
+
+        do {
+            _ = try await store.add(data: makePNG(), metadata: photoMetadata())
+            XCTFail("add after tearDown must throw")
+        } catch {
+            guard case VaultStoreError.io(let message) = error else {
+                return XCTFail("Unexpected error \(error)")
+            }
+            XCTAssertEqual(message, "Vault locked")
+        }
+        do {
+            _ = try await store.temporaryPlaintextURL(for: item.id)
+            XCTFail("plaintext after tearDown must throw")
+        } catch {}
+        do {
+            try await store.flushDurably()
+            XCTFail("flushDurably after tearDown must throw")
+        } catch {}
+
+        // tearDown is idempotent.
+        await store.tearDown()
+    }
+
+    /// DL-2: an add racing a lock either lands in the saved index or throws; it is never silently lost.
+    func testAddRacingTearDownIsNeverLost() async throws {
+        let session = try makeSession()
+        let store = try await makeLoadedStore(session: session)
+        let png = makePNG()
+        let metadata = ImportMetadata(kind: .photo, uti: "public.png", source: .camera, createdAt: captureDate)
+        let adding = Task { try await store.add(data: png, metadata: metadata) }
+        await Task.yield()
+        await store.tearDown()
+        let outcome = await adding.result
+
+        let reopened = try await makeLoadedStore(session: session)
+        switch outcome {
+        case .success(let item):
+            XCTAssertNotNil(reopened.item(id: item.id), "an add that returned must be in the saved index")
+            XCTAssertTrue(reopened.hasCompleteBlobs(for: item.id))
+        case .failure:
+            XCTAssertTrue(reopened.allItems.isEmpty)
+        }
+    }
+
+    /// DL-1 support: flushDurably writes, fsyncs and re-reads the index.
+    func testFlushDurablyWritesAVerifiedIndex() async throws {
+        let store = try await makeLoadedStore()
+        let item = try await addPhoto(to: store, png: makePNG())
+        try await store.flushDurably()
+        XCTAssertNil(store.lastSaveError)
+        let index = try XCTUnwrap(try indexOnDisk(store))
+        XCTAssertEqual(index.items.map(\.id), [item.id])
+        try await store.flushDurably(verifying: [item.id])
+    }
+
+    /// Purge: the index on disk drops the item, then the blobs go; a reopened store doesn't see it.
+    func testPurgeWritesIndexThenDeletesBlobs() async throws {
+        let session = try makeSession()
+        let store = try await makeLoadedStore(session: session)
+        let keep = try await store.add(data: makePNG(), metadata: photoMetadata())
+        let doomed = try await store.add(
+            data: makePNG(),
+            metadata: ImportMetadata(kind: .photo, uti: "public.png", source: .camera, createdAt: captureDate))
+        try await store.flushDurably()
+
+        store.purge([doomed.id])
+        await store.flush()
+        let index = try XCTUnwrap(try indexOnDisk(store))
+        XCTAssertEqual(index.items.map(\.id), [keep.id])
+        XCTAssertFalse(blobExists(store, doomed.id, .original))
+        XCTAssertTrue(blobExists(store, keep.id, .original))
+
+        let reopened = try await makeLoadedStore(session: session)
+        XCTAssertEqual(reopened.allItems.map(\.id), [keep.id])
+    }
+
+    /// PRIV-7: every plaintext request gets its own copy, and callers can delete it after the share.
+    func testTemporaryPlaintextCopiesAreFreshAndDiscardable() async throws {
+        let store = try await makeLoadedStore()
+        let png = makePNG()
+        let item = try await store.add(data: png, metadata: photoMetadata())
+
+        let first = try await store.temporaryPlaintextURL(for: item.id)
+        let second = try await store.temporaryPlaintextURL(for: item.id)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(first.lastPathComponent, "red.png")
+        XCTAssertEqual(try Data(contentsOf: second), png)
+
+        store.discardTemporaryPlaintext([first])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.deletingLastPathComponent().path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+
+        // URLs outside the plaintext area are never touched.
+        let outside = try writeTemporaryPNG(png)
+        store.discardTemporaryPlaintext([outside])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        try? FileManager.default.removeItem(at: outside)
+
+        store.discardTemporaryPlaintext([second])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+    }
+
+    /// PRIV-4: the launch / lock wipe clears both plaintext temp areas.
+    func testWipeAllPlaintextTempClearsImportAndPlaintextAreas() throws {
+        let importFile = ImportTempStorage.newFileURL(pathExtension: "jpg")
+        try Data([1, 2, 3]).write(to: importFile)
+        let plainFolder = VaultPaths.plaintextDirectory(for: UUID())
+        try FileManager.default.createDirectory(at: plainFolder, withIntermediateDirectories: true)
+        let plainFile = plainFolder.appendingPathComponent("leftover.jpg")
+        try Data([4, 5, 6]).write(to: plainFile)
+
+        VaultStore.wipeAllPlaintextTemp()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: importFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plainFile.path))
+    }
+
+    /// LOCK-04: two stores for one slot share one writer, so an older store's write can't land last.
+    func testStoresForTheSameSlotShareOneIndexWriter() throws {
+        let session = try makeSession()
+        let paths = VaultPaths(root: session.directory)
+        let first = VaultSlotRegistry.writer(for: paths, key: session.masterKey.indexKey)
+        let second = VaultSlotRegistry.writer(for: paths, key: session.masterKey.indexKey)
+        XCTAssertTrue(first === second)
+        let otherKey = VaultSlotRegistry.writer(for: paths, key: MasterKey.generate().indexKey)
+        XCTAssertFalse(first === otherKey)
+    }
+
+    /// DL-9: the export copies only blobs the saved index references.
+    func testBackupExportCopiesOnlyReferencedBlobs() async throws {
+        let store = try await makeLoadedStore()
+        try writeDummyKeyFile(for: store)
+        let item = try await addPhoto(to: store, png: makePNG())
+        let orphanID = UUID()
+        let orphan = store.paths.blobURL(for: orphanID, variant: .original)
+        try FileManager.default.createDirectory(at: orphan.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([9, 9, 9]).write(to: orphan)
+
+        let backups = try makeTemporaryDirectory("export-referenced")
+        let package = try await BackupService.exportBackup(of: store, to: backups, progress: { _ in })
+        let packaged = VaultPaths(root: package)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: packaged.blobURL(for: item.id, variant: .original).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: packaged.blobURL(for: orphanID, variant: .original).path))
+        let index = try XCTUnwrap(try IndexCodec.read(from: packaged.indexURL, key: store.session.masterKey.indexKey))
+        XCTAssertEqual(index.items.map(\.id), [item.id])
+    }
+
+    /// DL-9: an export never produces a package whose index lists an item without its original.
+    func testBackupExportRefusesWhenAnOriginalIsMissing() async throws {
+        let store = try await makeLoadedStore()
+        try writeDummyKeyFile(for: store)
+        let item = try await addPhoto(to: store, png: makePNG())
+        try FileManager.default.removeItem(at: store.paths.blobURL(for: item.id, variant: .original))
+
+        let backups = try makeTemporaryDirectory("export-missing")
+        do {
+            _ = try await BackupService.exportBackup(of: store, to: backups, progress: { _ in })
+            XCTFail("Export must refuse a vault with a missing original")
+        } catch let error as BackupError {
+            if case .io = error {} else { XCTFail("Unexpected error \(error)") }
+        }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: backups.path)
+        XCTAssertTrue(leftovers.isEmpty, "no partial package may be left behind")
     }
 }

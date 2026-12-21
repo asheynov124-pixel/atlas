@@ -17,6 +17,63 @@ final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     func delete(account: String) { lock.withLock { items[account] = nil } }
 }
 
+/// A pepper store whose reads can be made to fail with a non-"not found" Keychain error (DL-10), or to block
+/// until released (LOCK-12: a lock while the PIN is being checked).
+final class ControllableSecretStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: Data] = [:]
+    private var failReads = false
+    private var gate: DispatchSemaphore? = nil
+    private var readsEntered = 0
+
+    func setFailReads(_ value: Bool) { lock.withLock { failReads = value } }
+    func closeGate() { lock.withLock { gate = DispatchSemaphore(value: 0) } }
+    func openGate() {
+        let current = lock.withLock { () -> DispatchSemaphore? in
+            let current = gate
+            gate = nil
+            return current
+        }
+        current?.signal()
+    }
+    var gatedReadsEntered: Int { lock.withLock { readsEntered } }
+
+    func set(_ data: Data, account: String) throws { lock.withLock { items[account] = data } }
+
+    func get(account: String) throws -> Data {
+        let (shouldFail, waitOn) = lock.withLock { () -> (Bool, DispatchSemaphore?) in
+            if gate != nil { readsEntered += 1 }
+            return (failReads, gate)
+        }
+        waitOn?.wait()
+        if shouldFail { throw KeychainError.unexpected(-25_291) }
+        guard let data = lock.withLock({ items[account] }) else { throw KeychainError.notFound }
+        return data
+    }
+
+    func delete(account: String) { lock.withLock { items[account] = nil } }
+}
+
+/// Settable wall and monotonic clocks for lockout tests.
+final class TestLockClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var wallValue = Date(timeIntervalSince1970: 1_800_000_000)
+    private var monotonicValue: TimeInterval = 10_000
+
+    var wall: Date {
+        get { lock.withLock { wallValue } }
+        set { lock.withLock { wallValue = newValue } }
+    }
+    var monotonic: TimeInterval {
+        get { lock.withLock { monotonicValue } }
+        set { lock.withLock { monotonicValue = newValue } }
+    }
+
+    var lockClock: LockClock {
+        LockClock(now: { [self] in self.wall }, monotonic: { [self] in self.monotonic })
+    }
+}
+
 final class LockManagerTests: XCTestCase {
     private var root: URL!
     private var store: InMemorySecretStore!
@@ -161,6 +218,128 @@ final class LockManagerTests: XCTestCase {
         XCTAssertEqual(manager.failedAttempts, 0)
     }
 
+    /// CK-1 / LOCK-03: a decoy unlock must not reset the wrong-PIN counter or the lockout.
+    @MainActor
+    func testDecoyUnlockDoesNotResetTheLockout() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        manager.intruderCaptureEnabled = false
+        _ = try await setUpVault(manager)
+        try await manager.setDecoyPIN("9999")
+        manager.lock()
+
+        for _ in 0..<4 { _ = await manager.unlock(pin: "0000") }
+        XCTAssertEqual(manager.failedAttempts, 4)
+
+        let decoy = await manager.unlock(pin: "9999")
+        XCTAssertEqual(decoy, .success)
+        XCTAssertEqual(manager.state, .unlocked(.decoy))
+        XCTAssertEqual(manager.failedAttempts, 4)
+        manager.lock()
+
+        let fifth = await manager.unlock(pin: "0000")
+        guard case .lockedOut = fifth else { return XCTFail("Expected lockout, got \(fifth)") }
+
+        // The decoy PIN is refused during the lockout too, and only the real vault clears it.
+        let decoyDuringLockout = await manager.unlock(pin: "9999")
+        guard case .lockedOut = decoyDuringLockout else { return XCTFail("Expected lockout, got \(decoyDuringLockout)") }
+        XCTAssertEqual(manager.failedAttempts, 5)
+        XCTAssertNotNil(makeManager().lockedOutUntil, "the lockout is persisted")
+    }
+
+    /// LOCK-07 / CK-5: moving the clock forward or back never shortens a lockout; real elapsed time ends it.
+    @MainActor
+    func testLockoutIgnoresWallClockChanges() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        manager.intruderCaptureEnabled = false
+        let clock = TestLockClock()
+        manager.clock = clock.lockClock
+        _ = try await setUpVault(manager)
+        manager.lock()
+
+        for _ in 0..<5 { _ = await manager.unlock(pin: "0000") }
+        XCTAssertNotNil(manager.lockedOutUntil)
+
+        // Settings › Date & Time moved a day ahead: still locked out, for the same 60 seconds.
+        clock.wall = clock.wall.addingTimeInterval(86_400)
+        let afterForward = await manager.unlock(pin: "1470")
+        guard case .lockedOut(let until) = afterForward else { return XCTFail("Expected lockout, got \(afterForward)") }
+        XCTAssertEqual(until.timeIntervalSince(clock.wall), 60, accuracy: 1)
+
+        // Moved back two days: still locked out.
+        clock.wall = clock.wall.addingTimeInterval(-2 * 86_400)
+        let afterBackward = await manager.unlock(pin: "1470")
+        guard case .lockedOut = afterBackward else { return XCTFail("Expected lockout, got \(afterBackward)") }
+
+        // Only the monotonic clock moving (wall clock frozen) doesn't end it either.
+        clock.monotonic += 120
+        let monotonicOnly = await manager.unlock(pin: "1470")
+        guard case .lockedOut = monotonicOnly else { return XCTFail("Expected lockout, got \(monotonicOnly)") }
+
+        // Both clocks agree a minute has passed: the right PIN works again and clears the counter.
+        clock.wall = clock.wall.addingTimeInterval(61)
+        clock.monotonic += 61
+        let afterWaiting = await manager.unlock(pin: "1470")
+        XCTAssertEqual(afterWaiting, .success)
+        XCTAssertEqual(manager.failedAttempts, 0)
+        XCTAssertNil(manager.lockedOutUntil)
+    }
+
+    /// LOCK-12: a PIN still being checked when the vault is locked must not open it afterwards.
+    @MainActor
+    func testUnlockThatStraddlesALockIsDiscarded() async throws {
+        let gated = ControllableSecretStore()
+        let manager = LockManager(rootDirectory: root, secretStore: gated)
+        manager.iterationsOverride = 1_000
+        defer { try? manager.eraseEverything() }
+        manager.intruderCaptureEnabled = false
+        _ = try await setUpVault(manager)
+        manager.lock()
+
+        gated.closeGate()
+        let pending = Task { await manager.unlock(pin: "1470") }
+        for _ in 0..<500 where gated.gatedReadsEntered == 0 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThan(gated.gatedReadsEntered, 0, "the PIN check should be waiting on the pepper")
+        manager.lock()
+        gated.openGate()
+        let result = await pending.value
+
+        XCTAssertNotEqual(result, .success)
+        XCTAssertEqual(manager.state, .locked)
+        XCTAssertNil(manager.session)
+        XCTAssertEqual(manager.failedAttempts, 0, "an aborted check is not a wrong PIN")
+
+        let retry = await manager.unlock(pin: "1470")
+        XCTAssertEqual(retry, .success)
+    }
+
+    /// DL-10: a Keychain read error other than "not found" must not replace the pepper the PIN envelope needs.
+    @MainActor
+    func testPepperReadErrorDoesNotReplaceThePepper() async throws {
+        let flaky = ControllableSecretStore()
+        let manager = LockManager(rootDirectory: root, secretStore: flaky)
+        manager.iterationsOverride = 1_000
+        defer { try? manager.eraseEverything() }
+        manager.intruderCaptureEnabled = false
+        _ = try await setUpVault(manager)
+
+        flaky.setFailReads(true)
+        do {
+            try await manager.changePIN(to: "2580")
+            XCTFail("changePIN must fail when the pepper can't be read")
+        } catch {
+            XCTAssertNotNil(error as? KeychainError)
+        }
+        flaky.setFailReads(false)
+        manager.lock()
+
+        let oldPIN = await manager.unlock(pin: "1470")
+        XCTAssertEqual(oldPIN, .success)
+    }
+
     // MARK: - Recovery key
 
     @MainActor
@@ -195,19 +374,52 @@ final class LockManagerTests: XCTestCase {
         XCTAssertEqual(manager.session?.masterKey.rawRepresentation, originalKey)
     }
 
+    /// DL-6: a replacement key does nothing until it is committed; then it replaces the old one on this device.
     @MainActor
-    func testRegeneratedRecoveryKeyReplacesTheOldOne() async throws {
+    func testRecoveryKeyCandidateOnlyReplacesTheOldOneAfterCommit() async throws {
         let manager = makeManager()
         defer { try? manager.eraseEverything() }
         let first = try await setUpVault(manager)
-        let second = try await manager.regenerateRecoveryKey()
-        XCTAssertNotEqual(first, second)
-        manager.lock()
+        let keysURL = root.appendingPathComponent("primary/keys.json")
+        let before = try Data(contentsOf: keysURL)
 
+        let candidate = try manager.makeRecoveryKeyCandidate()
+        XCTAssertNotEqual(first, candidate)
+        XCTAssertEqual(try Data(contentsOf: keysURL), before, "showing a candidate must not write anything")
+
+        // Not yet committed (e.g. the app locked while the key was on screen): the old key still works.
+        manager.lock()
+        let candidateBeforeCommit = await manager.unlock(recoveryKey: candidate)
+        XCTAssertFalse(candidateBeforeCommit)
+        let oldBeforeCommit = await manager.unlock(recoveryKey: first)
+        XCTAssertTrue(oldBeforeCommit)
+
+        try await manager.commitRecoveryKey(candidate)
+        manager.lock()
         let withOld = await manager.unlock(recoveryKey: first)
         XCTAssertFalse(withOld)
-        let withNew = await manager.unlock(recoveryKey: second)
+        let withNew = await manager.unlock(recoveryKey: candidate)
         XCTAssertTrue(withNew)
+    }
+
+    @MainActor
+    func testRecoveryKeyCannotBeReplacedFromTheDecoy() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        try await manager.setDecoyPIN("9999")
+        manager.lock()
+        _ = await manager.unlock(pin: "9999")
+        XCTAssertEqual(manager.state, .unlocked(.decoy))
+        XCTAssertThrowsError(try manager.makeRecoveryKeyCandidate()) { error in
+            XCTAssertEqual(error as? LockManagerError, .unavailableInThisVault)
+        }
+        do {
+            try await manager.commitRecoveryKey(RecoveryKey.generate())
+            XCTFail("Expected unavailableInThisVault")
+        } catch {
+            XCTAssertEqual(error as? LockManagerError, .unavailableInThisVault)
+        }
     }
 
     // MARK: - Decoy
@@ -273,6 +485,43 @@ final class LockManagerTests: XCTestCase {
         XCTAssertEqual(removed, .wrong(attemptsBeforeLockout: 4))
     }
 
+    /// CK-10: a decoy whose escrow can't be read is never silently replaced by an empty one.
+    @MainActor
+    func testDecoyPINChangeRefusesWhenTheEscrowIsUnreadable() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        try await manager.setDecoyPIN("7777")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("primary/decoy.escrow").path))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("primary/decoy.escrow"))
+
+        do {
+            try await manager.setDecoyPIN("6666")
+            XCTFail("Expected decoyEscrowUnreadable")
+        } catch {
+            XCTAssertEqual(error as? LockManagerError, .decoyEscrowUnreadable)
+        }
+        XCTAssertTrue(manager.hasDecoy)
+        manager.lock()
+        let stillOpens = await manager.unlock(pin: "7777")
+        XCTAssertEqual(stillOpens, .success)
+        XCTAssertEqual(manager.state, .unlocked(.decoy))
+    }
+
+    /// LOCK-08: with no decoy, a wrong PIN still runs a second, full derivation.
+    func testBurnPINAttemptRunsAFullDerivation() throws {
+        let iterations = 200_000
+        let salt = KeyDerivation.randomBytes(16)
+        let start = Date()
+        _ = try KeyDerivation.pbkdf2(password: "0000", salt: salt, iterations: iterations)
+        let single = Date().timeIntervalSince(start)
+
+        let burnStart = Date()
+        VaultKeyOps.burnPINAttempt(pin: "0000", iterations: iterations)
+        let burn = Date().timeIntervalSince(burnStart)
+        XCTAssertGreaterThan(burn, single * 0.3, "the dummy check must cost about as much as a real one")
+    }
+
     // MARK: - Break-in photos
 
     @MainActor
@@ -290,13 +539,26 @@ final class LockManagerTests: XCTestCase {
         try FileManager.default.createDirectory(at: intruders, withIntermediateDirectories: true)
         try sealed.write(to: intruders.appendingPathComponent("1.sealed"))
 
+        // One that can't be opened stays on disk (LOCK-06 / CK-11).
+        try Data("garbage".utf8).write(to: intruders.appendingPathComponent("2.sealed"))
+        // A file outside the intruder folder is never deleted by a confirm.
+        let outsider = root.appendingPathComponent("primary/outsider.sealed")
+        try Data("keep".utf8).write(to: outsider)
+
         let result = await manager.unlock(pin: "1470")
         XCTAssertEqual(result, .success)
         let photos = manager.takeIntruderPhotos()
         XCTAssertEqual(photos.count, 1)
         XCTAssertEqual(photos.first?.jpeg, jpeg)
         XCTAssertEqual(photos.first?.date.timeIntervalSince1970 ?? 0, date.timeIntervalSince1970, accuracy: 0.001)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: intruders.path), [])
+
+        // Nothing is deleted until the caller confirms the import.
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: intruders.path)), ["1.sealed", "2.sealed"])
+        XCTAssertEqual(manager.takeIntruderPhotos().count, 1, "an unconfirmed photo is offered again")
+
+        manager.confirmIntruderPhotosImported(photos + [IntruderPhoto(date: date, jpeg: jpeg, fileURL: outsider)])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: intruders.path), ["2.sealed"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outsider.path))
         XCTAssertTrue(manager.takeIntruderPhotos().isEmpty)
     }
 

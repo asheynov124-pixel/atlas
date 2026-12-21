@@ -14,8 +14,19 @@ enum ImportWorkers {
         guard !Task.isCancelled else { return .cancelled }
         let result = pick.value
         do {
-            let file = try await preparePicked(result, preferUnedited: preferUnedited, progress: progress)
-            return await seal(file, assetIdentifier: result.assetIdentifier, store: store)
+            let prepared = try await preparePicked(result, preferUnedited: preferUnedited, progress: progress)
+            let file = prepared.file
+            // Only a full-fidelity export that holds every resource of the asset may lead to deleting it from
+            // Photos (DL-3, DL-4). The item-provider fallback has no paired motion, RAW or unedited original.
+            let keepReason: String? = prepared.fromLibrary
+                ? file.keepInPhotosReason
+                : "Sanctum couldn't get the full original from Photos"
+            let deletableIdentifier = keepReason == nil ? result.assetIdentifier : nil
+            var outcome = await seal(file, assetIdentifier: deletableIdentifier, store: store)
+            if outcome.itemID != nil, result.assetIdentifier != nil, let keepReason {
+                outcome.keptInPhotosNote = "\(file.displayName): \(keepReason)."
+            }
+            return outcome
         } catch {
             return .failed(message(for: error, name: result.itemProvider.suggestedName))
         }
@@ -39,11 +50,12 @@ enum ImportWorkers {
     // MARK: - Staging
 
     /// Library path first (originals, Live Photo pairs); item provider when the asset can't be reached.
+    /// `fromLibrary` tells which path produced the file: only the library path is full fidelity.
     private static func preparePicked(
         _ result: PHPickerResult,
         preferUnedited: Bool,
         progress: @escaping ImportProgressHandler
-    ) async throws -> ImportPreparedFile {
+    ) async throws -> (file: ImportPreparedFile, fromLibrary: Bool) {
         var libraryError: Error?
         if let identifier = result.assetIdentifier {
             do {
@@ -52,7 +64,7 @@ enum ImportWorkers {
                     preferUnedited: preferUnedited,
                     progress: progress
                 ) {
-                    return file
+                    return (file: file, fromLibrary: true)
                 }
             } catch {
                 libraryError = error
@@ -60,7 +72,8 @@ enum ImportWorkers {
         }
         guard !Task.isCancelled else { throw CancellationError() }
         do {
-            return try await ItemProviderFileLoader.load(result.itemProvider, progress: progress)
+            let file = try await ItemProviderFileLoader.load(result.itemProvider, progress: progress)
+            return (file: file, fromLibrary: false)
         } catch {
             throw libraryError ?? error
         }

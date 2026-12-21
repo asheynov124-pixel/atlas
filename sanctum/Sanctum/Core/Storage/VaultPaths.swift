@@ -61,13 +61,19 @@ enum VaultFiles {
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
     }
 
-    /// Writes `data` next to `url`, then swaps it in, so a crash never leaves a half-written file.
+    /// Writes `data` next to `url`, flushes it to stable storage, then swaps it in, so a crash or power loss
+    /// never leaves a half-written file. Throws (and leaves the old file untouched) on any failure, e.g. ENOSPC.
     static func atomicWrite(_ data: Data, to url: URL) throws {
         let fm = FileManager.default
-        let temp = url.deletingLastPathComponent()
+        let directory = url.deletingLastPathComponent()
+        let temp = directory
             .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp", isDirectory: false)
         do {
             try data.write(to: temp, options: [.completeFileProtection])
+            guard fileSize(at: temp) == Int64(data.count) else {
+                throw VaultStoreError.io("Short write")
+            }
+            try fullSync(temp)
             if fm.fileExists(atPath: url.path) {
                 _ = try fm.replaceItemAt(url, withItemAt: temp, backupItemName: nil, options: [])
             } else {
@@ -76,6 +82,18 @@ enum VaultFiles {
         } catch {
             try? fm.removeItem(at: temp)
             throw VaultStoreError.io("Could not write \(url.lastPathComponent).")
+        }
+        // The rename itself: best effort (some file systems refuse to sync a directory descriptor).
+        try? fullSync(directory)
+    }
+
+    /// Flushes a file's (or directory's) data to stable storage: F_FULLFSYNC, falling back to fsync.
+    static func fullSync(_ url: URL) throws {
+        let descriptor = open(url.path, O_RDONLY)
+        guard descriptor >= 0 else { throw VaultStoreError.io("Could not open \(url.lastPathComponent).") }
+        defer { _ = close(descriptor) }
+        if fcntl(descriptor, F_FULLFSYNC) == -1, fsync(descriptor) == -1 {
+            throw VaultStoreError.io("Could not sync \(url.lastPathComponent).")
         }
     }
 
@@ -135,6 +153,42 @@ enum VaultFiles {
         let root = VaultPaths.plaintextRoot
         if FileManager.default.fileExists(atPath: root.path) {
             try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    /// Wipes every plaintext staging area: `tmp/sanctum-plain/` (shares, exports, Studio results, `add(data:)`
+    /// staging) and `tmp/sanctum-import/` (Photos exports, Files copies, private-camera recordings).
+    /// Call at launch (before anything else) and on lock, once in-flight vault work has finished.
+    static func wipeAllPlaintextTemp() {
+        wipePlaintextArea()
+        ImportTempStorage.wipe()
+    }
+
+    /// Creates a folder in the plaintext area with `.complete` protection from the start, so nothing written
+    /// into it is ever readable while the device is locked.
+    static func createProtectedDirectory(at url: URL) throws {
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete])
+        } catch {
+            throw VaultStoreError.io("Could not create the temporary folder.")
+        }
+    }
+
+    /// Deletes plaintext copies handed out by `VaultStore.temporaryPlaintextURL` (each lives in its own request
+    /// folder below `tmp/sanctum-plain/<item>/`). URLs outside the plaintext area are ignored.
+    static func discardTemporaryPlaintext(_ urls: [URL]) {
+        let root = VaultPaths.plaintextRoot.standardizedFileURL.resolvingSymlinksInPath().path
+        let rootPrefix = root.hasSuffix("/") ? root : root + "/"
+        let fm = FileManager.default
+        for url in urls where url.isFileURL {
+            let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+            guard path.hasPrefix(rootPrefix) else { continue }
+            let folder = url.deletingLastPathComponent()
+            let folderPath = folder.standardizedFileURL.resolvingSymlinksInPath().path
+            // `<root>/<item>/<request>/<file>`: remove the request folder; anything shallower: just the file.
+            let depth = folderPath.dropFirst(rootPrefix.count).split(separator: "/").count
+            try? fm.removeItem(at: depth >= 2 ? folder : url)
         }
     }
 

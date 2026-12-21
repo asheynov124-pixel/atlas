@@ -12,6 +12,7 @@ struct ImportSummaryView: View {
     @State private var deletion: DeletionState = .notStarted
     @State private var alwaysDoThis = false
     @State private var showsFailures = false
+    @State private var showsKeptInPhotos = false
 
     private enum DeletionState: Equatable {
         case notStarted
@@ -31,6 +32,7 @@ struct ImportSummaryView: View {
             VStack(spacing: 16) {
                 headerCard
                 deletionSection
+                keptInPhotosSection
                 failuresSection
             }
             .padding(Theme.gutter)
@@ -193,6 +195,44 @@ struct ImportSummaryView: View {
         } catch {
             Haptics.error()
             deletion = .failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: Kept in Photos
+
+    /// Items that are safe in the vault but whose Photos original is never offered for deletion: edited photos
+    /// (Sanctum stores one version), RAW+JPEG pairs, Live Photos without their motion, and anything Photos
+    /// couldn't hand over in full. Deleting those originals would lose data, so they stay in Photos.
+    @ViewBuilder
+    private var keptInPhotosSection: some View {
+        if !report.keptInPhotos.isEmpty {
+            DisclosureGroup(isExpanded: $showsKeptInPhotos) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("These are secured in Sanctum, but Sanctum didn't get every part of them, so their originals are never offered for deletion. Nothing is lost.")
+                        .font(SanctumFont.body(14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array(report.keptInPhotos.enumerated()), id: \.offset) { entry in
+                        Text(entry.element)
+                            .font(SanctumFont.body(14))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, 10)
+            } label: {
+                Label(
+                    "\(report.keptInPhotos.count) \(report.keptInPhotos.count == 1 ? "original stays" : "originals stay") in Photos",
+                    systemImage: "photo.on.rectangle"
+                )
+                .font(SanctumFont.body(15, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+            }
+            .tint(Theme.textSecondary)
+            .padding(Theme.gutter)
+            .sanctumCard()
         }
     }
 

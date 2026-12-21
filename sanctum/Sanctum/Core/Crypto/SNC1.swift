@@ -251,7 +251,9 @@ enum SNC1 {
     static func decryptFile(at source: URL, to destination: URL, key: SymmetricKey) throws {
         let reader = try SNC1Reader(source: source, key: key)
         let fileManager = FileManager.default
-        guard fileManager.createFile(atPath: destination.path, contents: nil) else {
+        // Plaintext output is protected (.complete) from its first byte, not only after decryption (CK-7).
+        guard fileManager.createFile(atPath: destination.path, contents: nil,
+                                     attributes: [.protectionKey: FileProtectionType.complete]) else {
             throw SanctumCryptoError.io("Cannot create output file")
         }
         do {

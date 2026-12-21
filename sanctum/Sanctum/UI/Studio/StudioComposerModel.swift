@@ -161,7 +161,7 @@ final class StudioComposerModel {
         }
         if !modes.contains(chosen) { chosen = modes.first ?? .image }
         mode = chosen
-        prompt = draft?.prompt ?? UserDefaults.standard.string(forKey: chosen.lastPromptKey) ?? ""
+        prompt = draft?.prompt ?? StudioPromptMemory.prompt(for: chosen) ?? ""
         if let aspect = draft?.aspect { self.aspect = aspect }
         choosePreferredProvider(requested: draft?.providerID)
     }
@@ -205,7 +205,7 @@ final class StudioComposerModel {
         guard newMode != mode else { return }
         rememberPrompt()
         mode = newMode
-        prompt = UserDefaults.standard.string(forKey: newMode.lastPromptKey) ?? ""
+        prompt = StudioPromptMemory.prompt(for: newMode) ?? ""
         errorText = nil
         Haptics.tap()
         choosePreferredProvider(requested: providerID)
@@ -256,8 +256,9 @@ final class StudioComposerModel {
         Task { await loadVoicesIfNeeded() }
     }
 
+    /// In memory only, forgotten on lock (never UserDefaults: see StudioPromptMemory).
     func rememberPrompt() {
-        UserDefaults.standard.set(prompt, forKey: mode.lastPromptKey)
+        StudioPromptMemory.remember(prompt, for: mode)
     }
 
     func randomizeSeed() {

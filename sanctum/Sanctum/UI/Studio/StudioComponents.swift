@@ -109,6 +109,7 @@ struct StudioShimmer: View {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .onAppear {
+            guard !MotionPolicy.isStill else { phase = 0.2; return }
             withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1.2 }
         }
         .accessibilityHidden(true)

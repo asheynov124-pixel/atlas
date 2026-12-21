@@ -15,6 +15,10 @@ enum SanctumImportError: LocalizedError {
     case unsupportedType(String)
     case noOriginalResource
     case photosAccessDenied
+    /// The vault index could not be saved and verified on disk, so nothing may be deleted from Photos.
+    case vaultNotSaved
+    /// Some imported items have no complete encrypted copy in the vault (count).
+    case vaultCopiesMissing(Int)
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +30,12 @@ enum SanctumImportError: LocalizedError {
             return "Photos has no original for it."
         case .photosAccessDenied:
             return "Sanctum needs access to Photos to remove the originals. You can allow it in Settings."
+        case .vaultNotSaved:
+            return "Sanctum couldn't confirm the vault was saved, so nothing was deleted from Photos. Free up some space on your iPhone and try again."
+        case .vaultCopiesMissing(let count):
+            return count == 1
+                ? "Sanctum couldn't find the encrypted copy of 1 item, so nothing was deleted from Photos."
+                : "Sanctum couldn't find the encrypted copies of \(count) items, so nothing was deleted from Photos."
         }
     }
 }
@@ -38,6 +48,9 @@ struct ImportPreparedFile: Sendable {
     var bytes: Int64
     /// Shown in failure messages ("IMG_0042.HEIC").
     var displayName: String
+    /// Set when the staged file does not hold everything the Photos asset has (an edit plus its original,
+    /// a RAW, missing Live Photo motion): the asset must then stay in Photos. Explains why, for the summary.
+    var keepInPhotosReason: String? = nil
 
     /// Deletes the staged plaintext. Only for failures: on success the store deletes its own sources.
     func discard() {
@@ -53,6 +66,8 @@ struct ImportItemOutcome: Sendable {
     var bytes: Int64 = 0
     var failure: String? = nil
     var wasCancelled = false
+    /// For an item secured from Photos whose original is not deletable: "IMG_1.HEIC: it's edited …".
+    var keptInPhotosNote: String? = nil
 
     static let cancelled = ImportItemOutcome(wasCancelled: true)
 
@@ -63,7 +78,9 @@ struct ImportItemOutcome: Sendable {
 
 /// `tmp/sanctum-import/`: short-lived plaintext for files on their way into the vault (Photos exports,
 /// Files copies, private camera videos). The store deletes each source after sealing it; the folder is
-/// wiped whenever a new `ImportCoordinator` is created (i.e. on every unlock).
+/// wiped at launch (`VaultStore.wipeAllPlaintextTemp()`), on every store load and on lock (`VaultStore.tearDown()`),
+/// and whenever a new `ImportCoordinator` is created. It stays `.completeUnlessOpen` (not `.complete`) so an
+/// export or recording already writing keeps working if the device locks; closed files are unreadable while locked.
 enum ImportTempStorage {
     static var directory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-import", isDirectory: true)
