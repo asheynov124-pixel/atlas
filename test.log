@@ -1,8 +1,0 @@
-Test Case '-[SanctumTests.BootstrapTests testBundleLoads]' passed (0.007 seconds).
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.011) seconds
-Test Case '-[SanctumUITests.ScreenshotTour testTour]' passed (21.164 seconds).
-	 Executed 1 test, with 0 failures (0 unexpected) in 21.164 (21.167) seconds
-	 Executed 1 test, with 0 failures (0 unexpected) in 21.164 (21.168) seconds
-	 Executed 1 test, with 0 failures (0 unexpected) in 21.164 (21.170) seconds
