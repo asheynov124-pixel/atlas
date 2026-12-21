@@ -1,7 +1,7 @@
 # Sanctum CI
-commit: e014e8ded3248e97172ce8220317b051f8382c30
+commit: afb5dff9c3c639911771ac3c170a8f5b56f59768
 ref: claude/adoring-newton-yjnm9j
-build: cancelled
+build: success
 tests: see test.log
 Xcode 26.6
 Build version 17F113
