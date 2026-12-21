@@ -1,14 +1,23 @@
-Application, 0x117a44b40, pid: 5452, label: 'Sanctum' <App element pid: 5452>
-  Window (Main), 0x117a44c80, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4393814016.4>
-    Other, 0x117a44dc0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4443056128.5>
-      Other, 0x117a44f00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4444357888.6>
-        Other, 0x117a45040, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4393812992.7>
-          Other, 0x117a44500, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4441811008.8>
-            Other, 0x117a44000, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 5452, elementOrHash.elementID: 4395445632.9>
-            Other, 0x117a44140, {{36.1, 91.7}, {39.9, 52.5}} <AX element pid: 5452, elementOrHash.elementID: 4394888576.10>
-            StaticText, 0x117a44280, {{24.0, 468.3}, {71.7, 14.3}}, label: 'SANCTUM' <AX element pid: 5452, elementOrHash.elementID: 4395594880.11>
-            StaticText, 0x117a443c0, {{24.0, 496.7}, {351.0, 100.3}}, label: 'Your photos,
-for your eyes only.' <AX element pid: 5452, elementOrHash.elementID: 4395504000.12>
-            StaticText, 0x117a45180, {{24.0, 613.0}, {345.3, 61.0}}, label: 'Everything is encrypted on this iPhone with a key only you hold. No account, no server, no one else.' <AX element pid: 5452, elementOrHash.elementID: 4441846464.13>
-            Button, 0x117a452c0, {{24.0, 710.0}, {354.0, 54.0}}, identifier: 'onboarding.start', label: 'Begin' <AX element pid: 5452, elementOrHash.elementID: 4441802944.14>
-            Button, 0x117a45400, {{105.0, 772.0}, {192.3, 44.0}}, label: 'Restore from a backup' <AX element pid: 5452, elementOrHash.elementID: 4441807424.15>
+Application, 0x117e58c80, pid: 7360, label: 'Sanctum' <App element pid: 7360>
+  Window (Main), 0x117e58dc0, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 7360, elementOrHash.elementID: 4359735296.4>
+    Other, 0x117e58f00, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 7360, elementOrHash.elementID: 4430014464.5>
+      Other, 0x117e59040, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 7360, elementOrHash.elementID: 4431234304.6>
+        Other, 0x117e58500, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 7360, elementOrHash.elementID: 4359734272.7>
+          Other, 0x117e58000, {{0.0, 0.0}, {402.0, 874.0}} <AX element pid: 7360, elementOrHash.elementID: 4429447168.8>
+            Other, 0x117e58140, {{0.0, 0.0}, {402.0, 874.0}}, identifier: 'lock.screen' <AX element pid: 7360, elementOrHash.elementID: 4429439296.9>
+            Other, 0x117e58280, {{177.4, 131.4}, {47.1, 62.1}}, identifier: 'lock.screen' <AX element pid: 7360, elementOrHash.elementID: 4429439744.10>
+            StaticText, 0x117e583c0, {{125.7, 218.5}, {150.7, 43.0}}, identifier: 'lock.screen', label: 'Sanctum' <AX element pid: 7360, elementOrHash.elementID: 4429440192.11>
+            StaticText, 0x117e59180, {{151.8, 269.5}, {98.3, 18.0}}, identifier: 'lock.screen', label: 'Enter your PIN' <AX element pid: 7360, elementOrHash.elementID: 4429440640.12>
+            Other, 0x117e592c0, {{146.0, 323.7}, {110.0, 14.0}}, identifier: 'lock.screen', label: '0 of 4 digits entered' <AX element pid: 7360, elementOrHash.elementID: 4429441088.13>
+            Button, 0x117e59400, {{63.0, 373.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '1' <AX element pid: 7360, elementOrHash.elementID: 4429441536.14>
+            Button, 0x117e59540, {{163.0, 373.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '2' <AX element pid: 7360, elementOrHash.elementID: 4429441984.15>
+            Button, 0x117e59680, {{263.0, 373.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '3' <AX element pid: 7360, elementOrHash.elementID: 4429442432.16>
+            Button, 0x117e597c0, {{63.0, 465.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '4' <AX element pid: 7360, elementOrHash.elementID: 4429442880.17>
+            Button, 0x117e59900, {{163.0, 465.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '5' <AX element pid: 7360, elementOrHash.elementID: 4429443328.18>
+            Button, 0x117e59a40, {{263.0, 465.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '6' <AX element pid: 7360, elementOrHash.elementID: 4429443776.19>
+            Button, 0x117e59b80, {{63.0, 557.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '7' <AX element pid: 7360, elementOrHash.elementID: 4429444672.20>
+            Button, 0x117e59cc0, {{163.0, 557.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '8' <AX element pid: 7360, elementOrHash.elementID: 4429445120.21>
+            Button, 0x117e59e00, {{263.0, 557.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '9' <AX element pid: 7360, elementOrHash.elementID: 4429445568.22>
+            Button, 0x117e59f40, {{163.0, 649.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: '0' <AX element pid: 7360, elementOrHash.elementID: 4429446016.23>
+            Button, 0x117e5a080, {{263.0, 649.7}, {76.0, 76.0}}, identifier: 'lock.screen', label: 'Delete' <AX element pid: 7360, elementOrHash.elementID: 4430023744.24>
+            Button, 0x117e5a1c0, {{145.3, 788.0}, {111.3, 44.0}}, identifier: 'lock.screen', label: 'Forgot PIN?' <AX element pid: 7360, elementOrHash.elementID: 4361615808.25>
