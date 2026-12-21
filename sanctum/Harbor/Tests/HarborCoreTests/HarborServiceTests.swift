@@ -20,7 +20,8 @@ final class HarborServiceTests: XCTestCase {
         // Port 9 (discard) is closed, so the Draw Things probe fails fast.
         try store.save(HarborConfig(token: token, drawThingsURL: "http://127.0.0.1:9", name: "Test Mac"))
         service = HarborService(paths: paths, configStore: store,
-                                limiter: RateLimiter(threshold: 3, window: 600, delay: 0), machineName: "Fallback")
+                                limiter: RateLimiter(threshold: 3, window: 600, delay: 0), machineName: "Fallback",
+                                freeSpace: { _ in 1 << 40 })   // plenty, whatever the CI machine's disk holds
     }
 
     override func tearDownWithError() throws {
@@ -83,6 +84,10 @@ final class HarborServiceTests: XCTestCase {
         let stale = try await send(head("GET", "/v1/hello", date: Date().addingTimeInterval(-600)))
         XCTAssertEqual(stale.status, 401)
         XCTAssertEqual(stale.headers[RequestSignature.errorHeader], "clock")
+        // Only wrong signatures are guesses at the token: the unsigned and stale requests don't count.
+        XCTAssertEqual(service.limiter.failureCount("100.64.0.9"), 1)
+        XCTAssertFalse(service.limiter.isThrottled("100.64.0.9"))
+        for _ in 0..<2 { _ = try await send(head("GET", "/v1/hello", signer: PairingToken.generate())) }
         XCTAssertTrue(service.limiter.isThrottled("100.64.0.9"))
 
         let good = try await send(head("GET", "/v1/hello"), peer: "100.64.0.10")
@@ -194,6 +199,18 @@ final class HarborServiceTests: XCTestCase {
         XCTAssertEqual(delete.status, 204)
         let gone = try await send(head("GET", target))
         XCTAssertEqual(gone.status, 404)
+    }
+
+    func testPutRefusesWhenTheMacIsLowOnSpace() async throws {
+        let tight = HarborService(paths: paths, configStore: ConfigStore(paths: paths),
+                                  limiter: RateLimiter(threshold: 3, window: 600, delay: 0), machineName: "Fallback",
+                                  freeSpace: { _ in HarborService.diskReserveBytes + 2 })
+        let hello = Data("hello".utf8)
+        let request = head("PUT", "/v1/vaults/\(vault)/files/keys.json", headers: [("X-Sanctum-SHA256", Self.helloSHA)],
+                           body: hello)
+        let plan = await tight.plan(for: request, peer: "100.64.0.9")
+        guard case .respond(let response) = plan.action else { return XCTFail("expected an immediate response") }
+        XCTAssertEqual(response.status, 507)
     }
 
     func testPutValidation() async throws {

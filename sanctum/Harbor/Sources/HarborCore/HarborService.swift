@@ -17,6 +17,8 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
     public static let diskReserveBytes: Int64 = 256 * 1024 * 1024
 
     public let paths: HarborPaths
+    /// Free bytes on the volume holding a URL. Injectable so tests don't depend on the machine's disk.
+    let freeSpace: @Sendable (URL) -> Int64?
     public let configStore: ConfigStore
     public let limiter: RateLimiter
     public let verifier: RequestVerifier
@@ -30,8 +32,10 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
 
     public init(paths: HarborPaths, configStore: ConfigStore, limiter: RateLimiter = RateLimiter(),
                 verifier: RequestVerifier = RequestVerifier(), peerPolicy: PeerPolicy = .tailnet,
-                machineName: String = MachineName.current()) {
+                machineName: String = MachineName.current(),
+                freeSpace: @escaping @Sendable (URL) -> Int64? = { FileOps.freeBytes(at: $0) }) {
         self.paths = paths
+        self.freeSpace = freeSpace
         self.configStore = configStore
         self.limiter = limiter
         self.verifier = verifier
@@ -183,7 +187,7 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         guard length <= HarborService.maxUploadBytes else {
             return .respond(template, .error(413, "Files are limited to 8 GiB"))
         }
-        if let free = FileOps.freeBytes(at: paths.root), length > free - HarborService.diskReserveBytes {
+        if let free = freeSpace(paths.root), length > free - HarborService.diskReserveBytes {
             return .respond(template, .error(507, "Not enough free space on the Mac"))
         }
         let sink: UploadSink
@@ -216,7 +220,7 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         }
         return HelloResponse(name: config.name ?? machineName,
                              version: Harbor.version,
-                             freeBytes: FileOps.freeBytes(at: paths.root) ?? 0,
+                             freeBytes: freeSpace(paths.root) ?? 0,
                              drawThings: reachable,
                              drawThingsURL: config.drawThingsURL)
     }
