@@ -72,7 +72,7 @@ final class ScreenshotTour: XCTestCase {
         _ = element(app, "onboarding.start").waitForExistence(timeout: 20)
         sleep(1)
         snap(app, "01-onboarding")
-        if tap(app, "onboarding.start", fallbackLabel: "Get Started", timeout: 4) {
+        if tap(app, "onboarding.start", fallbackLabel: "Begin", timeout: 4) {
             sleep(1)
             snap(app, "01b-onboarding-pin")
         }

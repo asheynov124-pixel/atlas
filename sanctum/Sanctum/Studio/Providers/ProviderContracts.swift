@@ -116,8 +116,19 @@ extension StudioProvider {
 
 /// API keys live in the Keychain (this device only, never synced, never logged).
 enum APIKeyStore {
-    static func key(for providerID: String) -> String? { fatalError("unimplemented") }
-    static func setKey(_ key: String?, for providerID: String) { fatalError("unimplemented") }
+    static func key(for providerID: String) -> String? {
+        guard let stored = StudioKeychain.read(account: providerID) else { return nil }
+        let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+    static func setKey(_ key: String?, for providerID: String) {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            StudioKeychain.delete(account: providerID)
+        } else {
+            StudioKeychain.write(trimmed, account: providerID)
+        }
+    }
 }
 
 /// Non-secret local backend settings (UserDefaults).
@@ -136,6 +147,15 @@ enum LocalBackendSettings {
 /// Registry used by the Studio UI.
 enum StudioProviders {
     /// All providers, on-device first, then your computer, then cloud.
-    static var all: [any StudioProvider] { fatalError("unimplemented") }
+    static var all: [any StudioProvider] { registry }
+    private static let registry: [any StudioProvider] = [
+        // On-device: none here (Apple Image Playground is a sheet in the Studio UI, not a provider).
+        DrawThingsProvider(),
+        ComfyUIProvider(),
+        XAIProvider(),
+        OpenAIProvider(),
+        GeminiProvider(),
+        ElevenLabsProvider(),
+    ]
     static func provider(id: String) -> (any StudioProvider)? { all.first { $0.id == id } }
 }

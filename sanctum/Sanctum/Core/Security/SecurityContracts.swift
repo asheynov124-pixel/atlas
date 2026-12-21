@@ -16,6 +16,11 @@
 // Break-in photos: an X25519 key pair per slot. Public key stored plain in keys.json; private key sealed by MasterKey.
 // While locked, IntruderCapture seals the photo to the public key (ephemeral ECDH + HKDF + AES-GCM) into
 // <slot>/intruders/. On the next unlock they are opened and imported as `.intruder` items.
+//
+// Where the implementations live (same module, same signatures):
+//   KeychainStore    → KeychainStore.swift
+//   LockManager      → LockManager.swift (key-file helpers in VaultKeyFile+IO.swift, VaultKeyOps.swift)
+//   IntruderCapture  → IntruderCapture.swift (sealing format in IntruderSeal.swift)
 
 import Foundation
 import CryptoKit
@@ -50,14 +55,6 @@ enum KeychainError: Error, Equatable {
     case notFound, userCancelled, authFailed, unexpected(Int32)
 }
 
-enum KeychainStore {
-    static func set(_ data: Data, account: String, access: KeychainAccess) throws { fatalError("unimplemented") }
-    /// For protected items, shows the system prompt with `prompt` as the reason.
-    static func get(account: String, prompt: String? = nil, context: LAContext? = nil) throws -> Data { fatalError("unimplemented") }
-    static func delete(account: String) { fatalError("unimplemented") }
-    static func exists(account: String) -> Bool { fatalError("unimplemented") }
-}
-
 /// An unlocked vault: the slot, its key and its storage root.
 struct VaultSession: Sendable {
     let slot: VaultSlot
@@ -75,49 +72,4 @@ enum LockState: Equatable {
     case needsSetup
     case locked
     case unlocked(VaultSlot)
-}
-
-@MainActor
-@Observable
-final class LockManager {
-    /// Root folder that holds one sub-folder per slot. Defaults to Application Support/Vaults.
-    init(rootDirectory: URL? = nil) { fatalError("unimplemented") }
-
-    private(set) var state: LockState = .locked
-    private(set) var session: VaultSession? = nil
-    private(set) var failedAttempts: Int = 0
-    private(set) var lockedOutUntil: Date? = nil
-    /// Set after a recovery-key or passcode unlock; the UI must then collect a new PIN.
-    private(set) var mustChooseNewPIN: Bool = false
-
-    var biometryType: LABiometryType { fatalError("unimplemented") }
-    var isBiometricUnlockEnabled: Bool { fatalError("unimplemented") }
-    var isPasscodeFallbackEnabled: Bool { fatalError("unimplemented") }
-    var hasDecoy: Bool { fatalError("unimplemented") }
-    var pinLength: Int { fatalError("unimplemented") }
-    var rootDirectory: URL { fatalError("unimplemented") }
-
-    /// Creates the primary vault. Returns the Recovery Key to show exactly once. Leaves the vault unlocked.
-    func setUp(pin: String, enableBiometrics: Bool, enablePasscodeFallback: Bool) async throws -> RecoveryKey { fatalError("unimplemented") }
-    func unlockWithBiometrics() async -> Bool { fatalError("unimplemented") }
-    func unlock(pin: String) async -> PINResult { fatalError("unimplemented") }
-    func unlockWithDevicePasscode() async -> Bool { fatalError("unimplemented") }
-    func unlock(recoveryKey: RecoveryKey) async -> Bool { fatalError("unimplemented") }
-    func lock() { fatalError("unimplemented") }
-
-    // Changes while unlocked (primary slot)
-    func changePIN(to newPIN: String) async throws { fatalError("unimplemented") }
-    func setBiometricUnlock(_ enabled: Bool) async throws { fatalError("unimplemented") }
-    func setPasscodeFallback(_ enabled: Bool) async throws { fatalError("unimplemented") }
-    func regenerateRecoveryKey() async throws -> RecoveryKey { fatalError("unimplemented") }
-    func setDecoyPIN(_ pin: String?) async throws { fatalError("unimplemented") }
-    /// Opens sealed break-in photos for the unlocked slot and deletes the sealed copies.
-    func takeIntruderPhotos() -> [(date: Date, jpeg: Data)] { fatalError("unimplemented") }
-    /// Destroys every slot, key and Keychain item. Irreversible.
-    func eraseEverything() throws { fatalError("unimplemented") }
-}
-
-/// Silent front-camera snapshot after wrong PINs, sealed to the slot's public key.
-enum IntruderCapture {
-    static func captureIfAllowed(publicKey: Data, into directory: URL) async { fatalError("unimplemented") }
 }

@@ -2,11 +2,12 @@ import SwiftUI
 
 @main
 struct SanctumApp: App {
+    @State private var appModel = AppModel()
+
     var body: some Scene {
         WindowGroup {
-            Text("Sanctum")
-                .font(.largeTitle)
-                .accessibilityIdentifier("bootstrap.title")
+            RootView()
+                .environment(appModel)
         }
     }
 }
