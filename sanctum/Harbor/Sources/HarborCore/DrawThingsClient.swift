@@ -84,6 +84,9 @@ public struct DrawThingsClient: Sendable {
         #endif
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
+        // Night-shift requests carry decrypted vault photos: never route them through a system or MDM proxy,
+        // same as every other Harbor and Studio session.
+        configuration.connectionProxyDictionary = [:]
         return URLSession(configuration: configuration)
     }
 
