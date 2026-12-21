@@ -83,7 +83,21 @@ struct DecoyPINView: View {
             dismiss()
         } catch {
             Haptics.error()
-            errorMessage = "Couldn't set that decoy PIN. It must be different from your real PIN."
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    /// Says what actually went wrong; only a PIN that already opens the real vault is the user's to fix (CK-10).
+    static func message(for error: Error) -> String {
+        switch error as? LockManagerError {
+        case .pinInUse:
+            return "Couldn't set that decoy PIN. It must be different from your real PIN."
+        case .decoyEscrowUnreadable:
+            return "Your decoy vault's key couldn't be read. Nothing was changed."
+        case .invalidPIN:
+            return "Couldn't set that decoy PIN. Use 4 to 64 digits."
+        default:
+            return "Couldn't set that decoy PIN. Nothing was changed."
         }
     }
 }

@@ -64,6 +64,7 @@ final class LockManager {
         self.defaultsPrefix = "sanctum.lock." + namespace + "."
         Self.prepareDirectory(root)
         reloadState()
+        biometricEnrolmentNoticePending = UserDefaults.standard.bool(forKey: defaultsPrefix + "biometryNotice")
         // keys.json is NSFileProtectionComplete (CK-4): a launch while the phone is locked (prewarming) can't read it.
         _ = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                    object: nil, queue: .main) { [weak self] _ in
@@ -77,6 +78,9 @@ final class LockManager {
     private(set) var lockedOutUntil: Date? = nil
     /// Set after a recovery-key or passcode unlock; the UI must then collect a new PIN.
     private(set) var mustChooseNewPIN: Bool = false
+    /// Face ID / Touch ID was switched off because the enrolled faces or fingers changed (CK-2). The app shows a
+    /// one-time notice after the next primary unlock; only turning it on again in Settings restores it.
+    private(set) var biometricEnrolmentNoticePending: Bool = false
 
     var biometryType: LABiometryType {
         let context = LAContext()
@@ -102,6 +106,12 @@ final class LockManager {
             return stored > 0 ? stored : 2
         }
         set { UserDefaults.standard.set(max(1, newValue), forKey: defaultsPrefix + "intruderThreshold") }
+    }
+    /// The primary vault's "Lock when screen recording" choice, mirrored so it applies before the index is open
+    /// (LOCK-12: an unlock that completes during a recording). Defaults to on.
+    var lockOnScreenRecording: Bool {
+        get { UserDefaults.standard.object(forKey: defaultsPrefix + "lockOnCapture") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsPrefix + "lockOnCapture") }
     }
 
     /// Testing hook: fixed PBKDF2 iterations instead of device calibration.
@@ -224,10 +234,9 @@ final class LockManager {
             guard epoch == lockEpoch else { return false }
             return finishKeychainUnlock(raw, requiresNewPIN: false)
         } catch KeychainError.notFound {
-            // .biometryCurrentSet items disappear when a face or finger is added or removed. The user still wants
-            // Face ID, so the next PIN / passcode / Recovery Key unlock silently stores a fresh copy.
-            KeychainStore.delete(account: itemAccount)
-            biometricEnabled = false
+            // .biometryCurrentSet items disappear when a face or finger is added or removed. Never re-create it
+            // silently: the new face may be someone else's (CK-2). The owner sees a notice and turns it on again.
+            turnOffBiometricsAfterEnrolmentChange()
             return false
         } catch {
             return false
@@ -313,6 +322,18 @@ final class LockManager {
         state = primaryExists ? .locked : .needsSetup
     }
 
+    /// Discards every PIN, Face ID or passcode check still running, without touching an open session: the app
+    /// calls it when it goes to the background, the screen starts being recorded or the phone locks while the
+    /// vault is locked, so a check that finishes afterwards doesn't open the vault (LOCK-12).
+    func cancelPendingUnlocks() {
+        lockEpoch &+= 1
+    }
+
+    /// The owner has seen the "Face ID was turned off" notice (CK-2).
+    func acknowledgeBiometricEnrolmentNotice() {
+        setBiometricEnrolmentNotice(false)
+    }
+
     // MARK: - Changes while unlocked (primary slot)
 
     func changePIN(to newPIN: String) async throws {
@@ -353,6 +374,7 @@ final class LockManager {
             KeychainStore.delete(account: account(.primary, "mk.biometry"))
             biometricEnabled = false
             biometricWanted = false
+            setBiometricEnrolmentNotice(false)
         }
     }
 
@@ -472,7 +494,8 @@ final class LockManager {
         if fileManager.fileExists(atPath: root.path) { try fileManager.removeItem(at: root) }
         for slot in VaultSlot.allCases { deleteKeychainItems(for: slot) }
         for suffix in ["failed", "until", "lockRemaining", "lockWall", "lockMono", "intruderEnabled",
-                       "intruderThreshold", "biometricWanted", "biometryPolicy", "biometryState", "pepperAccessV2"] {
+                       "intruderThreshold", "biometricWanted", "biometryPolicy", "biometryState", "biometryStateHash",
+                       "biometryNotice", "lockOnCapture", "pepperAccessV2"] {
             UserDefaults.standard.removeObject(forKey: defaultsPrefix + suffix)
         }
         Self.prepareDirectory(root)
@@ -486,6 +509,7 @@ final class LockManager {
         lockedOutUntil = nil
         lockoutAnchor = nil
         mustChooseNewPIN = false
+        biometricEnrolmentNoticePending = false
         state = .needsSetup
     }
 
@@ -679,38 +703,98 @@ final class LockManager {
         biometricEnabled = true
         biometricWanted = true
         storedBiometryPolicy = Self.biometryPolicyVersion
-        UserDefaults.standard.set(Self.currentBiometryState(), forKey: defaultsPrefix + "biometryState")
+        recordBiometryState()
+        setBiometricEnrolmentNotice(false)
     }
 
-    /// Opaque fingerprint of the enrolled faces / fingers (not a secret; changes whenever enrolment changes).
-    private static func currentBiometryState() -> Data? {
+    /// Face ID / Touch ID goes off and stays off until the owner turns it on again in Settings (CK-2).
+    private func turnOffBiometricsAfterEnrolmentChange() {
+        KeychainStore.delete(account: account(.primary, "mk.biometry"))
+        biometricEnabled = false
+        biometricWanted = false
+        setBiometricEnrolmentNotice(true)
+        lockLogger.notice("Biometric unlock turned off after an enrolment change")
+    }
+
+    private func setBiometricEnrolmentNotice(_ pending: Bool) {
+        biometricEnrolmentNoticePending = pending
+        if pending {
+            UserDefaults.standard.set(true, forKey: defaultsPrefix + "biometryNotice")
+        } else {
+            UserDefaults.standard.removeObject(forKey: defaultsPrefix + "biometryNotice")
+        }
+    }
+
+    /// Opaque fingerprint of the enrolled faces / fingers (not a secret; it changes whenever enrolment changes).
+    /// iOS 18's `LADomainState` hash; nil when biometry can't be evaluated right now.
+    private static func currentBiometryStateHash() -> Data? {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
+        return context.domainState.biometry.stateHash
+    }
+
+    /// The fingerprint earlier builds stored (`evaluatedPolicyDomainState`), only to compare against it once.
+    private static func legacyBiometryState() -> Data? {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
         return context.evaluatedPolicyDomainState
     }
 
-    /// After a primary unlock: if Face ID / Touch ID is wanted but its Keychain copy is gone (enrolment changed)
-    /// or still uses the old .biometryAny policy, store a fresh .biometryCurrentSet copy without asking, so a
-    /// re-enrolled face only costs one PIN entry (CK-2).
+    /// The stored enrolment fingerprint and the current one, in the same format.
+    private func biometryFingerprints() -> (stored: Data?, current: Data?, isCurrentFormat: Bool) {
+        let defaults = UserDefaults.standard
+        if let stored = defaults.data(forKey: defaultsPrefix + "biometryStateHash") {
+            return (stored, Self.currentBiometryStateHash(), true)
+        }
+        if let legacy = defaults.data(forKey: defaultsPrefix + "biometryState") {
+            return (legacy, Self.legacyBiometryState(), false)
+        }
+        return (nil, Self.currentBiometryStateHash(), true)
+    }
+
+    /// Remembers the enrolment the Face ID copy was stored under.
+    private func recordBiometryState() {
+        let defaults = UserDefaults.standard
+        if let hash = Self.currentBiometryStateHash() {
+            defaults.set(hash, forKey: defaultsPrefix + "biometryStateHash")
+        } else {
+            defaults.removeObject(forKey: defaultsPrefix + "biometryStateHash")
+        }
+        defaults.removeObject(forKey: defaultsPrefix + "biometryState")
+    }
+
+    /// After a primary unlock (CK-2). A copy stored under an older policy is moved to .biometryCurrentSet when the
+    /// enrolment is unchanged (or, for installs from before fingerprints were kept, unknown). If the enrolled faces
+    /// or fingers changed since Face ID was turned on, nothing is re-created: Face ID goes off and the owner is told,
+    /// because the new face may be someone else's.
     private func renewBiometricCopyIfNeeded(_ masterKey: MasterKey) {
-        guard biometricWanted else { return }
         let itemAccount = account(.primary, "mk.biometry")
         let present = KeychainStore.exists(account: itemAccount)
-        // An invalidated .biometryCurrentSet item can still report as present; the enrolment fingerprint tells.
-        let storedState = UserDefaults.standard.data(forKey: defaultsPrefix + "biometryState")
-        let currentState = Self.currentBiometryState()
-        let enrolmentChanged = storedState != nil && currentState != nil && storedState != currentState
-        guard !present || enrolmentChanged || storedBiometryPolicy < Self.biometryPolicyVersion else {
-            biometricEnabled = true
+        let fingerprints = biometryFingerprints()
+        let decision = BiometricRenewalPolicy.decide(
+            wanted: biometricWanted, itemPresent: present,
+            storedState: fingerprints.stored, currentState: fingerprints.current,
+            policyIsCurrent: storedBiometryPolicy >= Self.biometryPolicyVersion)
+        switch decision {
+        case .nothing:
             return
-        }
-        do {
-            try storeBiometricCopy(of: masterKey)
-            if present { lockLogger.notice("Biometric unlock moved to the current-enrolment policy") }
-            else { lockLogger.notice("Biometric unlock renewed after an enrolment change") }
-        } catch {
-            biometricEnabled = KeychainStore.exists(account: itemAccount)
+        case .keep:
+            biometricEnabled = true
+            // Same enrolment (or none recorded yet): store the fingerprint in the current format.
+            if !fingerprints.isCurrentFormat || fingerprints.stored == nil, fingerprints.current != nil {
+                recordBiometryState()
+            }
+        case .restore:
+            do {
+                try storeBiometricCopy(of: masterKey)
+                lockLogger.notice("Biometric unlock moved to the current-enrolment policy")
+            } catch {
+                biometricEnabled = KeychainStore.exists(account: itemAccount)
+            }
+        case .turnOffAndNotify:
+            turnOffBiometricsAfterEnrolmentChange()
         }
     }
 

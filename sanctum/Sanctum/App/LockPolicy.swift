@@ -18,6 +18,43 @@ enum AutoLockPolicy {
         guard let backgroundedAt, isUnlocked, !isCompletingOnboarding else { return false }
         return now.timeIntervalSince(backgroundedAt) >= Double(max(0, graceSeconds))
     }
+
+    /// Locking this long before iOS's background allowance runs out leaves tearDown time to finish.
+    static let backgroundSafetyMargin: TimeInterval = 5
+
+    /// How long a grace period may keep the vault open in the background (PRIV-3, CK-6). A suspended process must
+    /// never hold the MasterKey, so the vault locks a few seconds before the background time iOS granted runs out,
+    /// even if the chosen grace period is longer. `backgroundTimeRemaining` is `UIApplication`'s value; an unknown
+    /// (infinite or foreground-sized) value leaves the grace period alone and the expiration handler locks instead.
+    static func lockDelayInBackground(graceSeconds: Int, backgroundTimeRemaining: TimeInterval) -> TimeInterval {
+        let grace = TimeInterval(max(0, graceSeconds))
+        guard backgroundTimeRemaining.isFinite, backgroundTimeRemaining < 1_000_000 else { return grace }
+        return min(grace, max(0, backgroundTimeRemaining - backgroundSafetyMargin))
+    }
+}
+
+/// Whether a vault that has just been unlocked may be opened now (LOCK-12). An unlock that finishes while the app is
+/// in the background, or while the screen is recorded with "Lock when screen recording" on, must not open a session.
+enum SessionOpenPolicy {
+    enum Decision: Equatable {
+        case open
+        /// The scene is inactive (the Face ID or passcode sheet is still going away): open once it is active again.
+        case waitUntilActive
+        /// The app is in the background: lock again.
+        case lockInBackground
+        /// The screen is being recorded or mirrored and the owner asked Sanctum to lock then.
+        case lockForScreenCapture
+    }
+
+    /// Onboarding is exempt: its one-time Recovery Key step must survive a trip out of the app (LOCK-09).
+    static func decide(isCompletingOnboarding: Bool, sceneIsActive: Bool, sceneIsInBackground: Bool,
+                       isScreenCaptured: Bool, locksOnScreenCapture: Bool) -> Decision {
+        if isCompletingOnboarding { return .open }
+        if sceneIsInBackground { return .lockInBackground }
+        if isScreenCaptured && locksOnScreenCapture { return .lockForScreenCapture }
+        if !sceneIsActive { return .waitUntilActive }
+        return .open
+    }
 }
 
 /// Face ID auto-prompt on the lock screen: at most once per lock event or foreground activation, only while

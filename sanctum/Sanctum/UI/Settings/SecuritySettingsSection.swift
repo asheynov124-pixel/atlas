@@ -69,7 +69,7 @@ struct SecuritySettingsSection: View {
             Button("Continue") { showRecoveryKeyCandidate() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You'll see the new key first. It replaces your current key on this iPhone only after you confirm you've saved it. Backups you've already made still open only with your current key, so keep that key until you've replaced or deleted those backups.")
+            Text("The new key replaces your current one for unlocking this iPhone, once you've confirmed you saved it. Your vault's encryption key stays the same, so backups you've already made still open with your current key. Delete those backups, or keep them as safe as that key.")
         }
         .confirmationDialog("Remove the decoy vault?", isPresented: $confirmsRemoveDecoy, titleVisibility: .visible) {
             Button("Remove Decoy Vault", role: .destructive) { Task { await removeDecoy() } }
@@ -200,7 +200,7 @@ private struct FreshBackupSheet: View {
                 Text("Make a fresh backup")
                     .font(SanctumFont.display(30))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Your new key now opens this iPhone's vault. Backups you made before today still open only with your previous Recovery Key — the new key can't open them, and the old key still can. Make a fresh backup now, then delete the old ones or keep the old key with them.")
+                Text("Your new key now unlocks this iPhone. Your vault's encryption key hasn't changed, so backups you made earlier still open with your previous Recovery Key, and the new key can't open them. Make a fresh backup now, then delete the old ones, or keep them as safe as the old key.")
                     .font(SanctumFont.body(16))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

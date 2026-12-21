@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Combine
+import LocalAuthentication
 
 /// Top of the view tree: picks onboarding / lock / main tabs from the lock state, and owns the
 /// privacy shield, toasts, auto-lock and screen-recording handling.
@@ -58,6 +59,39 @@ struct RootView: View {
         .onAppear {
             app.screenCaptureChanged(UIScreen.main.isCaptured)
         }
+        .alert(biometricNoticeTitle, isPresented: biometricNoticeBinding) {
+            Button("Open Settings") {
+                app.lock.acknowledgeBiometricEnrolmentNotice()
+                app.sheet = .settings
+            }
+            Button("OK", role: .cancel) {
+                app.lock.acknowledgeBiometricEnrolmentNotice()
+            }
+        } message: {
+            Text(biometricNoticeMessage)
+        }
+    }
+
+    // MARK: Face ID turned off (CK-2)
+
+    /// Shown once, in the real vault only, after Face ID / Touch ID was switched off because the enrolled faces or
+    /// fingers changed. Only the buttons acknowledge it: if a lock dismisses the alert, it comes back next time.
+    private var biometricNoticeBinding: Binding<Bool> {
+        Binding(
+            get: {
+                phase == .main && app.lock.session?.slot == .primary && app.lock.biometricEnrolmentNoticePending
+            },
+            set: { _ in }
+        )
+    }
+
+    private var biometryName: String { BiometryInfo.name(for: app.lock.biometryType) }
+
+    private var biometricNoticeTitle: String { "\(biometryName) was turned off" }
+
+    private var biometricNoticeMessage: String {
+        let enrolled = app.lock.biometryType == .touchID ? "fingerprints" : "faces"
+        return "\(biometryName) was turned off because the \(enrolled) enrolled on this iPhone changed. Turn it on again in Settings."
     }
 
     @ViewBuilder

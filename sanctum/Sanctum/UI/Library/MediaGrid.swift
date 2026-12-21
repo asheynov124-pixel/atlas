@@ -152,8 +152,11 @@ struct MediaGrid<Header: View>: View {
             Task {
                 do {
                     let url = try await store.temporaryPlaintextURL(for: item.id, variant: .original)
-                    LibrarySharePresenter.present([url])
+                    // Refuses (and deletes the copy) if this vault locked or was replaced meanwhile (PRIV-2);
+                    // otherwise the copy is deleted when the sheet closes (PRIV-7).
+                    LibrarySharePresenter.present([url], from: store)
                 } catch {
+                    guard LibrarySharePresenter.isCurrent(store) else { return }
                     app.showToast("Couldn’t prepare this item for sharing")
                 }
             }

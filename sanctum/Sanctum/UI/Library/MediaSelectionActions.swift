@@ -222,16 +222,24 @@ struct MediaSelectionActionsModifier: ViewModifier {
         Task {
             var urls: [URL] = []
             for id in ids {
+                // Stop decrypting once this vault has locked or another one was unlocked meanwhile (PRIV-2).
+                guard LibrarySharePresenter.isCurrent(store) else { break }
                 if let url = try? await store.temporaryPlaintextURL(for: id, variant: .original) {
                     urls.append(url)
                 }
             }
             isWorking = false
+            guard LibrarySharePresenter.isCurrent(store) else {
+                // Stale session: no sheet, no toast over the new session, and no plaintext left behind.
+                LibrarySharePresenter.discard(urls)
+                return
+            }
             if urls.isEmpty {
                 Haptics.error()
                 app.showToast("Couldn’t prepare these items for sharing")
             } else {
-                LibrarySharePresenter.present(urls)
+                // Refuses (and deletes the copies) if the vault changed; otherwise deletes them when the sheet closes.
+                LibrarySharePresenter.present(urls, from: store)
             }
         }
     }

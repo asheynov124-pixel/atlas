@@ -69,6 +69,11 @@ final class AppModel {
     /// its store after any await instead of installing it (LOCK-05).
     @ObservationIgnored private var sessionGeneration = 0
     @ObservationIgnored private var isSceneActive = true
+    /// The scene is in `.background` (set with `backgroundedAt`, cleared on return to `.active`).
+    @ObservationIgnored private var isSceneInBackground = false
+    /// An unlock finished while the scene was inactive (the Face ID or passcode sheet going away): the store opens
+    /// on the next activation instead (LOCK-12).
+    @ObservationIgnored private var opensWhenActive = false
     @ObservationIgnored private var backgroundedAt: Date? = nil
     /// The auto-lock delay in force when the app went to the background.
     @ObservationIgnored private var backgroundGraceSeconds = 0
@@ -124,13 +129,50 @@ final class AppModel {
     // MARK: Contract
 
     /// Call after any successful unlock: builds store/importer/indexer and loads the index.
+    /// An unlock that finished in the background, or while the screen is being recorded with "Lock when screen
+    /// recording" on, locks again instead of opening; one that finished while the scene was inactive opens on the
+    /// next activation (LOCK-12). Onboarding's own open is exempt.
     func didUnlock() async {
+        if needsOpen {
+            switch sessionOpenDecision {
+            case .open:
+                break
+            case .waitUntilActive:
+                opensWhenActive = true
+                return
+            case .lockInBackground:
+                lockNow()
+                return
+            case .lockForScreenCapture:
+                lockNow()
+                showToast("Stop screen recording to open Sanctum")
+                Haptics.warning()
+                return
+            }
+        }
+        opensWhenActive = false
         await openSession(startBackgroundWork: true)
+    }
+
+    private var sessionOpenDecision: SessionOpenPolicy.Decision {
+        SessionOpenPolicy.decide(isCompletingOnboarding: isCompletingOnboarding,
+                                 sceneIsActive: isSceneActive,
+                                 sceneIsInBackground: isSceneInBackground,
+                                 isScreenCaptured: isScreenCaptured,
+                                 locksOnScreenCapture: locksOnScreenRecording)
     }
 
     /// Locks immediately: tears down store, wipes plaintext temp, clears caches.
     func lockNow() {
         sessionGeneration &+= 1
+        opensWhenActive = false
+        // Background time so tearDown (flush, cache drop, plaintext wipe) finishes even when the lock starts as
+        // the app leaves the foreground and iOS is about to suspend it (PRIV-3). Begun before the grace period's
+        // task ends, so there is no moment without one. If even this runs out, the shared plaintext area goes
+        // synchronously: those are decrypted originals (shares, exports, Studio results).
+        let activity: BackgroundActivity? = (attachesToSystem && store != nil)
+            ? BackgroundActivity(name: "sanctum.lock", onExpiration: { VaultFiles.wipePlaintextArea() })
+            : nil
         autoLockTask?.cancel()
         autoLockTask = nil
         endGraceActivity()
@@ -142,9 +184,6 @@ final class AppModel {
         // nothing stays above the lock screen and no snapshot catches a cover halfway down (PRIV-2, LOCK-02).
         if attachesToSystem { dismissAllPresentations() }
         if let store {
-            // Background time so tearDown (flush, cache drop, plaintext wipe) finishes even when the lock starts
-            // as the app leaves the foreground and iOS is about to suspend it (PRIV-3).
-            let activity = attachesToSystem ? BackgroundActivity(name: "sanctum.lock") : nil
             Task {
                 await store.tearDown()
                 activity?.end()
@@ -169,6 +208,9 @@ final class AppModel {
     /// The lock screen asks before auto-prompting Face ID: true at most once per lock event or foreground
     /// activation, only while the app is active, and never right after a failed open (LOCK-10, LOCK-11).
     func consumeBiometricAutoPrompt() -> Bool {
+        // While the screen is recorded with "Lock when screen recording" on, an unlock can't open the vault
+        // (LOCK-12): auto-prompting would loop prompt → unlock → lock → prompt. The gate stays armed for later.
+        if isScreenCaptured, !isCompletingOnboarding, locksOnScreenRecording { return false }
         let appIsActive = attachesToSystem ? UIApplication.shared.applicationState == .active : isSceneActive
         return biometricGate.consume(appIsActive: appIsActive)
     }
@@ -389,30 +431,83 @@ final class AppModel {
         }
         backgroundedAt = nil
         isSceneActive = true
+        isSceneInBackground = false
+        // An unlock that finished while the Face ID / passcode sheet was going away opens now (LOCK-12).
+        if opensWhenActive {
+            opensWhenActive = false
+            if isUnlocked {
+                Task { [weak self] in await self?.didUnlock() }
+            }
+        }
     }
 
     private func sceneDidEnterBackground() {
         isSceneActive = false
+        isSceneInBackground = true
         biometricGate.arm()   // one Face ID auto-prompt per foreground activation
         if backgroundedAt == nil { backgroundedAt = Date() }
-        guard isUnlocked && !isCompletingOnboarding else { return }
+        guard isUnlocked else {
+            // A PIN, Face ID or passcode check still running must not open the vault once it finishes (LOCK-12).
+            lock.cancelPendingUnlocks()
+            return
+        }
+        guard !isCompletingOnboarding else { return }
         let seconds = autoLockSeconds
         backgroundGraceSeconds = seconds
         if AutoLockPolicy.locksImmediatelyOnBackground(graceSeconds: seconds) {
             lockNow()
             return
         }
-        // Grace period. A suspended app runs no timers, so the timestamp check on return is what enforces the
-        // delay (PRIV-3); the timer only covers the background time iOS grants. Locking the device locks at
-        // once (CK-6). Plaintext temp is not wiped here: in-flight vault work (imports, saves) stages there.
+        // Grace period. It lasts only while iOS grants background time: a suspended process must never hold the
+        // MasterKey, decrypted caches or plaintext temp (PRIV-3, CK-6). So the vault locks a few seconds before the
+        // allowance runs out, and at the latest in the expiration handler; with no background time at all it locks
+        // now. The timestamp check on return enforces the chosen delay. Locking the device locks at once (CK-6).
+        // Plaintext temp is not wiped at the start of the grace period: in-flight vault work stages there.
         graceActivity?.end()
-        graceActivity = attachesToSystem ? BackgroundActivity(name: "sanctum.autolock") : nil
+        graceActivity = nil
+        var backgroundTimeRemaining = TimeInterval.infinity
+        if attachesToSystem {
+            let activity = BackgroundActivity(name: "sanctum.autolock", onExpiration: { [weak self] in
+                self?.backgroundTimeExpired()
+            })
+            graceActivity = activity
+            backgroundTimeRemaining = activity.isRunning ? UIApplication.shared.backgroundTimeRemaining : 0
+        }
+        let delay = AutoLockPolicy.lockDelayInBackground(graceSeconds: seconds,
+                                                         backgroundTimeRemaining: backgroundTimeRemaining)
+        guard delay > 0 else {
+            lockNow()
+            return
+        }
+        let rechecksBackgroundTime = attachesToSystem
         autoLockTask?.cancel()
         autoLockTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            var remaining = delay
+            while remaining > 0 {
+                // Right at the switch to the background iOS can still report the foreground's unlimited
+                // allowance, so the remaining background time is read again every second (PRIV-3).
+                let step = rechecksBackgroundTime ? min(remaining, 1) : remaining
+                try? await Task.sleep(for: .seconds(step))
+                guard !Task.isCancelled, let self, self.backgroundedAt != nil, self.isUnlocked else { return }
+                remaining -= step
+                if rechecksBackgroundTime, remaining > 0 {
+                    let allowed = AutoLockPolicy.lockDelayInBackground(
+                        graceSeconds: Int(remaining.rounded(.up)),
+                        backgroundTimeRemaining: UIApplication.shared.backgroundTimeRemaining)
+                    remaining = min(remaining, allowed)
+                }
+            }
             guard !Task.isCancelled, let self, self.backgroundedAt != nil, self.isUnlocked else { return }
             self.lockNow()
         }
+    }
+
+    /// iOS is about to suspend Sanctum while a grace period is still running: lock before it does (PRIV-3, CK-6).
+    private func backgroundTimeExpired() {
+        guard backgroundedAt != nil, isUnlocked, !isCompletingOnboarding else { return }
+        lockNow()
+        // tearDown may not get to run before suspension: the decrypted originals in the shared plaintext area go now.
+        VaultFiles.wipePlaintextArea()
     }
 
     private func endGraceActivity() {
@@ -423,10 +518,20 @@ final class AppModel {
     /// RootView forwards `UIScreen.isCaptured` changes here.
     func screenCaptureChanged(_ captured: Bool) {
         isScreenCaptured = captured
-        if captured, isUnlocked, !isCompletingOnboarding, store?.settings.lockOnScreenRecording ?? true {
-            lockNow()
+        if captured, !isCompletingOnboarding, locksOnScreenRecording {
+            if isUnlocked {
+                lockNow()
+            } else {
+                // A PIN or Face ID check still running must not open the vault during the recording (LOCK-12).
+                lock.cancelPendingUnlocks()
+            }
         }
         updateShield()
+    }
+
+    /// The open vault's setting, or before it is open the primary vault's mirrored one (on by default).
+    private var locksOnScreenRecording: Bool {
+        store?.settings.lockOnScreenRecording ?? lock.lockOnScreenRecording
     }
 
     /// Destroys every vault, key and Keychain item, then returns to onboarding.
@@ -436,6 +541,7 @@ final class AppModel {
             throw LockManagerError.unavailableInThisVault
         }
         sessionGeneration &+= 1
+        opensWhenActive = false
         autoLockTask?.cancel()
         autoLockTask = nil
         endGraceActivity()
@@ -460,6 +566,7 @@ final class AppModel {
         guard store.session.slot == .primary else { return }
         lock.intruderCaptureEnabled = store.settings.intruderCaptureEnabled
         lock.intruderAttemptThreshold = store.settings.intruderAttemptThreshold
+        lock.lockOnScreenRecording = store.settings.lockOnScreenRecording
     }
 
     private var autoLockSeconds: Int {
@@ -506,6 +613,15 @@ final class AppModel {
                     return
                 }
             },
+            // The matching activation, in case SwiftUI's scenePhase never left .active for a brief deactivation
+            // (a system sheet): an unlock waiting for activation must not wait forever (LOCK-12). Idempotent with
+            // the scenePhase path.
+            center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sceneDidActivate()
+                    return
+                }
+            },
             // The device is locking: lock now, whatever the auto-lock grace period (CK-6).
             center.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
                                object: nil, queue: .main) { [weak self] _ in
@@ -530,10 +646,20 @@ final class AppModel {
         updateShield()
     }
 
+    private func sceneDidActivate() {
+        guard !isSceneActive else { return }
+        scenePhaseChanged(to: .active)
+    }
+
     private func deviceWillLock() {
+        guard isUnlocked else {
+            // A PIN or Face ID check still running must not open the vault on a locking phone (LOCK-12).
+            lock.cancelPendingUnlocks()
+            return
+        }
         // Onboarding is exempt: its one-time Recovery Key must survive the phone auto-locking while the
         // owner writes it down (LOCK-09).
-        guard isUnlocked, !isCompletingOnboarding else { return }
+        guard !isCompletingOnboarding else { return }
         lockNow()
     }
 

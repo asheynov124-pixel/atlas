@@ -316,6 +316,106 @@ final class LockManagerTests: XCTestCase {
         XCTAssertEqual(retry, .success)
     }
 
+    /// LOCK-12: the app cancels a check that is still running when it goes to the background, a recording starts
+    /// or the phone locks, without locking anything (the vault is already locked).
+    @MainActor
+    func testCancelledPendingUnlockDoesNotOpenTheVault() async throws {
+        let gated = ControllableSecretStore()
+        let manager = LockManager(rootDirectory: root, secretStore: gated)
+        manager.iterationsOverride = 1_000
+        defer { try? manager.eraseEverything() }
+        manager.intruderCaptureEnabled = false
+        _ = try await setUpVault(manager)
+        manager.lock()
+
+        gated.closeGate()
+        let pending = Task { await manager.unlock(pin: "1470") }
+        for _ in 0..<500 where gated.gatedReadsEntered == 0 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThan(gated.gatedReadsEntered, 0, "the PIN check should be waiting on the pepper")
+        manager.cancelPendingUnlocks()
+        gated.openGate()
+        let result = await pending.value
+
+        XCTAssertNotEqual(result, .success)
+        XCTAssertEqual(manager.state, .locked)
+        XCTAssertNil(manager.session)
+        XCTAssertEqual(manager.failedAttempts, 0, "a cancelled check is not a wrong PIN")
+
+        let retry = await manager.unlock(pin: "1470")
+        XCTAssertEqual(retry, .success)
+        // Cancelling never touches an open session.
+        manager.cancelPendingUnlocks()
+        XCTAssertEqual(manager.state, .unlocked(.primary))
+        XCTAssertNotNil(manager.session)
+    }
+
+    /// LOCK-12: "Lock when screen recording" is mirrored from the primary vault so it applies before the index opens.
+    @MainActor
+    func testScreenRecordingSettingIsMirroredAndErased() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        XCTAssertTrue(manager.lockOnScreenRecording, "on by default")
+        manager.lockOnScreenRecording = false
+        XCTAssertFalse(makeManager().lockOnScreenRecording, "persisted for the next launch")
+        _ = try await setUpVault(manager)
+        try manager.eraseEverything()
+        XCTAssertTrue(makeManager().lockOnScreenRecording)
+    }
+
+    // MARK: - Face ID renewal (CK-2)
+
+    func testChangedEnrolmentTurnsFaceIDOffInsteadOfRenewing() {
+        let before = Data([1, 2, 3])
+        let after = Data([9, 9, 9])
+        // The copy vanished because a face was added: never re-created silently.
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: false, storedState: before,
+                                                     currentState: after, policyIsCurrent: true), .turnOffAndNotify)
+        // Even an older copy that is still there (and readable by any face) goes.
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: before,
+                                                     currentState: after, policyIsCurrent: false), .turnOffAndNotify)
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: before,
+                                                     currentState: after, policyIsCurrent: true), .turnOffAndNotify)
+    }
+
+    func testMissingCopyIsOnlyRecreatedForAProvenUnchangedEnrolment() {
+        let state = Data([4, 5, 6])
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: false, storedState: state,
+                                                     currentState: state, policyIsCurrent: true), .restore)
+        // Nothing to compare against (older install, or biometry unavailable right now): ask the owner.
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: false, storedState: nil,
+                                                     currentState: state, policyIsCurrent: true), .turnOffAndNotify)
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: false, storedState: state,
+                                                     currentState: nil, policyIsCurrent: true), .turnOffAndNotify)
+    }
+
+    func testPresentCopyIsKeptOrTightened() {
+        let state = Data([7])
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: state,
+                                                     currentState: state, policyIsCurrent: true), .keep)
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: nil,
+                                                     currentState: state, policyIsCurrent: true), .keep)
+        // An older .biometryAny copy with the same (or unknown) enrolment moves to .biometryCurrentSet.
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: state,
+                                                     currentState: state, policyIsCurrent: false), .restore)
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: true, itemPresent: true, storedState: nil,
+                                                     currentState: nil, policyIsCurrent: false), .restore)
+        XCTAssertEqual(BiometricRenewalPolicy.decide(wanted: false, itemPresent: false, storedState: state,
+                                                     currentState: Data([8]), policyIsCurrent: true), .nothing)
+    }
+
+    @MainActor
+    func testBiometricNoticeStartsClearAndCanBeAcknowledged() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        XCTAssertFalse(manager.biometricEnrolmentNoticePending)
+        _ = try await setUpVault(manager)
+        manager.acknowledgeBiometricEnrolmentNotice()
+        XCTAssertFalse(manager.biometricEnrolmentNoticePending)
+        XCTAssertFalse(makeManager().biometricEnrolmentNoticePending)
+    }
+
     /// DL-10: a Keychain read error other than "not found" must not replace the pepper the PIN envelope needs.
     @MainActor
     func testPepperReadErrorDoesNotReplaceThePepper() async throws {
@@ -506,6 +606,16 @@ final class LockManagerTests: XCTestCase {
         let stillOpens = await manager.unlock(pin: "7777")
         XCTAssertEqual(stillOpens, .success)
         XCTAssertEqual(manager.state, .unlocked(.decoy))
+    }
+
+    /// CK-10 nit: an unreadable escrow is reported as such, not as "must be different from your real PIN".
+    @MainActor
+    func testDecoyPINErrorsAreReportedAccurately() {
+        XCTAssertEqual(DecoyPINView.message(for: LockManagerError.decoyEscrowUnreadable),
+                       "Your decoy vault's key couldn't be read. Nothing was changed.")
+        XCTAssertEqual(DecoyPINView.message(for: LockManagerError.pinInUse),
+                       "Couldn't set that decoy PIN. It must be different from your real PIN.")
+        XCTAssertFalse(DecoyPINView.message(for: KeychainError.authFailed).contains("different from your real PIN"))
     }
 
     /// LOCK-08: with no decoy, a wrong PIN still runs a second, full derivation.

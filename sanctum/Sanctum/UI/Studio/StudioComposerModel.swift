@@ -492,9 +492,11 @@ final class StudioComposerModel {
     }
 
     private static func writeTemporaryPlaintext(_ data: Data, uti: UTType) -> URL? {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-plain", isDirectory: true)
+        // tmp/sanctum-plain, created with `.complete` protection like every other plaintext copy; the file is deleted
+        // by `discard` / `cleanUp` (view disappearance), and anything left is wiped on lock and at launch.
+        let directory = VaultPaths.plaintextRoot
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try VaultFiles.createProtectedDirectory(at: directory)
             let url = directory.appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension(uti.preferredFilenameExtension ?? "mp4")
             try data.write(to: url, options: [.atomic, .completeFileProtection])

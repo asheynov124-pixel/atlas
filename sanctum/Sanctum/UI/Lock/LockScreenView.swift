@@ -135,6 +135,7 @@ struct LockScreenView: View {
 
     private func submit(_ pin: String) async {
         isChecking = true
+        let failuresBefore = lock.failedAttempts
         let result = await lock.unlock(pin: pin)
         switch result {
         case .success:
@@ -142,6 +143,11 @@ struct LockScreenView: View {
             entry = ""
             isChecking = false
             Task { await app.didUnlock() }
+        case .wrong where lock.failedAttempts == failuresBefore:
+            // Not counted as a wrong PIN: the check was discarded because the app left the foreground or a screen
+            // recording started meanwhile (LOCK-12). Just let the owner type it again.
+            entry = ""
+            isChecking = false
         case .wrong(let attemptsBeforeLockout):
             rejected(attemptsBeforeLockout <= 3
                      ? "Wrong PIN. \(attemptsBeforeLockout) more \(attemptsBeforeLockout == 1 ? "try" : "tries") before a pause."

@@ -205,8 +205,11 @@ private struct ViewerScreen: View {
             defer { isBusy = false }
             do {
                 let url = try await store.temporaryPlaintextURL(for: id, variant: .original)
-                LibrarySharePresenter.present([url])
+                // Refuses (and deletes the copy) if this vault locked or was replaced meanwhile (PRIV-2);
+                // otherwise the copy is deleted when the sheet closes (PRIV-7).
+                LibrarySharePresenter.present([url], from: store)
             } catch {
+                guard LibrarySharePresenter.isCurrent(store) else { return }
                 Haptics.error()
                 app.showToast("Couldn't prepare this item to share")
             }

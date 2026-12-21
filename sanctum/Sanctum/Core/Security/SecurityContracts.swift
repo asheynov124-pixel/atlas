@@ -3,8 +3,9 @@
 //
 // Unlock ladder (any rung unwraps the slot's MasterKey):
 //   1. Face ID / Touch ID — MasterKey copy in Keychain, SecAccessControl .biometryCurrentSet,
-//      WhenPasscodeSetThisDeviceOnly. Changing the enrolled faces/fingers invalidates it; the next PIN / passcode /
-//      Recovery Key unlock silently stores a fresh copy if the user still has Face ID turned on.
+//      WhenPasscodeSetThisDeviceOnly. Changing the enrolled faces/fingers invalidates it. It is never re-created
+//      silently after such a change: Face ID turns off, the owner sees a one-time notice after the next primary
+//      unlock and turns it on again in Settings (CK-2).
 //   2. PIN — KeyEnvelope in keys.json (NSFileProtectionComplete): PBKDF2(PIN) mixed with a device-bound 32-byte
 //      pepper kept in the Keychain (WhenUnlockedThisDeviceOnly), so a copied keys.json cannot be brute-forced off
 //      the phone, nor taken from a locked phone. Every PIN check runs two full derivations (decoy or a dummy).

@@ -38,8 +38,12 @@ enum LibraryPhotosExporter {
         return exported
     }
 
+    /// Every plaintext copy made here is deleted once Photos has its own copy or refused it (PRIV-7): Photos
+    /// imports the file during `performChanges`, so nothing needs it afterwards.
     private static func export(_ item: MediaItem, from store: VaultStore) async throws {
         let original = try await store.temporaryPlaintextURL(for: item.id, variant: .original)
+        var copies = [original]
+        defer { store.discardTemporaryPlaintext(copies) }
         switch item.kind {
         case .video:
             try await PHPhotoLibrary.shared().performChanges {
@@ -47,6 +51,7 @@ enum LibraryPhotosExporter {
             }
         case .livePhoto:
             if let motion = try? await store.temporaryPlaintextURL(for: item.id, variant: .livePhotoVideo) {
+                copies.append(motion)
                 do {
                     try await PHPhotoLibrary.shared().performChanges {
                         let request = PHAssetCreationRequest.forAsset()

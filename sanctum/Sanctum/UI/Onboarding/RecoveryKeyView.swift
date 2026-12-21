@@ -54,9 +54,9 @@ struct RecoveryKeyView: View {
             return String(localized: "If you ever forget your PIN, this is the only way back in. It also restores your encrypted backups on a new iPhone. Sanctum can't show it again, and nobody — including us — can recover it for you.")
         }
         if onCancel != nil {
-            return String(localized: "Save this key, then finish the check below. Nothing changes until you do: your current Recovery Key keeps working until then. Backups you've already made still open only with your current key, so keep it until you've replaced or deleted them.")
+            return String(localized: "Save this key, then finish the check below. Nothing changes until you do. After that, the new key replaces your current one for unlocking this iPhone. Your vault's encryption key stays the same, so backups you've already made still open with your current key: delete them, or keep them as safe as that key.")
         }
-        return String(localized: "Save this key now — Sanctum can't show it again. Backups made before today still open only with your previous Recovery Key.")
+        return String(localized: "Save this key now — Sanctum can't show it again. Your vault's encryption key hasn't changed, so backups made earlier still open with your previous Recovery Key.")
     }
 
     private var shareText: String {

@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Sanctum
 
 /// App-shell lock behaviour: auto-lock grace (LOCK-09, PRIV-3), the privacy shield latch (PRIV-1, LOCK-01),
@@ -51,6 +52,35 @@ final class AppShellTests: XCTestCase {
         XCTAssertFalse(AutoLockPolicy.shouldLockOnReturn(backgroundedAt: left, now: left.addingTimeInterval(120),
                                                          graceSeconds: 0, isUnlocked: true,
                                                          isCompletingOnboarding: true))
+    }
+
+    func testGracePeriodEndsBeforeBackgroundTimeRunsOut() {
+        // PRIV-3 / CK-6: a suspended process must never hold the MasterKey.
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 60, backgroundTimeRemaining: 30), 25)
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 10, backgroundTimeRemaining: 30), 10)
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 60, backgroundTimeRemaining: 3), 0)
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 60, backgroundTimeRemaining: 0), 0)
+        // Foreground (DBL_MAX) or no system attached: the chosen grace period.
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 60,
+                                                            backgroundTimeRemaining: .greatestFiniteMagnitude), 60)
+        XCTAssertEqual(AutoLockPolicy.lockDelayInBackground(graceSeconds: 60, backgroundTimeRemaining: .infinity), 60)
+    }
+
+    func testUnlockOnlyOpensInTheForegroundWithoutARecording() {
+        func decide(onboarding: Bool = false, active: Bool = true, background: Bool = false,
+                    captured: Bool = false, locksOnCapture: Bool = true) -> SessionOpenPolicy.Decision {
+            SessionOpenPolicy.decide(isCompletingOnboarding: onboarding, sceneIsActive: active,
+                                     sceneIsInBackground: background, isScreenCaptured: captured,
+                                     locksOnScreenCapture: locksOnCapture)
+        }
+        XCTAssertEqual(decide(), .open)
+        XCTAssertEqual(decide(active: false), .waitUntilActive)
+        XCTAssertEqual(decide(active: false, background: true), .lockInBackground)
+        XCTAssertEqual(decide(captured: true), .lockForScreenCapture)
+        XCTAssertEqual(decide(active: false, captured: true), .lockForScreenCapture)
+        XCTAssertEqual(decide(captured: true, locksOnCapture: false), .open)
+        // LOCK-09: onboarding's Recovery Key step is exempt.
+        XCTAssertEqual(decide(onboarding: true, active: false, background: true, captured: true), .open)
     }
 
     // MARK: - Privacy shield
@@ -244,6 +274,176 @@ final class AppShellTests: XCTestCase {
         XCTAssertTrue(app.consumeBiometricAutoPrompt(), "a new lock event allows one prompt")
         XCTAssertFalse(app.consumeBiometricAutoPrompt())
         XCTAssertNil(StudioPromptMemory.prompt(for: .edit))
+        await settle()
+    }
+
+    // MARK: - LOCK-12: where an unlock may open the vault
+
+    @MainActor
+    private func makeLockedVault() async throws -> LockManager {
+        let manager = makeManager()
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        manager.lock()
+        return manager
+    }
+
+    @MainActor
+    func testUnlockThatFinishesInTheBackgroundDoesNotOpen() async throws {
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.scenePhaseChanged(to: .inactive)
+        app.scenePhaseChanged(to: .background)
+
+        let result = await manager.unlock(pin: "1470")
+        XCTAssertEqual(result, .success)
+        await app.didUnlock()
+
+        XCTAssertFalse(app.isUnlocked)
+        XCTAssertNil(app.store)
+        XCTAssertNil(manager.session)
+        await settle()
+    }
+
+    @MainActor
+    func testGoingToTheBackgroundCancelsAPINStillBeingChecked() async throws {
+        let gated = ControllableSecretStore()
+        let manager = LockManager(rootDirectory: root, secretStore: gated)
+        manager.iterationsOverride = 1_000
+        manager.intruderCaptureEnabled = false
+        defer { try? manager.eraseEverything() }
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        manager.lock()
+        let app = AppModel(lock: manager)
+
+        gated.closeGate()
+        let pending = Task { await manager.unlock(pin: "1470") }
+        for _ in 0..<500 where gated.gatedReadsEntered == 0 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThan(gated.gatedReadsEntered, 0, "the PIN check should be waiting on the pepper")
+        app.scenePhaseChanged(to: .inactive)
+        app.scenePhaseChanged(to: .background)
+        gated.openGate()
+        let result = await pending.value
+
+        XCTAssertNotEqual(result, .success)
+        XCTAssertFalse(app.isUnlocked)
+        XCTAssertEqual(manager.failedAttempts, 0, "a cancelled check is not a wrong PIN")
+        await settle()
+    }
+
+    @MainActor
+    func testUnlockWhileInactiveOpensOnlyOnceActiveAgain() async throws {
+        // The Face ID sheet makes the scene inactive; its unlock must still open, but only in the foreground.
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.scenePhaseChanged(to: .inactive)
+
+        let result = await manager.unlock(pin: "1470")
+        XCTAssertEqual(result, .success)
+        await app.didUnlock()
+        XCTAssertTrue(app.isUnlocked)
+        XCTAssertNil(app.store, "nothing opens while the scene is inactive")
+
+        app.scenePhaseChanged(to: .active)
+        for _ in 0..<300 where app.store == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNotNil(app.store)
+        app.lockNow()
+        await settle()
+    }
+
+    @MainActor
+    func testDeferredOpenIsDroppedWhenTheAppGoesToTheBackground() async throws {
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.scenePhaseChanged(to: .inactive)
+        _ = await manager.unlock(pin: "1470")
+        await app.didUnlock()
+        XCTAssertNil(app.store)
+
+        app.scenePhaseChanged(to: .background)
+        XCTAssertFalse(app.isUnlocked, "an unlocked vault with nothing open locks in the background")
+        app.scenePhaseChanged(to: .active)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(app.isUnlocked)
+        XCTAssertNil(app.store)
+        await settle()
+    }
+
+    @MainActor
+    func testUnlockDuringAScreenRecordingDoesNotOpen() async throws {
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.screenCaptureChanged(true)
+
+        let result = await manager.unlock(pin: "1470")
+        XCTAssertEqual(result, .success)
+        await app.didUnlock()
+
+        XCTAssertFalse(app.isUnlocked)
+        XCTAssertNil(app.store)
+        XCTAssertEqual(app.toast, "Stop screen recording to open Sanctum")
+        await settle()
+    }
+
+    @MainActor
+    func testUnlockDuringAScreenRecordingOpensWhenTheOwnerAllowsIt() async throws {
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        manager.lockOnScreenRecording = false
+        let app = AppModel(lock: manager)
+        app.screenCaptureChanged(true)
+
+        _ = await manager.unlock(pin: "1470")
+        await app.didUnlock()
+
+        XCTAssertTrue(app.isUnlocked)
+        XCTAssertNotNil(app.store)
+        app.lockNow()
+        await settle()
+    }
+
+    @MainActor
+    func testNoFaceIDAutoPromptDuringAScreenRecording() async throws {
+        // LOCK-12: the unlock couldn't open the vault anyway, so auto-prompting would loop
+        // prompt → unlock → lock → prompt for as long as the recording runs.
+        let manager = try await makeLockedVault()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.screenCaptureChanged(true)
+        XCTAssertFalse(app.consumeBiometricAutoPrompt())
+        app.screenCaptureChanged(false)
+        XCTAssertTrue(app.consumeBiometricAutoPrompt(), "the prompt stayed armed for after the recording")
+
+        manager.lockOnScreenRecording = false
+        app.lockNow()
+        app.screenCaptureChanged(true)
+        XCTAssertTrue(app.consumeBiometricAutoPrompt(), "the owner allows unlocking during a recording")
+        await settle()
+    }
+
+    @MainActor
+    func testOnboardingOpensEvenAfterATripOutOfTheApp() async throws {
+        // LOCK-09 stays exempt from LOCK-12: the Recovery Key step must survive a trip to a password manager.
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        let app = AppModel(lock: manager)
+        app.isCompletingOnboarding = true
+        app.scenePhaseChanged(to: .inactive)
+        app.scenePhaseChanged(to: .background)
+        XCTAssertTrue(app.isUnlocked)
+
+        await app.finishOnboarding()
+        XCTAssertNotNil(app.store)
+        XCTAssertFalse(app.isCompletingOnboarding)
+        app.lockNow()
         await settle()
     }
 }
