@@ -235,6 +235,11 @@ final class LockManagerTests: XCTestCase {
         XCTAssertEqual(decoy, .success)
         XCTAssertEqual(manager.state, .unlocked(.decoy))
         XCTAssertEqual(manager.failedAttempts, 4)
+        // LOCK-14: the decoy check was charged as the fifth attempt (which anchors a lockout) before its derivation;
+        // its success refunds exactly that charge, lockout included, and nothing more.
+        XCTAssertNil(manager.lockedOutUntil)
+        XCTAssertEqual(makeManager().failedAttempts, 4)
+        XCTAssertNil(makeManager().lockedOutUntil, "the refunded charge's lockout is gone from disk too")
         manager.lock()
 
         let fifth = await manager.unlock(pin: "0000")
@@ -310,7 +315,7 @@ final class LockManagerTests: XCTestCase {
         XCTAssertNotEqual(result, .success)
         XCTAssertEqual(manager.state, .locked)
         XCTAssertNil(manager.session)
-        XCTAssertEqual(manager.failedAttempts, 0, "an aborted check is not a wrong PIN")
+        XCTAssertEqual(manager.failedAttempts, 1, "an aborted check stays charged (LOCK-14)")
 
         let retry = await manager.unlock(pin: "1470")
         XCTAssertEqual(retry, .success)
@@ -341,14 +346,177 @@ final class LockManagerTests: XCTestCase {
         XCTAssertNotEqual(result, .success)
         XCTAssertEqual(manager.state, .locked)
         XCTAssertNil(manager.session)
-        XCTAssertEqual(manager.failedAttempts, 0, "a cancelled check is not a wrong PIN")
+        // LOCK-14: the attempt was charged before the derivation started and cancelling doesn't refund it, even
+        // though the PIN was right: otherwise backgrounding right after submitting would be a free guess.
+        XCTAssertEqual(result, .wrong(attemptsBeforeLockout: 4))
+        XCTAssertEqual(manager.failedAttempts, 1, "a cancelled check stays charged")
+        XCTAssertEqual(makeManager().failedAttempts, 1, "and the charge is persisted")
 
         let retry = await manager.unlock(pin: "1470")
         XCTAssertEqual(retry, .success)
+        XCTAssertEqual(manager.failedAttempts, 0, "a primary unlock refunds the charge")
         // Cancelling never touches an open session.
         manager.cancelPendingUnlocks()
         XCTAssertEqual(manager.state, .unlocked(.primary))
         XCTAssertNotNil(manager.session)
+    }
+
+    // MARK: - LOCK-14: every PIN check is charged before its derivation
+
+    /// A manager whose PIN checks block on the pepper read while the store's gate is closed.
+    @MainActor
+    private func makeGatedManager() -> (LockManager, ControllableSecretStore) {
+        let gated = ControllableSecretStore()
+        let manager = LockManager(rootDirectory: root, secretStore: gated)
+        manager.iterationsOverride = 1_000
+        manager.intruderCaptureEnabled = false
+        return (manager, gated)
+    }
+
+    /// Waits until a PIN check is blocked on the closed gate (one more gated read than `previous`).
+    private func waitForGatedRead(_ gated: ControllableSecretStore, after previous: Int) async throws {
+        for _ in 0..<500 where gated.gatedReadsEntered <= previous {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThan(gated.gatedReadsEntered, previous, "the PIN check should be waiting on the pepper")
+    }
+
+    @MainActor
+    func testPINAttemptIsChargedBeforeTheDerivationStarts() async throws {
+        let (manager, gated) = makeGatedManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        manager.lock()
+        XCTAssertEqual(manager.failedAttempts, 0)
+
+        let before = gated.gatedReadsEntered
+        gated.closeGate()
+        let pending = Task { await manager.checkPIN("1470") }
+        try await waitForGatedRead(gated, after: before)
+        XCTAssertEqual(manager.failedAttempts, 1, "charged while the derivation is still running")
+        XCTAssertEqual(makeManager().failedAttempts, 1, "and already persisted")
+        XCTAssertNil(manager.lockedOutUntil)
+
+        gated.openGate()
+        let check = await pending.value
+        XCTAssertEqual(check, PINCheck(result: .success, interrupted: false))
+        XCTAssertEqual(manager.state, .unlocked(.primary))
+        XCTAssertEqual(manager.failedAttempts, 0, "a primary unlock refunds the charge")
+        XCTAssertEqual(makeManager().failedAttempts, 0)
+    }
+
+    /// The reported attack: submit a guess, then background the app before the derivation ends. Every such guess
+    /// counts, and the escalating lockout starts as usual.
+    @MainActor
+    func testCancellingChecksCannotAvoidTheLockout() async throws {
+        let (manager, gated) = makeGatedManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        manager.lock()
+
+        for attempt in 1...5 {
+            let before = gated.gatedReadsEntered
+            gated.closeGate()
+            let pending = Task { await manager.checkPIN("0000") }
+            try await waitForGatedRead(gated, after: before)
+            manager.cancelPendingUnlocks()
+            gated.openGate()
+            let check = await pending.value
+
+            XCTAssertTrue(check.interrupted)
+            XCTAssertEqual(manager.failedAttempts, attempt, "counted exactly once")
+            XCTAssertEqual(manager.state, .locked)
+            if attempt < 5 {
+                XCTAssertEqual(check.result, .wrong(attemptsBeforeLockout: 5 - attempt))
+            } else {
+                guard case .lockedOut(let until) = check.result else {
+                    return XCTFail("Expected lockout, got \(check.result)")
+                }
+                XCTAssertEqual(manager.lockedOutUntil, until)
+                XCTAssertGreaterThan(until.timeIntervalSinceNow, 50)
+            }
+        }
+
+        let duringLockout = await manager.unlock(pin: "1470")
+        guard case .lockedOut = duringLockout else { return XCTFail("Expected lockout, got \(duringLockout)") }
+        XCTAssertEqual(manager.failedAttempts, 5)
+        XCTAssertNotNil(makeManager().lockedOutUntil, "the lockout is persisted")
+    }
+
+    /// Killing the app while a PIN is being derived keeps the charge: a relaunch (a new LockManager over the same
+    /// root and defaults) already sees the attempt and the lockout it reached.
+    @MainActor
+    func testKillingTheAppMidCheckKeepsTheCharge() async throws {
+        let (manager, gated) = makeGatedManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        manager.lock()
+        for _ in 0..<4 { _ = await manager.unlock(pin: "0000") }
+        XCTAssertEqual(manager.failedAttempts, 4)
+
+        // The fifth guess (here even the right PIN) is submitted, and the process dies while it is being derived.
+        let before = gated.gatedReadsEntered
+        gated.closeGate()
+        let pending = Task { await manager.checkPIN("1470") }
+        try await waitForGatedRead(gated, after: before)
+
+        let relaunched = LockManager(rootDirectory: root, secretStore: gated)
+        relaunched.iterationsOverride = 1_000
+        relaunched.intruderCaptureEnabled = false
+        XCTAssertEqual(relaunched.state, .locked)
+        XCTAssertEqual(relaunched.failedAttempts, 5, "the guess in flight was already counted")
+        let until = try XCTUnwrap(relaunched.lockedOutUntil, "and the lockout it reached was already anchored")
+        XCTAssertGreaterThan(until.timeIntervalSinceNow, 50)
+        let afterRelaunch = await relaunched.unlock(pin: "1470")
+        guard case .lockedOut = afterRelaunch else { return XCTFail("Expected lockout, got \(afterRelaunch)") }
+        XCTAssertEqual(relaunched.failedAttempts, 5)
+
+        // The dead process's check never completes in reality; let it finish here without opening anything.
+        manager.cancelPendingUnlocks()
+        gated.openGate()
+        let abandoned = await pending.value
+        XCTAssertTrue(abandoned.interrupted)
+        XCTAssertNil(manager.session)
+        XCTAssertEqual(makeManager().failedAttempts, 5)
+    }
+
+    /// The decoy PIN is charged like any other while it is checked. Its success refunds only its own charge (earlier
+    /// failures stay, CK-1); a cancelled decoy check stays charged.
+    @MainActor
+    func testDecoyCheckIsChargedAndOnlyItsOwnSuccessRefundsIt() async throws {
+        let (manager, gated) = makeGatedManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await setUpVault(manager)
+        try await manager.setDecoyPIN("9999")
+        manager.lock()
+        _ = await manager.unlock(pin: "0000")
+        XCTAssertEqual(manager.failedAttempts, 1)
+
+        var before = gated.gatedReadsEntered
+        gated.closeGate()
+        let pending = Task { await manager.checkPIN("9999") }
+        try await waitForGatedRead(gated, after: before)
+        XCTAssertEqual(manager.failedAttempts, 2, "the decoy check is charged before its derivation too")
+        XCTAssertEqual(makeManager().failedAttempts, 2)
+        gated.openGate()
+        let opened = await pending.value
+        XCTAssertEqual(opened, PINCheck(result: .success, interrupted: false))
+        XCTAssertEqual(manager.state, .unlocked(.decoy))
+        XCTAssertEqual(manager.failedAttempts, 1, "a decoy unlock refunds its own charge, never earlier ones")
+        XCTAssertEqual(makeManager().failedAttempts, 1)
+        manager.lock()
+
+        before = gated.gatedReadsEntered
+        gated.closeGate()
+        let cancelled = Task { await manager.checkPIN("9999") }
+        try await waitForGatedRead(gated, after: before)
+        manager.cancelPendingUnlocks()
+        gated.openGate()
+        let interrupted = await cancelled.value
+        XCTAssertEqual(interrupted, PINCheck(result: .wrong(attemptsBeforeLockout: 3), interrupted: true))
+        XCTAssertEqual(manager.state, .locked)
+        XCTAssertNil(manager.session)
+        XCTAssertEqual(manager.failedAttempts, 2, "a cancelled decoy check stays charged")
     }
 
     /// LOCK-12: "Lock when screen recording" is mirrored from the primary vault so it applies before the index opens.

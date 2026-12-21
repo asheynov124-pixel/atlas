@@ -10,7 +10,8 @@
 //      pepper kept in the Keychain (WhenUnlockedThisDeviceOnly), so a copied keys.json cannot be brute-forced off
 //      the phone, nor taken from a locked phone. Every PIN check runs two full derivations (decoy or a dummy).
 //      Escalating lockout after wrong PINs (5 → 1 min, 6 → 5 min, 7 → 15 min, 8+ → 1 h), persisted, measured with
-//      wall + monotonic clocks so clock changes can't shorten it, and reset only by a primary-vault unlock.
+//      wall + monotonic clocks so clock changes can't shorten it, and reset only by a primary-vault unlock. Each
+//      check is charged before its derivation starts, so interrupting or killing it doesn't refund it (LOCK-14).
 //   3. iPhone passcode (optional) — MasterKey copy in Keychain with .devicePasscode access control.
 //   4. Recovery Key — KeyEnvelope wrapped by RecoveryKey.wrappingKey. Not device-bound: also opens backups on a new phone.
 //   After a recovery-key or passcode unlock the UI asks for a new PIN.

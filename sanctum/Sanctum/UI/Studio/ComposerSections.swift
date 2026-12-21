@@ -171,7 +171,9 @@ struct ComposerProviderSection: View {
                 Text(model.currentModel?.displayName ?? "No model for this mode")
                     .font(SanctumFont.body(13))
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if let locality = model.currentProvider?.locality {

@@ -15,11 +15,17 @@ public enum LaunchAgent {
     static var domain: String { "gui/\(getuid())" }
     static var serviceTarget: String { "\(domain)/\(label)" }
 
-    /// The property list: RunAtLoad + KeepAlive, running `<executable> serve`.
-    public static func plistData(executablePath: String, environment: [String: String] = [:]) throws -> Data {
+    /// `serve --wait`: at login Tailscale may not be connected yet, so the agent waits for it rather than
+    /// exiting and being restarted every few seconds.
+    public static let defaultArguments = ["serve", "--wait"]
+
+    /// The property list: RunAtLoad + KeepAlive, running `<executable> serve --wait` (plus `--allow-lan`
+    /// when the owner installed with it).
+    public static func plistData(executablePath: String, environment: [String: String] = [:],
+                                 arguments: [String] = defaultArguments) throws -> Data {
         var plist: [String: Any] = [
             "Label": label,
-            "ProgramArguments": [executablePath, "serve"],
+            "ProgramArguments": [executablePath] + arguments,
             "RunAtLoad": true,
             "KeepAlive": true,
             "ThrottleInterval": 10,
@@ -59,10 +65,11 @@ public enum LaunchAgent {
     public static var isLoaded: Bool { launchctl(["print", serviceTarget]).status == 0 }
 
     /// Writes the plist and (re)loads it. Returns a launchctl error message on failure.
-    public static func install(executablePath: String, environment: [String: String] = [:]) throws -> String? {
+    public static func install(executablePath: String, environment: [String: String] = [:],
+                               arguments: [String] = defaultArguments) throws -> String? {
         try FileManager.default.createDirectory(at: plistURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
-        let data = try plistData(executablePath: executablePath, environment: environment)
+        let data = try plistData(executablePath: executablePath, environment: environment, arguments: arguments)
         try data.write(to: plistURL, options: .atomic)
         _ = chmod(plistURL.path, 0o644)
 

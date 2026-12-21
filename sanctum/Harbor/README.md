@@ -21,9 +21,14 @@ on cellular. The wire format is in [`docs/HARBOR_PROTOCOL.md`](../docs/HARBOR_PR
   your vault's inbox public key before it's written, and the plaintext is dropped right away.
   Only your unlocked vault can open the results. If Harbor quits mid-job, the remaining inputs are
   simply gone.
-- **The connection.** Requests need the pairing token, and Tailscale's WireGuard tunnel encrypts the
-  traffic end to end. Harbor compares tokens in constant time and slows down an address that keeps
-  guessing (after 20 failures in 10 minutes, 10 seconds per answer).
+- **The connection.** Harbor listens only on the Mac's Tailscale addresses and answers only devices
+  on your tailnet, and Tailscale's WireGuard tunnel encrypts the traffic end to end; that's why plain
+  HTTP is fine here. On top of that, every request is signed with the pairing token (HMAC-SHA256 over
+  the method, path, time and body hash). The token itself never travels, a captured request can't be
+  replayed or changed, and a clock more than two minutes off is refused. Harbor slows down an address
+  that keeps failing (after 20 failures in 10 minutes, 10 seconds per answer).
+- **Night-shift photos carry no metadata.** The phone re-encodes each preview from its pixels, so
+  location (GPS), camera and date metadata never reach the Mac.
 - **The log** (`~/Library/Logs/Harbor/harbor.log`) records method, path template, status and
   duration. It never records tokens, file names, ids, prompts or bodies.
 
@@ -52,8 +57,9 @@ swift build -c release
 ```
 
 `install` copies Harbor to `~/Library/Application Support/Harbor/bin/harbor`, writes
-`~/Library/LaunchAgents/app.sanctum.harbor.plist` (RunAtLoad, KeepAlive) and starts it. From then on
-it starts whenever you log in. It runs from that copy because macOS doesn't let a LaunchAgent run
+`~/Library/LaunchAgents/app.sanctum.harbor.plist` (RunAtLoad, KeepAlive, running `harbor serve --wait`)
+and starts it. From then on it starts whenever you log in, and waits for Tailscale if it isn't
+connected yet. It runs from that copy because macOS doesn't let a LaunchAgent run
 programs from Desktop, Documents or Downloads. Pass `--in-place` to run it from where it is instead.
 After you rebuild, run `harbor install` again to update the copy.
 
@@ -69,11 +75,11 @@ Click **Allow**.
 
 | Command | What it does |
 |---|---|
-| `harbor serve` | Runs in the foreground (this is what the LaunchAgent runs). Ctrl-C stops it cleanly. |
-| `harbor pair [--name NAME] [--host HOST] [--show] [--plain]` | New token + QR code. `--host` overrides the address in the QR (a MagicDNS name, say). `--plain` drops the colours (for a dark terminal theme or a file). |
+| `harbor serve [--wait] [--allow-lan]` | Runs in the foreground (the LaunchAgent runs `serve --wait`). Ctrl-C stops it cleanly. Listens on the Tailscale addresses only and won't start without Tailscale; `--wait` waits for it instead. `--allow-lan`: see below. |
+| `harbor pair [--name NAME] [--host HOST] [--show] [--plain] [--allow-lan]` | New token + QR code with the Mac's Tailscale address. `--host` overrides it with another Tailscale address or a MagicDNS name (`…ts.net`). `--plain` drops the colours (for a dark terminal theme or a file). |
 | `harbor status` | Pairing, addresses, Draw Things, LaunchAgent, whether the server answers, storage counts. |
 | `harbor config [--drawthings URL] [--port N] [--name NAME]` | Changes settings; with no options it prints them. A new port restarts the agent and needs a new pairing. |
-| `harbor install [--in-place]` / `harbor uninstall` | Start at login, or stop that. `uninstall` keeps your data. |
+| `harbor install [--in-place] [--allow-lan]` / `harbor uninstall` | Start at login, or stop that. `uninstall` keeps your data. |
 
 Set `HARBOR_HOME` to keep the data somewhere else (an external disk, say); `install` passes it on to
 the LaunchAgent.
@@ -83,12 +89,24 @@ the LaunchAgent.
 1. Install Tailscale on the Mac (Mac App Store or tailscale.com) and on the iPhone, and sign in to
    the same account on both.
 2. Leave it connected on the Mac. `harbor pair` puts the Mac's Tailscale address (`100.x.y.z`) in
-   the QR code. If Tailscale isn't connected, it falls back to the Mac's local network address and
-   says so; that pairing only works on the same Wi-Fi. Connect Tailscale and run `harbor pair --show`
-   to fix it, or pass `--host your-mac.your-tailnet.ts.net` to use the MagicDNS name.
-3. Harbor listens on port 7878 on every interface, so it also answers on your local network. The
-   token protects it either way. If you want only Tailscale to reach it, block 7878 for other
-   interfaces in your firewall, or use Tailscale ACLs to decide which of your devices can reach it.
+   the QR code. If Tailscale isn't connected, it stops and says so: it never pairs over your Wi-Fi.
+   You can pass `--host your-mac.your-tailnet.ts.net` to use the MagicDNS name instead, but the IP is
+   safer (a MagicDNS name only resolves safely while Tailscale is on on the phone).
+3. Harbor listens on port 7878 on the Mac's Tailscale addresses only (100.64.0.0/10 and
+   fd7a:115c:a1e0::/48 on the Tailscale interface), never on Wi-Fi or Ethernet, and drops connections
+   from anywhere else. If Tailscale disconnects or its address changes, Harbor stops and the
+   LaunchAgent starts it again once Tailscale is back. Use Tailscale ACLs if you want to decide which
+   of your own devices can reach it.
+
+### `--allow-lan` (not recommended)
+
+Without Tailscale, `harbor serve --allow-lan` (or `harbor install --allow-lan`) listens on every
+interface and answers devices on your local network, and `harbor pair --allow-lan` may put the Mac's
+local address in the QR code, marked `lan=1`. Both print a warning, and the phone shows one on the
+Mac Mirror screen. Outside Tailscale the traffic is **not encrypted**: anyone on the same Wi-Fi can
+read the photos you send to the night shift and see which mirror files exist (the mirror itself stays
+encrypted). Requests are still signed, so nobody can forge or replay one. Use it only on a network you
+trust, and go back to Tailscale (`harbor install`, then `harbor pair`) when you can.
 
 ## Draw Things (for the night shift)
 
@@ -116,8 +134,24 @@ Tailscale is connected on both devices and that the Tailscale IP matches the one
 Options → "Prevent automatic sleeping on power adapter when the display is off"; on a desktop,
 System Settings → Energy.
 
+**"Tailscale isn't connected on this Mac, so Harbor won't start".** Open Tailscale on the Mac, sign
+in and connect. The LaunchAgent picks it up within 10 seconds; a `harbor serve` in a terminal needs
+starting again (or use `harbor serve --wait`).
+
 **401 / "not paired" on the phone.** The token changed (someone ran `harbor pair`) or Harbor was
 never paired. Pair again.
+
+**"This iPhone's clock and your Mac's are more than two minutes apart".** Harbor refuses requests whose time is more than
+120 seconds off its own. Turn on automatic date and time on both the iPhone and the Mac.
+
+**"Your Mac only answers devices on your tailnet".** The phone reached Harbor from outside the
+tailnet (Tailscale off on the phone). Turn Tailscale on on the iPhone.
+
+**"Update Harbor on your Mac".** The Mac runs a Harbor from before signed requests. Pull, rebuild and
+run `harbor install` again.
+
+**The phone forgot the pairing after an update.** Pairings with a local network or `.local` address
+aren't accepted any more. Connect Tailscale on the Mac and run `harbor pair`.
 
 **"Couldn't listen on port 7878".** Another copy of Harbor is running (`harbor serve` in a terminal
 while the agent also runs), or another program uses the port. Stop one, or `harbor config --port 7879`

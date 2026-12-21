@@ -1,5 +1,6 @@
 // Phone side of Harbor (docs/HARBOR_PROTOCOL.md): pairing, configuration and the HTTP client.
-// Harbor is reached over Tailscale (plain HTTP inside WireGuard). Every request carries the pairing token.
+// Harbor is reached over Tailscale (plain HTTP inside WireGuard). The pairing token never goes on the wire:
+// every request is signed with it (HMAC-SHA256 over method, path, time and body hash; see HarborSigner).
 // Nothing here logs the token, file contents or paths derived from user content.
 
 import Foundation
@@ -16,6 +17,10 @@ enum HarborError: Error, Equatable, LocalizedError {
     case invalidLink
     case invalidPath
     case unauthorized
+    /// Harbor refused the request's clock (X-Harbor-Error: clock).
+    case clockSkew
+    /// Harbor answered 403: it only talks to devices on the tailnet (or the LAN with `--allow-lan`).
+    case offTailnet
     case notFound
     case hashMismatch
     case tooLarge
@@ -31,11 +36,15 @@ enum HarborError: Error, Equatable, LocalizedError {
         case .notPaired:
             return "Pair your Mac first."
         case .invalidLink:
-            return "That isn't a Harbor pairing code. Run “harbor pair” on your Mac and scan or paste what it shows."
+            return "That isn't a Harbor pairing code for your tailnet. Turn on Tailscale on your Mac, run “harbor pair” and scan or paste what it shows."
         case .invalidPath:
             return "A vault file has a name Harbor can't store."
         case .unauthorized:
             return "Your Mac didn't accept this iPhone. Pair again with a fresh code from “harbor pair”."
+        case .clockSkew:
+            return "This iPhone's clock and your Mac's are more than two minutes apart. Turn on Set Automatically in Settings › General › Date & Time on both, then try again."
+        case .offTailnet:
+            return "Your Mac only answers devices on your tailnet. Turn on Tailscale on this iPhone and try again."
         case .notFound:
             return "Your Mac doesn't have that file."
         case .hashMismatch:
@@ -65,11 +74,14 @@ struct HarborPairing: Equatable, Sendable {
     /// IP address or host name, without brackets.
     var host: String
     var port: Int
-    /// base64url token, sent verbatim as the Bearer credential.
+    /// base64url token: the HMAC key for request signatures. Never sent.
     var token: String
     var name: String?
     /// Optional mirror id (proposed protocol addition `vault=`), used by Restore from Mac.
     var vaultHint: String?
+    /// The link carried `lan=1` (`harbor pair --allow-lan`) and the host is a private LAN address, not a
+    /// tailnet one. Only then does the client talk to a LAN address; the Mac Mirror screen shows a warning.
+    var allowsLAN = false
 
     static let defaultPort = 7878
 
@@ -95,7 +107,8 @@ struct HarborPairing: Equatable, Sendable {
             guard let value = item.value, values[item.name.lowercased()] == nil else { continue }
             values[item.name.lowercased()] = value
         }
-        guard let hostField = values["host"], let endpoint = parseEndpoint(hostField),
+        let lan = values["lan"] == "1"
+        guard let hostField = values["host"], let endpoint = parseEndpoint(hostField, allowLAN: lan),
               let token = values["token"], isValidToken(token) else { return nil }
 
         var name = values["name"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,11 +116,13 @@ struct HarborPairing: Equatable, Sendable {
             name = current.isEmpty ? nil : String(current.prefix(64))
         }
         let vault = values["vault"].flatMap(HarborVaultID.normalized)
-        return HarborPairing(host: endpoint.host, port: endpoint.port, token: token, name: name, vaultHint: vault)
+        return HarborPairing(host: endpoint.host, port: endpoint.port, token: token, name: name, vaultHint: vault,
+                             allowsLAN: lan && !isTailnetHost(endpoint.host))
     }
 
-    /// "100.101.102.103:7878", "mac.tail1234.ts.net", "[fd7a:115c::1]:7878".
-    static func parseEndpoint(_ raw: String) -> (host: String, port: Int)? {
+    /// "100.101.102.103:7878", "mac.tail1234.ts.net", "[fd7a:115c:a1e0::1]:7878". LAN addresses only with
+    /// `allowLAN` (a link that carried `lan=1`).
+    static func parseEndpoint(_ raw: String, allowLAN: Bool = false) -> (host: String, port: Int)? {
         let text = raw.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, text.count <= 255 else { return nil }
         var host: String
@@ -131,9 +146,10 @@ struct HarborPairing: Equatable, Sendable {
                   !host.hasPrefix("."), !host.hasPrefix("-") else { return nil }
         }
         host = host.lowercased()
-        // Harbor lives on the tailnet or the local network. The token, manifests and uploads go over plain HTTP
-        // (inside WireGuard), so a link that points anywhere else is refused here, not left to ATS.
-        guard isAllowedHost(host) else { return nil }
+        // Harbor lives on the tailnet. Manifests, uploads and night-shift photos go over plain HTTP (inside
+        // WireGuard), so a link that points anywhere else is refused here, not left to ATS. A LAN address
+        // only with `lan=1`, which `harbor pair` writes only when run with `--allow-lan`.
+        guard isAllowedHost(host, allowLAN: allowLAN) else { return nil }
         var port = defaultPort
         if let portText {
             guard let value = Int(portText), (1 ... 65_535).contains(value) else { return nil }
@@ -142,37 +158,57 @@ struct HarborPairing: Equatable, Sendable {
         return (host: host, port: port)
     }
 
-    /// Tailnet or local hosts only (lowercase, no brackets):
-    /// - IPv4 in 100.64.0.0/10 (Tailscale), 10/8, 172.16/12, 192.168/16, 169.254/16 or 127/8;
-    /// - IPv6 in fc00::/7 (which holds Tailscale's fd7a:115c:a1e0::/48), fe80::/10, or ::1;
-    /// - a name ending in `.ts.net` (MagicDNS) or `.local` (Bonjour), or a single-label name, which only the
-    ///   local resolver's search domains can answer.
-    static func isAllowedHost(_ host: String) -> Bool {
+    /// Hosts the client talks to (lowercase, no brackets). By default the tailnet only:
+    /// - IPv4 in 100.64.0.0/10 and IPv6 in fd7a:115c:a1e0::/48 (Tailscale's ranges);
+    /// - a MagicDNS machine name, `<machine>.<tailnet>.ts.net`.
+    /// With `allowLAN` (a `lan=1` link) also private address literals: 10/8, 172.16/12, 192.168/16,
+    /// 169.254/16, 127/8, fc00::/7, fe80::/10 and ::1. Never `.local` or single-label names, which anyone on the
+    /// same network can answer for.
+    static func isAllowedHost(_ host: String, allowLAN: Bool = false) -> Bool {
+        if isTailnetHost(host) { return true }
+        guard allowLAN else { return false }
         if host.contains(":") {
             guard let bytes = ipv6Bytes(host) else { return false }
             if bytes[0] & 0xFE == 0xFC { return true }                        // fc00::/7 (unique local)
             if bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80 { return true }    // fe80::/10 (link local)
             return bytes[0 ..< 15].allSatisfy { $0 == 0 } && bytes[15] == 1   // ::1
         }
-        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard !labels.isEmpty, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }) else { return false }
-        if labels.allSatisfy({ label in label.allSatisfy { $0.isASCII && $0.isNumber } }) {
-            guard labels.count == 4 else { return false }
-            let octets = labels.compactMap { Int($0) }
-            guard octets.count == 4, octets.allSatisfy({ (0 ... 255).contains($0) }),
-                  labels.allSatisfy({ $0.count == 1 || !$0.hasPrefix("0") }) else { return false }
-            switch (octets[0], octets[1]) {
-            case (100, 64 ... 127): return true     // Tailscale CGNAT
-            case (10, _): return true
-            case (172, 16 ... 31): return true
-            case (192, 168): return true
-            case (169, 254): return true            // link local
-            case (127, _): return true
-            default: return false
-            }
+        guard let octets = ipv4Octets(host) else { return false }
+        switch (octets[0], octets[1]) {
+        case (10, _): return true
+        case (172, 16 ... 31): return true
+        case (192, 168): return true
+        case (169, 254): return true            // link local
+        case (127, _): return true
+        default: return false
         }
-        if labels.count == 1 { return true }
-        return host.hasSuffix(".ts.net") || host.hasSuffix(".local")
+    }
+
+    /// A Tailscale address or MagicDNS machine name (lowercase, no brackets). Matches Harbor's
+    /// `PairingLink.isTailnetHost`.
+    static func isTailnetHost(_ host: String) -> Bool {
+        if host.contains(":") {
+            guard let bytes = ipv6Bytes(host) else { return false }
+            return bytes[0 ..< 6] == [0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0]       // fd7a:115c:a1e0::/48
+        }
+        if let octets = ipv4Octets(host) {
+            return octets[0] == 100 && (64 ... 127).contains(octets[1])        // 100.64.0.0/10
+        }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+        return labels.count >= 4 && host.hasSuffix(".ts.net")
+            && labels.allSatisfy { !$0.isEmpty && $0.count <= 63 && $0.allSatisfy(allowed.contains) }
+    }
+
+    /// The four octets of a dotted-quad IPv4 literal (no leading zeros), or nil for anything else.
+    private static func ipv4Octets(_ host: String) -> [Int]? {
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count == 4,
+              labels.allSatisfy({ label in !label.isEmpty && label.count <= 3 && label.allSatisfy { $0.isASCII && $0.isNumber } }),
+              labels.allSatisfy({ $0.count == 1 || !$0.hasPrefix("0") }) else { return nil }
+        let octets = labels.compactMap { Int($0) }
+        guard octets.count == 4, octets.allSatisfy({ (0 ... 255).contains($0) }) else { return nil }
+        return octets
     }
 
     /// The 16 bytes of an IPv6 literal (no zone, no brackets), or nil.
@@ -200,13 +236,17 @@ struct HarborPairing: Equatable, Sendable {
 enum HarborSettings {
     static let hostKey = "harbor.host"
     static let nameKey = "harbor.name"
+    /// Set only when the pairing came from a `lan=1` link with a LAN host.
+    static let lanKey = "harbor.lan"
 
     static func load(defaults: UserDefaults = .standard) -> HarborPairing? {
+        let allowsLAN = defaults.bool(forKey: lanKey)
         guard let stored = defaults.string(forKey: hostKey),
-              let endpoint = HarborPairing.parseEndpoint(stored),
+              let endpoint = HarborPairing.parseEndpoint(stored, allowLAN: allowsLAN),
               let token = HarborKeychain.readToken() else { return nil }
         return HarborPairing(host: endpoint.host, port: endpoint.port, token: token,
-                             name: defaults.string(forKey: nameKey), vaultHint: nil)
+                             name: defaults.string(forKey: nameKey), vaultHint: nil,
+                             allowsLAN: allowsLAN && !HarborPairing.isTailnetHost(endpoint.host))
     }
 
     static var isPaired: Bool { load() != nil }
@@ -214,6 +254,11 @@ enum HarborSettings {
     static func save(_ pairing: HarborPairing, displayName: String? = nil, defaults: UserDefaults = .standard) throws {
         try HarborKeychain.writeToken(pairing.token)
         defaults.set(pairing.hostAndPort, forKey: hostKey)
+        if pairing.allowsLAN {
+            defaults.set(true, forKey: lanKey)
+        } else {
+            defaults.removeObject(forKey: lanKey)
+        }
         if let name = displayName ?? pairing.name {
             defaults.set(name, forKey: nameKey)
         } else {
@@ -225,6 +270,7 @@ enum HarborSettings {
         HarborKeychain.deleteToken()
         defaults.removeObject(forKey: hostKey)
         defaults.removeObject(forKey: nameKey)
+        defaults.removeObject(forKey: lanKey)
     }
 }
 
@@ -342,6 +388,80 @@ enum HarborHash {
 
     private static func hex(_ digest: SHA256.Digest) -> String {
         digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+// MARK: - Request signatures
+
+/// Signs Harbor requests (docs/HARBOR_PROTOCOL.md, "Request signatures"). The pairing token is the HMAC key and
+/// never leaves the phone. Each request carries:
+/// - `X-Harbor-Date`: unix seconds;
+/// - `X-Harbor-Content-SHA256`: lowercase hex SHA-256 of the body (of nothing, for a request without one);
+/// - `X-Harbor-Sig`: lowercase hex HMAC-SHA256(token, "METHOD\npath\ndate\nbody-sha256").
+/// `path` is the request path exactly as sent (percent-encoded, no query). Harbor refuses a date more than 120 s
+/// off its clock, a wrong signature, and a (date, signature) pair it has seen in the last five minutes.
+enum HarborSigner {
+    static let dateHeader = "X-Harbor-Date"
+    static let signatureHeader = "X-Harbor-Sig"
+    static let contentHashHeader = "X-Harbor-Content-SHA256"
+    static let errorHeader = "X-Harbor-Error"
+    static let emptyBodySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+    static func canonicalString(method: String, path: String, date: String, bodySHA256: String) -> String {
+        "\(method.uppercased())\n\(path)\n\(date)\n\(bodySHA256.lowercased())"
+    }
+
+    static func signature(token: String, method: String, path: String, date: String, bodySHA256: String) -> String {
+        let key = SymmetricKey(data: Data(token.utf8))
+        let message = Data(canonicalString(method: method, path: path, date: date, bodySHA256: bodySHA256).utf8)
+        return HMAC<SHA256>.authenticationCode(for: message, using: key).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The request with fresh signature headers. The body hash is the one already declared on the request
+    /// (`X-Harbor-Content-SHA256`), else `bodySHA256`, else the empty-body hash. Two identical requests in one
+    /// second would sign alike and the second would look like a replay, so the ledger moves a repeat to the
+    /// next free second (well inside the allowed skew).
+    static func signed(_ request: URLRequest, token: String, bodySHA256: String? = nil, now: Date = Date(),
+                       ledger: HarborSignatureLedger = .shared) -> URLRequest {
+        var request = request
+        let method = (request.httpMethod ?? "GET").uppercased()
+        let path = request.url.map { $0.path(percentEncoded: true) }.flatMap { $0.isEmpty ? nil : $0 } ?? "/"
+        let body = (request.value(forHTTPHeaderField: contentHashHeader) ?? bodySHA256 ?? emptyBodySHA256).lowercased()
+        let nowSeconds = Int64(now.timeIntervalSince1970.rounded(.down))
+        var seconds = nowSeconds
+        var signature = self.signature(token: token, method: method, path: path, date: String(seconds), bodySHA256: body)
+        while !ledger.claim(date: seconds, signature: signature, now: nowSeconds), seconds < nowSeconds + 60 {
+            seconds += 1
+            signature = self.signature(token: token, method: method, path: path, date: String(seconds), bodySHA256: body)
+        }
+        request.setValue(String(seconds), forHTTPHeaderField: dateHeader)
+        request.setValue(body, forHTTPHeaderField: contentHashHeader)
+        request.setValue(signature, forHTTPHeaderField: signatureHeader)
+        request.setValue(nil, forHTTPHeaderField: "Authorization")
+        return request
+    }
+}
+
+/// The (date, signature) pairs this app sent in the last five minutes, so it never sends the same pair twice.
+final class HarborSignatureLedger: @unchecked Sendable {
+    // @unchecked: all state is behind `lock`.
+    static let shared = HarborSignatureLedger()
+
+    private let lock = NSLock()
+    private var sent: [String: Int64] = [:]
+    private let window: Int64 = 300
+    private let limit = 10_000
+
+    /// True (and remembered) when this pair hasn't been sent yet.
+    func claim(date: Int64, signature: String, now: Int64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if sent.count >= 512 { sent = sent.filter { $0.value >= now - window } }
+        if sent.count >= limit { sent.removeAll() }   // Harbor's replay answer then triggers one re-sign.
+        let key = "\(date):\(signature)"
+        guard sent[key] == nil else { return false }
+        sent[key] = date
+        return true
     }
 }
 
@@ -508,7 +628,7 @@ final class HarborClient: @unchecked Sendable {
     /// `bulk` sessions skip Low Data Mode networks (mirror and restore); others don't.
     init(pairing: HarborPairing, bulk: Bool = false) throws {
         // Every pairing passes here, however it was made or restored: never send the token off the tailnet.
-        guard HarborPairing.isAllowedHost(pairing.host.lowercased()),
+        guard HarborPairing.isAllowedHost(pairing.host.lowercased(), allowLAN: pairing.allowsLAN),
               let baseURL = pairing.baseURL else { throw HarborError.invalidLink }
         self.pairing = pairing
         self.baseURL = baseURL
@@ -573,10 +693,12 @@ final class HarborClient: @unchecked Sendable {
         }
         try Task.checkCancellation()
         let vaultID = try vaultSegment(vault)
-        var request = try makeRequest("PUT", "/v1/vaults/\(vaultID)/files/\(encodedPath)", timeout: 60)
-        request.setValue(digest, forHTTPHeaderField: "X-Sanctum-SHA256")
+        let hash = digest.lowercased()
+        // The signature covers the hash, and Harbor checks the body against it as it arrives.
+        var request = try makeRequest("PUT", "/v1/vaults/\(vaultID)/files/\(encodedPath)", timeout: 60, bodySHA256: hash)
+        request.setValue(hash, forHTTPHeaderField: "X-Sanctum-SHA256")
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        let (data, response) = try await perform { try await self.session.upload(for: request, fromFile: url) }
+        let (data, response) = try await exchange(request) { try await self.session.upload(for: $0, fromFile: url) }
         _ = try check(response, data: data)
     }
 
@@ -585,7 +707,9 @@ final class HarborClient: @unchecked Sendable {
         guard let encodedPath = HarborPath.encoded(path) else { throw HarborError.invalidPath }
         let vaultID = try vaultSegment(vault)
         let request = try makeRequest("GET", "/v1/vaults/\(vaultID)/files/\(encodedPath)", timeout: 60)
-        let (temporary, response) = try await perform { try await self.session.download(for: request) }
+        let (temporary, response) = try await exchange(request, discard: { (file: URL) in _ = try? FileManager.default.removeItem(at: file) }) {
+            try await self.session.download(for: $0)
+        }
         defer { try? FileManager.default.removeItem(at: temporary) }
         _ = try check(response, data: nil)
 
@@ -620,10 +744,10 @@ final class HarborClient: @unchecked Sendable {
     }
 
     func submitJob(_ job: HarborJobRequest) async throws -> String {
-        var request = try makeRequest("POST", "/v1/jobs", timeout: 120)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body = try JSONEncoder().encode(job)
-        let (data, response) = try await perform { try await self.session.upload(for: request, from: body) }
+        var request = try makeRequest("POST", "/v1/jobs", timeout: 120, bodySHA256: HarborHash.sha256Hex(of: body))
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await exchange(request) { try await self.session.upload(for: $0, from: body) }
         let created = try decode(HarborJobCreated.self, from: try check(response, data: data))
         guard UUID(uuidString: created.jobID) != nil else { throw HarborError.badResponse }
         return created.jobID
@@ -683,18 +807,36 @@ final class HarborClient: @unchecked Sendable {
         return id.uuidString.lowercased()
     }
 
-    private func makeRequest(_ method: String, _ path: String, timeout: TimeInterval) throws -> URLRequest {
+    /// A signed request. `bodySHA256` is the hash of the body that will be sent (none: an empty body).
+    private func makeRequest(_ method: String, _ path: String, timeout: TimeInterval,
+                             bodySHA256: String = HarborSigner.emptyBodySHA256) throws -> URLRequest {
         guard let url = URL(string: baseURL.absoluteString + path) else { throw HarborError.invalidPath }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
-        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return request
+        return HarborSigner.signed(request, token: pairing.token, bodySHA256: bodySHA256)
     }
 
     private func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await perform { try await self.session.data(for: request) }
+        let (data, response) = try await exchange(request) { try await self.session.data(for: $0) }
         return try check(response, data: data)
+    }
+
+    /// Runs a signed request. When Harbor says it has already seen this signature (URLSession can resend a
+    /// request on its own after a dropped connection), signs it afresh and tries once more.
+    private func exchange<T>(_ request: URLRequest, discard: (T) -> Void = { _ in },
+                             _ run: (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, URLResponse) {
+        let first = try await perform { try await run(request) }
+        guard Self.isReplayRefusal(first.1) else { return first }
+        discard(first.0)
+        try Task.checkCancellation()
+        let again = HarborSigner.signed(request, token: pairing.token)
+        return try await perform { try await run(again) }
+    }
+
+    private static func isReplayRefusal(_ response: URLResponse) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 401 else { return false }
+        return http.value(forHTTPHeaderField: HarborSigner.errorHeader)?.lowercased() == "replay"
     }
 
     /// Maps transport errors to `HarborError`; cancellation surfaces as `CancellationError`.
@@ -722,7 +864,14 @@ final class HarborClient: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else { throw HarborError.badResponse }
         switch http.statusCode {
         case 200 ..< 300: return data ?? Data()
-        case 401, 403: throw HarborError.unauthorized
+        case 401:
+            let reason = http.value(forHTTPHeaderField: HarborSigner.errorHeader)?.lowercased()
+            if reason == "clock" { throw HarborError.clockSkew }
+            let scheme = http.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased() ?? ""
+            // A Harbor from before signed requests asks for Bearer: it needs updating, not re-pairing.
+            if reason == nil, scheme.hasPrefix("bearer") { throw HarborError.badResponse }
+            throw HarborError.unauthorized
+        case 403: throw HarborError.offTailnet
         case 404: throw HarborError.notFound
         case 413: throw HarborError.tooLarge
         case 422: throw HarborError.hashMismatch

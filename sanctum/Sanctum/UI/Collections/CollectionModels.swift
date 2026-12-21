@@ -17,6 +17,21 @@ enum SmartCollection: String, Hashable, CaseIterable, Identifiable {
         }
     }
 
+    /// Compact name for the two-column smart tiles, where the full title would truncate.
+    var shortTitle: String {
+        switch self {
+        case .livePhotos: return "Live"
+        case .recentlyDeleted: return "Deleted"
+        default: return title
+        }
+    }
+
+    /// Empty smart collections are hidden from Collections, except Recently Deleted (shown dimmed) so the
+    /// way back to deleted items never disappears.
+    var showsWhenEmpty: Bool {
+        self == .recentlyDeleted
+    }
+
     var symbol: String {
         switch self {
         case .favorites: return "heart.fill"
@@ -61,7 +76,7 @@ enum SmartCollection: String, Hashable, CaseIterable, Identifiable {
     }
 
     var grouping: MediaGridGrouping {
-        self == .recentlyDeleted ? .none : .day
+        self == .recentlyDeleted ? .none : .adaptive
     }
 
     /// Items in display order: newest first, Recently Deleted by most recently deleted.

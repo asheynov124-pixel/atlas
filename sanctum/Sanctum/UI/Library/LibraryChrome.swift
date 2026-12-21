@@ -90,7 +90,8 @@ struct LibraryHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter)
-        .padding(.top, 60)
+        // The floating bar above is a safe-area inset, so the title only needs a little air under it.
+        .padding(.top, 6)
         .padding(.bottom, 4)
     }
 }

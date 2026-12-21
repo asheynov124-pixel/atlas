@@ -1,7 +1,7 @@
 # Sanctum iOS: compile, run unit + UI tests in the Simulator, capture screenshots,
 # build an unsigned .ipa for sideloading (AltStore / Sideloadly re-sign it with a free Apple ID).
 # Results are published to the `sanctum-ci` branch (ordinary pushes: runs/<n>-<sha>/ plus latest/):
-#   summary.md, build.log, test.log, screenshots/*.png, Sanctum-unsigned.ipa
+#   summary.md, build.log, test.log, app-log.txt, screenshots/*.png. The .ipa is a run artifact (30 days).
 name: Sanctum iOS
 
 on:
@@ -143,6 +143,15 @@ jobs:
           codesign -d --entitlements - Payload/Sanctum.app
           zip -qry ci-out/Sanctum-unsigned.ipa Payload && ls -lh ci-out/Sanctum-unsigned.ipa
 
+      - name: Upload .ipa for sideloading
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sanctum-ipa-${{ github.run_number }}
+          path: sanctum/ci-out/Sanctum-unsigned.ipa
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Publish results to sanctum-ci branch
         if: always() && github.event_name != 'pull_request'
         run: |
@@ -177,6 +186,15 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+
+      # The test step only records failures so screenshots and results still get published; fail the job here.
+      - name: Fail if tests failed
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          if grep -q "TESTS FAILED" ci-out/test-status.txt 2>/dev/null; then
+            echo "::error::Unit or UI tests failed. See test.log and screenshots on the sanctum-ci branch."
+            exit 1
+          fi
 
   # Harbor, the Mac companion: plain SwiftPM, no XcodeGen or simulator needed.
   harbor:

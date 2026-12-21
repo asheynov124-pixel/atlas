@@ -3,24 +3,93 @@ import Network
 
 /// A small HTTP/1.1 server on Network.framework: request line + headers (16 KB max), bodies by
 /// Content-Length (PUT bodies are streamed to disk), optional keep-alive, 30-second idle timeout.
+///
+/// It listens only on the local addresses it is given (Harbor passes its Tailscale addresses), one
+/// listener per address, and drops any connection whose remote address `peerPolicy` doesn't allow.
+/// An empty `bindAddresses` listens on every interface; only `harbor serve --allow-lan` asks for that.
 public final class HTTPServer: @unchecked Sendable {
-    public enum ServerError: Error { case invalidPort }
+    public enum ServerError: Error, CustomStringConvertible {
+        case invalidPort
+        case invalidBindAddress(String)
+
+        public var description: String {
+            switch self {
+            case .invalidPort: return "invalid port"
+            case .invalidBindAddress(let address): return "\(address) isn't an IP address"
+            }
+        }
+    }
 
     public let port: UInt16
+    public let bindAddresses: [String]
+    public let peerPolicy: PeerPolicy
     public var maxConnections = 64
     private let handler: HTTPRequestHandling
     private let queue = DispatchQueue(label: "app.sanctum.harbor.listener")
-    private var listener: NWListener?
+    private var listeners: [NWListener] = []
+    private var readyCount = 0
+    private var reportedOutcome = false
     private var connections: [ObjectIdentifier: HTTPConnection] = [:]
 
-    public init(port: UInt16, handler: HTTPRequestHandling) {
+    public init(port: UInt16, bindAddresses: [String], peerPolicy: PeerPolicy, handler: HTTPRequestHandling) {
         self.port = port
+        self.bindAddresses = bindAddresses
+        self.peerPolicy = peerPolicy
         self.handler = handler
     }
 
-    /// Starts listening on every interface (Tailscale, LAN and loopback).
+    /// Starts one listener per bind address. `onReady` runs once every listener is up; `onFailure` runs
+    /// once, for the first listener that fails (including later, when its address goes away).
     public func start(onReady: @escaping @Sendable () -> Void, onFailure: @escaping @Sendable (Error) -> Void) throws {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw ServerError.invalidPort }
+        var created: [NWListener] = []
+        if bindAddresses.isEmpty {
+            created.append(try NWListener(using: Self.parameters(), on: nwPort))
+        } else {
+            for address in bindAddresses {
+                let host: NWEndpoint.Host
+                if let v4 = IPv4Address(address) {
+                    host = .ipv4(v4)
+                } else if let v6 = IPv6Address(address) {
+                    host = .ipv6(v6)
+                } else {
+                    throw ServerError.invalidBindAddress(address)
+                }
+                let parameters = Self.parameters()
+                parameters.requiredLocalEndpoint = .hostPort(host: host, port: nwPort)
+                created.append(try NWListener(using: parameters))
+            }
+        }
+        let total = created.count
+        for listener in created {
+            listener.stateUpdateHandler = { [weak self] state in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    self.readyCount += 1
+                    if self.readyCount == total, !self.reportedOutcome {
+                        self.reportedOutcome = true
+                        onReady()
+                    }
+                case .failed(let error):
+                    if !self.reportedOutcome || self.readyCount == total {
+                        self.reportedOutcome = true
+                        self.readyCount = -1
+                        onFailure(error)
+                    }
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.accept(connection)
+            }
+        }
+        queue.sync { listeners = created }
+        for listener in created { listener.start(queue: queue) }
+    }
+
+    private static func parameters() -> NWParameters {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         if let tcp = parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
@@ -28,26 +97,14 @@ public final class HTTPServer: @unchecked Sendable {
             tcp.enableKeepalive = true
             tcp.keepaliveIdle = 60
         }
-        let listener = try NWListener(using: parameters, on: nwPort)
-        listener.stateUpdateHandler = { state in
-            switch state {
-            case .ready: onReady()
-            case .failed(let error): onFailure(error)
-            default: break
-            }
-        }
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.accept(connection)
-        }
-        self.listener = listener
-        listener.start(queue: queue)
+        return parameters
     }
 
     /// Stops accepting. Idle connections close now; busy ones finish their current response first.
     public func stop() {
         queue.async {
-            self.listener?.cancel()
-            self.listener = nil
+            for listener in self.listeners { listener.cancel() }
+            self.listeners = []
             for connection in self.connections.values { connection.drain() }
         }
     }
@@ -56,12 +113,32 @@ public final class HTTPServer: @unchecked Sendable {
         queue.sync { connections.count }
     }
 
+    /// The remote address of a connection as bytes and text, or nil when it isn't an IP endpoint.
+    static func remoteAddress(_ endpoint: NWEndpoint) -> (bytes: [UInt8], text: String)? {
+        guard case .hostPort(let host, _) = endpoint else { return nil }
+        let raw: Data
+        switch host {
+        case .ipv4(let address): raw = address.rawValue
+        case .ipv6(let address): raw = address.rawValue
+        default: return nil
+        }
+        let bytes = IPAddressBytes.normalized(Array(raw))
+        guard let text = IPAddressBytes.format(bytes) else { return nil }
+        return (bytes, text)
+    }
+
     private func accept(_ connection: NWConnection) {
-        guard listener != nil, connections.count < maxConnections else {
+        guard !listeners.isEmpty, connections.count < maxConnections else {
             connection.cancel()
             return
         }
-        let wrapper = HTTPConnection(connection: connection, handler: handler) { [weak self] closed in
+        // Second check after binding: never talk to an address outside the tailnet (or LAN with --allow-lan).
+        guard let remote = Self.remoteAddress(connection.endpoint), peerPolicy.allows(bytes: remote.bytes) else {
+            HarborLog.info("Refused a connection from outside the tailnet")
+            connection.cancel()
+            return
+        }
+        let wrapper = HTTPConnection(connection: connection, peer: remote.text, handler: handler) { [weak self] closed in
             guard let self else { return }
             self.queue.async { self.connections[ObjectIdentifier(closed)] = nil }
         }
@@ -102,16 +179,11 @@ final class HTTPConnection: @unchecked Sendable {
     private var sink: UploadSink?
     private var sinkHandler: (@Sendable (UploadSink) async -> HTTPResponse)?
 
-    init(connection: NWConnection, handler: HTTPRequestHandling, onClose: @escaping (HTTPConnection) -> Void) {
+    init(connection: NWConnection, peer: String, handler: HTTPRequestHandling, onClose: @escaping (HTTPConnection) -> Void) {
         self.connection = connection
+        self.peer = peer
         self.handler = handler
         self.onClose = onClose
-        switch connection.endpoint {
-        case .hostPort(let host, _):
-            peer = "\(host)"
-        default:
-            peer = "\(connection.endpoint)"
-        }
     }
 
     func start() {

@@ -36,7 +36,7 @@ private struct LibraryScreen: View {
         let isEmptyVault = store.isLoaded && library.isEmpty
 
         NavigationStack(path: $path) {
-            ZStack(alignment: .top) {
+            Group {
                 if isEmptyVault {
                     LibraryEmptyState(onImport: { app.sheet = .importer },
                                       onCamera: { app.sheet = .camera })
@@ -47,6 +47,11 @@ private struct LibraryScreen: View {
                 } else {
                     grid(items: items, total: library.count)
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The floating bar is a top safe-area inset: the grid still scrolls under it (softened by the
+            // scroll-edge scrim), while the title starts below it and pinned section headers stick below it.
+            .safeAreaInset(edge: .top, spacing: 0) {
                 topBar(items: items, isEmptyVault: isEmptyVault)
             }
             .sanctumBackground()
@@ -72,7 +77,7 @@ private struct LibraryScreen: View {
                   columns: $store.settings.gridColumns,
                   selection: $selection,
                   isSelecting: isSelecting,
-                  grouping: .day,
+                  grouping: .adaptive,
                   namespace: zoomNamespace,
                   tracker: tracker,
                   gridAccessibilityID: AXID.libraryGrid,
@@ -108,12 +113,9 @@ private struct LibraryScreen: View {
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 4)
+        .padding(.bottom, 6)
         .background(alignment: .top) {
-            LinearGradient(colors: [Theme.background.opacity(0.75), Theme.background.opacity(0)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 120)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
+            TopScrollEdgeScrim()
         }
     }
 

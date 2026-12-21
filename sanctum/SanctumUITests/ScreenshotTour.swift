@@ -60,6 +60,20 @@ final class ScreenshotTour: XCTestCase {
         XCTFail("Could not open tab \(label)")
     }
 
+    /// Closes the full-screen viewer and waits until the library is interactive again.
+    private func closeViewer(_ app: XCUIApplication) {
+        for attempt in 0..<3 {
+            if attempt == 0 {
+                tap(app, "viewer.close", fallbackLabel: "Close", timeout: 4)
+            } else {
+                let close = element(app, "viewer.close")
+                if close.exists { close.tap() } else { app.swipeDown(velocity: .fast) }
+            }
+            if element(app, "viewer.close").waitForNonExistence(timeout: 4) { return }
+        }
+        XCTFail("Viewer did not close")
+    }
+
     private func dismissSheet(_ app: XCUIApplication, closeID: String? = nil) {
         if let closeID, tap(app, closeID, fallbackLabel: "Close", timeout: 3) { return }
         app.swipeDown(velocity: .fast)
@@ -128,8 +142,11 @@ final class ScreenshotTour: XCTestCase {
                 sleep(2)
                 snap(app, "05-editor")
                 tap(app, "editor.cancel", fallbackLabel: "Cancel", timeout: 3)
+                // Let the editor's cover finish dismissing, or the close tap lands on nothing.
+                _ = element(app, "editor.cancel").waitForNonExistence(timeout: 5)
+                sleep(1)
             }
-            tap(app, "viewer.close", fallbackLabel: "Close", timeout: 4)
+            closeViewer(app)
         }
 
         // Settings and Import first, from the Library tab: once Search is open the tab bar collapses.

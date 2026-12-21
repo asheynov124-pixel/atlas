@@ -150,8 +150,8 @@ struct MultiverseView: View {
     private var promptBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
             sourceButton
-            TextField(session.source == nil ? "Describe one image, see it in every universe…"
-                                            : "Describe the change for every universe…",
+            TextField(session.source == nil ? "Describe an image…"
+                                            : "Describe the change…",
                       text: $session.prompt, axis: .vertical)
                 .font(SanctumFont.body(16))
                 .foregroundStyle(Theme.textPrimary)

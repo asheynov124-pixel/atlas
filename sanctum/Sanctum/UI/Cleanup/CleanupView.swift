@@ -97,6 +97,7 @@ private struct CleanupScreen: View {
                 .padding(.bottom, undo == nil ? 32 : 96)
             }
             .scrollIndicators(.hidden)
+            .tabBarScrollClearance()
         }
         .overlay(alignment: .bottom) {
             if let undo {
@@ -200,7 +201,7 @@ private struct CleanupScreen: View {
                 scroll(proxy, to: .bursts)
             }
             CleanupSummaryTile(title: videos.isEmpty ? "Large videos" : "Large videos · \(videos.count)",
-                               value: videos.isEmpty ? "None" : Format.bytes(videoBytes),
+                               value: videos.isEmpty ? 0.formatted() : Format.bytes(videoBytes),
                                systemImage: "film.stack", isHighlighted: !videos.isEmpty) {
                 scroll(proxy, to: .videos)
             }

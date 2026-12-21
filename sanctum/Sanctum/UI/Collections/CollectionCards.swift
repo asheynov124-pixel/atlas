@@ -71,15 +71,17 @@ struct SmartCollectionCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(collection.title)
+                Text(collection.shortTitle)
                     .font(SanctumFont.body(15, weight: .semibold))
                     .foregroundStyle(collection == .breakIns ? Theme.danger : Theme.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.9)
                 Text(detail ?? MediaDescriptions.itemCount(count))
                     .font(SanctumFont.body(12))
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(10)
@@ -92,8 +94,15 @@ struct SmartCollectionCard: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(collection == .breakIns ? Theme.danger.opacity(0.35) : Theme.hairline, lineWidth: 1)
         }
+        .opacity(isDimmed ? 0.55 : 1)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(collection.title), \(detail ?? MediaDescriptions.itemCount(count))")
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// Recently Deleted stays visible when empty, quietly.
+    private var isDimmed: Bool {
+        count == 0 && collection == .recentlyDeleted
     }
 }

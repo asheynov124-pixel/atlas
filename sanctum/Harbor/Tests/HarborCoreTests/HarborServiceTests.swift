@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import HarborCore
 
 /// Drives HarborService.plan(for:peer:) the way HTTPConnection does, without a socket.
@@ -7,6 +8,7 @@ final class HarborServiceTests: XCTestCase {
     var paths: HarborPaths!
     var service: HarborService!
     let token = PairingToken.generate()
+    var signedRequests = 0
     let vault = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
     static let helloSHA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
@@ -25,17 +27,32 @@ final class HarborServiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    func head(_ method: String, _ target: String, auth: String? = nil, headers extra: [(String, String)] = [],
-              length: Int64? = nil) -> HTTPRequestHead {
+    /// A request signed the way the phone signs it. `body` sets the declared hash (and the length,
+    /// unless `length` says otherwise); `signer` nil sends no signature at all.
+    func head(_ method: String, _ target: String, headers extra: [(String, String)] = [], body: Data? = nil,
+              length: Int64? = nil, signer: String?? = .none, date: Date? = nil) -> HTTPRequestHead {
+        // Each request gets its own second (all well inside the allowed skew), so two identical
+        // requests in one test aren't mistaken for a replay.
+        signedRequests += 1
+        let date = date ?? Date().addingTimeInterval(Double(signedRequests) - 60)
         var headers = HTTPHeaders()
-        headers.add("Authorization", auth ?? "Bearer \(token)")
-        for (name, value) in extra { headers.add(name, value) }
-        return HTTPRequestHead(method: method, target: target, headers: headers, contentLength: length)
+        let signingToken: String? = signer ?? token
+        if let signingToken {
+            let path = HTTPRequestHead(method: method, target: target).path
+            let bodySHA = body.map { Hex.encode(SHA256.hash(data: $0)) } ?? RequestSignature.emptyBodySHA256
+            for (name, value) in RequestSignature.headers(token: signingToken, method: method, path: path,
+                                                          bodySHA256: bodySHA, now: date) {
+                headers.add(name, value)
+            }
+        }
+        for (name, value) in extra { headers.set(name, value) }
+        return HTTPRequestHead(method: method, target: target, headers: headers,
+                               contentLength: length ?? body.map { Int64($0.count) })
     }
 
     /// Runs a plan to completion with an optional body.
-    func send(_ head: HTTPRequestHead, body: Data = Data()) async throws -> HTTPResponse {
-        let plan = await service.plan(for: head, peer: "100.64.0.9")
+    func send(_ head: HTTPRequestHead, body: Data = Data(), peer: String = "100.64.0.9") async throws -> HTTPResponse {
+        let plan = await service.plan(for: head, peer: peer)
         switch plan.action {
         case .respond(let response):
             return response
@@ -52,23 +69,75 @@ final class HarborServiceTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: data)
     }
 
-    func testRejectsMissingOrWrongTokens() async throws {
-        for auth in ["", "Bearer nope", "Basic \(token)", "Bearer \(token) "] {
-            let response = try await send(head("GET", "/v1/hello", auth: auth))
-            if auth == "Bearer \(token) " {
-                XCTAssertEqual(response.status, 200)   // trailing space is trimmed
-            } else {
-                XCTAssertEqual(response.status, 401, auth)
-                XCTAssertEqual(response.headers["WWW-Authenticate"], "Bearer")
-            }
-        }
+    func testRejectsUnsignedOrWronglySignedRequests() async throws {
+        // The bare token is no longer a credential, even when it's right.
+        let bearer = try await send(head("GET", "/v1/hello", headers: [("Authorization", "Bearer \(token)")], signer: .some(nil)))
+        XCTAssertEqual(bearer.status, 401)
+        XCTAssertEqual(bearer.headers["WWW-Authenticate"], RequestSignature.authScheme)
+        XCTAssertEqual(bearer.headers[RequestSignature.errorHeader], "missing")
+
+        let wrongToken = try await send(head("GET", "/v1/hello", signer: PairingToken.generate()))
+        XCTAssertEqual(wrongToken.status, 401)
+        XCTAssertEqual(wrongToken.headers[RequestSignature.errorHeader], "signature")
+
+        let stale = try await send(head("GET", "/v1/hello", date: Date().addingTimeInterval(-600)))
+        XCTAssertEqual(stale.status, 401)
+        XCTAssertEqual(stale.headers[RequestSignature.errorHeader], "clock")
         XCTAssertTrue(service.limiter.isThrottled("100.64.0.9"))
+
+        let good = try await send(head("GET", "/v1/hello"), peer: "100.64.0.10")
+        XCTAssertEqual(good.status, 200)
+    }
+
+    func testCapturedRequestCantBeReplayedOrRetargeted() async throws {
+        let captured = head("DELETE", "/v1/vaults/\(vault)/files/keys.json")
+        let first = try await send(captured)
+        XCTAssertEqual(first.status, 204)
+        let again = try await send(captured)
+        XCTAssertEqual(again.status, 401)
+        XCTAssertEqual(again.headers[RequestSignature.errorHeader], "replay")
+
+        // The same signature on another path, or with another method, is worthless.
+        var retargeted = head("GET", "/v1/vaults/\(vault)/manifest")
+        retargeted.target = "/v1/vaults/\(vault)/files/index.snc"
+        retargeted.method = "DELETE"
+        let moved = try await send(retargeted)
+        XCTAssertEqual(moved.status, 401)
+        XCTAssertEqual(moved.headers[RequestSignature.errorHeader], "signature")
+    }
+
+    func testRefusesPeersOutsideTheTailnet() async throws {
+        for peer in ["192.168.1.20", "10.0.0.5", "8.8.8.8", "fe80::1", "2001:db8::1", "not an address", "100.128.0.1"] {
+            let response = try await send(head("GET", "/v1/hello"), peer: peer)
+            XCTAssertEqual(response.status, 403, peer)
+        }
+        for peer in ["100.64.0.9", "100.101.102.103", "fd7a:115c:a1e0::5", "127.0.0.1", "::1"] {
+            let response = try await send(head("GET", "/v1/hello"), peer: peer)
+            XCTAssertEqual(response.status, 200, peer)
+        }
+        // Refused peers don't even count as failed guesses.
+        XCTAssertEqual(service.limiter.failureCount("192.168.1.20"), 0)
+    }
+
+    func testAllowLANAcceptsPrivatePeersOnly() async throws {
+        let lan = HarborService(paths: paths, configStore: ConfigStore(paths: paths),
+                                limiter: RateLimiter(threshold: 3, window: 600, delay: 0),
+                                peerPolicy: PeerPolicy(allowsLAN: true), machineName: "Fallback")
+        for peer in ["192.168.1.20", "10.0.0.5", "172.16.4.4", "fe80::1", "100.64.0.9"] {
+            let plan = await lan.plan(for: head("GET", "/v1/hello"), peer: peer)
+            guard case .respond(let response) = plan.action else { return XCTFail("expected a response") }
+            XCTAssertEqual(response.status, 200, peer)
+        }
+        let plan = await lan.plan(for: head("GET", "/v1/hello"), peer: "8.8.8.8")
+        guard case .respond(let response) = plan.action else { return XCTFail("expected a response") }
+        XCTAssertEqual(response.status, 403)
     }
 
     func testUnpairedHarborRefusesEverything() async throws {
         try ConfigStore(paths: paths).save(HarborConfig(token: nil))
         let response = try await send(head("GET", "/v1/hello"))
         XCTAssertEqual(response.status, 401)
+        XCTAssertEqual(response.headers[RequestSignature.errorHeader], "unpaired")
     }
 
     func testHello() async throws {
@@ -94,7 +163,8 @@ final class HarborServiceTests: XCTestCase {
 
     func testPutGetManifestDelete() async throws {
         let target = "/v1/vaults/\(vault)/files/blobs%2Fab%2Fx.snc"
-        let put = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA.uppercased())], length: 5),
+        let put = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA.uppercased())],
+                                      body: Data("hello".utf8)),
                                  body: Data("hello".utf8))
         XCTAssertEqual(put.status, 204)
 
@@ -128,16 +198,22 @@ final class HarborServiceTests: XCTestCase {
 
     func testPutValidation() async throws {
         let target = "/v1/vaults/\(vault)/files/keys.json"
-        let noHash = try await send(head("PUT", target, length: 5), body: Data("hello".utf8))
+        let hello = Data("hello".utf8)
+        let noHash = try await send(head("PUT", target, body: hello), body: hello)
         XCTAssertEqual(noHash.status, 400)
-        let noLength = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)]))
+        let noLength = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)], body: hello,
+                                           length: nil).withoutLength())
         XCTAssertEqual(noLength.status, 411)
-        let tooBig = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)],
+        let tooBig = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)], body: hello,
                                          length: HarborService.maxUploadBytes + 1))
         XCTAssertEqual(tooBig.status, 413)
-        let mismatch = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)], length: 5),
+        let mismatch = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", Self.helloSHA)], body: hello),
                                       body: Data("HELLO".utf8))
         XCTAssertEqual(mismatch.status, 422)
+        // X-Sanctum-SHA256 has to be the hash the signature covers.
+        let unsigned = try await send(head("PUT", target, headers: [("X-Sanctum-SHA256", String(repeating: "0", count: 64))],
+                                           body: hello), body: hello)
+        XCTAssertEqual(unsigned.status, 400)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: paths.tmpDirectory.path), [])
     }
 
@@ -169,11 +245,15 @@ final class HarborServiceTests: XCTestCase {
     }
 
     func testJobs() async throws {
-        let bad = try await send(head("POST", "/v1/jobs"), body: Data("not json".utf8))
+        let notJSON = Data("not json".utf8)
+        let bad = try await send(head("POST", "/v1/jobs", body: notJSON), body: notJSON)
         XCTAssertEqual(bad.status, 400)
-        let invalid = try await send(head("POST", "/v1/jobs"),
-                                     body: Data(#"{"vault":"x","recipientPublicKey":"","style":{},"items":[]}"#.utf8))
+        let invalidBody = Data(#"{"vault":"x","recipientPublicKey":"","style":{},"items":[]}"#.utf8)
+        let invalid = try await send(head("POST", "/v1/jobs", body: invalidBody), body: invalidBody)
         XCTAssertEqual(invalid.status, 400)
+        // A body other than the one that was signed is refused before it's parsed.
+        let swapped = try await send(head("POST", "/v1/jobs", body: invalidBody), body: notJSON)
+        XCTAssertEqual(swapped.status, 422)
 
         let png: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13] + Array("IHDR".utf8)
             + [0, 0, 2, 0, 0, 0, 2, 0, 8, 6, 0, 0, 0]
@@ -183,7 +263,8 @@ final class HarborServiceTests: XCTestCase {
             "style": ["prompt": "35mm film still"],
             "items": [["id": UUID().uuidString, "jpegBase64": Data(png).base64EncodedString()]],
         ]
-        let created = try await send(head("POST", "/v1/jobs"), body: try JSONSerialization.data(withJSONObject: body))
+        let jobBody = try JSONSerialization.data(withJSONObject: body)
+        let created = try await send(head("POST", "/v1/jobs", body: jobBody), body: jobBody)
         XCTAssertEqual(created.status, 200)
         let jobID = try XCTUnwrap((json(created) as? [String: Any])?["jobID"] as? String)
         XCTAssertEqual(jobID, jobID.lowercased())
@@ -199,5 +280,13 @@ final class HarborServiceTests: XCTestCase {
         let unknown = try await send(head("DELETE", "/v1/jobs/\(UUID().uuidString)"))
         XCTAssertEqual(unknown.status, 404)
         await service.shutdown()
+    }
+}
+
+extension HTTPRequestHead {
+    func withoutLength() -> HTTPRequestHead {
+        var copy = self
+        copy.contentLength = nil
+        return copy
     }
 }

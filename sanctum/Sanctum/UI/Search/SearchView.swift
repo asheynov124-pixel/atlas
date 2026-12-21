@@ -34,13 +34,18 @@ private struct SearchScreen: View {
     @State private var searchedQuery = ""
     @State private var suggestions: [String] = []
 
+    private static let suggestionLimit = 8
+
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        let indexed = store.allItems.reduce(0) { $0 + ($1.isSearchIndexed ? 1 : 0) }
-        let pending = store.allItems.reduce(0) { $0 + (!$1.isSearchIndexed && !$1.isTrashed ? 1 : 0) }
+        // Counted over the same set Search searches and the Library header counts (no trash, break-ins
+        // or Studio audio), so "All 35 items indexed" matches "35 items" in the Library.
+        let library = store.library
+        let indexed = library.reduce(0) { $0 + ($1.isSearchIndexed ? 1 : 0) }
+        let pending = library.count - indexed
         let results = resultIDs.compactMap { id -> MediaItem? in
             guard let item = store.item(id: id), !item.isTrashed else { return nil }
             return item
@@ -90,11 +95,12 @@ private struct SearchScreen: View {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
             }
-            suggestions = SearchIndexer.suggestions(from: store.library, limit: 12)
+            suggestions = SearchIndexer.suggestions(from: store.library, limit: Self.suggestionLimit)
         }
         .onAppear {
             consumeHandoff()
-            startIndexingIfNeeded(pending: pending)
+            // The indexer also covers break-in photos, which the counts above leave out.
+            startIndexingIfNeeded(pending: store.allItems.reduce(0) { $0 + (!$1.isSearchIndexed && !$1.isTrashed ? 1 : 0) })
         }
         .onReceive(NotificationCenter.default.publisher(for: SearchHandoff.notification)) { _ in
             consumeHandoff()
@@ -117,7 +123,7 @@ private struct SearchScreen: View {
                             .foregroundStyle(Theme.textTertiary)
                         TagChipFlowLayout {
                             ForEach(suggestions, id: \.self) { suggestion in
-                                TagChip(title: suggestion) {
+                                TagChip(title: suggestion.localizedCapitalized) {
                                     Haptics.tap()
                                     query = suggestion
                                 }

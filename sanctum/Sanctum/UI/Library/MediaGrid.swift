@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// - Square aspect-fill cells, 2 pt spacing, column count from the bound value (3/4/5/7).
 /// - Pinch to change columns live (snaps with a haptic, animated with `Theme.spring`).
-/// - Optional day sections with pinned serif headers.
+/// - Optional day or adaptive (day / month) sections with pinned serif headers.
 /// - Selection mode: tap to toggle, swipe sideways across cells to select a range.
 /// - Every cell is a zoom-transition source (`matchedTransitionSource`) for the viewer.
 struct MediaGrid<Header: View>: View {
@@ -68,7 +68,7 @@ struct MediaGrid<Header: View>: View {
                     header
                     LazyVGrid(columns: gridItems,
                               spacing: Theme.gridSpacing,
-                              pinnedViews: grouping == .day ? [.sectionHeaders] : []) {
+                              pinnedViews: grouping == .none ? [] : [.sectionHeaders]) {
                         ForEach(sections) { section in
                             Section {
                                 ForEach(section.entries, id: \.id) { entry in
@@ -86,6 +86,7 @@ struct MediaGrid<Header: View>: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
+            .tabBarScrollClearance()
             .simultaneousGesture(pinchToResize)
             .accessibilityIdentifier(gridAccessibilityID ?? "")
             .onChange(of: tracker?.currentID) { _, id in

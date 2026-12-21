@@ -205,6 +205,9 @@ enum NightShiftClient {
 
     // MARK: Image work (off the main actor)
 
+    /// Scales the photo down and re-encodes it as a fresh JPEG. The CGImage a thumbnail gives back carries pixels
+    /// only (orientation already applied), and the destination gets no properties but the quality, so EXIF, GPS,
+    /// TIFF (camera make and model), IPTC and XMP never reach the Mac. NightShiftMetadataTests checks this.
     nonisolated static func reencodeJPEG(_ data: Data, maxLongEdge: Int, quality: Double = 0.86) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [

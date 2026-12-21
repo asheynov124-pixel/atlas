@@ -62,6 +62,8 @@ targets:
         NSCameraUsageDescription: Sanctum's private camera takes photos and videos that go straight into your vault and never touch your camera roll.
         NSMicrophoneUsageDescription: Sanctum records sound for videos you take with its private camera.
         NSLocalNetworkUsageDescription: Sanctum connects to Draw Things or ComfyUI on your own computer for private, local image generation, and to your Mac's encrypted mirror (Harbor).
+        # Plain HTTP only for tailnet IPs/local hosts and *.ts.net (MagicDNS); Harbor itself refuses non-tailnet hosts.
+        # Why both are needed: docs/SECURITY.md, "Harbor network and App Transport Security".
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSExceptionDomains:

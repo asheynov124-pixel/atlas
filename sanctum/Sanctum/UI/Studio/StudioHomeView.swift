@@ -31,6 +31,7 @@ struct StudioHomeView: View {
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
+            .tabBarScrollClearance()
             .sanctumBackground()
             .toolbar(.hidden, for: .navigationBar)
         }

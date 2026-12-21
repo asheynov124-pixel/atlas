@@ -135,26 +135,38 @@ struct LockScreenView: View {
 
     private func submit(_ pin: String) async {
         isChecking = true
-        let failuresBefore = lock.failedAttempts
-        let result = await lock.unlock(pin: pin)
-        switch result {
+        let check = await lock.checkPIN(pin)
+        if check.interrupted {
+            // The check was discarded because the app left the foreground, a screen recording started or the phone
+            // locked meanwhile (LOCK-12). It still used up a try (LOCK-14), so say so, quietly: the owner is not
+            // looking at a rejected PIN. A lockout it started shows through `lockedOutUntil`.
+            entry = ""
+            isChecking = false
+            if case .wrong(let attemptsBeforeLockout) = check.result {
+                message = "The PIN check was interrupted and still counts as a try."
+                    + (Self.triesLeftText(attemptsBeforeLockout).map { " " + $0 } ?? "")
+            } else {
+                message = nil
+            }
+            return
+        }
+        switch check.result {
         case .success:
             Haptics.success()
             entry = ""
             isChecking = false
             Task { await app.didUnlock() }
-        case .wrong where lock.failedAttempts == failuresBefore:
-            // Not counted as a wrong PIN: the check was discarded because the app left the foreground or a screen
-            // recording started meanwhile (LOCK-12). Just let the owner type it again.
-            entry = ""
-            isChecking = false
         case .wrong(let attemptsBeforeLockout):
-            rejected(attemptsBeforeLockout <= 3
-                     ? "Wrong PIN. \(attemptsBeforeLockout) more \(attemptsBeforeLockout == 1 ? "try" : "tries") before a pause."
-                     : "Wrong PIN. Try again.")
+            rejected(Self.triesLeftText(attemptsBeforeLockout).map { "Wrong PIN. " + $0 } ?? "Wrong PIN. Try again.")
         case .lockedOut:
             rejected(nil)
         }
+    }
+
+    /// "2 more tries before a pause." once three or fewer are left, otherwise nil.
+    private static func triesLeftText(_ attemptsBeforeLockout: Int) -> String? {
+        guard attemptsBeforeLockout <= 3 else { return nil }
+        return "\(attemptsBeforeLockout) more \(attemptsBeforeLockout == 1 ? "try" : "tries") before a pause."
     }
 
     private func rejected(_ text: String?) {

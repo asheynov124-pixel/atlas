@@ -19,16 +19,22 @@ enum HarborCLI {
     Harbor \(Harbor.version): Sanctum's companion for your Mac.
 
     Usage:
-      harbor serve                      Run in the foreground (the LaunchAgent runs this).
-      harbor pair [--name NAME] [--host HOST] [--show] [--plain]
+      harbor serve [--wait] [--allow-lan]
+                                        Run in the foreground (the LaunchAgent runs serve --wait).
+                                        Listens only on this Mac's Tailscale address; refuses to start
+                                        without Tailscale (--wait waits for it instead).
+      harbor pair [--name NAME] [--host HOST] [--show] [--plain] [--allow-lan]
                                         Make a new pairing token and show the QR code to scan.
                                         --show prints the current pairing again without a new token.
       harbor status                     Show pairing, addresses, Draw Things and the LaunchAgent.
       harbor config [--drawthings URL] [--port N] [--name NAME]
                                         Change settings; with no options, print them.
-      harbor install [--in-place]       Start Harbor at login (LaunchAgent app.sanctum.harbor).
+      harbor install [--in-place] [--allow-lan]
+                                        Start Harbor at login (LaunchAgent app.sanctum.harbor).
       harbor uninstall                  Remove the LaunchAgent. Your data stays put.
       harbor version
+
+    --allow-lan also answers on your Wi-Fi and Ethernet, in plain HTTP. Avoid it: see the warning it prints.
     """
 
     static func run(_ arguments: [String]) -> Never {
@@ -39,11 +45,11 @@ enum HarborCLI {
         let rest = Array(arguments.dropFirst())
         do {
             switch command {
-            case "serve": try serve(Options(rest))
-            case "pair": try pair(Options(rest, flags: ["show", "plain"], values: ["name", "host"]))
+            case "serve": try serve(Options(rest, flags: ["wait", "allow-lan"]))
+            case "pair": try pair(Options(rest, flags: ["show", "plain", "allow-lan"], values: ["name", "host"]))
             case "status": try status(Options(rest))
             case "config": try config(Options(rest, values: ["drawthings", "port", "name"]))
-            case "install": try install(Options(rest, flags: ["in-place"]))
+            case "install": try install(Options(rest, flags: ["in-place", "allow-lan"]))
             case "uninstall": try uninstall(Options(rest))
             case "version", "--version", "-v":
                 print("harbor \(Harbor.version)")
@@ -78,35 +84,75 @@ enum HarborCLI {
             fail("Port \(config.port) isn't valid. Fix it with harbor config --port 7878.")
         }
 
-        let service = HarborService(paths: paths, configStore: store)
-        let server = HTTPServer(port: port, handler: service)
+        // Harbor listens on its Tailscale address(es) only: WireGuard encrypts tailnet traffic end to end,
+        // which is what makes plain HTTP acceptable. Without Tailscale there is nothing safe to listen on.
+        let allowLAN = options.has("allow-lan")
+        if allowLAN {
+            printError("\n" + ListenPlan.lanWarning + "\n")
+        }
+        var tailnet = NetworkInterfaces.tailnetListenAddresses()
+        if !allowLAN && tailnet.isEmpty {
+            guard options.has("wait") else { fail(ListenPlan.Failure.noTailscale.description) }
+            HarborLog.info(ListenPlan.Failure.noTailscale.description
+                + " Waiting: Harbor starts by itself once Tailscale connects.")
+            while tailnet.isEmpty {
+                Thread.sleep(forTimeInterval: 10)
+                tailnet = NetworkInterfaces.tailnetListenAddresses()
+            }
+        }
+        let plan: ListenPlan
+        switch ListenPlan.make(allowLAN: allowLAN, tailnetAddresses: tailnet) {
+        case .success(let made): plan = made
+        case .failure(let failure): fail(failure.description)
+        }
+
+        let service = HarborService(paths: paths, configStore: store, peerPolicy: plan.peerPolicy)
+        let server = HTTPServer(port: port, bindAddresses: plan.bindAddresses, peerPolicy: plan.peerPolicy, handler: service)
 
         signal(SIGPIPE, SIG_IGN)
         let stopping = ResultBox<Bool>()
         stopping.value = false
+        /// Runs on the main queue.
+        let shutDown: (String) -> Void = { reason in
+            guard stopping.value == false else { return }
+            stopping.value = true
+            HarborLog.info(reason)
+            server.stop()
+            Task.detached {
+                await service.shutdown()
+                DispatchQueue.main.async { exitWhenIdle(server) }
+            }
+            // Don't hang on a stuck connection or a slow Draw Things call.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(0) }
+        }
         for signalNumber in [SIGINT, SIGTERM] {
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
-            source.setEventHandler {
-                guard stopping.value == false else { return }
-                stopping.value = true
-                HarborLog.info("Shutting down")
-                server.stop()
-                Task.detached {
-                    await service.shutdown()
-                    DispatchQueue.main.async { exitWhenIdle(server) }
-                }
-                // Don't hang on a stuck connection or a slow Draw Things call.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(0) }
-            }
+            source.setEventHandler { shutDown("Shutting down") }
             source.resume()
             Retained.objects.append(source)
+        }
+        if !plan.bindAddresses.isEmpty {
+            // If Tailscale disconnects or its address changes, the sockets are bound to an address that's
+            // gone. Stop; the LaunchAgent (KeepAlive, serve --wait) starts Harbor again once it's back.
+            let bound = Set(plan.bindAddresses)
+            let watchdog = DispatchSource.makeTimerSource(queue: .main)
+            watchdog.schedule(deadline: .now() + 15, repeating: 15)
+            watchdog.setEventHandler {
+                guard !bound.isSubset(of: Set(NetworkInterfaces.tailnetListenAddresses())) else { return }
+                shutDown("Tailscale disconnected or its address changed. Stopping; harbor serve --wait starts again once it's back.")
+            }
+            watchdog.resume()
+            Retained.objects.append(watchdog)
         }
         Retained.objects.append(server)
         Retained.objects.append(service)
 
+        let listenDescription = plan.bindAddresses.isEmpty
+            ? "every interface (--allow-lan)"
+            : plan.bindAddresses.map { $0.contains(":") ? "[\($0)]" : $0 }.joined(separator: ", ")
         try server.start(onReady: {
-            HarborLog.info("Harbor \(Harbor.version) listening on port \(port)")
+            HarborLog.info("Harbor \(Harbor.version) listening on \(listenDescription), port \(port)")
         }, onFailure: { error in
             HarborLog.info("Couldn't listen on port \(port): \(error). Is another copy of Harbor running?")
             exit(1)
@@ -148,23 +194,50 @@ enum HarborCLI {
         }
         guard let token = config.token else { fail("No pairing token.") }
 
+        let allowLAN = options.has("allow-lan")
+        if allowLAN {
+            printError("\n" + ListenPlan.lanWarning + "\n")
+        }
         let host: String
         if let explicit = options["host"]?.trimmingCharacters(in: .whitespaces), !explicit.isEmpty {
+            guard allowLAN || PairingLink.isTailnetHost(explicit) else {
+                fail("""
+                \(explicit) isn't a Tailscale address (100.x.y.z) or MagicDNS name (…ts.net). The phone pairs over \
+                Tailscale only. To pair over the local network anyway, add --allow-lan (and read its warning).
+                """)
+            }
+            if !PairingLink.isTailnetHost(explicit) {
+                // The phone takes a LAN link only for a private address literal (never .local or a bare name,
+                // which anyone on the network can answer for).
+                let bytes = IPAddressBytes.parse(explicit)
+                guard let bytes, IPAddressBytes.isPrivateLAN(bytes) || IPAddressBytes.isLoopback(bytes) else {
+                    fail("""
+                    With --allow-lan, --host must be a Tailscale address, a MagicDNS name (…ts.net) or a private \
+                    IP address such as 192.168.1.20. Sanctum refuses .local and other names on the local network.
+                    """)
+                }
+            }
             host = explicit
         } else if let tailscale = NetworkInterfaces.tailscaleIPv4() {
             host = tailscale
-        } else if let lan = NetworkInterfaces.lanIPv4() {
+        } else if allowLAN, let lan = NetworkInterfaces.lanIPv4() {
             host = lan
             printError("""
-            Tailscale isn't connected on this Mac, so this pairing uses the local network address \(lan).
-            It only works while your phone is on the same Wi-Fi. Open Tailscale and run harbor pair --show to switch.
+            Tailscale isn't connected, so this pairing uses the local network address \(lan). It works only while \
+            the phone is on the same network and Harbor runs with --allow-lan (harbor install --allow-lan).
             """)
+        } else if allowLAN {
+            fail("This Mac has no private network address. Connect to Wi-Fi or Tailscale, or pass --host.")
         } else {
-            fail("This Mac has no network address. Connect to Wi-Fi or Tailscale, or pass --host.")
+            fail("""
+            Tailscale isn't connected on this Mac, so there's no address to pair with. Harbor never pairs over \
+            your Wi-Fi by default. Open Tailscale, connect, and run harbor pair again.
+            """)
         }
 
         let name = config.name ?? MachineName.current()
-        let line = PairingLink.make(host: host, port: config.port, token: token, name: name)
+        let lanLink = allowLAN && !PairingLink.isTailnetHost(host)
+        let line = PairingLink.make(host: host, port: config.port, token: token, name: name, lan: lanLink)
         let ansi = !options.has("plain") && isatty(STDOUT_FILENO) != 0
 
         print("")
@@ -181,6 +254,9 @@ enum HarborCLI {
         print(line)
         print("")
         print("Token fingerprint: \(PairingToken.fingerprint(token))")
+        if lanLink {
+            print("This pairing allows the local network: the phone shows a warning while it's in use.")
+        }
         if !options.has("show") {
             print("A new token replaces the old one: any phone paired before must pair again.")
         }
@@ -205,8 +281,9 @@ enum HarborCLI {
         }
         print("Name:            \(config.name ?? MachineName.current())")
         print("Port:            \(config.port)")
+        let tailnet = NetworkInterfaces.tailnetListenAddresses()
         print("Tailscale IP:    \(NetworkInterfaces.tailscaleIPv4() ?? "not connected")")
-        print("Local IP:        \(NetworkInterfaces.lanIPv4() ?? "none")")
+        print("Listens on:      \(tailnet.isEmpty ? "nothing until Tailscale connects (unless run with --allow-lan)" : tailnet.joined(separator: ", "))")
 
         let drawThingsURL = config.drawThingsURL
         let drawThingsUp = runBlocking { () -> Bool in
@@ -219,7 +296,8 @@ enum HarborCLI {
         print("Start at login:  \(installed ? (LaunchAgent.isLoaded ? "installed, loaded" : "installed, not loaded") : "not installed")")
 
         if let token = config.token, let port = UInt16(exactly: config.port) {
-            let code = runBlocking { await localHello(port: port, token: token) }
+            let target = tailnet.first ?? "127.0.0.1"
+            let code = runBlocking { await localHello(host: target, port: port, token: token) }
             switch code {
             case 200?: print("Server:          running")
             case nil: print("Server:          not running")
@@ -238,11 +316,14 @@ enum HarborCLI {
         }
     }
 
-    static func localHello(port: UInt16, token: String) async -> Int? {
-        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/hello") else { return nil }
+    static func localHello(host: String, port: UInt16, token: String) async -> Int? {
+        let hostField = host.contains(":") ? "[\(host)]" : host
+        guard let url = URL(string: "http://\(hostField):\(port)/v1/hello") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        for (name, value) in RequestSignature.headers(token: token, method: "GET", path: "/v1/hello") {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 3
         configuration.connectionProxyDictionary = [:]
@@ -337,7 +418,13 @@ enum HarborCLI {
         if let home = ProcessInfo.processInfo.environment["HARBOR_HOME"], !home.isEmpty {
             environment["HARBOR_HOME"] = home
         }
-        if let problem = try LaunchAgent.install(executablePath: executable.path, environment: environment) {
+        var arguments = LaunchAgent.defaultArguments
+        if options.has("allow-lan") {
+            printError("\n" + ListenPlan.lanWarning + "\n")
+            arguments.append("--allow-lan")
+        }
+        if let problem = try LaunchAgent.install(executablePath: executable.path, environment: environment,
+                                                 arguments: arguments) {
             fail("launchctl couldn't start Harbor: \(problem)")
         }
         print("Harbor starts at login and is running now (\(executable.path)).")

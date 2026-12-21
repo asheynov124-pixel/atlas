@@ -13,6 +13,12 @@ struct CollectionsView: View {
     }
 }
 
+private struct SmartCollectionEntry: Identifiable {
+    let collection: SmartCollection
+    let items: [MediaItem]
+    var id: SmartCollection { collection }
+}
+
 private struct CollectionsScreen: View {
     @Bindable var store: VaultStore
 
@@ -43,6 +49,7 @@ private struct CollectionsScreen: View {
             }
             .accessibilityIdentifier(AXID.collectionsList)
             .scrollIndicators(.hidden)
+            .tabBarScrollClearance()
             .sanctumBackground()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: CollectionRoute.self) { route in
@@ -118,8 +125,9 @@ private struct CollectionsScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle("Smart Collections")
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(visibleSmartCollections) { collection in
-                    let items = collection.items(in: store)
+                ForEach(visibleSmartCollections) { entry in
+                    let collection = entry.collection
+                    let items = entry.items
                     NavigationLink(value: CollectionRoute.smart(collection)) {
                         SmartCollectionCard(store: store,
                                             collection: collection,
@@ -134,9 +142,12 @@ private struct CollectionsScreen: View {
         }
     }
 
-    private var visibleSmartCollections: [SmartCollection] {
-        SmartCollection.allCases.filter { collection in
-            collection != .breakIns || !store.intruderPhotos.isEmpty
+    /// Smart collections with something in them (Recently Deleted always), each with its items.
+    private var visibleSmartCollections: [SmartCollectionEntry] {
+        SmartCollection.allCases.compactMap { collection in
+            let items = collection.items(in: store)
+            guard !items.isEmpty || collection.showsWhenEmpty else { return nil }
+            return SmartCollectionEntry(collection: collection, items: items)
         }
     }
 
@@ -144,9 +155,9 @@ private struct CollectionsScreen: View {
         switch collection {
         case .breakIns:
             guard let latest = items.first else { return nil }
-            return "\(items.count) · last \(latest.createdAt.formatted(date: .abbreviated, time: .shortened))"
+            return "\(items.count) · \(latest.createdAt.formatted(.dateTime.month(.abbreviated).day()))"
         case .recentlyDeleted:
-            return items.isEmpty ? "Empty" : "\(MediaDescriptions.itemCount(items.count)) · 30 days"
+            return items.isEmpty ? "Empty" : MediaDescriptions.itemCount(items.count)
         default:
             return nil
         }

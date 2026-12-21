@@ -32,6 +32,15 @@ struct IntruderPhoto: Sendable {
     let fileURL: URL
 }
 
+/// What one PIN check did. `interrupted` is true when the vault was locked or the pending check was cancelled
+/// (app to the background, screen recording, phone locking) while the PIN was being derived: the vault stays shut,
+/// but the attempt was charged before the derivation started and stays charged (LOCK-14), so `result` is the
+/// charged state (`.wrong` with the tries left, or `.lockedOut`). Never `.success` when interrupted.
+struct PINCheck: Equatable, Sendable {
+    let result: PINResult
+    let interrupted: Bool
+}
+
 /// Wall clock plus a monotonic clock that keeps running while the phone sleeps (and restarts at boot).
 /// Lockouts only count time that both clocks agree has passed, so changing Settings › Date & Time never shortens one.
 struct LockClock: Sendable {
@@ -251,16 +260,31 @@ final class LockManager {
     }
 
     func unlock(pin: String) async -> PINResult {
+        await checkPIN(pin).result
+    }
+
+    /// `unlock(pin:)`, also saying whether the check was interrupted (see `PINCheck`). The lock screen uses it to
+    /// tell the owner that an interrupted check still used up a try.
+    func checkPIN(_ pin: String) async -> PINCheck {
         reloadKeyFilesIfNeeded()
-        if evaluateLockout() != nil, let until = lockedOutUntil { return .lockedOut(until: until) }
+        if evaluateLockout() != nil, let until = lockedOutUntil {
+            return PINCheck(result: .lockedOut(until: until), interrupted: false)
+        }
         guard let primary = primaryKeys else {
-            return .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts))
+            return PINCheck(result: .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts)),
+                            interrupted: false)
         }
         let decoy = decoyKeys
         let store = secretStore
         let primaryPepper = account(.primary, "pepper")
         let decoyPepper = account(.decoy, "pepper")
         let epoch = lockEpoch
+
+        // Charge the attempt (counter and, at the threshold, the lockout) and persist it BEFORE the slow derivation,
+        // with no suspension point between the lockout check above and this. Backgrounding the app, starting a
+        // recording or killing the process mid-check therefore can't discard a guess; only a primary unlock
+        // refunds it (by resetting the counter), and a decoy unlock refunds exactly this one charge (LOCK-14).
+        let charge = chargeAttempt()
 
         // Always two full PIN derivations, whether or not a decoy exists and whether or not a pepper can be read,
         // so timing reveals neither which slot opened nor that a decoy exists (LOCK-08).
@@ -279,21 +303,29 @@ final class LockManager {
         }
 
         // The vault was locked (backgrounded, screen recording) while the PIN was being checked: don't open it.
+        // The attempt stays charged whatever the outcome, even a right PIN: otherwise backgrounding right after
+        // submitting would be a free guess (LOCK-14).
         guard epoch == lockEpoch else {
-            return .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts))
+            let result = chargedAttemptResult()
+            if case .noMatch = outcome { captureIntruderIfNeeded() }
+            return PINCheck(result: result, interrupted: true)
         }
 
         switch outcome {
         case .primary(let masterKey):
+            // Resets the counter and any lockout, including this attempt's charge.
             establishSession(.primary, masterKey: masterKey, requiresNewPIN: false)
-            return .success
+            return PINCheck(result: .success, interrupted: false)
         case .decoy(let masterKey):
-            // Deliberately keeps failedAttempts and any lockout: the decoy PIN must not reset the
-            // brute-force limit on the primary PIN (CK-1 / LOCK-03).
+            // Undoes only this attempt's charge and deliberately keeps every earlier failure and lockout: the decoy
+            // PIN must not reset the brute-force limit on the primary PIN (CK-1 / LOCK-03).
+            refundDecoyCharge(charge)
             establishSession(.decoy, masterKey: masterKey, requiresNewPIN: false)
-            return .success
+            return PINCheck(result: .success, interrupted: false)
         case .noMatch:
-            return registerFailedAttempt()
+            let result = chargedAttemptResult()
+            captureIntruderIfNeeded()
+            return PINCheck(result: result, interrupted: false)
         }
     }
 
@@ -331,7 +363,8 @@ final class LockManager {
 
     /// Discards every PIN, Face ID or passcode check still running, without touching an open session: the app
     /// calls it when it goes to the background, the screen starts being recorded or the phone locks while the
-    /// vault is locked, so a check that finishes afterwards doesn't open the vault (LOCK-12).
+    /// vault is locked, so a check that finishes afterwards doesn't open the vault (LOCK-12). A cancelled PIN check
+    /// still counts as an attempt: it was charged before its derivation started (LOCK-14).
     func cancelPendingUnlocks() {
         lockEpoch &+= 1
     }
@@ -559,21 +592,45 @@ final class LockManager {
         return true
     }
 
-    private func registerFailedAttempt() -> PINResult {
+    /// One PIN attempt charged before its derivation (LOCK-14).
+    private struct AttemptCharge {
+        /// `failedAttempts` right after this charge.
+        let countAfter: Int
+        /// This charge reached the threshold and anchored a lockout.
+        let startedLockout: Bool
+    }
+
+    /// Counts a PIN attempt as failed, and at the threshold anchors the lockout, then persists both. Only called
+    /// while no lockout is running (checked just before, with no suspension point in between). `lockedOutUntil` is
+    /// published once the outcome is known (`chargedAttemptResult()`), so a right PIN entered at the threshold
+    /// doesn't flash the lockout message while it is being checked; the anchor is on disk either way.
+    private func chargeAttempt() -> AttemptCharge {
         failedAttempts += 1
-        let result: PINResult
+        var startedLockout = false
         if let duration = Self.lockoutDuration(afterFailures: failedAttempts) {
-            let now = clock.now()
-            lockoutAnchor = LockoutAnchor(remaining: duration, wall: now, monotonic: clock.monotonic())
-            let until = now.addingTimeInterval(duration)
-            lockedOutUntil = until
-            result = .lockedOut(until: until)
-        } else {
-            result = .wrong(attemptsBeforeLockout: Self.attemptsBeforeLockout - failedAttempts)
+            lockoutAnchor = LockoutAnchor(remaining: duration, wall: clock.now(), monotonic: clock.monotonic())
+            startedLockout = true
         }
         saveLockout()
-        captureIntruderIfNeeded()
-        return result
+        return AttemptCharge(countAfter: failedAttempts, startedLockout: startedLockout)
+    }
+
+    /// The charged state as a result: `.lockedOut` while a lockout runs, otherwise `.wrong` with the tries left.
+    private func chargedAttemptResult() -> PINResult {
+        if evaluateLockout() != nil, let until = lockedOutUntil { return .lockedOut(until: until) }
+        return .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts))
+    }
+
+    /// A decoy PIN opened the decoy: undo exactly this attempt's charge, so the counter and lockout are what they
+    /// were before it (CK-1: never fewer). The lockout this charge started goes too, unless another charge came after
+    /// it, in which case it is kept (it can only err on the side of a longer lockout).
+    private func refundDecoyCharge(_ charge: AttemptCharge) {
+        if charge.startedLockout, failedAttempts == charge.countAfter {
+            lockoutAnchor = nil
+            lockedOutUntil = nil
+        }
+        failedAttempts = max(0, failedAttempts - 1)
+        saveLockout()
     }
 
     /// 5 → 1 min, 6 → 5 min, 7 → 15 min, 8+ → 1 h.

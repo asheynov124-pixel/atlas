@@ -329,7 +329,7 @@ final class AppShellTests: XCTestCase {
 
         XCTAssertNotEqual(result, .success)
         XCTAssertFalse(app.isUnlocked)
-        XCTAssertEqual(manager.failedAttempts, 0, "a cancelled check is not a wrong PIN")
+        XCTAssertEqual(manager.failedAttempts, 1, "a cancelled check stays charged (LOCK-14)")
         await settle()
     }
 

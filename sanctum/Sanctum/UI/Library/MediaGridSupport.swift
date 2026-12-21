@@ -2,8 +2,11 @@ import SwiftUI
 
 /// How a `MediaGrid` groups its items.
 enum MediaGridGrouping: Equatable, Sendable {
-    /// Sections per calendar day with pinned serif headers (Library, albums).
+    /// Sections per calendar day with pinned serif headers.
     case day
+    /// Photos-style: Today and Yesterday, busy days on their own, quieter days rolled up into their month
+    /// (Library, albums, smart collections). See `MediaGridSectioning.adaptive`.
+    case adaptive
     /// One flat run of cells (search results, Recently Deleted).
     case none
 }
@@ -97,7 +100,7 @@ struct MediaGridSection: Identifiable {
     let entries: [MediaGridEntry]
 }
 
-/// Remembers the last day grouping so selection changes and re-renders do not regroup thousands of items.
+/// Remembers the last grouping so selection changes and re-renders do not regroup thousands of items.
 final class MediaGridLayoutCache {
     private var keyIDs: [UUID] = []
     private var keyGrouping: MediaGridGrouping?
@@ -106,7 +109,8 @@ final class MediaGridLayoutCache {
 
     func sections(for items: [MediaItem], grouping: MediaGridGrouping) -> [MediaGridSection] {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
         let ids = items.map(\.id)
         if ids == keyIDs, keyGrouping == grouping, keyDay == today { return cached }
 
@@ -116,7 +120,11 @@ final class MediaGridLayoutCache {
             let entries = ids.enumerated().map { MediaGridEntry(id: $0.element, index: $0.offset) }
             sections = [MediaGridSection(id: "all", title: nil, entries: entries)]
         case .day:
-            sections = Self.groupByDay(items, calendar: calendar)
+            sections = Self.sections(from: MediaGridSectioning.byDay(items.map(\.createdAt), calendar: calendar),
+                                     ids: ids, now: now, calendar: calendar)
+        case .adaptive:
+            sections = Self.sections(from: MediaGridSectioning.adaptive(items.map(\.createdAt), now: now, calendar: calendar),
+                                     ids: ids, now: now, calendar: calendar)
         }
         keyIDs = ids
         keyGrouping = grouping
@@ -125,29 +133,13 @@ final class MediaGridLayoutCache {
         return sections
     }
 
-    private static func groupByDay(_ items: [MediaItem], calendar: Calendar) -> [MediaGridSection] {
-        var result: [MediaGridSection] = []
-        var currentDay: Date?
-        var entries: [MediaGridEntry] = []
-
-        func flush() {
-            guard let day = currentDay, let first = entries.first else { return }
-            result.append(MediaGridSection(id: "\(Int(day.timeIntervalSince1970))-\(first.index)",
-                                           title: Format.dayHeader(day),
-                                           entries: entries))
+    private static func sections(from plans: [MediaGridSectionPlan], ids: [UUID],
+                                 now: Date, calendar: Calendar) -> [MediaGridSection] {
+        plans.map { plan in
+            MediaGridSection(id: plan.id,
+                             title: MediaGridSectioning.title(for: plan.label, now: now, calendar: calendar),
+                             entries: plan.range.map { MediaGridEntry(id: ids[$0], index: $0) })
         }
-
-        for (index, item) in items.enumerated() {
-            let day = calendar.startOfDay(for: item.createdAt)
-            if day != currentDay {
-                flush()
-                currentDay = day
-                entries = []
-            }
-            entries.append(MediaGridEntry(id: item.id, index: index))
-        }
-        flush()
-        return result
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public struct HelloResponse: Codable, Equatable, Sendable {
     public var name: String
@@ -18,16 +19,23 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
     public let paths: HarborPaths
     public let configStore: ConfigStore
     public let limiter: RateLimiter
+    public let verifier: RequestVerifier
+    /// Second line of defence after the listener's own check: requests from outside the tailnet
+    /// (or the LAN, with `--allow-lan`) get 403 before anything else is looked at.
+    public let peerPolicy: PeerPolicy
     public let mirror: MirrorStore
     public let inbox: InboxStore
     public let nightShift: NightShiftQueue
     private let machineName: String
 
     public init(paths: HarborPaths, configStore: ConfigStore, limiter: RateLimiter = RateLimiter(),
+                verifier: RequestVerifier = RequestVerifier(), peerPolicy: PeerPolicy = .tailnet,
                 machineName: String = MachineName.current()) {
         self.paths = paths
         self.configStore = configStore
         self.limiter = limiter
+        self.verifier = verifier
+        self.peerPolicy = peerPolicy
         self.mirror = MirrorStore(paths: paths)
         self.inbox = InboxStore(paths: paths)
         self.machineName = machineName
@@ -44,17 +52,23 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
     // MARK: Request entry point
 
     public func plan(for head: HTTPRequestHead, peer: String) async -> RequestPlan {
+        guard peerPolicy.allows(peer) else {
+            return .respond("(forbidden)", .error(403, "Harbor only answers devices on your tailnet"))
+        }
         if limiter.isThrottled(peer) {
             try? await Task.sleep(nanoseconds: UInt64(limiter.delay * 1_000_000_000))
         }
 
         let config = configStore.current()
-        guard TokenAuth.verify(authorizationHeader: head.headers["Authorization"], expected: config.token) else {
+        let verified: RequestVerifier.Verified
+        switch verifier.verify(head, token: config.token) {
+        case .success(let result):
+            verified = result
+        case .failure(let failure):
             limiter.recordFailure(peer)
-            var response = HTTPResponse.error(401, config.token == nil
-                ? "Harbor isn't paired yet. Run harbor pair on the Mac."
-                : "Unauthorized")
-            response.headers.add("WWW-Authenticate", "Bearer")
+            var response = HTTPResponse.error(401, failure.message)
+            response.headers.add("WWW-Authenticate", RequestSignature.authScheme)
+            response.headers.add(RequestSignature.errorHeader, failure.code)
             return .respond("(unauthorized)", response)
         }
 
@@ -64,11 +78,11 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         case .badRequest(let message):
             return .respond("-", .error(400, message))
         case .route(let route):
-            return await plan(route, head: head, config: config)
+            return await plan(route, head: head, config: config, bodySHA256: verified.bodySHA256)
         }
     }
 
-    private func plan(_ route: Route, head: HTTPRequestHead, config: HarborConfig) async -> RequestPlan {
+    private func plan(_ route: Route, head: HTTPRequestHead, config: HarborConfig, bodySHA256: String) async -> RequestPlan {
         let template = route.template
         switch (route, head.method) {
         case (.hello, "GET"):
@@ -95,7 +109,7 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
             }
 
         case (.file(let vault, let path), "PUT"):
-            return putPlan(vault, path, head: head, template: template)
+            return putPlan(vault, path, head: head, template: template, signedSHA256: bodySHA256)
 
         case (.file(let vault, let path), "DELETE"):
             do {
@@ -108,7 +122,11 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         case (.jobs, "POST"):
             let queue = nightShift
             return RequestPlan(template: template, action: .collect(limit: HarborService.maxJobBodyBytes) { body in
-                await HarborService.submitJob(body, to: queue)
+                // The signature covers the declared hash; the body must be the one that was signed.
+                guard Hex.encode(SHA256.hash(data: body)) == bodySHA256 else {
+                    return .error(422, "The body's SHA-256 doesn't match X-Harbor-Content-SHA256")
+                }
+                return await HarborService.submitJob(body, to: queue)
             })
 
         case (.job(let id), "GET"):
@@ -148,9 +166,14 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         }
     }
 
-    private func putPlan(_ vault: VaultID, _ path: MirrorPath, head: HTTPRequestHead, template: String) -> RequestPlan {
+    private func putPlan(_ vault: VaultID, _ path: MirrorPath, head: HTTPRequestHead, template: String,
+                         signedSHA256: String) -> RequestPlan {
         guard let sha = head.headers["X-Sanctum-SHA256"]?.trimmingCharacters(in: .whitespaces), Hex.isSHA256(sha) else {
             return .respond(template, .error(400, "X-Sanctum-SHA256 must be the body's SHA-256 in hex"))
+        }
+        // The store checks the body against X-Sanctum-SHA256, so that must be the hash the signature covers.
+        guard sha.lowercased() == signedSHA256 else {
+            return .respond(template, .error(400, "X-Sanctum-SHA256 must equal X-Harbor-Content-SHA256"))
         }
         guard let length = head.contentLength else {
             return .respond(template, .error(411, "Content-Length is required"))

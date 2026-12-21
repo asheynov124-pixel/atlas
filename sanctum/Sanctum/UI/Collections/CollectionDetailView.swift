@@ -74,7 +74,7 @@ private struct CollectionDetailScreen: View {
                           columns: $store.settings.gridColumns,
                           selection: $selection,
                           isSelecting: isSelecting,
-                          grouping: smart?.grouping ?? .day,
+                          grouping: smart?.grouping ?? .adaptive,
                           namespace: namespace,
                           tracker: tracker,
                           cellCaption: caption,

@@ -145,11 +145,113 @@ final class MiscTests: XCTestCase {
         let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         XCTAssertEqual(plist["Label"] as? String, "app.sanctum.harbor")
         XCTAssertEqual(plist["ProgramArguments"] as? [String],
-                       ["/Users/me/Library/Application Support/Harbor/bin/harbor", "serve"])
+                       ["/Users/me/Library/Application Support/Harbor/bin/harbor", "serve", "--wait"])
         XCTAssertEqual(plist["RunAtLoad"] as? Bool, true)
         XCTAssertEqual(plist["KeepAlive"] as? Bool, true)
         XCTAssertEqual((plist["EnvironmentVariables"] as? [String: String])?["HARBOR_HOME"], "/tmp/h")
         XCTAssertNotNil(plist["StandardErrorPath"] as? String)
+    }
+
+    func testLaunchAgentPlistCarriesAllowLAN() throws {
+        let data = try LaunchAgent.plistData(executablePath: "/opt/harbor",
+                                             arguments: LaunchAgent.defaultArguments + ["--allow-lan"])
+        let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        XCTAssertEqual(plist["ProgramArguments"] as? [String], ["/opt/harbor", "serve", "--wait", "--allow-lan"])
+    }
+
+    // MARK: Network binding
+
+    func testPairingLineMarksLANLinks() throws {
+        let token = PairingToken.generate()
+        let tailnet = try XCTUnwrap(PairingLink.parse(PairingLink.make(host: "100.64.0.2", port: 7878, token: token, name: "Mac")))
+        XCTAssertFalse(tailnet.lan)
+        let line = PairingLink.make(host: "192.168.1.20", port: 7878, token: token, name: "Mac", lan: true)
+        XCTAssertTrue(line.contains("lan=1"))
+        let lan = try XCTUnwrap(PairingLink.parse(line))
+        XCTAssertTrue(lan.lan)
+        XCTAssertEqual(lan.host, "192.168.1.20")
+        XCTAssertEqual(lan.token, token)
+    }
+
+    func testTailnetHosts() {
+        for host in ["100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1", "[fd7a:115c:a1e0:ab12::5]",
+                     "my-mac.tail1234.ts.net", "MY-MAC.TAIL1234.TS.NET"] {
+            XCTAssertTrue(PairingLink.isTailnetHost(host), host)
+        }
+        for host in ["100.63.255.255", "100.128.0.1", "192.168.1.20", "10.0.0.1", "fd7a:115c:a1e1::1", "fe80::1",
+                     "ts.net", "tail1234.ts.net", "my-mac.local", "my-mac", "evil.ts.net.example.com", "", "localhost"] {
+            XCTAssertFalse(PairingLink.isTailnetHost(host), host)
+        }
+    }
+
+    func testIPAddressBytes() {
+        XCTAssertEqual(IPAddressBytes.parse("100.64.0.9"), [100, 64, 0, 9])
+        XCTAssertEqual(IPAddressBytes.parse("::ffff:100.64.0.9"), [100, 64, 0, 9])
+        XCTAssertEqual(IPAddressBytes.parse("[fd7a:115c:a1e0::1]")?.count, 16)
+        XCTAssertEqual(IPAddressBytes.parse("fe80::1%utun3")?.count, 16)
+        XCTAssertNil(IPAddressBytes.parse("my-mac.local"))
+        XCTAssertNil(IPAddressBytes.parse("100.64.0"))
+        XCTAssertEqual(IPAddressBytes.format([100, 64, 0, 9]), "100.64.0.9")
+        XCTAssertEqual(IPAddressBytes.parse("fd7a:115c:a1e0::1").flatMap(IPAddressBytes.format), "fd7a:115c:a1e0::1")
+        XCTAssertTrue(IPAddressBytes.isTailnet([100, 100, 1, 1]))
+        XCTAssertFalse(IPAddressBytes.isTailnet([100, 128, 0, 1]))
+        XCTAssertTrue(IPAddressBytes.isLoopback([127, 0, 0, 1]))
+        XCTAssertTrue(IPAddressBytes.isLoopback(IPAddressBytes.parse("::1") ?? []))
+        XCTAssertTrue(IPAddressBytes.isPrivateLAN([172, 20, 1, 1]))
+        XCTAssertFalse(IPAddressBytes.isPrivateLAN([172, 32, 1, 1]))
+    }
+
+    func testPeerPolicy() {
+        let tailnet = PeerPolicy.tailnet
+        for peer in ["100.64.0.9", "::ffff:100.64.0.9", "fd7a:115c:a1e0::9", "127.0.0.1", "::1"] {
+            XCTAssertTrue(tailnet.allows(peer), peer)
+        }
+        for peer in ["192.168.1.5", "10.1.2.3", "fe80::1", "8.8.8.8", "2001:db8::1", "garbage", ""] {
+            XCTAssertFalse(tailnet.allows(peer), peer)
+        }
+        let lan = PeerPolicy(allowsLAN: true)
+        for peer in ["192.168.1.5", "10.1.2.3", "fe80::1%en0", "fd00::5", "100.64.0.9"] {
+            XCTAssertTrue(lan.allows(peer), peer)
+        }
+        XCTAssertFalse(lan.allows("8.8.8.8"))
+        XCTAssertFalse(lan.allows("2001:db8::1"))
+    }
+
+    func testListenAddressesComeOnlyFromTheTunnel() {
+        let ipv4 = [
+            NetworkInterfaces.Address(interface: "en0", value: 0xC0A8_0114),    // 192.168.1.20
+            NetworkInterfaces.Address(interface: "en1", value: 0x6440_0001),    // ISP CGNAT, not the tailnet
+            NetworkInterfaces.Address(interface: "utun4", value: 0x6465_6667),  // 100.101.102.103
+            NetworkInterfaces.Address(interface: "lo0", value: 0x7F00_0001),
+        ]
+        var tailnet6 = [UInt8](repeating: 0, count: 16)
+        tailnet6[0...5] = [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0]
+        tailnet6[15] = 7
+        var ula = tailnet6
+        ula[5] = 0xe1
+        let ipv6 = [
+            NetworkInterfaces.Address6(interface: "utun4", bytes: tailnet6),
+            NetworkInterfaces.Address6(interface: "en0", bytes: tailnet6),
+            NetworkInterfaces.Address6(interface: "utun4", bytes: ula),
+        ]
+        XCTAssertEqual(NetworkInterfaces.tailnetListenAddresses(ipv4: ipv4, ipv6: ipv6),
+                       ["100.101.102.103", "fd7a:115c:a1e0::7"])
+        XCTAssertEqual(NetworkInterfaces.tailscaleIPv4(from: ipv4), "100.101.102.103")
+        XCTAssertEqual(NetworkInterfaces.lanIPv4(from: ipv4), "192.168.1.20")
+        XCTAssertEqual(NetworkInterfaces.tailnetListenAddresses(ipv4: Array(ipv4.prefix(2)), ipv6: []), [])
+        XCTAssertNil(NetworkInterfaces.tailscaleIPv4(from: Array(ipv4.prefix(2))))
+        // A public address is never offered as a "LAN" address.
+        XCTAssertNil(NetworkInterfaces.lanIPv4(from: [NetworkInterfaces.Address(interface: "en0", value: 0x0808_0808)]))
+    }
+
+    func testListenPlan() {
+        XCTAssertEqual(ListenPlan.make(allowLAN: false, tailnetAddresses: []), .failure(.noTailscale))
+        XCTAssertTrue(ListenPlan.Failure.noTailscale.description.hasPrefix("Tailscale isn't connected on this Mac"))
+        XCTAssertEqual(ListenPlan.make(allowLAN: false, tailnetAddresses: ["100.64.0.2"]),
+                       .success(ListenPlan(bindAddresses: ["100.64.0.2"], peerPolicy: .tailnet)))
+        XCTAssertEqual(ListenPlan.make(allowLAN: true, tailnetAddresses: ["100.64.0.2"]),
+                       .success(ListenPlan(bindAddresses: [], peerPolicy: PeerPolicy(allowsLAN: true))))
+        XCTAssertTrue(ListenPlan.lanWarning.contains("WARNING"))
     }
 
     // MARK: Encoding helpers

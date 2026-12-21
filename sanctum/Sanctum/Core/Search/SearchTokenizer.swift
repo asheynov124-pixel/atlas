@@ -117,22 +117,136 @@ enum SearchTokenizer {
     }
 
     static func suggestions(from items: [MediaItem], limit: Int) -> [String] {
+        SearchSuggestions.make(from: items, limit: limit)
+    }
+}
+
+/// Search suggestion chips: what is in the photos, not how they got into the vault.
+///
+/// - Only stored index tokens count (Vision scene labels, recognised text, on-device synonyms). Query-time
+///   metadata (kind, favourite, source, filename, caption, dates) never becomes a chip, and neither do a Studio
+///   item's own prompt words.
+/// - Plurals and US/UK spellings collapse to one chip ("dog"/"dogs", "colour"/"color", "person"/"people").
+/// - Chips that would find exactly the same items are one chip (a label and its synonyms).
+/// - Ranked by how many items a chip finds, then by how early the token sits in the items' token lists
+///   (Vision labels come first, in confidence order). A chip must find at least two items.
+enum SearchSuggestions {
+    static func make(from items: [MediaItem], limit: Int) -> [String] {
         guard limit > 0 else { return [] }
-        let vocabulary = SearchDateVocabulary()
-        let excluded = vocabulary.allMonthNames
-        var counts: [String: Int] = [:]
+        let months = SearchDateVocabulary().allMonthNames
+
+        struct Candidate {
+            var itemIDs = Set<UUID>()
+            var spellings: [String: Int] = [:]
+            var positionSum = 0
+        }
+        var candidates: [String: Candidate] = [:]
+
         for item in items {
-            let tokens = unique(item.searchTokens.map(fold) + dynamicTokens(for: item, vocabulary: vocabulary))
-            for token in tokens where token.count >= 3 && letterCount(token) > 0 && !excluded.contains(token) {
-                counts[token, default: 0] += 1
+            var own = Set<String>()
+            if let prompt = item.generation?.prompt { own.formUnion(SearchTokenizer.words(in: prompt)) }
+            if let filename = item.originalFilename { own.formUnion(SearchTokenizer.words(in: filename)) }
+
+            var seen = Set<String>()
+            for (position, token) in SearchTokenizer.unique(item.searchTokens.map(SearchTokenizer.fold)).enumerated() {
+                guard isSuggestible(token), !months.contains(token), !own.contains(token) else { continue }
+                let key = canonicalKey(token)
+                guard !excludedKeys.contains(key) else { continue }
+                var candidate = candidates[key] ?? Candidate()
+                candidate.spellings[token, default: 0] += 1
+                if seen.insert(key).inserted {
+                    candidate.itemIDs.insert(item.id)
+                    candidate.positionSum += position
+                }
+                candidates[key] = candidate
             }
         }
-        return counts
-            .filter { $0.value >= 2 }
-            .sorted { lhs, rhs in lhs.value != rhs.value ? lhs.value > rhs.value : lhs.key < rhs.key }
-            .prefix(limit)
-            .map(\.key)
+
+        let ranked = candidates
+            .filter { $0.value.itemIDs.count >= 2 }
+            .map { (key: $0.key, candidate: $0.value,
+                    meanPosition: Double($0.value.positionSum) / Double($0.value.itemIDs.count)) }
+            .sorted { lhs, rhs in
+                if lhs.candidate.itemIDs.count != rhs.candidate.itemIDs.count {
+                    return lhs.candidate.itemIDs.count > rhs.candidate.itemIDs.count
+                }
+                if lhs.meanPosition != rhs.meanPosition { return lhs.meanPosition < rhs.meanPosition }
+                return lhs.key < rhs.key
+            }
+
+        var result: [String] = []
+        var coveredSets = Set<Set<UUID>>()
+        for entry in ranked where result.count < limit {
+            guard coveredSets.insert(entry.candidate.itemIDs).inserted else { continue }
+            result.append(displaySpelling(key: entry.key, spellings: entry.candidate.spellings))
+        }
+        return result
     }
+
+    /// One key per word family: US spelling, singular.
+    static func canonicalKey(_ token: String) -> String {
+        if let alias = aliases[token] { return alias }
+        let singular = singularized(token)
+        return aliases[singular] ?? singular
+    }
+
+    static func singularized(_ word: String) -> String {
+        guard word.count > 3, !invariantWords.contains(word) else { return word }
+        if word.hasSuffix("ies"), word.count > 4 { return String(word.dropLast(3)) + "y" }
+        for suffix in ["sses", "shes", "ches", "xes", "zes"] where word.hasSuffix(suffix) {
+            return String(word.dropLast(2))
+        }
+        if word.hasSuffix("ss") || word.hasSuffix("us") || word.hasSuffix("is") { return word }
+        if word.hasSuffix("s") { return String(word.dropLast()) }
+        return word
+    }
+
+    /// The spelling shown on the chip (and typed into the query when tapped): the key itself when the vault
+    /// uses it, else the shortest spelling that prefixes every other one, else the most common.
+    private static func displaySpelling(key: String, spellings: [String: Int]) -> String {
+        if spellings[key] != nil { return key }
+        let forms = spellings.keys.sorted { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }
+        if let prefix = forms.first(where: { form in forms.allSatisfy { $0.hasPrefix(form) } }) { return prefix }
+        return forms.max { lhs, rhs in
+            let left = spellings[lhs] ?? 0, right = spellings[rhs] ?? 0
+            if left != right { return left < right }
+            return lhs.count > rhs.count
+        } ?? key
+    }
+
+    /// At least three letters and no digits: years, counters and "img_0042" never make chips.
+    private static func isSuggestible(_ token: String) -> Bool {
+        token.count >= 3
+            && SearchTokenizer.letterCount(token) == token.unicodeScalars.count
+    }
+
+    /// Item kinds, sources, filename stems, favourite in every spelling, and words too generic to search for.
+    private static let excludedKeys: Set<String> = [
+        // Kind and source (the filter menu and Collections cover these).
+        "photo", "livephoto", "live", "video", "gif", "animated", "audio", "sound",
+        "studio", "generated", "ai", "camera", "intruder", "breakin", "demo", "sample",
+        "favorite",
+        // Filename stems from cameras and phones.
+        "img", "image", "pic", "picture", "dsc", "dscn", "dscf", "pxl", "mvimg", "copy", "edited", "export",
+        // Vision's catch-all parents.
+        "structure", "material", "textile", "conveyance", "processed", "object",
+        // Common words in recognised text.
+        "the", "and", "with", "for", "from", "this", "that", "your", "you", "are", "was", "not", "but", "all",
+    ]
+
+    private static let aliases: [String: String] = [
+        "colour": "color", "colours": "color", "grey": "gray", "harbour": "harbor", "theatre": "theater",
+        "centre": "center", "jewellery": "jewelry", "aeroplane": "airplane", "neighbourhood": "neighborhood",
+        "tyre": "tire", "favourite": "favorite", "favourites": "favorite", "favorites": "favorite",
+        "person": "people", "persons": "people", "face": "people", "faces": "people",
+        "children": "child", "men": "man", "women": "woman", "mice": "mouse", "teeth": "tooth", "feet": "foot",
+    ]
+
+    /// Words that end in "s" but are not plurals.
+    private static let invariantWords: Set<String> = [
+        "glass", "grass", "dress", "class", "bus", "news", "series", "species", "lens", "jeans", "glasses",
+        "christmas", "tennis", "cactus", "canvas", "atlas", "iris", "texas", "paris",
+    ]
 }
 
 /// Month names (device language and English) and years for date tokens.

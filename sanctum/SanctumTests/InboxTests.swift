@@ -1,4 +1,7 @@
+import CoreGraphics
 import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import Sanctum
 
@@ -353,23 +356,49 @@ final class HarborPairingTests: XCTestCase {
         XCTAssertNil(HarborPairing.parse("no link here"))
     }
 
-    func testAcceptsTailnetAndLocalHostsOnly() throws {
-        func link(_ host: String) -> String {
-            let field = host.replacingOccurrences(of: "[", with: "%5B").replacingOccurrences(of: "]", with: "%5D")
-            return "sanctum-harbor://pair?host=\(field)&token=\(token)"
-        }
-        for host in ["100.64.0.5", "100.127.255.255", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.20",
-                     "169.254.3.4", "127.0.0.1", "[fd7a:115c:a1e0::1]", "[fc00::5]", "[fe80::1]", "[::1]",
-                     "mac.tail1234.ts.net", "studio-mac.local", "localhost"] {
-            XCTAssertNotNil(HarborPairing.parse(link(host)), host)
+    private func link(_ host: String, lan: Bool = false) -> String {
+        let field = host.replacingOccurrences(of: "[", with: "%5B").replacingOccurrences(of: "]", with: "%5D")
+        return "sanctum-harbor://pair?host=\(field)&token=\(token)" + (lan ? "&lan=1" : "")
+    }
+
+    private static let tailnetHosts = ["100.64.0.5", "100.127.255.255", "[fd7a:115c:a1e0::1]", "[fd7a:115c:a1e0:ab12::9]",
+                                       "mac.tail1234.ts.net", "studio-mac.tail-abc.ts.net"]
+    // fd7a:115c:a1e1::1 is just outside Tailscale's /48 but inside fc00::/7, so it counts as LAN, not tailnet.
+    private static let lanHosts = ["10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.20", "169.254.3.4", "127.0.0.1",
+                                   "[fc00::5]", "[fe80::1]", "[::1]", "[fd7a:115c:a1e1::1]"]
+    private static let neverHosts = ["evil.example.com", "8.8.8.8", "100.128.0.1", "100.63.255.255", "172.32.0.1",
+                                     "11.0.0.1", "192.169.0.1", "[2001:4860::8888]", "[::ffff:8.8.8.8]", "[fe00::1]",
+                                     "1.2.3", "010.0.0.1", "256.1.1.1", "ts.net", "tail1234.ts.net",
+                                     "mac.ts.net.evil.com", "mac.tail1234.ts.net.", "a..b.local", "studio-mac.local",
+                                     "localhost", "studio-mac"]
+
+    func testAcceptsTailnetHostsOnlyByDefault() throws {
+        for host in Self.tailnetHosts {
+            let pairing = try XCTUnwrap(HarborPairing.parse(link(host)), host)
+            XCTAssertFalse(pairing.allowsLAN, host)
             XCTAssertNotNil(HarborPairing.parseEndpoint(host), host)
         }
-        for host in ["evil.example.com", "8.8.8.8", "100.128.0.1", "100.63.255.255", "172.32.0.1", "11.0.0.1",
-                     "192.169.0.1", "[2001:4860::8888]", "[::ffff:8.8.8.8]", "[fe00::1]", "1.2.3", "010.0.0.1",
-                     "256.1.1.1", "ts.net", "mac.ts.net.evil.com", "mac.ts.net.", "a..b.local"] {
+        for host in Self.lanHosts + Self.neverHosts {
             XCTAssertNil(HarborPairing.parse(link(host)), host)
             XCTAssertNil(HarborPairing.parseEndpoint(host), host)
         }
+    }
+
+    func testLANHostsNeedTheLANFlag() throws {
+        for host in Self.lanHosts {
+            let pairing = try XCTUnwrap(HarborPairing.parse(link(host, lan: true)), host)
+            XCTAssertTrue(pairing.allowsLAN, host)
+            XCTAssertNotNil(HarborPairing.parseEndpoint(host, allowLAN: true), host)
+        }
+        for host in Self.tailnetHosts {
+            // lan=1 on a tailnet link changes nothing, so no warning is shown.
+            let pairing = try XCTUnwrap(HarborPairing.parse(link(host, lan: true)), host)
+            XCTAssertFalse(pairing.allowsLAN, host)
+        }
+        for host in Self.neverHosts {
+            XCTAssertNil(HarborPairing.parse(link(host, lan: true)), host)
+        }
+        XCTAssertNil(HarborPairing.parse(link("192.168.1.20") + "&lan=yes"))
     }
 
     func testClientRefusesPublicHostEvenWhenBuiltDirectly() {
@@ -379,6 +408,19 @@ final class HarborPairingTests: XCTestCase {
         }
         let tailnet = HarborPairing(host: "100.64.0.5", port: 7878, token: token, name: nil, vaultHint: nil)
         XCTAssertNoThrow(try HarborClient(pairing: tailnet))
+    }
+
+    func testClientTalksToLANOnlyWithTheFlag() {
+        let lan = HarborPairing(host: "192.168.1.20", port: 7878, token: token, name: nil, vaultHint: nil)
+        XCTAssertThrowsError(try HarborClient(pairing: lan)) { error in
+            XCTAssertEqual(error as? HarborError, .invalidLink)
+        }
+        var flagged = lan
+        flagged.allowsLAN = true
+        XCTAssertNoThrow(try HarborClient(pairing: flagged))
+        var local = flagged
+        local.host = "studio-mac.local"
+        XCTAssertThrowsError(try HarborClient(pairing: local))
     }
 
     func testPathRules() {
@@ -538,5 +580,119 @@ final class InboxSharedVectorTests: XCTestCase {
                                  filename: "Night shift 0f0e0d0c.png", parentItemID: parent)
         let text = try XCTUnwrap(String(data: try InboxWire.encodeHeader(header), encoding: .utf8))
         XCTAssertEqual(text, #"{"createdAt":"2027-01-15T08:00:00Z","filename":"Night shift 0f0e0d0c.png","kind":"photo","parentItemID":"0f0e0d0c-0b0a-4908-8706-050403020100","source":"studio","uti":"public.png"}"#)
+    }
+}
+
+// MARK: - Request signatures
+
+final class HarborSignerTests: XCTestCase {
+    private let token = "q8Jz1v0kT3m9Lw2xYb7cRd4eFg6hNs5u"
+    private let helloSHA = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+
+    /// The same vectors as Harbor's AuthTests.testSignatureKnownAnswers: both sides must agree byte for byte.
+    func testKnownAnswers() {
+        XCTAssertEqual(HarborSigner.emptyBodySHA256, HarborHash.sha256Hex(of: Data()))
+        XCTAssertEqual(HarborSigner.canonicalString(method: "get", path: "/v1/hello", date: "1700000000",
+                                                    bodySHA256: HarborSigner.emptyBodySHA256),
+                       "GET\n/v1/hello\n1700000000\n" + HarborSigner.emptyBodySHA256)
+        XCTAssertEqual(HarborSigner.signature(token: token, method: "GET", path: "/v1/hello", date: "1700000000",
+                                              bodySHA256: HarborSigner.emptyBodySHA256),
+                       "100f90b60065123a5e2bb821ea76bf62f27506b605263f5b4efbf5fbd4ad733b")
+        XCTAssertEqual(HarborSigner.signature(token: token, method: "PUT",
+                                              path: "/v1/vaults/3f2504e0-4f89-41d3-9a0c-0305e82c3301/files/blobs%2Fab%2Fx.snc",
+                                              date: "1700000000", bodySHA256: helloSHA.uppercased()),
+                       "304b9bed2f810e939ab44e175b080b8f9b87d2aab5e6a24bd636f7d936d7d93e")
+    }
+
+    func testSignedRequestCarriesHeadersAndNoToken() throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://100.64.0.5:7878/v1/hello")))
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let signed = HarborSigner.signed(request, token: token, now: Date(timeIntervalSince1970: 1_700_000_000.9),
+                                         ledger: HarborSignatureLedger())
+        XCTAssertEqual(signed.value(forHTTPHeaderField: HarborSigner.dateHeader), "1700000000")
+        XCTAssertEqual(signed.value(forHTTPHeaderField: HarborSigner.contentHashHeader), HarborSigner.emptyBodySHA256)
+        XCTAssertEqual(signed.value(forHTTPHeaderField: HarborSigner.signatureHeader),
+                       "100f90b60065123a5e2bb821ea76bf62f27506b605263f5b4efbf5fbd4ad733b")
+        XCTAssertNil(signed.value(forHTTPHeaderField: "Authorization"))
+        for (_, value) in signed.allHTTPHeaderFields ?? [:] {
+            XCTAssertFalse(value.contains(token))
+        }
+    }
+
+    func testRepeatsMoveToTheNextSecondAndKeepTheBodyHash() throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://100.64.0.5:7878/v1/jobs")))
+        request.httpMethod = "POST"
+        let ledger = HarborSignatureLedger()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = HarborSigner.signed(request, token: token, bodySHA256: helloSHA, now: now, ledger: ledger)
+        let second = HarborSigner.signed(first, token: token, now: now, ledger: ledger)
+        XCTAssertEqual(first.value(forHTTPHeaderField: HarborSigner.dateHeader), "1700000000")
+        XCTAssertEqual(second.value(forHTTPHeaderField: HarborSigner.dateHeader), "1700000001")
+        XCTAssertEqual(second.value(forHTTPHeaderField: HarborSigner.contentHashHeader), helloSHA)
+        XCTAssertNotEqual(first.value(forHTTPHeaderField: HarborSigner.signatureHeader),
+                          second.value(forHTTPHeaderField: HarborSigner.signatureHeader))
+    }
+
+    func testLedgerForgetsAfterTheReplayWindow() {
+        let ledger = HarborSignatureLedger()
+        XCTAssertTrue(ledger.claim(date: 100, signature: "a", now: 100))
+        XCTAssertFalse(ledger.claim(date: 100, signature: "a", now: 100))
+        XCTAssertTrue(ledger.claim(date: 100, signature: "b", now: 100))
+        XCTAssertTrue(ledger.claim(date: 101, signature: "a", now: 100))
+    }
+}
+
+// MARK: - Night-shift photos leave without metadata
+
+final class NightShiftMetadataTests: XCTestCase {
+    private func jpegWithLocation() throws -> Data {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+        let image = try XCTUnwrap(context.makeImage())
+        let output = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(output as CFMutableData,
+                                                                         UTType.jpeg.identifier as CFString, 1, nil))
+        let properties: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 48.8584, kCGImagePropertyGPSLatitudeRef: "N",
+                kCGImagePropertyGPSLongitude: 2.2945, kCGImagePropertyGPSLongitudeRef: "E",
+            ] as [CFString: Any],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "TestCam", kCGImagePropertyTIFFModel: "One"] as [CFString: Any],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:01:02 03:04:05",
+                                             kCGImagePropertyExifUserComment: "private note"] as [CFString: Any],
+        ]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return output as Data
+    }
+
+    private func properties(_ data: Data) throws -> [String: Any] {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        return try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+    }
+
+    func testReencodeStripsLocationAndCameraMetadata() throws {
+        let original = try jpegWithLocation()
+        let before = try properties(original)
+        XCTAssertNotNil(before[kCGImagePropertyGPSDictionary as String], "the fixture should carry GPS")
+
+        let reencoded = try XCTUnwrap(NightShiftClient.reencodeJPEG(original, maxLongEdge: 32))
+        let after = try properties(reencoded)
+        XCTAssertNil(after[kCGImagePropertyGPSDictionary as String])
+        let tiff = after[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+        XCTAssertNil(tiff?[kCGImagePropertyTIFFMake as String])
+        XCTAssertNil(tiff?[kCGImagePropertyTIFFModel as String])
+        let exif = after[kCGImagePropertyExifDictionary as String] as? [String: Any]
+        XCTAssertNil(exif?[kCGImagePropertyExifDateTimeOriginal as String])
+        XCTAssertNil(exif?[kCGImagePropertyExifUserComment as String])
+        XCTAssertNil(after[kCGImagePropertyIPTCDictionary as String])
+        let width = after[kCGImagePropertyPixelWidth as String] as? Int ?? 0
+        let height = after[kCGImagePropertyPixelHeight as String] as? Int ?? 0
+        XCTAssertGreaterThan(width, 0)
+        XCTAssertLessThanOrEqual(max(width, height), 32)
     }
 }

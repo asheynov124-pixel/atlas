@@ -161,6 +161,9 @@ struct MacMirrorView: View {
             Eyebrow("Your Mac")
             detailRow("Name", value: hello?.name ?? UserDefaults.standard.string(forKey: HarborSettings.nameKey) ?? "Mac")
             detailRow("Address", value: pairing?.hostAndPort ?? "—")
+            if pairing?.allowsLAN == true {
+                lanWarningRow
+            }
             if let free = hello?.freeBytes {
                 detailRow("Free space", value: Format.bytes(free))
             }
@@ -233,6 +236,21 @@ struct MacMirrorView: View {
         }
         .padding(16)
         .sanctumGlass(cornerRadius: Theme.cornerSmall)
+    }
+
+    /// Shown when the pairing came from `harbor pair --allow-lan` with a LAN address.
+    private var lanWarningRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Theme.danger)
+                .accessibilityHidden(true)
+            Text("Paired over your local network, not Tailscale. Traffic isn't encrypted, so anyone on this Wi-Fi can read what goes to your Mac. Pair again with Tailscale on when you can.")
+                .font(SanctumFont.body(13))
+                .foregroundStyle(Theme.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("harbor.mirror.lanWarning")
     }
 
     private func detailRow(_ label: String, value: String) -> some View {
