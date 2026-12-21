@@ -1,0 +1,5 @@
+Query chain:
+ →Find: Target Application 'app.sanctum.vault'
+  ↪︎Find: Descendants matching type Any
+    ↪︎Find: Elements matching predicate '"library.cell.0" IN identifiers'
+      ↪︎Find: First Match

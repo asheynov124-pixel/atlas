@@ -1,0 +1,5 @@
+Query chain:
+ →Find: Target Application 'app.sanctum.vault'
+  ↪︎Find: Descendants matching type Button
+    ↪︎Find: Elements matching predicate '"Import" IN identifiers'
+      ↪︎Find: First Match

@@ -1,0 +1,6 @@
+Query chain:
+ →Find: Target Application 'app.sanctum.vault'
+  ↪︎Find: Descendants matching type TabBar
+    ↪︎Find: Descendants matching type Button
+      ↪︎Find: Elements matching predicate '"Studio" IN identifiers'
+        ↪︎Find: First Match
