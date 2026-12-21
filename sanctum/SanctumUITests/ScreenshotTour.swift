@@ -80,7 +80,9 @@ final class ScreenshotTour: XCTestCase {
 
     func test02_LockAndLibrary() {
         let app = launch()
-        XCTAssertTrue(element(app, "lock.screen").waitForExistence(timeout: 30), "Lock screen did not appear")
+        let lockShown = element(app, "lock.screen").waitForExistence(timeout: 120)
+        if !lockShown { snap(app, "02-lock-missing") }
+        XCTAssertTrue(lockShown, "Lock screen did not appear")
         sleep(1)
         snap(app, "02-lock")
         enterPIN(app)

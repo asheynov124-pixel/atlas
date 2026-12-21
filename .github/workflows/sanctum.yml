@@ -123,7 +123,24 @@ jobs:
             cat test-status.txt 2>/dev/null || echo "tests: see test.log"
             cat xcode-version.txt simulator.txt 2>/dev/null
           } > summary.md
-          git init -q . && git checkout -q -b sanctum-ci
+          rm -f Sanctum-unsigned.ipa   # kept off the branch; it would grow history by ~7 MB per build
+          # Ordinary pushes only: each run adds runs/<n>-<sha>/ and refreshes latest/; nothing is ever erased.
+          REMOTE="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          RUN_DIR="runs/${{ github.run_number }}-$(echo ${{ github.sha }} | cut -c1-7)"
+          cd "$RUNNER_TEMP"
+          if git clone -q --depth 1 --branch sanctum-ci "$REMOTE" results 2>/dev/null; then cd results
+          else mkdir results && cd results && git init -q && git checkout -q -b sanctum-ci; fi
           git config user.name "sanctum-ci" && git config user.email "ci@users.noreply.github.com"
-          git add -A && git commit -qm "CI results for ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" sanctum-ci
+          git config http.postBuffer 524288000
+          mkdir -p "$RUN_DIR" && cp -R "$GITHUB_WORKSPACE/sanctum/ci-out/." "$RUN_DIR/"
+          rm -rf latest && mkdir latest && cp -R "$GITHUB_WORKSPACE/sanctum/ci-out/." latest/
+          # Drop the pre-2026-12-21 flat layout once (plain deletion in a normal commit).
+          rm -rf screenshots build.log test.log summary.md simulator.txt xcode-version.txt test-status.txt Sanctum-unsigned.ipa
+          git add -A && git commit -qm "CI results for ${{ github.sha }} (run ${{ github.run_number }})"
+          for attempt in 1 2 3 4; do
+            if git push -q "$REMOTE" HEAD:sanctum-ci; then exit 0; fi
+            echo "push failed (attempt $attempt); fetching and retrying"
+            git pull -q --rebase "$REMOTE" sanctum-ci || true
+            sleep $((attempt * 10))
+          done
+          exit 1
