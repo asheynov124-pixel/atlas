@@ -101,8 +101,18 @@ final class ScreenshotTour: XCTestCase {
         XCTFail("Could not open tab \(label)")
     }
 
+    /// A single tap on the photo hides the viewer's buttons. If the tap that opened the viewer also reached it,
+    /// the buttons start hidden: tap the middle of the photo once to bring them back.
+    private func revealViewerChrome(_ app: XCUIApplication) {
+        let close = element(app, "viewer.close")
+        if close.waitForExistence(timeout: 2), close.isHittable { return }
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        _ = close.waitForExistence(timeout: 3)
+    }
+
     /// Closes the full-screen viewer and waits until the library is interactive again.
     private func closeViewer(_ app: XCUIApplication) {
+        revealViewerChrome(app)
         for attempt in 0..<3 {
             if attempt == 0 {
                 tap(app, "viewer.close", fallbackLabel: "Close", timeout: 4)
@@ -197,12 +207,14 @@ final class ScreenshotTour: XCTestCase {
         if tap(app, "library.cell.0", timeout: 6) {
             _ = element(app, "viewer").waitForExistence(timeout: 8)
             sleep(2)
+            revealViewerChrome(app)
             snap(app, "04-viewer")
             if tap(app, "viewer.info", fallbackLabel: "Info", timeout: 3) {
                 sleep(1)
                 snap(app, "04b-viewer-info")
                 app.swipeDown(velocity: .fast)
             }
+            revealViewerChrome(app)
             if tap(app, "viewer.edit", fallbackLabel: "Edit", timeout: 3) {
                 _ = element(app, "editor.view").waitForExistence(timeout: 8)
                 sleep(2)
