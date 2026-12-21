@@ -18,6 +18,7 @@ struct StudioHomeView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     heroCard
+                    MultiverseStudioCard()
                     ideasSection
                     makeWithSection
                     if #available(iOS 18.1, *) {

@@ -70,6 +70,12 @@ struct ViewerInfoSheet: View {
                 }
 
                 tagsSection(item)
+
+                // Look-alikes found on this iPhone; tapping one opens it in the library viewer.
+                SimilarStrip(itemID: item.id) { id in
+                    dismiss()
+                    CleanupNavigation.open(id, app: app)
+                }
             }
             .padding(Theme.gutter)
         }

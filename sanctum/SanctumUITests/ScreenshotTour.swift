@@ -65,6 +65,25 @@ final class ScreenshotTour: XCTestCase {
         app.swipeDown(velocity: .fast)
     }
 
+    /// Swipes up (at most `maxSwipes` times) until the element is on screen. Fails with a clear message if not.
+    @discardableResult
+    private func scrollTo(_ app: XCUIApplication, _ id: String, maxSwipes: Int = 6) -> Bool {
+        let el = element(app, id)
+        for _ in 0..<maxSwipes {
+            if el.exists, el.isHittable { return true }
+            app.swipeUp()
+        }
+        if el.exists, el.isHittable { return true }
+        XCTFail("Could not scroll to \(id)")
+        return false
+    }
+
+    /// Pops a pushed screen with the navigation bar's back button.
+    private func goBack(_ app: XCUIApplication) {
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if back.waitForExistence(timeout: 3), back.isHittable { back.tap() } else { app.swipeRight() }
+    }
+
     // MARK: Tours
 
     func test01_Onboarding() {
@@ -113,6 +132,20 @@ final class ScreenshotTour: XCTestCase {
             tap(app, "viewer.close", fallbackLabel: "Close", timeout: 4)
         }
 
+        // Settings and Import first, from the Library tab: once Search is open the tab bar collapses.
+        if tap(app, "library.settings", fallbackLabel: "Settings", timeout: 5) {
+            _ = element(app, "settings.view").waitForExistence(timeout: 6)
+            sleep(1)
+            snap(app, "10-settings")
+            dismissSheet(app, closeID: "settings.close")
+        }
+        if tap(app, "library.import", fallbackLabel: "Import", timeout: 5) {
+            sleep(3)
+            snap(app, "11-import")
+            dismissSheet(app)
+            sleep(1)
+        }
+
         openTab(app, id: "tab.collections", label: "Collections")
         sleep(2)
         snap(app, "06-collections")
@@ -130,17 +163,75 @@ final class ScreenshotTour: XCTestCase {
         sleep(2)
         snap(app, "09-search")
 
+    }
+
+    /// Integrated features: Multiverse, Clean Up, Disguise and Mac Mirror. Opens the demo vault already unlocked.
+    func test03_Extras() {
+        let app = launch(["-SanctumDemoUnlocked"])
+        let libraryShown = element(app, "library.grid").waitForExistence(timeout: 120)
+        if !libraryShown { snap(app, "20-library-missing") }
+        XCTAssertTrue(libraryShown, "Library did not appear with -SanctumDemoUnlocked")
+
+        // Studio with the Multiverse card, then Multiverse itself.
+        openTab(app, id: "tab.studio", label: "Studio")
+        sleep(2)
+        if element(app, "studio.multiverse").waitForExistence(timeout: 6) {
+            scrollTo(app, "studio.multiverse", maxSwipes: 3)
+        } else {
+            XCTFail("Multiverse card (studio.multiverse) is missing from Studio")
+        }
+        snap(app, "20-studio-multiverse")
+        if tap(app, "studio.multiverse", fallbackLabel: "Multiverse", timeout: 4) {
+            if !element(app, "multiverse.view").waitForExistence(timeout: 8) {
+                XCTFail("Multiverse (multiverse.view) did not open from the Studio card")
+            }
+            sleep(2)
+            snap(app, "21-multiverse")
+            dismissSheet(app, closeID: "multiverse.close")
+            sleep(1)
+        }
+
+        // Collections with the Clean Up card, then Clean Up.
+        openTab(app, id: "tab.collections", label: "Collections")
+        sleep(2)
+        if !element(app, "collections.cleanup").waitForExistence(timeout: 6) {
+            XCTFail("Clean Up card (collections.cleanup) is missing from Collections")
+        }
+        snap(app, "22-collections-cleanup")
+        if tap(app, "collections.cleanup", fallbackLabel: "Clean Up", timeout: 4) {
+            if !element(app, "cleanup.view").waitForExistence(timeout: 8) {
+                XCTFail("Clean Up (cleanup.view) did not open from the Collections card")
+            }
+            sleep(3) // let the scan settle
+            snap(app, "23-cleanup")
+            goBack(app)
+        }
+
+        // Settings scrolled to the Disguise and Mac Mirror sections, then Mac Mirror.
         openTab(app, id: "tab.library", label: "Library")
         if tap(app, "library.settings", fallbackLabel: "Settings", timeout: 5) {
             _ = element(app, "settings.view").waitForExistence(timeout: 6)
             sleep(1)
-            snap(app, "10-settings")
+            if scrollTo(app, "settings.disguise") {
+                // Mac Mirror sits a few sections lower; bring it on screen too if it isn't yet.
+                let mirror = element(app, "settings.macMirror")
+                if !(mirror.exists && mirror.isHittable) { app.swipeUp() }
+            }
+            if !element(app, "settings.macMirror").exists {
+                XCTFail("Mac Mirror row (settings.macMirror) is missing from Settings")
+            }
+            sleep(1)
+            snap(app, "24-settings-disguise")
+            if scrollTo(app, "settings.macMirror", maxSwipes: 4), tap(app, "settings.macMirror", fallbackLabel: "Mac Mirror", timeout: 3) {
+                if !element(app, "harbor.mirror.view").waitForExistence(timeout: 6) {
+                    XCTFail("Mac Mirror (harbor.mirror.view) did not open from Settings")
+                }
+                sleep(1)
+                snap(app, "25-mac-mirror")
+                goBack(app)
+            }
             dismissSheet(app, closeID: "settings.close")
-        }
-
-        if tap(app, "library.import", fallbackLabel: "Import", timeout: 5) {
-            sleep(3)
-            snap(app, "11-import")
         }
     }
 }
+

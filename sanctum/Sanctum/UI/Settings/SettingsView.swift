@@ -47,11 +47,15 @@ private struct SettingsList: View {
         List {
             if isPrimarySlot {
                 SecuritySettingsSection()
+                // The calculator cover and icon choice are device-wide, so only the real vault shows them.
+                DisguiseSettingsSection()
             }
             protectionSection
             librarySection
             storageSection
             BackupSettingsSection(store: store)
+            // Both vaults: each slot has its own Mirror ID.
+            macMirrorSection
             studioSection
             aboutSection
             // Erase Everything removes every slot and Keychain item, so it never appears in the decoy (DL-7);
@@ -161,6 +165,20 @@ private struct SettingsList: View {
             .disabled(store.trash.isEmpty)
         } header: {
             Eyebrow("Storage")
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    private var macMirrorSection: some View {
+        Section {
+            NavigationLink {
+                MacMirrorView()
+            } label: {
+                SettingsLabel("Mac Mirror", symbol: "laptopcomputer")
+            }
+            .accessibilityIdentifier(AXID.settingsMacMirror)
+        } header: {
+            Eyebrow("Your Mac")
         }
         .listRowBackground(Theme.surface)
     }

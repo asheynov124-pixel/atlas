@@ -9,6 +9,8 @@ The phone reaches Harbor over **Tailscale**: the tailnet IP or MagicDNS name, po
 
 ## Pairing
 - `harbor pair` on the Mac creates a 32-byte random token, stores it in `~/Library/Application Support/Harbor/config.json` (mode 0600), and prints it as base64url along with a QR code drawn in the terminal. The QR encodes `sanctum-harbor://pair?host=<tailscale-ip>:7878&token=<base64url>&name=<mac name>`.
+- The pairing link may also carry `vault=<uuid>`, a mirror id. The phone accepts it (Restore from Mac fills it in) and ignores an invalid one; `harbor pair` doesn't add it today.
+- The phone accepts only tailnet or local hosts in `host=` (and refuses a stored one that isn't): IPv4 in 100.64.0.0/10, 10/8, 172.16/12, 192.168/16, 169.254/16 or 127/8; IPv6 in fc00::/7, fe80::/10 or ::1; a name ending in `.ts.net` or `.local`, or a single-label name. Any other host is rejected as an invalid link, so the token never goes over plain HTTP to the internet.
 - On the phone: Settings → Mac Mirror → Pair. The owner scans the QR or pastes the line. The token goes into the Keychain (service `app.sanctum.harbor`, account `token`, AfterFirstUnlockThisDeviceOnly). The host goes into UserDefaults (`harbor.host`).
 - Every request sends `Authorization: Bearer <token>`. Harbor compares tokens in constant time, answers 401 on a mismatch, and after 20 failed attempts in 10 minutes from one IP, waits 10 seconds before each answer to that IP.
 
@@ -16,12 +18,14 @@ The phone reaches Harbor over **Tailscale**: the tailnet IP or MagicDNS name, po
 - JSON bodies are UTF-8. Dates are ISO-8601.
 - Harbor logs only method, path template, status and duration, never tokens or bodies.
 - A `{vault}` is the vault's mirror id: a lowercase UUID the phone creates once per slot and stores in UserDefaults as `mirror.vaultID.<slot>`.
+- Every UUID on the wire is lowercase: mirror ids, job ids, inbox file names and the ids inside SNX1 headers (`parentItemID`). Readers should still accept either case.
 - A `{path}` is a relative path inside the vault folder: `keys.json`, `index.snc`, `blobs/ab/<uuid>.<variant>.snc`. Allowed characters are `[A-Za-z0-9._/-]`. No segment may be `..` or empty, and the whole path may be at most 200 characters. The phone sends paths percent-encoded. Harbor rejects anything else with 400.
 
 ## Endpoints
 | Method | Path | Body / answer |
 |---|---|---|
 | GET | `/v1/hello` | → `{"name":"My MacBook Pro","version":"1.0","freeBytes":123,"drawThings":true,"drawThingsURL":"http://127.0.0.1:7860"}`. `drawThings` is the result of a 1-second probe of Draw Things' `GET /sdapi/v1/options`. |
+| GET | `/v1/vaults` | → `{"vaults":[{"id":"…","files":12,"bytes":123,"updatedAt":"…"}]}`, newest first, no hashing (for Restore from Mac on a fresh phone) |
 | GET | `/v1/vaults/{vault}/manifest` | → `{"files":[{"path":"…","size":123,"sha256":"hex"}]}` (empty list for an unknown vault) |
 | PUT | `/v1/vaults/{vault}/files/{path}` | raw bytes, header `X-Sanctum-SHA256: <hex>`. Harbor streams them to a temp file, checks the hash, `fsync`s, then renames atomically. → 204, or 422 on a hash mismatch. Maximum 8 GiB. |
 | GET | `/v1/vaults/{vault}/files/{path}` | → raw bytes (`Content-Length`, `X-Sanctum-SHA256`) |

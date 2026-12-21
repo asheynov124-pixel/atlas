@@ -17,6 +17,9 @@ settings:
     ENABLE_PREVIEWS: YES
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    # App Group shared by the app and the SanctumShare extension (Sealed Inbox). Expanded from the environment
+    # at generation time (scripts/generate.sh and CI export SANCTUM_BUNDLE_ID).
+    SANCTUM_APP_GROUP: group.${SANCTUM_BUNDLE_ID}
 targets:
   Sanctum:
     type: application
@@ -27,11 +30,19 @@ targets:
       - path: Sanctum/Resources/DemoLibrary
         type: folder
         buildPhase: resources
+    dependencies:
+      - target: SanctumShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}
         INFOPLIST_FILE: Sanctum/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Sanctum/Sanctum.entitlements
+        # Disguise icons (Sanctum/Resources/Assets.xcassets/{Calculator,Notes,Compass}.appiconset).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Calculator Notes Compass"
+        # Only if an iOS 18-25 device ever fails at launch with "Library not loaded: FoundationModels":
+        # OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels"]
     info:
       path: Sanctum/Info.plist
       properties:
@@ -50,17 +61,41 @@ targets:
         NSPhotoLibraryAddUsageDescription: Sanctum saves a photo back to your library only when you choose Export.
         NSCameraUsageDescription: Sanctum's private camera takes photos and videos that go straight into your vault and never touch your camera roll.
         NSMicrophoneUsageDescription: Sanctum records sound for videos you take with its private camera.
-        NSLocalNetworkUsageDescription: Sanctum connects to Draw Things or ComfyUI on your own computer for private, local image generation.
+        NSLocalNetworkUsageDescription: Sanctum connects to Draw Things or ComfyUI on your own computer for private, local image generation, and to your Mac's encrypted mirror (Harbor).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSExceptionDomains:
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
+        SanctumAppGroup: $(SANCTUM_APP_GROUP)
+        BGTaskSchedulerPermittedIdentifiers: [app.sanctum.mirror]
+        UIBackgroundModes: [processing]
+  # Share-sheet extension: seals shared items to the vault's inbox key and drops them in the App Group.
+  # No `info:` block on purpose: it would regenerate SanctumShare/Info.plist and drop the NSExtension dictionary.
+  SanctumShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SanctumShare
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Sanctum/Core/Inbox/InboxContracts.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}.share
+        PRODUCT_NAME: SanctumShare
+        INFOPLIST_FILE: SanctumShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: SanctumShare/SanctumShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
   SanctumTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [SanctumTests]
+    sources:
+      - path: SanctumTests
+      - path: SanctumShare/ShareItemClassifier.swift
     dependencies:
       - target: Sanctum
     settings:

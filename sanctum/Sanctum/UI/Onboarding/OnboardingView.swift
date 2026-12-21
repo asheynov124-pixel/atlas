@@ -20,6 +20,7 @@ struct OnboardingView: View {
     @State private var recoveryKey: RecoveryKey? = nil
     @State private var isPickingBackup = false
     @State private var backupToRestore: PickedBackup? = nil
+    @State private var isRestoringFromMac = false
 
     private var palette: AmbientPalette {
         switch step {
@@ -64,6 +65,9 @@ struct OnboardingView: View {
         .sheet(item: $backupToRestore) { picked in
             RestoreBackupSheet(backupURL: picked.url)
         }
+        .sheet(isPresented: $isRestoringFromMac) {
+            RestoreFromMacView()
+        }
     }
 
     private var errorBinding: Binding<Bool> {
@@ -101,6 +105,12 @@ struct OnboardingView: View {
             .buttonStyle(SanctumButtonStyle(kind: .plain))
             .frame(maxWidth: .infinity)
             .padding(.top, 8)
+            Button("Restore from your Mac") {
+                isRestoringFromMac = true
+            }
+            .buttonStyle(SanctumButtonStyle(kind: .plain))
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("onboarding.restoreFromMac")
         }
         .padding(.horizontal, Theme.gutter + 4)
         .padding(.bottom, 24)

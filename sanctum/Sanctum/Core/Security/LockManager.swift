@@ -92,6 +92,13 @@ final class LockManager {
     var isPasscodeFallbackEnabled: Bool { passcodeEnabled }
     var hasDecoy: Bool { decoyKeys != nil }
     var pinLength: Int { primaryKeys?.pinLength ?? 6 }
+
+    /// The lengths of the PINs that exist (the primary's and, when set up, the decoy's). The calculator cover
+    /// tries only digit runs of these lengths, so ordinary sums never count as wrong PINs.
+    func acceptedPINLengths() -> Set<Int> {
+        reloadKeyFilesIfNeeded()
+        return Set([primaryKeys?.pinLength, decoyKeys?.pinLength].compactMap { $0 })
+    }
     var rootDirectory: URL { root }
 
     // MARK: Break-in photo settings (mirrored from VaultSettings by the app after unlock; readable while locked)
@@ -420,6 +427,8 @@ final class LockManager {
             try? fileManager.removeItem(at: slotDirectory(.decoy))
             try? fileManager.removeItem(at: decoyEscrowURL)
             secretStore.delete(account: account(.decoy, "pepper"))
+            // The panic copy of the decoy key goes with the decoy (disguise-fun).
+            secretStore.delete(account: account(.decoy, "mk.panic"))
             decoyKeys = nil
             return
         }
@@ -459,6 +468,11 @@ final class LockManager {
         try fileManager.createDirectory(at: slotDirectory(.decoy), withIntermediateDirectories: true)
         try file.write(to: keyFileURL(.decoy))
         decoyKeys = file
+        // A fresh decoy has a new key (a re-keyed one keeps it): keep an enabled panic copy in step.
+        let panicAccount = account(.decoy, "mk.panic")
+        if (try? secretStore.get(account: panicAccount)) != nil {
+            try? secretStore.set(decoyMasterKey.rawRepresentation, account: panicAccount)
+        }
     }
 
     /// Opens the sealed break-in photos for the unlocked slot, oldest first. Nothing is deleted here: once a photo
@@ -654,6 +668,7 @@ final class LockManager {
 
     private func deleteKeychainItems(for slot: VaultSlot) {
         secretStore.delete(account: account(slot, "pepper"))
+        secretStore.delete(account: account(slot, "mk.panic"))
         KeychainStore.delete(account: account(slot, "mk.biometry"))
         KeychainStore.delete(account: account(slot, "mk.passcode"))
     }
@@ -881,5 +896,47 @@ final class LockManager {
 
     private static func detachedValue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await Task.detached(priority: .userInitiated) { work() }.value
+    }
+}
+
+// MARK: - Panic decoy (disguise-fun)
+
+/// The decoy panic needs the decoy master key without a PIN. A copy lives in the Keychain as
+/// `<prefix>decoy.mk.panic` (device-only, never synced), created only when the owner picks "Switch to the decoy
+/// vault" in Panic settings from the primary vault. It opens only the decoy, never the real vault.
+extension LockManager: PanicLockHandling {
+    private var panicDecoyAccount: String { account(.decoy, "mk.panic") }
+
+    /// A panic copy of the decoy key exists (never prompts).
+    var isPanicDecoyEnabled: Bool {
+        hasDecoy && (try? secretStore.get(account: panicDecoyAccount)) != nil
+    }
+
+    /// Stores the decoy master key (from the primary-held escrow) for PIN-less panic unlocks. Primary vault only.
+    func enablePanicDecoy() throws {
+        guard let current = session else { throw LockManagerError.notUnlocked }
+        guard current.slot == .primary else { throw LockManagerError.unavailableInThisVault }
+        guard let decoyMasterKey = readDecoyEscrow(primaryKey: current.masterKey) else {
+            throw LockManagerError.keyFileMissing
+        }
+        try secretStore.set(decoyMasterKey.rawRepresentation, account: panicDecoyAccount)
+    }
+
+    func disablePanicDecoy() {
+        secretStore.delete(account: panicDecoyAccount)
+    }
+
+    /// Opens the decoy from the panic copy, right after PanicController's `lockNow()`. Only from a freshly locked
+    /// state (never over an open session, never from setup), and synchronous inside (no await before
+    /// `establishSession`), so the lock screen that panic just showed is never rendered. A decoy session leaves
+    /// the wrong-PIN counter and lockout untouched (establishSession), as a decoy PIN unlock does.
+    func unlockDecoyForPanic() async -> Bool {
+        guard session == nil, case .locked = state else { return false }
+        guard let decoy = decoyKeys,
+              let raw = try? secretStore.get(account: panicDecoyAccount),
+              let masterKey = try? MasterKey(rawRepresentation: raw),
+              decoy.isOpened(by: masterKey) else { return false }
+        establishSession(.decoy, masterKey: masterKey, requiresNewPIN: false)
+        return true
     }
 }

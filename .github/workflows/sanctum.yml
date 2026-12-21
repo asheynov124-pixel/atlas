@@ -89,6 +89,7 @@ jobs:
         run: |
           # Ad-hoc ("Sign to Run Locally") signing above gives the simulator app its entitlements, so the Keychain
           # works in the UI tour. The app's own os_log lines show why a demo vault failed to set up, if it did.
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" 2>/dev/null || true
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 45m --style compact \
             --predicate 'subsystem BEGINSWITH "app.sanctum"' > ci-out/app-log.txt 2>&1 || true
           tail -c 200000 ci-out/app-log.txt > ci-out/app-log.tmp && mv ci-out/app-log.tmp ci-out/app-log.txt
@@ -118,6 +119,28 @@ jobs:
             -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build-device \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tail -5
           mkdir -p Payload && cp -R build-device/Build/Products/Release-iphoneos/Sanctum.app Payload/
+          # CODE_SIGNING_ALLOWED=NO leaves the binaries without entitlements, and sideloaders (AltStore,
+          # Sideloadly) re-sign with the entitlements they find. Ad-hoc sign inside-out with the App Group so the
+          # app and its share extension still share their inbox after re-signing. The group matches
+          # SANCTUM_APP_GROUP in project.yml (group.<bundle id>).
+          GROUP="group.${SANCTUM_BUNDLE_ID}"
+          cat > "$RUNNER_TEMP/groups.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>com.apple.security.application-groups</key><array><string>$GROUP</string></array>
+          </dict></plist>
+          EOF
+          # Nested code first (none today: no third-party frameworks), then the extension, then the app.
+          if [ -d Payload/Sanctum.app/Frameworks ]; then
+            for nested in Payload/Sanctum.app/Frameworks/*.framework Payload/Sanctum.app/Frameworks/*.dylib; do
+              if [ -e "$nested" ]; then codesign --force --sign - "$nested"; fi
+            done
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/groups.plist" Payload/Sanctum.app/PlugIns/SanctumShare.appex
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/groups.plist" Payload/Sanctum.app
+          codesign -d --entitlements - Payload/Sanctum.app/PlugIns/SanctumShare.appex
+          codesign -d --entitlements - Payload/Sanctum.app
           zip -qry ci-out/Sanctum-unsigned.ipa Payload && ls -lh ci-out/Sanctum-unsigned.ipa
 
       - name: Publish results to sanctum-ci branch
@@ -154,3 +177,28 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+
+  # Harbor, the Mac companion: plain SwiftPM, no XcodeGen or simulator needed.
+  harbor:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sanctum/Harbor
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Release build
+        run: swift build -c release && .build/release/harbor version

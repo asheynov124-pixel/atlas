@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Bulk actions offered by the bottom bar while selecting in a grid.
 enum MediaSelectionAction: String, Identifiable, CaseIterable {
-    case share, addToAlbum, favorite, export, removeFromAlbum, trash, restore, deleteForever
+    case share, addToAlbum, favorite, nightShift, export, removeFromAlbum, trash, restore, deleteForever
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum MediaSelectionAction: String, Identifiable, CaseIterable {
         case .share: return "Share"
         case .addToAlbum: return "Add to Album"
         case .favorite: return allFavorite ? "Unfavourite" : "Favourite"
+        case .nightShift: return "Restyle on your Mac"
         case .export: return "Save to Photos"
         case .removeFromAlbum: return "Remove from Album"
         case .trash: return "Move to Recently Deleted"
@@ -28,6 +29,7 @@ enum MediaSelectionAction: String, Identifiable, CaseIterable {
         case .share: return "square.and.arrow.up"
         case .addToAlbum: return "rectangle.stack.badge.plus"
         case .favorite: return allFavorite ? "heart.slash" : "heart"
+        case .nightShift: return "moon.stars"
         case .export: return "square.and.arrow.down"
         case .removeFromAlbum: return "rectangle.stack.badge.minus"
         case .trash: return "trash"
@@ -191,6 +193,9 @@ struct MediaSelectionActionsModifier: ViewModifier {
             store.setFavorite(ids, makeFavorite)
             Haptics.success()
             app.showToast(makeFavorite ? "Added \(count) to Favourites" : "Removed \(count) from Favourites")
+        case .nightShift:
+            app.sheet = .nightShift(ids)
+            endSelection()
         case .export:
             export(ids, store: store)
         case .removeFromAlbum:

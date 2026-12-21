@@ -29,6 +29,8 @@ private struct SearchScreen: View {
     @State private var tracker = ViewerTracker()
     @State private var query = ""
     @State private var resultIDs: [UUID] = []
+    /// On-device synonyms that found extra items ("beach" → coast), shown under the result count.
+    @State private var expandedTerms: [String] = []
     @State private var searchedQuery = ""
     @State private var suggestions: [String] = []
 
@@ -69,12 +71,17 @@ private struct SearchScreen: View {
             let text = trimmedQuery
             if text.isEmpty {
                 resultIDs = []
+                expandedTerms = []
                 searchedQuery = ""
                 return
             }
             try? await Task.sleep(for: .milliseconds(140))
             guard !Task.isCancelled else { return }
-            resultIDs = SearchIndexer.search(text, in: store.library).map(\.id)
+            // Direct matches first, then items found only through on-device synonyms.
+            let result = await SemanticSearch.search(text, among: store.library)
+            guard !Task.isCancelled else { return }
+            resultIDs = result.items.map(\.id)
+            expandedTerms = result.expandedTerms
             searchedQuery = text
         }
         .task(id: indexed) {
@@ -145,6 +152,7 @@ private struct SearchScreen: View {
                         .font(SanctumFont.eyebrow())
                         .textCase(.uppercase)
                         .foregroundStyle(Theme.textTertiary)
+                    SemanticSearchHint(terms: expandedTerms)
                 }
             }
         }

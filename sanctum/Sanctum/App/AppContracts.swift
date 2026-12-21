@@ -17,6 +17,9 @@ enum AppSheet: Identifiable, Equatable {
     case settings
     case editor(UUID)           // on-device touch-up editor for an item
     case studioComposer(UUID?)  // generator, optionally seeded with an item to edit / animate
+    case nightShift([UUID])     // restyle on the paired Mac overnight (sheet)
+    case multiverse(UUID?)      // one prompt → several providers, optionally seeded with a photo (full-screen cover)
+    case bringToLife(UUID)      // "✦ Bring to life" for a photo (sheet)
     var id: String {
         switch self {
         case .importer: return "importer"
@@ -24,6 +27,9 @@ enum AppSheet: Identifiable, Equatable {
         case .settings: return "settings"
         case .editor(let id): return "editor-\(id)"
         case .studioComposer(let id): return "composer-\(id?.uuidString ?? "new")"
+        case .nightShift: return "nightshift"
+        case .multiverse(let id): return "multiverse-\(id?.uuidString ?? "new")"
+        case .bringToLife(let id): return "bring-to-life-\(id.uuidString)"
         }
     }
 }
@@ -80,6 +86,8 @@ final class AppModel {
     @ObservationIgnored private var autoLockTask: Task<Void, Never>? = nil
     @ObservationIgnored private var graceActivity: BackgroundActivity? = nil
     @ObservationIgnored private var indexTask: Task<Void, Never>? = nil
+    /// Share-sheet / Night shift drops, then the Mac Mirror catch-up, after an unlock (cancelled on lock).
+    @ObservationIgnored private var inboxTask: Task<Void, Never>? = nil
     @ObservationIgnored private var toastToken = UUID()
     @ObservationIgnored private var shieldState = PrivacyShieldState()
     @ObservationIgnored private var biometricGate = BiometricAutoPromptGate()
@@ -178,7 +186,14 @@ final class AppModel {
         endGraceActivity()
         indexTask?.cancel()
         indexTask = nil
+        inboxTask?.cancel()
+        inboxTask = nil
+        // A Mac Mirror run the user (or the unlock) started stops with the vault; a night-time background run,
+        // which only reads ciphertext, is left alone.
+        if attachesToSystem { MirrorEngine.shared.cancelForegroundRun() }
         indexer?.cancel()
+        // Feature prints, captions and embeddings leave memory with the key (saved sealed first).
+        Intelligence.stop()
         importer?.cancel()
         // Every UIKit presentation (sheets, covers, alerts, share sheets) goes at once, without animation, so
         // nothing stays above the lock screen and no snapshot catches a cover halfway down (PRIV-2, LOCK-02).
@@ -213,6 +228,14 @@ final class AppModel {
         if isScreenCaptured, !isCompletingOnboarding, locksOnScreenRecording { return false }
         let appIsActive = attachesToSystem ? UIApplication.shared.applicationState == .active : isSceneActive
         return biometricGate.consume(appIsActive: appIsActive)
+    }
+
+    /// `store` is still the open vault: nothing locked, erased or switched slots since it was read. Work that
+    /// outlives a screen (a mirror, a Night shift upload) checks this before it reports anything, because a toast
+    /// would otherwise appear over the lock screen or the calculator cover.
+    func isShowing(_ store: VaultStore?) -> Bool {
+        guard let store else { return false }
+        return isUnlocked && self.store === store
     }
 
     func showToast(_ text: String) {
@@ -305,6 +328,24 @@ final class AppModel {
         guard isCurrentStore(store, generation) else { return }
         updateShield()
 
+        // Sealed drops from the share sheet and Night shift results from the Mac, then the Mac Mirror catch-up.
+        // Never delays the library: the network part runs after the store is installed, and a lock cancels it.
+        // Test instances (not attached to the system) skip it: it touches the App Group and the network. So does
+        // demo mode: its throwaway vault must never publish its inbox key over the real vault's in the App Group.
+        inboxTask?.cancel()
+        inboxTask = nil
+        if attachesToSystem, !isDemo {
+            inboxTask = Task { [weak self] in
+                guard let self, self.isCurrentStore(store, generation) else { return }
+                let collected = await InboxImporter.runAfterUnlock(store: store)
+                guard !Task.isCancelled, self.isCurrentStore(store, generation) else { return }
+                if collected > 0 {
+                    self.showToast(collected == 1 ? "1 item arrived in your vault" : "\(collected) items arrived in your vault")
+                }
+                await MirrorEngine.shared.mirrorIfDue(store: store)
+            }
+        }
+
         indexTask?.cancel()
         indexTask = nil
         if startBackgroundWork, store.settings.searchIndexingEnabled {
@@ -312,6 +353,11 @@ final class AppModel {
                 guard let self, self.isCurrentStore(store, generation) else { return }
                 await indexer.indexPendingItems()
             }
+        }
+
+        // On-device feature prints (Clean Up, Similar) and captions, in the background.
+        if startBackgroundWork, attachesToSystem {
+            Intelligence.start(store: store)
         }
     }
 
@@ -328,7 +374,11 @@ final class AppModel {
         sessionGeneration &+= 1
         indexTask?.cancel()
         indexTask = nil
+        inboxTask?.cancel()
+        inboxTask = nil
+        if attachesToSystem { MirrorEngine.shared.cancelForegroundRun() }
         indexer?.cancel()
+        Intelligence.stop()
         importer?.cancel()
         if let store {
             Task { await store.tearDown() }
@@ -444,6 +494,8 @@ final class AppModel {
     private func sceneDidEnterBackground() {
         isSceneActive = false
         isSceneInBackground = true
+        // Re-arms the night-time Mac Mirror request (only when automatic mirroring is on and a Mac is paired).
+        if attachesToSystem { MirrorBackground.scheduleIfEnabled() }
         biometricGate.arm()   // one Face ID auto-prompt per foreground activation
         if backgroundedAt == nil { backgroundedAt = Date() }
         guard isUnlocked else {
@@ -547,7 +599,10 @@ final class AppModel {
         endGraceActivity()
         indexTask?.cancel()
         indexTask = nil
+        inboxTask?.cancel()
+        inboxTask = nil
         indexer?.cancel()
+        Intelligence.stop()
         importer?.cancel()
         if let store { await store.tearDown() }
         sheet = nil
@@ -556,8 +611,25 @@ final class AppModel {
         indexer = nil
         hasChosenNewPIN = false
         StudioPromptMemory.clear()
+        // The extras' state outside the vault folder goes too (test instances never touch it).
+        if attachesToSystem { await eraseExtrasState() }
         try lock.eraseEverything()
         updateShield()
+    }
+
+    /// Everything the extras keep outside the vault folder: the Mac pairing (Keychain token, host), the per-slot
+    /// mirror ids and run records, the mirror hash caches (a path list of the old vault), the background mirror
+    /// request, Night shift job lists, the share extension's inbox key and any drops sealed to it, and the panic
+    /// and disguise switches. A new vault set up afterwards starts clean: the extension can't keep sealing to the
+    /// old key and the night mirror can't overwrite the old Mac copy under the old mirror id.
+    private func eraseExtrasState() async {
+        await MirrorEngine.shared.eraseLocalState()
+        HarborSettings.clear()
+        HarborVaultID.clearAll()
+        NightShiftClient.forgetAll()
+        InboxImporter.eraseSharedState()
+        PanicSettings.resetToDefaults()
+        DisguiseSettings.resetToDefaults()
     }
 
     /// Break-in photo settings live in the encrypted VaultSettings, but LockManager needs them while locked.

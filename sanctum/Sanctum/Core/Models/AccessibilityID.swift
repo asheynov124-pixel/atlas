@@ -47,4 +47,29 @@ enum AXID {
     // Import
     static let importSheet = "import.sheet"
     static let deleteOriginalsPrompt = "import.deleteOriginals"
+    // Multiverse
+    static let multiverseView = "multiverse.view"
+    static let multiverseClose = "multiverse.close"
+    static let multiverseStopAll = "multiverse.stop"
+    static let multiversePrompt = "multiverse.prompt"
+    static let multiverseGenerate = "multiverse.generate"
+    static let multiverseSource = "multiverse.source"
+    static let multiverseConsent = "multiverse.consent"
+    static let multiverseProviderChip = "multiverse.provider."   // + provider id
+    static let multiverseCard = "multiverse.card."               // + grid slot, e.g. "multiverse.card.0"
+    static let multiverseBreadcrumb = "multiverse.gen."          // + generation number
+    static let multiverseCompare = "multiverse.compare"
+    static let multiverseCompareClose = "multiverse.compare.close"
+    static let studioMultiverseCard = "studio.multiverse"
+    static let viewerMultiverse = "viewer.multiverse"
+    // Bring to life
+    static let viewerBringToLife = "viewer.bringToLife"
+    // Clean Up
+    static let collectionsCleanup = "collections.cleanup"
+    static let cleanupView = "cleanup.view"
+    // Settings: disguise and Mac Mirror
+    static let settingsDisguise = "settings.disguise"
+    static let settingsPanic = "settings.panic"
+    static let settingsMacMirror = "settings.macMirror"
+    static let macMirrorView = "harbor.mirror.view"
 }

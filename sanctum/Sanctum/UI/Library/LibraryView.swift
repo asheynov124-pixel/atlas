@@ -28,7 +28,7 @@ private struct LibraryScreen: View {
     @State private var selection: Set<UUID> = []
     @State private var tracker = ViewerTracker()
 
-    private static let selectionActions: [MediaSelectionAction] = [.share, .addToAlbum, .favorite, .export, .trash]
+    private static let selectionActions: [MediaSelectionAction] = [.share, .addToAlbum, .favorite, .nightShift, .export, .trash]
 
     var body: some View {
         let library = store.library

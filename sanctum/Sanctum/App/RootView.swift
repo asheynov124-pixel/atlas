@@ -40,8 +40,15 @@ struct RootView: View {
                 .transition(.opacity)
 
             if showsShield {
-                PrivacyShieldView(isScreenCaptured: app.isScreenCaptured)
-                    .zIndex(10)
+                Group {
+                    // The calculator cover hides the Sanctum mark from the app switcher too.
+                    if DisguiseSettings.isCalculatorCoverEnabled {
+                        DisguiseShieldView()
+                    } else {
+                        PrivacyShieldView(isScreenCaptured: app.isScreenCaptured)
+                    }
+                }
+                .zIndex(10)
             }
 
             ToastOverlay(text: app.toast)
@@ -70,6 +77,8 @@ struct RootView: View {
         } message: {
             Text(biometricNoticeMessage)
         }
+        // Face-down / shake panic: runs only while unlocked, in front, with a trigger on. Locks via lockNow().
+        .sanctumPanicMonitor()
     }
 
     // MARK: Face ID turned off (CK-2)
@@ -102,7 +111,8 @@ struct RootView: View {
         case .onboarding:
             OnboardingView()
         case .locked:
-            LockScreenView()
+            // The calculator cover when disguise is on, otherwise (or once revealed) the lock screen.
+            DisguisedLockScreen()
         case .chooseNewPIN:
             ChooseNewPINView()
         case .main:

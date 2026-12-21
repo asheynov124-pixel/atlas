@@ -34,6 +34,7 @@ private struct CollectionsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     header
+                    CleanupEntryCard()
                     smartSection
                     albumsSection
                 }

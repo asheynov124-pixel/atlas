@@ -1,0 +1,215 @@
+import Foundation
+
+public struct HelloResponse: Codable, Equatable, Sendable {
+    public var name: String
+    public var version: String
+    public var freeBytes: Int64
+    public var drawThings: Bool
+    public var drawThingsURL: String
+}
+
+/// Implements every endpoint of docs/HARBOR_PROTOCOL.md on top of the stores.
+public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
+    public static let maxUploadBytes: Int64 = 8 * 1024 * 1024 * 1024   // 8 GiB
+    public static let maxJobBodyBytes = 256 * 1024 * 1024
+    /// Uploads always leave at least this much free on the disk.
+    public static let diskReserveBytes: Int64 = 256 * 1024 * 1024
+
+    public let paths: HarborPaths
+    public let configStore: ConfigStore
+    public let limiter: RateLimiter
+    public let mirror: MirrorStore
+    public let inbox: InboxStore
+    public let nightShift: NightShiftQueue
+    private let machineName: String
+
+    public init(paths: HarborPaths, configStore: ConfigStore, limiter: RateLimiter = RateLimiter(),
+                machineName: String = MachineName.current()) {
+        self.paths = paths
+        self.configStore = configStore
+        self.limiter = limiter
+        self.mirror = MirrorStore(paths: paths)
+        self.inbox = InboxStore(paths: paths)
+        self.machineName = machineName
+        self.nightShift = NightShiftQueue(inbox: InboxStore(paths: paths),
+                                          drawThingsURL: { [configStore] in configStore.current().drawThingsURL })
+    }
+
+    /// Flushes caches and drops every night-shift job's plaintext.
+    public func shutdown() async {
+        await nightShift.shutdown()
+        await mirror.flushAll()
+    }
+
+    // MARK: Request entry point
+
+    public func plan(for head: HTTPRequestHead, peer: String) async -> RequestPlan {
+        if limiter.isThrottled(peer) {
+            try? await Task.sleep(nanoseconds: UInt64(limiter.delay * 1_000_000_000))
+        }
+
+        let config = configStore.current()
+        guard TokenAuth.verify(authorizationHeader: head.headers["Authorization"], expected: config.token) else {
+            limiter.recordFailure(peer)
+            var response = HTTPResponse.error(401, config.token == nil
+                ? "Harbor isn't paired yet. Run harbor pair on the Mac."
+                : "Unauthorized")
+            response.headers.add("WWW-Authenticate", "Bearer")
+            return .respond("(unauthorized)", response)
+        }
+
+        switch Route.match(path: head.path) {
+        case .notFound:
+            return .respond("-", .error(404, "Not found"))
+        case .badRequest(let message):
+            return .respond("-", .error(400, message))
+        case .route(let route):
+            return await plan(route, head: head, config: config)
+        }
+    }
+
+    private func plan(_ route: Route, head: HTTPRequestHead, config: HarborConfig) async -> RequestPlan {
+        let template = route.template
+        switch (route, head.method) {
+        case (.hello, "GET"):
+            return .respond(template, .json(await hello(config)))
+
+        case (.vaults, "GET"):
+            return .respond(template, .json(VaultListResponse(vaults: await mirror.summaries())))
+
+        case (.manifest(let vault), "GET"):
+            do {
+                return .respond(template, .json(ManifestResponse(files: try await mirror.manifest(vault))))
+            } catch {
+                return .respond(template, .error(500, "Couldn't read the mirror"))
+            }
+
+        case (.file(let vault, let path), "GET"):
+            do {
+                guard let info = try await mirror.fileInfo(vault, path) else {
+                    return .respond(template, .error(404, "No such file"))
+                }
+                return .respond(template, .file(info.url, length: info.size, sha256: info.sha256))
+            } catch {
+                return .respond(template, .error(500, "Couldn't read the file"))
+            }
+
+        case (.file(let vault, let path), "PUT"):
+            return putPlan(vault, path, head: head, template: template)
+
+        case (.file(let vault, let path), "DELETE"):
+            do {
+                try await mirror.delete(vault, path)
+                return .respond(template, .noContent())
+            } catch {
+                return .respond(template, .error(500, "Couldn't delete the file"))
+            }
+
+        case (.jobs, "POST"):
+            let queue = nightShift
+            return RequestPlan(template: template, action: .collect(limit: HarborService.maxJobBodyBytes) { body in
+                await HarborService.submitJob(body, to: queue)
+            })
+
+        case (.job(let id), "GET"):
+            guard let snapshot = await nightShift.snapshot(id) else {
+                return .respond(template, .error(404, "No such job"))
+            }
+            return .respond(template, .json(snapshot))
+
+        case (.job(let id), "DELETE"):
+            return .respond(template, await nightShift.cancel(id) ? .noContent() : .error(404, "No such job"))
+
+        case (.inbox(let vault), "GET"):
+            do {
+                return .respond(template, .json(InboxListResponse(items: try inbox.list(vault))))
+            } catch {
+                return .respond(template, .error(500, "Couldn't read the inbox"))
+            }
+
+        case (.inboxItem(let vault, let name), "GET"):
+            guard let item = inbox.item(vault, name) else {
+                return .respond(template, .error(404, "No such inbox item"))
+            }
+            return .respond(template, .file(item.url, length: item.size))
+
+        case (.inboxItem(let vault, let name), "DELETE"):
+            do {
+                try inbox.delete(vault, name)
+                return .respond(template, .noContent())
+            } catch {
+                return .respond(template, .error(500, "Couldn't delete the inbox item"))
+            }
+
+        default:
+            var response = HTTPResponse.error(405, "Method not allowed")
+            response.headers.add("Allow", route.allowedMethods.joined(separator: ", "))
+            return .respond(template, response)
+        }
+    }
+
+    private func putPlan(_ vault: VaultID, _ path: MirrorPath, head: HTTPRequestHead, template: String) -> RequestPlan {
+        guard let sha = head.headers["X-Sanctum-SHA256"]?.trimmingCharacters(in: .whitespaces), Hex.isSHA256(sha) else {
+            return .respond(template, .error(400, "X-Sanctum-SHA256 must be the body's SHA-256 in hex"))
+        }
+        guard let length = head.contentLength else {
+            return .respond(template, .error(411, "Content-Length is required"))
+        }
+        guard length <= HarborService.maxUploadBytes else {
+            return .respond(template, .error(413, "Files are limited to 8 GiB"))
+        }
+        if let free = FileOps.freeBytes(at: paths.root), length > free - HarborService.diskReserveBytes {
+            return .respond(template, .error(507, "Not enough free space on the Mac"))
+        }
+        let sink: UploadSink
+        do {
+            sink = try mirror.makeUploadSink(expectedSHA256: sha, expectedLength: length)
+        } catch {
+            return .respond(template, .error(500, "Couldn't start the upload"))
+        }
+        let mirror = self.mirror
+        return RequestPlan(template: template, action: .stream(sink) { sink in
+            do {
+                try await mirror.commit(sink, vault: vault, path: path)
+                return .noContent()
+            } catch MirrorError.hashMismatch {
+                return .error(422, "The body's SHA-256 doesn't match X-Sanctum-SHA256")
+            } catch MirrorError.lengthMismatch {
+                return .error(400, "The body is shorter than Content-Length")
+            } catch {
+                return .error(500, "Couldn't store the file")
+            }
+        })
+    }
+
+    private func hello(_ config: HarborConfig) async -> HelloResponse {
+        let reachable: Bool
+        if let client = DrawThingsClient(string: config.drawThingsURL) {
+            reachable = await client.probe(timeout: 1)
+        } else {
+            reachable = false
+        }
+        return HelloResponse(name: config.name ?? machineName,
+                             version: Harbor.version,
+                             freeBytes: FileOps.freeBytes(at: paths.root) ?? 0,
+                             drawThings: reachable,
+                             drawThingsURL: config.drawThingsURL)
+    }
+
+    static func submitJob(_ body: Data, to queue: NightShiftQueue) async -> HTTPResponse {
+        let request: NightShiftRequest
+        do {
+            request = try HarborJSON.decoder().decode(NightShiftRequest.self, from: body)
+        } catch {
+            return .error(400, "The job body isn't valid JSON for a night-shift job")
+        }
+        do {
+            let id = try await queue.submit(request)
+            return .json(JobCreated(jobID: id.lowercasedString))
+        } catch let error as NightShiftError {
+            return .error(error.status, error.message)
+        } catch {
+            return .error(500, "Couldn't queue the job")
+        }
+    }
+}

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Actions offered by the viewer's bottom bar.
 enum ViewerAction {
-    case share, favorite, edit, studio, info, delete, restore, deleteForever
+    case share, favorite, edit, studio, multiverse, bringToLife, info, delete, restore, deleteForever
 }
 
 /// Top glass bar: close, date/time and source, and the Live Photo play button.
@@ -67,6 +67,24 @@ struct ViewerBottomBar: View {
     let onAction: (ViewerAction) -> Void
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            if context == .standard, BringToLifeButton.canBringToLife(item) {
+                BringToLifeButton { onAction(.bringToLife) }
+            }
+            bar
+        }
+        .disabled(isBusy)
+        .padding(.horizontal, Theme.gutter)
+        .padding(.bottom, 6)
+        .background(alignment: .bottom) {
+            LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 150)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var bar: some View {
         HStack(spacing: 0) {
             switch context {
             case .standard:
@@ -81,6 +99,21 @@ struct ViewerBottomBar: View {
                     Spacer(minLength: 4)
                 }
                 button("sparkles", "Open in Studio", .studio)
+                    // Long-press: Multiverse runs the same prompt through every connected AI.
+                    .contextMenu {
+                        Button { onAction(.studio) } label: {
+                            Label("Open in Studio", systemImage: "sparkles")
+                        }
+                        if MultiverseLaunch.canStart(from: item) {
+                            Button { onAction(.multiverse) } label: {
+                                Label("Multiverse: try every AI", systemImage: "square.grid.2x2")
+                            }
+                            .accessibilityIdentifier(AXID.viewerMultiverse)
+                        }
+                    }
+                    .accessibilityAction(named: "Multiverse") {
+                        if MultiverseLaunch.canStart(from: item) { onAction(.multiverse) }
+                    }
                 Spacer(minLength: 4)
                 button("info.circle", "Info", .info)
                     .accessibilityIdentifier(AXID.viewerInfo)
@@ -94,15 +127,6 @@ struct ViewerBottomBar: View {
                 Spacer(minLength: 4)
                 button("trash.slash", "Delete Forever", .deleteForever)
             }
-        }
-        .disabled(isBusy)
-        .padding(.horizontal, Theme.gutter)
-        .padding(.bottom, 6)
-        .background(alignment: .bottom) {
-            LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 150)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
         }
     }
 

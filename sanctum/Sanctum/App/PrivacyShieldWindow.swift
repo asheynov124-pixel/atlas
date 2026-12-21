@@ -15,16 +15,19 @@ final class PrivacyShieldWindow {
     var isShowing: Bool { window.map { !$0.isHidden } ?? false }
 
     func show(isScreenCaptured: Bool) {
+        // With the calculator cover on, the shield is the calculator too, so the app switcher never shows the mark.
+        let root = ShieldRoot(isScreenCaptured: isScreenCaptured,
+                              isDisguised: DisguiseSettings.isCalculatorCoverEnabled)
         if let window, let host, window.windowScene != nil {
-            if host.rootView.isScreenCaptured != isScreenCaptured {
-                host.rootView = ShieldRoot(isScreenCaptured: isScreenCaptured)
+            if host.rootView != root {
+                host.rootView = root
             }
             if window.isHidden { window.isHidden = false }
             return
         }
         hide()
         guard let scene = Self.currentScene() else { return }
-        let host = UIHostingController(rootView: ShieldRoot(isScreenCaptured: isScreenCaptured))
+        let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .black
         let window = UIWindow(windowScene: scene)
         window.windowLevel = Self.level
@@ -61,14 +64,21 @@ final class PrivacyShieldWindow {
 }
 
 /// Opaque backing so the system snapshot never sees through the material.
-private struct ShieldRoot: View {
+private struct ShieldRoot: View, Equatable {
     let isScreenCaptured: Bool
+    let isDisguised: Bool
 
     var body: some View {
         ZStack {
-            Theme.background
-                .ignoresSafeArea()
-            PrivacyShieldView(isScreenCaptured: isScreenCaptured)
+            if isDisguised {
+                Color.black
+                    .ignoresSafeArea()
+                DisguiseShieldView()
+            } else {
+                Theme.background
+                    .ignoresSafeArea()
+                PrivacyShieldView(isScreenCaptured: isScreenCaptured)
+            }
         }
         .preferredColorScheme(.dark)
     }

@@ -184,6 +184,10 @@ private struct ViewerScreen: View {
             app.sheet = .editor(item.id)
         case .studio:
             app.sheet = .studioComposer(item.id)
+        case .multiverse:
+            app.sheet = .multiverse(item.id)
+        case .bringToLife:
+            app.sheet = .bringToLife(item.id)
         case .info:
             showsInfo = true
         case .delete:

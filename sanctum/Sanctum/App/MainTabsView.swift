@@ -47,6 +47,12 @@ struct MainTabsView: View {
                     .presentationDragIndicator(.visible)
             case .settings:
                 SettingsView()
+            case .nightShift(let ids):
+                NightShiftView(itemIDs: ids)
+            case .bringToLife(let id):
+                BringToLifeSheet(itemID: id)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             default:
                 EmptyView()
             }
@@ -59,6 +65,8 @@ struct MainTabsView: View {
                 EditorView(itemID: id)
             case .studioComposer(let seed):
                 StudioComposerView(seedItemID: seed)
+            case .multiverse(let seed):
+                MultiverseView(seedItemID: seed)
             default:
                 EmptyView()
             }
@@ -69,8 +77,8 @@ struct MainTabsView: View {
 
     private static func isCover(_ sheet: AppSheet) -> Bool {
         switch sheet {
-        case .camera, .editor, .studioComposer: return true
-        case .importer, .settings: return false
+        case .camera, .editor, .studioComposer, .multiverse: return true
+        case .importer, .settings, .nightShift, .bringToLife: return false
         }
     }
 
