@@ -1,1 +1,1 @@
-/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Security/LockManager.swift:690:24: warning: 'evaluatedPolicyDomainState' was deprecated in iOS 18.0
+/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Security/LockManager.swift:742:24: warning: 'evaluatedPolicyDomainState' was deprecated in iOS 18.0

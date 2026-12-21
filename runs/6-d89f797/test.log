@@ -1,0 +1,120 @@
+Test Case '-[SanctumTests.AppShellTests testAutoPromptFiresOncePerArmingAndOnlyWhileActive]' passed (0.004 seconds).
+Test Case '-[SanctumTests.AppShellTests testDecoySessionCannotEraseEverything]' passed (0.445 seconds).
+Test Case '-[SanctumTests.AppShellTests testDeferredOpenIsDroppedWhenTheAppGoesToTheBackground]' passed (0.472 seconds).
+Test Case '-[SanctumTests.AppShellTests testFailedOpenStopsTheAutoPromptLoop]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testGoingToTheBackgroundCancelsAPINStillBeingChecked]' passed (0.371 seconds).
+Test Case '-[SanctumTests.AppShellTests testGracePeriodEndsBeforeBackgroundTimeRunsOut]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testLegacyPlaintextPromptsAreDeleted]' passed (0.027 seconds).
+Test Case '-[SanctumTests.AppShellTests testLockDuringOpenLeavesNothingOpen]' passed (0.476 seconds).
+Test Case '-[SanctumTests.AppShellTests testLockRearmsTheFaceIDAutoPromptAndForgetsStudioPrompts]' passed (0.425 seconds).
+Test Case '-[SanctumTests.AppShellTests testNoFaceIDAutoPromptDuringAScreenRecording]' passed (0.389 seconds).
+Test Case '-[SanctumTests.AppShellTests testNoGracePeriodLocksOnBackground]' passed (0.002 seconds).
+Test Case '-[SanctumTests.AppShellTests testOnboardingOpensEvenAfterATripOutOfTheApp]' passed (0.399 seconds).
+Test Case '-[SanctumTests.AppShellTests testOnboardingRecoveryKeySurvivesATripOutOfTheApp]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testReturnLocksOnlyAfterTheGracePeriod]' passed (0.002 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldCoversPrivateContentWhileCaptured]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldLatchesOverPrivateContentAndSurvivesALockInTheBackground]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testShieldStaysOffTheLockScreenForTheFaceIDSheet]' passed (0.001 seconds).
+Test Case '-[SanctumTests.AppShellTests testStudioPromptsLiveInMemoryAndAreForgottenOnLock]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockDuringAScreenRecordingDoesNotOpen]' passed (0.388 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockDuringAScreenRecordingOpensWhenTheOwnerAllowsIt]' passed (0.371 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockIntoTheOtherSlotDuringAnOpenStillOpensIt]' passed (0.370 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockOnlyOpensInTheForegroundWithoutARecording]' passed (0.003 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockThatFinishesInTheBackgroundDoesNotOpen]' passed (0.412 seconds).
+Test Case '-[SanctumTests.AppShellTests testUnlockWhileInactiveOpensOnlyOnceActiveAgain]' passed (0.473 seconds).
+	 Executed 24 tests, with 0 failures (0 unexpected) in 5.042 (5.077) seconds
+Test Case '-[SanctumTests.BootstrapTests testBundleLoads]' passed (0.001 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Case '-[SanctumTests.CryptoTests testBlobKeysAreDistinctAndDeterministic]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CryptoTests testCalibrationAndRandomBytes]' passed (0.028 seconds).
+Test Case '-[SanctumTests.CryptoTests testConcurrentReads]' passed (0.011 seconds).
+Test Case '-[SanctumTests.CryptoTests testDefaultChunkSizeFileRoundTrip]' passed (0.038 seconds).
+Test Case '-[SanctumTests.CryptoTests testDroppingTheFinalChunkFails]' passed (0.013 seconds).
+Test Case '-[SanctumTests.CryptoTests testFlippedByteFailsAuthentication]' passed (0.018 seconds).
+Test Case '-[SanctumTests.CryptoTests testIntruderSealRoundTrip]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CryptoTests testPBKDF2KnownAnswer]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CryptoTests testRandomAccessAcrossChunkBoundaries]' passed (0.005 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyKnownEncoding]' passed (0.003 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyLenientCharacters]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyRejectsBadInput]' passed (0.001 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryKeyRoundTrip]' passed (0.010 seconds).
+Test Case '-[SanctumTests.CryptoTests testRecoveryWrappingKeyIsStable]' passed (0.002 seconds).
+Test Case '-[SanctumTests.CryptoTests testRemovingAWholeChunkFails]' passed (0.005 seconds).
+Test Case '-[SanctumTests.CryptoTests testRoundTripAtChunkBoundaries]' passed (0.008 seconds).
+Test Case '-[SanctumTests.CryptoTests testSealOpen]' passed (0.017 seconds).
+Test Case '-[SanctumTests.CryptoTests testSingleLargeAppendAndHeaderLayout]' passed (0.004 seconds).
+Test Case '-[SanctumTests.CryptoTests testSwappedChunksFail]' passed (0.003 seconds).
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.181 (0.278) seconds
+Test Case '-[SanctumTests.LockManagerTests testBiometricNoticeStartsClearAndCanBeAcknowledged]' passed (0.074 seconds).
+Test Case '-[SanctumTests.LockManagerTests testBurnPINAttemptRunsAFullDerivation]' passed (0.095 seconds).
+Test Case '-[SanctumTests.LockManagerTests testCancelledPendingUnlockDoesNotOpenTheVault]' passed (0.121 seconds).
+Test Case '-[SanctumTests.LockManagerTests testChangedEnrolmentTurnsFaceIDOffInsteadOfRenewing]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINChangeRefusesWhenTheEscrowIsUnreadable]' passed (0.065 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINErrorsAreReportedAccurately]' passed (0.011 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyPINOpensDecoySlot]' passed (0.182 seconds).
+Test Case '-[SanctumTests.LockManagerTests testDecoyUnlockDoesNotResetTheLockout]' passed (0.120 seconds).
+Test Case '-[SanctumTests.LockManagerTests testEraseEverything]' passed (0.091 seconds).
+Test Case '-[SanctumTests.LockManagerTests testFreshRootNeedsSetup]' passed (0.015 seconds).
+Test Case '-[SanctumTests.LockManagerTests testIntruderPhotosAreOpenedOnUnlock]' passed (0.071 seconds).
+Test Case '-[SanctumTests.LockManagerTests testKeychainDeviceOnlyRoundTrip]' passed (0.058 seconds).
+Test Case '-[SanctumTests.LockManagerTests testLockoutIgnoresWallClockChanges]' passed (0.120 seconds).
+Test Case '-[SanctumTests.LockManagerTests testMissingCopyIsOnlyRecreatedForAProvenUnchangedEnrolment]' passed (0.002 seconds).
+Test Case '-[SanctumTests.LockManagerTests testPepperReadErrorDoesNotReplaceThePepper]' passed (0.072 seconds).
+Test Case '-[SanctumTests.LockManagerTests testPresentCopyIsKeptOrTightened]' passed (0.001 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryKeyCandidateOnlyReplacesTheOldOneAfterCommit]' passed (0.053 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryKeyCannotBeReplacedFromTheDecoy]' passed (0.074 seconds).
+Test Case '-[SanctumTests.LockManagerTests testRecoveryUnlockRequiresNewPIN]' passed (0.064 seconds).
+Test Case '-[SanctumTests.LockManagerTests testScreenRecordingSettingIsMirroredAndErased]' passed (0.073 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSetUpLockAndUnlockWithPIN]' passed (0.088 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSetUpTwiceAndShortPINAreRejected]' passed (0.023 seconds).
+Test Case '-[SanctumTests.LockManagerTests testSuccessfulPINResetsFailures]' passed (0.058 seconds).
+Test Case '-[SanctumTests.LockManagerTests testUnlockThatStraddlesALockIsDiscarded]' passed (0.062 seconds).
+Test Case '-[SanctumTests.LockManagerTests testWrongPINCountsAndLocksOut]' passed (0.086 seconds).
+	 Executed 25 tests, with 0 failures (0 unexpected) in 1.679 (1.696) seconds
+Test Case '-[SanctumTests.SearchTests testDerivedTokensMatchKindFavouriteAndDate]' passed (0.006 seconds).
+Test Case '-[SanctumTests.SearchTests testEveryWordMustPrefixMatchAndExactMatchesRankFirst]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SearchTests testStoredTokensAndHelpers]' passed (0.001 seconds).
+Test Case '-[SanctumTests.SearchTests testSuggestionsAreFrequentTokensWithoutDates]' passed (0.002 seconds).
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.011 (0.014) seconds
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testIsCurrentFollowsTheAppsOpenVault]' passed (0.051 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseDeletesCopiesWhenItGoesAwayUnreleased]' passed (0.008 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseDeletesRealTemporaryPlaintextCopies]' passed (0.080 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseNeverDeletesFilesOutsideTheTemporaryDirectory]' passed (0.002 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testLeaseReleaseDeletesTheRequestFolderOnce]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testPresentationRuleRequiresTheSameOpenVault]' passed (0.054 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testShareFromAClosedVaultIsRefusedEvenIfStillReferencedAsCurrent]' passed (0.032 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testShareWhileLockedIsRefusedAndItsCopiesDeleted]' passed (0.003 seconds).
+Test Case '-[SanctumTests.SharePlaintextCleanupTests testStaleShareAfterReUnlockIsRefusedAndItsCopiesDeleted]' passed (0.060 seconds).
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.293 (0.316) seconds
+Test Case '-[SanctumTests.StorageTests testAddDataAndTemporaryPlaintextIsWipedOnTearDown]' passed (0.026 seconds).
+Test Case '-[SanctumTests.StorageTests testAddPopulatesItemAndSealsBlobs]' passed (0.049 seconds).
+Test Case '-[SanctumTests.StorageTests testAddRacingTearDownIsNeverLost]' passed (0.040 seconds).
+Test Case '-[SanctumTests.StorageTests testAlbumOperations]' passed (0.035 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportAndRestore]' passed (0.060 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportCopiesOnlyReferencedBlobs]' passed (0.034 seconds).
+Test Case '-[SanctumTests.StorageTests testBackupExportRefusesWhenAnOriginalIsMissing]' passed (0.021 seconds).
+Test Case '-[SanctumTests.StorageTests testCameraCapturesAreNeverDeduplicated]' passed (0.069 seconds).
+Test Case '-[SanctumTests.StorageTests testDuplicateImportReturnsExistingItem]' passed (0.025 seconds).
+Test Case '-[SanctumTests.StorageTests testExpiredTrashIsPurgedOnLoad]' passed (0.031 seconds).
+Test Case '-[SanctumTests.StorageTests testFlushDurablyWritesAVerifiedIndex]' passed (0.062 seconds).
+Test Case '-[SanctumTests.StorageTests testIndexPersistsAcrossInstances]' passed (0.018 seconds).
+Test Case '-[SanctumTests.StorageTests testPurgeWritesIndexThenDeletesBlobs]' passed (0.039 seconds).
+Test Case '-[SanctumTests.StorageTests testReimportReplacesEntryWhoseBlobsAreMissing]' passed (0.061 seconds).
+Test Case '-[SanctumTests.StorageTests testRestoreRefusesADecoyKeyFile]' passed (0.035 seconds).
+Test Case '-[SanctumTests.StorageTests testRestoreRefusesAnIncompleteBackup]' passed (0.052 seconds).
+Test Case '-[SanctumTests.StorageTests testStoreRefusesWorkAfterTearDown]' passed (0.025 seconds).
+Test Case '-[SanctumTests.StorageTests testStoresForTheSameSlotShareOneIndexWriter]' passed (0.001 seconds).
+Test Case '-[SanctumTests.StorageTests testTemporaryPlaintextCopiesAreFreshAndDiscardable]' passed (0.020 seconds).
+Test Case '-[SanctumTests.StorageTests testTrashRestoreAndPurgeRemoveBlobs]' passed (0.040 seconds).
+Test Case '-[SanctumTests.StorageTests testWipeAllPlaintextTempClearsImportAndPlaintextAreas]' passed (0.004 seconds).
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.747 (0.806) seconds
+	 Executed 103 tests, with 0 failures (0 unexpected) in 7.954 (8.220) seconds
+	 Executed 103 tests, with 0 failures (0 unexpected) in 7.954 (8.222) seconds
+Test Case '-[SanctumUITests.ScreenshotTour test01_Onboarding]' passed (19.530 seconds).
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:60: error: -[SanctumUITests.ScreenshotTour test02_LockAndLibrary] : failed - Could not open tab Library
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:43: error: -[SanctumUITests.ScreenshotTour test02_LockAndLibrary] : failed - Could not tap library.settings
+/Users/runner/work/atlas/atlas/sanctum/SanctumUITests/ScreenshotTour.swift:43: error: -[SanctumUITests.ScreenshotTour test02_LockAndLibrary] : failed - Could not tap library.import
+Test Case '-[SanctumUITests.ScreenshotTour test02_LockAndLibrary]' failed (233.624 seconds).
+	 Executed 2 tests, with 3 failures (0 unexpected) in 253.154 (253.160) seconds
+	 Executed 2 tests, with 3 failures (0 unexpected) in 253.154 (253.161) seconds
+	 Executed 2 tests, with 3 failures (0 unexpected) in 253.154 (253.163) seconds
