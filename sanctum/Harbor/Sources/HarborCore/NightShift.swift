@@ -58,12 +58,17 @@ public struct NightShiftItem: Codable, Equatable, Sendable {
 }
 
 public struct NightShiftRequest: Codable, Equatable, Sendable {
+    /// Optional id chosen by the phone (a lowercase UUID). With it, submitting is idempotent: resending the
+    /// same job (say, after a lost response) returns the existing job instead of queueing a second one.
+    public var jobID: String?
     public var vault: String
     public var recipientPublicKey: String
     public var style: NightShiftStyle
     public var items: [NightShiftItem]
 
-    public init(vault: String, recipientPublicKey: String, style: NightShiftStyle, items: [NightShiftItem]) {
+    public init(jobID: String? = nil, vault: String, recipientPublicKey: String, style: NightShiftStyle,
+                items: [NightShiftItem]) {
+        self.jobID = jobID
         self.vault = vault
         self.recipientPublicKey = recipientPublicKey
         self.style = style
@@ -153,6 +158,13 @@ public actor NightShiftQueue {
     public func submit(_ request: NightShiftRequest) throws -> UUID {
         guard !shuttingDown else { throw NightShiftError(503, "Harbor is shutting down") }
         pruneFinished()
+        var chosenID: UUID?
+        if let given = request.jobID {
+            guard let id = UUID(uuidString: given) else { throw NightShiftError(400, "Invalid job id") }
+            // The same job sent again: hand back the one already queued, running or finished.
+            if jobs[id] != nil { return id }
+            chosenID = id
+        }
         guard let vault = VaultID(request.vault) else { throw NightShiftError(400, "Invalid vault id") }
         guard let key = Data(base64Encoded: request.recipientPublicKey), key.count == 32,
               (try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: key)) != nil else {
@@ -178,7 +190,7 @@ public actor NightShiftQueue {
             inputs.append((item.id, image, size))
         }
 
-        let job = Job(id: UUID(), vault: vault, recipientPublicKey: key, style: request.style.clamped, inputs: inputs)
+        let job = Job(id: chosenID ?? UUID(), vault: vault, recipientPublicKey: key, style: request.style.clamped, inputs: inputs)
         jobs[job.id] = job
         queue.append(job.id)
         startWorkerIfNeeded()

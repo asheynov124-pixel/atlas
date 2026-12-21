@@ -577,6 +577,9 @@ struct HarborJobItem: Codable, Sendable, Equatable {
 }
 
 struct HarborJobRequest: Encodable, Sendable {
+    /// Chosen here (lowercase UUID) so that resending the job after a lost response is safe: Harbor returns the
+    /// existing job for a repeated id instead of queueing a second one.
+    var jobID: String = UUID().uuidString.lowercased()
     var vault: String
     /// base64 of the raw 32-byte X25519 inbox public key.
     var recipientPublicKey: String
@@ -751,7 +754,10 @@ final class HarborClient: @unchecked Sendable {
         let body = try JSONEncoder().encode(job)
         var request = try makeRequest("POST", "/v1/jobs", timeout: 120, bodySHA256: HarborHash.sha256Hex(of: body))
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (data, response) = try await exchange(request) { try await self.session.upload(for: $0, from: body) }
+        // Idempotent because the job carries its own id, so a replay refusal may be re-signed and resent.
+        let (data, response) = try await exchange(request, idempotent: true) {
+            try await self.session.upload(for: $0, from: body)
+        }
         let created = try decode(HarborJobCreated.self, from: try check(response, data: data))
         guard UUID(uuidString: created.jobID) != nil else { throw HarborError.badResponse }
         return created.jobID
@@ -828,14 +834,13 @@ final class HarborClient: @unchecked Sendable {
 
     /// Runs a signed request. When Harbor says it has already seen this signature (URLSession can resend a
     /// request on its own after a dropped connection), signs it afresh and tries once more.
-    private func exchange<T>(_ request: URLRequest, discard: (T) -> Void = { _ in },
+    private func exchange<T>(_ request: URLRequest, idempotent: Bool? = nil, discard: (T) -> Void = { _ in },
                              _ run: (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, URLResponse) {
         let first = try await perform { try await run(request) }
         guard Self.isReplayRefusal(first.1) else { return first }
         // A replay refusal means Harbor already received this exact request. Re-sending is only safe when the
-        // request is idempotent; a POST (a Night shift job) was already accepted, so sending it again would
-        // create a second job. Surface the refusal instead.
-        guard Self.isIdempotent(request) else { return first }
+        // request is idempotent: GET/PUT/DELETE, or a job that carries its own id. Otherwise surface the refusal.
+        guard idempotent ?? Self.isIdempotent(request) else { return first }
         discard(first.0)
         try Task.checkCancellation()
         let again = HarborSigner.signed(request, token: pairing.token)

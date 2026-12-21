@@ -134,6 +134,17 @@ final class MiscTests: XCTestCase {
         XCTAssertTrue(cancelled)
         let missing = await queue.snapshot(UUID())
         XCTAssertNil(missing)
+
+        // A phone-chosen id makes submitting idempotent: the same job sent twice is one job.
+        let chosen = UUID()
+        let request = NightShiftRequest(jobID: chosen.uuidString.lowercased(), vault: vault, recipientPublicKey: key,
+                                        style: style, items: [item])
+        let first = try await queue.submit(request)
+        let second = try await queue.submit(request)
+        XCTAssertEqual(first, chosen)
+        XCTAssertEqual(second, chosen)
+        await expectStatus(NightShiftRequest(jobID: "not-a-uuid", vault: vault, recipientPublicKey: key, style: style,
+                                             items: [item]), 400)
         await queue.shutdown()
     }
 

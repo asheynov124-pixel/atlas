@@ -65,7 +65,7 @@ Known answers (token `q8Jz1v0kT3m9Lw2xYb7cRd4eFg6hNs5u`, date `1700000000`), tes
 | PUT | `/v1/vaults/{vault}/files/{path}` | raw bytes, header `X-Sanctum-SHA256: <hex>`, equal to the signed `X-Harbor-Content-SHA256`. Harbor streams them to a temp file, checks the hash, `fsync`s, then renames atomically. → 204, 400 if the two hashes differ, or 422 on a hash mismatch. Maximum 8 GiB. |
 | GET | `/v1/vaults/{vault}/files/{path}` | → raw bytes (`Content-Length`, `X-Sanctum-SHA256`) |
 | DELETE | `/v1/vaults/{vault}/files/{path}` | → 204 |
-| POST | `/v1/jobs` | Night shift. → `{"jobID":"uuid"}`. Body below. |
+| POST | `/v1/jobs` | Night shift. → `{"jobID":"uuid"}`. Body below. The phone sends its own `jobID` (lowercase UUID); a repeated id returns the existing job, so resending after a lost response never queues a second one. |
 | GET | `/v1/jobs/{id}` | → `{"status":"queued|running|done|failed|cancelled","done":3,"total":12,"message":"…"}` |
 | DELETE | `/v1/jobs/{id}` | cancels → 204 |
 | GET | `/v1/inbox/{vault}` | → `{"items":[{"name":"<uuid>.snx","size":123,"createdAt":"…"}]}` |
