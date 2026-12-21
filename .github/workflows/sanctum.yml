@@ -1,0 +1,222 @@
+# Sanctum iOS: compile, run unit + UI tests in the Simulator, capture screenshots,
+# build an unsigned .ipa for sideloading (AltStore / Sideloadly re-sign it with a free Apple ID).
+# Results are published to the `sanctum-ci` branch (ordinary pushes: runs/<n>-<sha>/ plus latest/):
+#   summary.md, build.log, test.log, app-log.txt, screenshots/*.png. The .ipa is a run artifact (30 days).
+name: Sanctum iOS
+
+on:
+  push:
+    paths: ["sanctum/**", ".github/workflows/sanctum.yml"]
+  pull_request:
+    paths: ["sanctum/**", ".github/workflows/sanctum.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sanctum-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      SANCTUM_BUNDLE_ID: app.sanctum.vault
+      SANCTUM_TEAM_ID: ""
+    defaults:
+      run:
+        working-directory: sanctum
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XC"
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          mkdir -p ci-out/screenshots
+          xcodebuild -version > ci-out/xcode-version.txt
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: ./scripts/generate.sh
+
+      - name: Pick simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          best=None
+          for rt,devs in d.items():
+              if "iOS" not in rt: continue
+              for x in devs:
+                  if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]:
+                      key=(rt, x["name"])
+                      if best is None or key>best[0]: best=(key,x["udid"])
+          print(best[1] if best else "")')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$UDID" | tee ci-out/simulator.txt
+
+      - name: Build for testing
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Sanctum.xcodeproj -scheme Sanctum \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            2>&1 | tee ci-out/build-full.log | xcbeautify --renderer github-actions || BUILD_FAILED=1
+          grep -E "error:|warning: .*(deprecated|never used)" ci-out/build-full.log | sort -u | head -400 > ci-out/build.log || true
+          if [ -n "$BUILD_FAILED" ]; then echo "failed=1" >> "$GITHUB_OUTPUT"; exit 1; fi
+
+      - name: Test (unit + screenshot tour)
+        if: steps.build.outcome == 'success'
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Sanctum.xcodeproj -scheme Sanctum \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            -resultBundlePath ci-out/Test.xcresult 2>&1 | tee ci-out/test-full.log | xcbeautify --renderer github-actions || echo "TESTS FAILED" >> ci-out/test-status.txt
+          grep -E "Test Case .*(passed|failed)|error:|XCTAssert|Executed" ci-out/test-full.log | head -400 > ci-out/test.log || true
+
+      - name: Collect app log
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          # Ad-hoc ("Sign to Run Locally") signing above gives the simulator app its entitlements, so the Keychain
+          # works in the UI tour. The app's own os_log lines show why a demo vault failed to set up, if it did.
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" 2>/dev/null || true
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 45m --style compact \
+            --predicate 'subsystem BEGINSWITH "app.sanctum"' > ci-out/app-log.txt 2>&1 || true
+          tail -c 200000 ci-out/app-log.txt > ci-out/app-log.tmp && mv ci-out/app-log.tmp ci-out/app-log.txt
+
+      - name: Export screenshots
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          xcrun xcresulttool export attachments --path ci-out/Test.xcresult --output-path ci-out/attach || true
+          python3 - <<'PY'
+          import json, os, shutil
+          src = "ci-out/attach"; dst = "ci-out/screenshots"
+          man = os.path.join(src, "manifest.json")
+          if os.path.exists(man):
+              for test in json.load(open(man)):
+                  for a in test.get("attachments", []):
+                      name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                      base = name.split("_0_")[0] if "_0_" in name else os.path.splitext(name)[0]
+                      shutil.copy(os.path.join(src, a["exportedFileName"]), os.path.join(dst, base + ".png"))
+          PY
+          ls ci-out/screenshots
+
+      - name: Build unsigned device .ipa
+        if: steps.build.outcome == 'success'
+        run: |
+          set -o pipefail
+          xcodebuild build -project Sanctum.xcodeproj -scheme Sanctum -configuration Release \
+            -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tail -5
+          mkdir -p Payload && cp -R build-device/Build/Products/Release-iphoneos/Sanctum.app Payload/
+          # CODE_SIGNING_ALLOWED=NO leaves the binaries without entitlements, and sideloaders (AltStore,
+          # Sideloadly) re-sign with the entitlements they find. Ad-hoc sign inside-out with the App Group so the
+          # app and its share extension still share their inbox after re-signing. The group matches
+          # SANCTUM_APP_GROUP in project.yml (group.<bundle id>).
+          GROUP="group.${SANCTUM_BUNDLE_ID}"
+          cat > "$RUNNER_TEMP/groups.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>com.apple.security.application-groups</key><array><string>$GROUP</string></array>
+          </dict></plist>
+          EOF
+          # Nested code first (none today: no third-party frameworks), then the extension, then the app.
+          if [ -d Payload/Sanctum.app/Frameworks ]; then
+            for nested in Payload/Sanctum.app/Frameworks/*.framework Payload/Sanctum.app/Frameworks/*.dylib; do
+              if [ -e "$nested" ]; then codesign --force --sign - "$nested"; fi
+            done
+          fi
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/groups.plist" Payload/Sanctum.app/PlugIns/SanctumShare.appex
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/groups.plist" Payload/Sanctum.app
+          codesign -d --entitlements - Payload/Sanctum.app/PlugIns/SanctumShare.appex
+          codesign -d --entitlements - Payload/Sanctum.app
+          zip -qry ci-out/Sanctum-unsigned.ipa Payload && ls -lh ci-out/Sanctum-unsigned.ipa
+
+      - name: Upload .ipa for sideloading
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sanctum-ipa-${{ github.run_number }}
+          path: sanctum/ci-out/Sanctum-unsigned.ipa
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish results to sanctum-ci branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          cd ci-out
+          rm -rf Test.xcresult attach build-full.log test-full.log
+          {
+            echo "# Sanctum CI"
+            echo "commit: ${{ github.sha }}"
+            echo "ref: ${{ github.ref_name }}"
+            echo "build: ${{ steps.build.outcome }}"
+            cat test-status.txt 2>/dev/null || echo "tests: see test.log"
+            cat xcode-version.txt simulator.txt 2>/dev/null
+          } > summary.md
+          rm -f Sanctum-unsigned.ipa   # kept off the branch; it would grow history by ~7 MB per build
+          # Ordinary pushes only: each run adds runs/<n>-<sha>/ and refreshes latest/; nothing is ever erased.
+          REMOTE="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          RUN_DIR="runs/${{ github.run_number }}-$(echo ${{ github.sha }} | cut -c1-7)"
+          cd "$RUNNER_TEMP"
+          if git clone -q --depth 1 --branch sanctum-ci "$REMOTE" results 2>/dev/null; then cd results
+          else mkdir results && cd results && git init -q && git checkout -q -b sanctum-ci; fi
+          git config user.name "sanctum-ci" && git config user.email "ci@users.noreply.github.com"
+          git config http.postBuffer 524288000
+          mkdir -p "$RUN_DIR" && cp -R "$GITHUB_WORKSPACE/sanctum/ci-out/." "$RUN_DIR/"
+          rm -rf latest && mkdir latest && cp -R "$GITHUB_WORKSPACE/sanctum/ci-out/." latest/
+          # Drop the pre-2026-12-21 flat layout once (plain deletion in a normal commit).
+          rm -rf screenshots build.log test.log summary.md simulator.txt xcode-version.txt test-status.txt Sanctum-unsigned.ipa
+          git add -A && git commit -qm "CI results for ${{ github.sha }} (run ${{ github.run_number }})"
+          for attempt in 1 2 3 4; do
+            if git push -q "$REMOTE" HEAD:sanctum-ci; then exit 0; fi
+            echo "push failed (attempt $attempt); fetching and retrying"
+            git pull -q --rebase "$REMOTE" sanctum-ci || true
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      # The test step only records failures so screenshots and results still get published; fail the job here.
+      - name: Fail if tests failed
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          if grep -q "TESTS FAILED" ci-out/test-status.txt 2>/dev/null; then
+            echo "::error::Unit or UI tests failed. See test.log and screenshots on the sanctum-ci branch."
+            exit 1
+          fi
+
+  # Harbor, the Mac companion: plain SwiftPM, no XcodeGen or simulator needed.
+  harbor:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sanctum/Harbor
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Release build
+        run: swift build -c release && .build/release/harbor version

@@ -1,0 +1,5 @@
+Sanctum.xcodeproj/
+build/
+DerivedData/
+*.xcresult
+ci-out/

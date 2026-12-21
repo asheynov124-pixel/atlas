@@ -1,0 +1,130 @@
+name: Sanctum
+options:
+  bundleIdPrefix: app.sanctum
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ${SANCTUM_TEAM_ID}
+    ENABLE_PREVIEWS: YES
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    # App Group shared by the app and the SanctumShare extension (Sealed Inbox). Expanded from the environment
+    # at generation time (scripts/generate.sh and CI export SANCTUM_BUNDLE_ID).
+    SANCTUM_APP_GROUP: group.${SANCTUM_BUNDLE_ID}
+targets:
+  Sanctum:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sanctum
+        excludes: ["Resources/DemoLibrary", "Resources/DemoLibrary/**"]
+      - path: Sanctum/Resources/DemoLibrary
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: SanctumShare
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}
+        INFOPLIST_FILE: Sanctum/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Sanctum/Sanctum.entitlements
+        # Disguise icons (Sanctum/Resources/Assets.xcassets/{Calculator,Notes,Compass}.appiconset).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Calculator Notes Compass"
+        # Only if an iOS 18-25 device ever fails at launch with "Library not loaded: FoundationModels":
+        # OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels"]
+    info:
+      path: Sanctum/Info.plist
+      properties:
+        CFBundleDisplayName: Sanctum
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Sanctum uses Face ID to unlock your private vault.
+        NSPhotoLibraryUsageDescription: Sanctum reads the photos and videos you choose so it can move them into your encrypted vault, and offers to delete the originals afterwards.
+        NSPhotoLibraryAddUsageDescription: Sanctum saves a photo back to your library only when you choose Export.
+        NSCameraUsageDescription: Sanctum's private camera takes photos and videos that go straight into your vault and never touch your camera roll.
+        NSMicrophoneUsageDescription: Sanctum records sound for videos you take with its private camera.
+        NSLocalNetworkUsageDescription: Sanctum connects to Draw Things or ComfyUI on your own computer for private, local image generation, and to your Mac's encrypted mirror (Harbor).
+        # Plain HTTP only for tailnet IPs/local hosts and *.ts.net (MagicDNS); Harbor itself refuses non-tailnet hosts,
+        # and a *.ts.net name is used only after it resolves to a Tailscale address (TailnetNameCheck).
+        # Why both are needed: docs/SECURITY.md, "Harbor network and App Transport Security".
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+        SanctumAppGroup: $(SANCTUM_APP_GROUP)
+        BGTaskSchedulerPermittedIdentifiers: [app.sanctum.mirror]
+        UIBackgroundModes: [processing]
+  # Share-sheet extension: seals shared items to the vault's inbox key and drops them in the App Group.
+  # No `info:` block on purpose: it would regenerate SanctumShare/Info.plist and drop the NSExtension dictionary.
+  SanctumShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SanctumShare
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Sanctum/Core/Inbox/InboxContracts.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}.share
+        PRODUCT_NAME: SanctumShare
+        INFOPLIST_FILE: SanctumShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: SanctumShare/SanctumShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+  SanctumTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SanctumTests
+      - path: SanctumShare/ShareItemClassifier.swift
+    dependencies:
+      - target: Sanctum
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}.tests
+        GENERATE_INFOPLIST_FILE: YES
+  SanctumUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SanctumUITests]
+    dependencies:
+      - target: Sanctum
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Sanctum
+schemes:
+  Sanctum:
+    build:
+      targets:
+        Sanctum: all
+        SanctumTests: [test]
+        SanctumUITests: [test]
+    test:
+      gatherCoverageData: false
+      targets:
+        - SanctumTests
+        - SanctumUITests
