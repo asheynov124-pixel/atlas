@@ -1,4 +1,9 @@
-An error was encountered processing the command (domain=com.apple.CoreSimulator.SimError, code=405):
-Process spawn via launchd failed because device is not booted.
-Underlying error (domain=com.apple.SimLaunchHostService.RequestError, code=3):
-	Bad or unknown session: com.apple.CoreSimulator.SimDevice.8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+getpwuid_r did not find a match for uid 501
+Timestamp               Ty Process[PID:TID]
+2026-12-21 07:26:50.971 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 07:26:50.978 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 07:26:52.411 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 07:26:52.413 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 07:26:52.980 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Dropping a vault entry whose blobs are missing
+2026-12-21 07:26:53.643 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 07:26:53.960 E  Sanctum[3909:42c6] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
