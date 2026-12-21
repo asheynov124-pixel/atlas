@@ -19,6 +19,8 @@ enum HarborError: Error, Equatable, LocalizedError {
     case unauthorized
     /// Harbor refused the request's clock (X-Harbor-Error: clock).
     case clockSkew
+    /// Harbor had already received this exact request (X-Harbor-Error: replay) and it couldn't safely be resent.
+    case alreadySent
     /// Harbor answered 403: it only talks to devices on the tailnet (or the LAN with `--allow-lan`).
     case offTailnet
     case notFound
@@ -43,6 +45,8 @@ enum HarborError: Error, Equatable, LocalizedError {
             return "Your Mac didn't accept this iPhone. Pair again with a fresh code from “harbor pair”."
         case .clockSkew:
             return "This iPhone's clock and your Mac's are more than two minutes apart. Turn on Set Automatically in Settings › General › Date & Time on both, then try again."
+        case .alreadySent:
+            return "Your Mac already received this. Check Night shift for the job before sending it again."
         case .offTailnet:
             return "Your Mac only answers devices on your tailnet. Turn on Tailscale on this iPhone and try again."
         case .notFound:
@@ -828,10 +832,18 @@ final class HarborClient: @unchecked Sendable {
                              _ run: (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, URLResponse) {
         let first = try await perform { try await run(request) }
         guard Self.isReplayRefusal(first.1) else { return first }
+        // A replay refusal means Harbor already received this exact request. Re-sending is only safe when the
+        // request is idempotent; a POST (a Night shift job) was already accepted, so sending it again would
+        // create a second job. Surface the refusal instead.
+        guard Self.isIdempotent(request) else { return first }
         discard(first.0)
         try Task.checkCancellation()
         let again = HarborSigner.signed(request, token: pairing.token)
         return try await perform { try await run(again) }
+    }
+
+    private static func isIdempotent(_ request: URLRequest) -> Bool {
+        ["GET", "HEAD", "PUT", "DELETE"].contains((request.httpMethod ?? "GET").uppercased())
     }
 
     private static func isReplayRefusal(_ response: URLResponse) -> Bool {
@@ -867,6 +879,7 @@ final class HarborClient: @unchecked Sendable {
         case 401:
             let reason = http.value(forHTTPHeaderField: HarborSigner.errorHeader)?.lowercased()
             if reason == "clock" { throw HarborError.clockSkew }
+            if reason == "replay" { throw HarborError.alreadySent }
             let scheme = http.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased() ?? ""
             // A Harbor from before signed requests asks for Bearer: it needs updating, not re-pairing.
             if reason == nil, scheme.hasPrefix("bearer") { throw HarborError.badResponse }

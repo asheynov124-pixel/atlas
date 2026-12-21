@@ -46,6 +46,17 @@ final class SearchSuggestionTests: XCTestCase {
         XCTAssertEqual(chips.count, Set(chips).count)
     }
 
+    /// Tapping a chip searches its displayed spelling; every item counted toward the chip must come back.
+    func testChipSpellingFindsEveryMemberOfItsWordFamily() {
+        let colour = item(["colour"]), color = item(["color"]), cities = item(["cities"]), face = item(["face"])
+        let people = item(["people"])
+        let items = [colour, color, cities, face, people]
+        let colorIDs = Set(SearchTokenizer.rank("color", in: items).map(\.id))
+        XCTAssertEqual(colorIDs, [colour.id, color.id])
+        XCTAssertEqual(SearchTokenizer.rank("city", in: items).map(\.id), [cities.id])
+        XCTAssertEqual(Set(SearchTokenizer.rank("people", in: items).map(\.id)), [face.id, people.id])
+    }
+
     func testChipsThatFindTheSameItemsAreOneAndTheEarlierTokenWins() {
         let items = [
             item(["beach", "coast", "dog"]),

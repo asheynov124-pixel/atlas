@@ -65,7 +65,9 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         case .success(let result):
             verified = result
         case .failure(let failure):
-            limiter.recordFailure(peer)
+            // Only a wrong signature is a guess at the token. A skewed clock, an unsigned request or a replay
+            // reveals nothing to the sender, and throttling them would punish a phone whose clock was off.
+            if failure == .signature { limiter.recordFailure(peer) }
             var response = HTTPResponse.error(401, failure.message)
             response.headers.add("WWW-Authenticate", RequestSignature.authScheme)
             response.headers.add(RequestSignature.errorHeader, failure.code)

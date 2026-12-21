@@ -102,6 +102,15 @@ enum SearchTokenizer {
                         break
                     }
                 }
+                // A suggestion chip shows one spelling for a word family ("color" for colour/colours, singular for
+                // plurals), so also match tokens of the same family that the prefix test misses.
+                if !matched, word.count >= 3 {
+                    let family = SearchSuggestions.canonicalKey(word)
+                    if tokens.contains(where: { SearchSuggestions.canonicalKey($0) == family }) {
+                        matched = true
+                        exact += 1
+                    }
+                }
                 if !matched {
                     allMatched = false
                     break
