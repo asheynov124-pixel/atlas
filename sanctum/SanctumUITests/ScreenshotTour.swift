@@ -88,6 +88,14 @@ final class ScreenshotTour: XCTestCase {
             if byID.waitForExistence(timeout: 3), byID.isHittable { byID.tap(); return }
             let tabButton = app.tabBars.buttons[label].firstMatch
             if tabButton.exists, tabButton.isHittable { tabButton.tap(); return }
+            // iOS 26 draws the Search tab (role: .search) as its own floating button, which may not sit under
+            // tabBars. Accept a button with this label only in the bottom band where tabs live, so a same-named
+            // control inside a sheet (the photo picker's "Collections" segment, at the top) is never tapped.
+            let window = app.windows.firstMatch.frame
+            let bottomBand = window.divided(atDistance: window.height * 0.15, from: .maxYEdge).slice
+            let floating = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+                .first { $0.isHittable && bottomBand.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+            if let floating { floating.tap(); return }
         }
         snap(app, "tab-missing-\(label.lowercased())")
         XCTFail("Could not open tab \(label)")
