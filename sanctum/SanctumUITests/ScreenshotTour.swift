@@ -88,8 +88,6 @@ final class ScreenshotTour: XCTestCase {
             if byID.waitForExistence(timeout: 3), byID.isHittable { byID.tap(); return }
             let tabButton = app.tabBars.buttons[label].firstMatch
             if tabButton.exists, tabButton.isHittable { tabButton.tap(); return }
-            let anyButton = app.buttons[label].firstMatch
-            if anyButton.exists, anyButton.isHittable { anyButton.tap(); return }
         }
         snap(app, "tab-missing-\(label.lowercased())")
         XCTFail("Could not open tab \(label)")
@@ -107,6 +105,26 @@ final class ScreenshotTour: XCTestCase {
             if element(app, "viewer.close").waitForNonExistence(timeout: 4) { return }
         }
         XCTFail("Viewer did not close")
+    }
+
+    /// Closes the Import sheet. Its system photo picker scrolls under a swipe in the middle of the screen, so
+    /// try its Cancel/Close button, then drag down from the sheet's grabber, and confirm the sheet is gone.
+    private func closeImport(_ app: XCUIApplication) {
+        let sheet = element(app, "import.sheet")
+        let window = app.windows.firstMatch
+        for _ in 0..<3 {
+            if !sheet.exists { return }
+            for label in ["Cancel", "Close"] {
+                let button = app.buttons[label].firstMatch
+                if button.exists, button.isHittable { button.tap(); break }
+            }
+            if sheet.waitForNonExistence(timeout: 3) { return }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.085))
+                .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+            if sheet.waitForNonExistence(timeout: 3) { return }
+        }
+        snap(app, "import-still-open")
+        XCTFail("Import sheet did not close")
     }
 
     private func dismissSheet(_ app: XCUIApplication, closeID: String? = nil) {
@@ -199,7 +217,7 @@ final class ScreenshotTour: XCTestCase {
         if tap(app, "library.import", fallbackLabel: "Import", timeout: 5) {
             sleep(3)
             snap(app, "11-import")
-            dismissSheet(app)
+            closeImport(app)
             sleep(1)
         }
 
