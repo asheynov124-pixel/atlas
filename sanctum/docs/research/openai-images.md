@@ -18,7 +18,7 @@ Anything not confirmed from an OpenAI primary page is marked **UNVERIFIED**.
 | **Sora 2 / Videos API (`/v1/videos`)** | **Shut down Sep 24, 2026. "No one-to-one replacement."** OpenAI offers NO video generation API today. | https://developers.openai.com/api/docs/deprecations , https://developers.openai.com/api/reference/resources/videos/methods/create |
 | `input_fidelity` | Only meaningful on (now-retired) `gpt-image-1.5`/`1-mini`; **omit for gpt-image-2 and later**. | https://developers.openai.com/api/reference/resources/images/methods/edit |
 
-**Recommendation for Sanctum:** default `gpt-image-2.6-flare` for interactive generate/edit ("playground"), `gpt-image-2.6-sunburst` for "Final / Retouch" mode. Keep model IDs in a remote-config-free, user-editable list in Settings (models are churning every few months). Drop Sora entirely; route video to other providers (Grok Imagine, etc.).
+**Recommendation for Sanctum:** default `gpt-image-2.6-flare` for interactive generate/edit ("playground"), `gpt-image-2.6-sunburst` for "Final / Retouch" mode. Keep model IDs in a remote-config-free, user-editable list in Settings (models are churning every few months). Drop Sora entirely; route video to other providers (Grok Imagine, etc.). **Send `"store": false` on every JSON edit** — stored edits default ON for eligible `gpt-image-2.6-sunburst` JSON edits (§3.5).
 
 ---
 
@@ -57,7 +57,7 @@ Content-Type: `application/json`
 | `stream` | bool (default false) | SSE, see §2.3 |
 | `partial_images` | 0–3 (default 0) | streaming only |
 | `frame_count` | 2–16 (default 9) | `output_format=gif` only; no streaming/mask/compression |
-| `frame_duration_ms` | ≥ 20 (default 200) | gif only |
+| `frame_duration_ms` | ≥ 20 (default 200); guide table says 20–2000 ms, rounded to 10 ms (reference only states min 20, encoder cap 655,350) → clamp to 20–2000 | gif only; also requires GIF-preview access |
 | `svg` | `{ model, reasoning: { effort } }` | svg only, n=1, no streaming |
 | `safety_identifier` | string ≤128 | hash of a stable user id; replaces deprecated `user` |
 | `response_format`, `style` | legacy | **Unsupported for GPT image models** — always base64 |
@@ -65,6 +65,7 @@ Content-Type: `application/json`
 ### 2.1 Size constraints (2.5 / 2.6)
 Source: https://developers.openai.com/api/docs/guides/image-generation (Size and quality options)
 - Width & height multiples of **16**; aspect ratio between **1:3 and 3:1**; max edge **3840 px**.
+  - Note: the generate/edit *reference* `size` description lists arbitrary `WIDTHxHEIGHT` support only for `gpt-image-2` and the 2.5 models ("maximum supported resolution is `3840x2160`"); the *guide* extends custom sizes to "Sunburst and Flare in GPT-Image-2.6 and GPT-Image-2.5". Treat 2.6 custom sizes as supported per the guide but fall back to `1024x1024`/`1536x1024`/`1024x1536` on a 400.
 - Total pixels **655,360 – 8,294,400** (≈ 4K). For 2.5, > `2560x1440` is experimental.
 - Recommended: `1024x1024`, `1536x1024`, `1024x1536`. Useful iPhone-ish presets: `1536x864` (16:9 example from docs), `1088x1920`-style portrait (must satisfy /16 rule; e.g. `1152x2048`, `2160x3840`).
   - Note: `1024x1024` = 1,048,576 px (ok); `1024x576` would be 589,824 px → below the 655,360 minimum, so tiny custom sizes are rejected.
@@ -86,6 +87,7 @@ Source: https://developers.openai.com/api/docs/guides/image-generation (Size and
   }
 }
 ```
+- Response `model` may be a **dated snapshot**, not the requested alias ("requesting `gpt-image-2` returns `gpt-image-2-2026-04-21`") → never equality-compare response `model` against the request. Other optional response fields: `safety_identifier`, `svg_usage { input_tokens, model, output_tokens, reasoning_tokens, total_tokens }` (SVG only), and `data[i].encrypted_edit_state` (edit-state, see §3.5).
 - Image bytes = `Data(base64Encoded: data[i].b64_json)`. **No URL is returned** for GPT image models (`url` unsupported). `revised_prompt` not returned by GPT image models.
 - `usage` is the source of truth for cost → store per-asset cost in local metadata.
 Source: https://developers.openai.com/api/reference/resources/images/methods/generate
@@ -160,12 +162,14 @@ Source: https://developers.openai.com/api/docs/guides/image-generation
   "model":"gpt-image-2.6-flare", "output_format":"png" }
 ```
 ### 3.4 Input formats
-- Docs examples use PNG and WebP; edit-state section allows PNG/JPEG/WebP outputs. Accepted **input** formats list (and whether HEIC is accepted): **UNVERIFIED** → always transcode HEIC → JPEG/PNG on device before upload (and strip EXIF/GPS for privacy).
-### 3.5 Stable multi-turn edits (new)
-- `"store": true` on an edit saves it; follow-ups reference it via `previous_request_id` (field name seen in guide text; full schema **UNVERIFIED** — not in the reference page fetched).
-- Under ZDR: API ignores `store`/`previous_request_id`; instead send latest image + its `encrypted_edit_state` each turn. Requirements: `n=1`, PNG/JPEG/WebP, no streaming/partials, no mask/markup, same org/project/region.
-Source: https://developers.openai.com/api/docs/guides/image-generation (Stable multi-turn edits)
-- For Sanctum (privacy-first): simplest is stateless — send the current local image each turn; don't use `store`.
+- Docs examples use PNG and WebP; edit-state section allows PNG/JPEG/WebP outputs. SVG output from edits "require raster input. Upload a PNG, JPEG, or WebP image" (guide). Whether HEIC is accepted: **UNVERIFIED** → always transcode HEIC → JPEG/PNG on device before upload (and strip EXIF/GPS for privacy).
+- Markup "must match that image's dimensions **after orientation**" (edit reference) → bake EXIF orientation into the pixels (render upright) before upload and size the markup/mask canvas to the upright pixel dimensions; otherwise iPhone portrait photos (stored landscape + orientation tag) will mismatch.
+### 3.5 Stable multi-turn edits (new) — VERIFIED, with a privacy-critical default
+Source: https://developers.openai.com/api/docs/guides/image-generation (Stable multi-turn edits → "Continue a saved edit by request ID" / "Continue an edit with Zero Data Retention")
+- Saved edits: send the first edit as **JSON** with `"store": true`. For each follow-up, put the **`x-request-id` response header** of the latest saved edit into `previous_request_id` (top-level JSON field), send the new `prompt`, and **omit `images`** to reuse the saved images. Same endpoint, same project. All request IDs in a sequence expire 30 days after the first saved edit.
+- **DEFAULT-ON STORAGE:** "If your project supports stored edits, the API saves eligible first edits sent as JSON with `gpt-image-2.6-sunburst` and follow-up edits with `previous_request_id` **by default**. Set `store` to `false` to skip saving that edit." → Sanctum must send **`"store": false` explicitly on every JSON edit** (not merely omit it), or the user's private photo may be retained server-side.
+- Under ZDR: API ignores `store`/`previous_request_id`. Instead read `data[0].encrypted_edit_state` from the response (alongside `data[0].b64_json`) and send both back unchanged next turn: JSON `{ "images":[{"image_url":"data:image/png;base64,<b64_json>"}], "encrypted_edit_state":"<…>", "prompt":… }`; in multipart, upload the bytes in `image` and send `encrypted_edit_state` as a text field. Requirements: `n=1`, PNG/JPEG/WebP, no streaming/partials, no mask/markup, same org/project/region. One extra reference image may follow the edited image (resend it each turn). If state is missing/invalid, start a new sequence by sending the latest image without it.
+- For Sanctum (privacy-first): simplest is stateless — send the current local image each turn with `"store": false`.
 
 ---
 
@@ -220,5 +224,38 @@ Former shape (for reference only — useful as a template for other async video 
 6. Validate custom sizes client-side (/16, 1:3–3:1, 655,360–8,294,400 px).
 7. Always send explicit `quality` + `model`; show cost estimate; record `usage` per job.
 8. Send `safety_identifier` = SHA-256 of a random per-install UUID (no personal info).
-9. Error handling: moderation rejections and 4xx return OpenAI error JSON — exact error codes for image moderation **UNVERIFIED**; surface message text.
+9. Error handling: user-correctable failures (e.g. blocked prompts) "may return `error.type = "image_generation_user_error"`. Don't automatically retry these errors without modifying the prompt or input images… use `error.code` as the stable discriminator" (guide, Limitations → Handling blocked requests). The specific `error.code` values remain **UNVERIFIED**; surface `error.message`.
 10. Hide/disable any model whose shutdown date has passed (gpt-image-2 after 2027-02-10).
+11. Always send `"store": false` on JSON edits (see §3.5) — stored edits are on by default for eligible `gpt-image-2.6-sunburst` JSON edits.
+12. Bake EXIF orientation into pixels before upload; size mask/markup to the upright dimensions.
+
+---
+
+## Verification
+
+Skeptical re-check performed 2026-12-21 against primary OpenAI pages (fetched 2026-12-02 to 2026-12-20 snapshots). Each item lists what was checked and the result.
+
+### Confirmed (no change needed)
+1. **Endpoints & auth** — `POST https://api.openai.com/v1/images/generations` and `POST /v1/images/edits`, `Authorization: Bearer $OPENAI_API_KEY`, `Content-Type: application/json` (generate). Source: https://developers.openai.com/api/reference/resources/images/methods/generate , https://developers.openai.com/api/reference/resources/images/methods/edit
+2. **Model availability / dates** — `gpt-image-1` shut down Oct 23, 2026 (replacement listed as 2.5 Sunburst/Flare); `gpt-image-1.5`, `gpt-image-1.5-2025-12-16`, `gpt-image-1-mini`, `chatgpt-image-latest` shut down Dec 1, 2026; `gpt-image-2` / `gpt-image-2-2026-04-21` deprecated, shutdown **Feb 10, 2027**, replacement `gpt-image-2.6-sunburst` or `gpt-image-2.6-flare`; `dall-e-2`/`dall-e-3` shut down May 12, 2026; Videos API + all `sora-2*` shut down Sep 24, 2026, "No one-to-one replacement". Source: https://developers.openai.com/api/docs/deprecations
+   - Caveat: the generate reference's `model` description still lists `gpt-image-1-mini`, `gpt-image-1.5`, `chatgpt-image-latest` as "supported" and the enum still contains them — the reference text is stale; the deprecations page wins. Do not populate pickers from the enum.
+3. **2.6 model IDs & endpoint support** — `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst`: Image generation + Image edit **Supported**; Responses, Batch, Chat Completions, Videos **Not supported**. Pricing $5 / $1.25 cached text input, $8 / $2 cached image input, $30 image output per 1M tokens (both models). Source: https://developers.openai.com/api/docs/models/gpt-image-2.6-flare , https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst ; 2.5 identical rates per guide "GPT-Image-2.5 costs".
+4. **Request field names & ranges** — `prompt` ≤32,000; `n` 1–10; `quality` enum incl. `xhigh`/`max`; `background` (transparent needs png/webp); `output_format` png|webp|jpeg|gif|svg; `output_compression` 0–100; `partial_images` 0–3; `moderation` low|auto; `complexity` low|medium|high (guide: omitted → `high` for both 2.6 models; no fee); `frame_count` 2–16 default 9; `safety_identifier` ≤128 (replaces deprecated `user`); `response_format`/`style` legacy & unsupported for GPT image models. Source: generate & edit references; https://developers.openai.com/api/docs/guides/image-generation
+5. **Edit JSON shape** — `images: [{file_id | image_url}]` (1–16), `image_url` maxLength 20,971,520, `mask: {file_id | image_url}` (exactly one), `markup: {file_id | image_url}` (cannot combine with mask), default `model` = `gpt-image-2.6-sunburst`; multipart uses `image[]` (repeated) or `image`, plus `mask`, `markup` files. `input_fidelity`: high/low on 1.5, low on 1-mini, "For `gpt-image-2`, omit this parameter." Source: edit reference; guide.
+6. **Response shape** — `data[].b64_json` only for GPT image models (`url` unsupported, `revised_prompt` not returned), `usage.{input_tokens, output_tokens, total_tokens, input_tokens_details{text_tokens,image_tokens}, output_tokens_details{image_tokens,text_tokens}}`. Source: generate reference.
+7. **Streaming event names** — generate: `image_generation.partial_image` / `image_generation.completed`; edit: `image_edit.partial_image` / `image_edit.completed`; payload fields `type`, `b64_json`, `partial_image_index`, `usage`. Responses tool: `response.image_generation_call.partial_image` with `partial_image_b64`, `partial_image_index`. Source: generate/edit references; https://developers.openai.com/api/docs/guides/tools-image-generation
+8. **Size constraints** — multiples of 16, aspect 1:3–3:1, no edge > 3840, total pixels 655,360–8,294,400; >2560x1440 experimental on 2.5. Mask: same format and size as image, <50 MB, alpha channel. Markup: first image and markup each ≤16,777,216 px, markup file ≤50 MB. Latency "up to 2 minutes". Source: guide.
+9. **Responses image tool** — `tools: [{type:"image_generation", model:"gpt-image-2.5-sunburst", partial_images, action: auto|generate|edit, input_image_mask:{file_id}}]`, output item `type: "image_generation_call"` with `.result` base64, `tool_choice: {"type":"image_generation"}`, examples use `gpt-6.2-astra`/`gpt-6.3-astra`. Source: tools-image-generation guide; image-generation guide.
+10. **Sora (historical)** — `seconds` "4"|"8"|"12", sizes 720x1280/1280x720/1024x1792/1792x1024, `input_reference {image_url|file_id}`, statuses queued|in_progress|completed|failed; sora-2 $0.10/s, sora-2-pro $0.30/$0.50/$0.70 per s; Sora app/web discontinued Apr 26, 2026, API Sep 24, 2026. Source: https://developers.openai.com/api/reference/resources/videos/methods/create , https://developers.openai.com/api/docs/models/sora-2-pro , https://help.openai.com/en/articles/20001152-what-to-know-about-the-sora-discontinuation
+
+### Corrected / added
+1. **§3.5 stored edits — was "UNVERIFIED", now verified and corrected.** `previous_request_id` is a real top-level field whose value is the prior response's **`x-request-id` header**; follow-ups omit `images`. Critically, storage is **ON by default** for eligible JSON edits with `gpt-image-2.6-sunburst` — the brief's advice "don't use `store`" was unsafe; the fix is to **send `"store": false` explicitly**. Added `data[0].encrypted_edit_state` location and multipart text-field form. (guide)
+2. **§2.2 response `model`** — added that the API may return a dated snapshot ID instead of the requested alias (code that string-compares would break). Added `safety_identifier`, `svg_usage`, `encrypted_edit_state` response fields. (generate reference)
+3. **§3.4 orientation** — added the reference's "must match that image's dimensions **after orientation**" requirement for markup → bake EXIF orientation before upload. (edit reference)
+4. **§2.1 custom sizes for 2.6** — flagged that the reference `size` text names only gpt-image-2 and 2.5 for arbitrary sizes, while the guide includes 2.6; added fallback advice.
+5. **§2 `frame_duration_ms`** — guide caps at 2000 ms (reference states only min 20 / encoder cap 655,350); clamp client-side.
+6. **§7.9 errors** — `error.type = "image_generation_user_error"` and "use `error.code` as the stable discriminator" are now confirmed from the guide; individual code values remain UNVERIFIED.
+7. **§7** — added items 11 (`store:false`) and 12 (orientation); TL;DR recommendation now mentions `store:false`.
+
+### Still UNVERIFIED
+- `OpenAI-Organization` / `OpenAI-Project` headers (not on fetched pages); HEIC input acceptance; ZDR/abuse-monitoring retention for the Images endpoint (your-data guide not fetched); per-partial-image token cost; third-party per-image cost estimates in §4.
