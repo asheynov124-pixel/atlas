@@ -11,6 +11,7 @@ Researched 2026-12-21. Sources are developer.apple.com and github.com/actions/ru
 - **The current toolchain is Xcode 27.x (iOS 27 SDK).** Xcode 26.6 is the last 26.x and ships the iOS 26.5 SDK. Either one satisfies the App Store rule.
 - **CI:** the `macos-26` label (= `macos-latest`, arm64) defaults to **Xcode 26.6**. Xcode 27 lives on a separate `xcode-27` label. Don't use `macos-15` for this app: its default is Xcode 16.4 and its newest is 26.3.
 - **Heads-up for iOS 27:** `ImageCreator` (programmatic Image Playground) is **deprecated as of iOS 27.0**. Use `imagePlaygroundSheet` / `ImagePlaygroundViewController` only.
+- **Point-release gates (verified, see Verification):** `tabViewBottomAccessory(isEnabled:content:)` needs iOS 26.1, `imagePlaygroundGenerationStyle` needs iOS 18.4, `imagePlaygroundOptions` needs iOS 26.4, and `crossFade` / `AnyNavigationTransition` need iOS 27.0. `sharedBackgroundVisibility` is a `ToolbarContent` modifier on iOS 26.0.
 
 ---
 
@@ -333,3 +334,42 @@ steps:
 4. Performance of `LazyVGrid` column-count animation with 10k+ items. No primary-source numbers. Profile on device.
 5. The Image Playground device and region matrix. Gate on `supportsImagePlayground` at runtime.
 6. Xcode 26.6 / 27.x release dates (third-party sources).
+
+---
+
+## Verification
+
+Re-checked 2026-12-21 by a second pass. Method: Apple's DocC JSON for each symbol (`https://developer.apple.com/tutorials/data/documentation/<path>.json`, the data behind the `developer.apple.com/documentation/<path>` pages), which carries the exact declaration and the per-platform `introducedAt` / `deprecatedAt` values. Plus the live Apple pages for the App Store and Xcode tables, and the raw runner-images readmes on GitHub `main`.
+
+### Corrected (these would have broken code or gating)
+| # | Original claim | What the primary source says | Source |
+|---|---|---|---|
+| 1 | "iOS 27 adds `sharedBackgroundVisibility(.hidden)`" (implied a View modifier) | **iOS 26.0+**, and it is a **`ToolbarContent`** modifier: `func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent`. Apply it to a `ToolbarItem`. | https://developer.apple.com/documentation/swiftui/toolbarcontent/sharedbackgroundvisibility(_:) |
+| 2 | `tabViewBottomAccessory(content:)` / `(isEnabled:content:)` both "iOS 26, UNVERIFIED" | `(content:)` is iOS 26.0. **`(isEnabled:content:)` is iOS 26.1.** Behind an `iOS 26` check alone it fails to compile against the 26.0 availability. | https://developer.apple.com/documentation/swiftui/view/tabviewbottomaccessory(isenabled:content:) |
+| 3 | `imagePlaygroundGenerationStyle(_:in:)` availability UNVERIFIED (implied 18.1 with the framework) | **iOS 18.4+**. Needs its own gate. | https://developer.apple.com/documentation/swiftui/view/imageplaygroundgenerationstyle(_:in:) |
+| 4 | `imagePlaygroundOptions(_:)` "exists, details UNVERIFIED" | **iOS 26.4+**. `func imagePlaygroundOptions(_ options: ImagePlaygroundOptions = ImagePlaygroundOptions()) -> some View` | https://developer.apple.com/documentation/swiftui/view/imageplaygroundoptions(_:) |
+| 5 | `GlassEffectContainer.init(spacing: CGFloat?, content:)` (no default shown) | `init(spacing: CGFloat? = nil, content:)`, so `GlassEffectContainer { … }` with no spacing argument is valid. | https://developer.apple.com/documentation/swiftui/glasseffectcontainer/init(spacing:content:) |
+| 6 | iOS 27 crossfade / `AnyNavigationTransition` "names UNVERIFIED" | Confirmed, both **iOS 27.0**: `NavigationTransition.crossFade` (type `CrossFadeNavigationTransition`) and `struct AnyNavigationTransition` with `init(_:)`. | https://developer.apple.com/documentation/swiftui/navigationtransition/crossfade, https://developer.apple.com/documentation/swiftui/anynavigationtransition |
+| 7 | `backgroundExtensionEffect()` availability "assumed iOS 26" | Confirmed **iOS 26.0** (`@MainActor`). | https://developer.apple.com/documentation/swiftui/view/backgroundextensioneffect() |
+| 8 | `.selection/.decrease/.warning/.error` "UNVERIFIED" | All listed on `SensoryFeedback` (iOS 17.0), plus `.pathComplete`. `impact(weight:)` defaults to `.medium`, intensity `1.0`. | https://developer.apple.com/documentation/swiftui/sensoryfeedback |
+| 9 | `GlassEffectTransition` listed as `.matchedGeometry` / `.materialize` only | Also has `.identity`. | https://developer.apple.com/documentation/swiftui/glasseffecttransition |
+
+### Confirmed as written
+- `glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape())`, iOS 26.0. `Glass`: `.regular`, `.clear`, `.identity`, `tint(_ color: Color?)`, `interactive(_ isEnabled: Bool = true)`. `glassEffectID(_:(some Hashable & Sendable)?, in: Namespace.ID)` and `glassEffectUnion(id:namespace:)`, iOS 26.0. `DefaultGlassEffectShape` is "a capsule".
+- `.buttonStyle(.glass)` (`GlassButtonStyle`), `.glassProminent` (`GlassProminentButtonStyle`), `.glass(_ glass: Glass)`: all iOS 26.0.
+- `scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set)`, iOS 26.0. Styles: `.automatic`, `.hard`, `.soft`.
+- `TabBarMinimizeBehavior`: `.automatic`, `.never`, `.onScrollDown`, `.onScrollUp` (iOS 26.0). `tabViewSearchActivation(_:)` iOS 26.0, `TabSearchActivation`: `.automatic`, `.searchTabSelection`. `TabRole.search` and `Tab(value:role:content:)` are iOS 18.0.
+- `navigationTransition(_:)`, `matchedTransitionSource(id:in:)` and `NavigationTransition.zoom(sourceID:in:) -> ZoomNavigationTransition`: all iOS 18.0.
+- `ScrollPosition` (iOS 18.0): `scrollTo(edge:)`, `scrollTo(id:anchor:)`, `scrollTo(point:)`, `scrollTo(x:)`, `scrollTo(y:)`, `scrollTo(x:y:)`, `viewID(type:)`. `scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil)`. `onScrollGeometryChange(for:of:action:)` declaration matches.
+- `MeshGradient` iOS 18.0, and the `init(width:height:points:colors:background:smoothsColors:colorSpace:)` declaration matches exactly.
+- `imagePlaygroundSheet(isPresented:concepts:sourceImage:onCompletion:onCancellation:)` declaration matches (iOS 18.1). Framework platforms: iOS 18.1, macOS 15.1, visionOS 2.4. `ImageCreator` is iOS 18.4, deprecated in 27.0, with the message "Use ImagePlaygroundViewController or imagePlaygroundSheet." `ImagePlaygroundViewController.isAvailable` and `EnvironmentValues.supportsImagePlayground` are iOS 18.1.
+- `MagnifyGesture` and `sensoryFeedback(_:trigger:)` are iOS 17.0. `buttonBorderShape(_:)` is iOS 15.0.
+- App Store rules (https://developer.apple.com/news/upcoming-requirements/): Xcode 26+ / iOS 26 SDK since April 28, 2026; target iOS 13+ since September 9, 2026.
+- Xcode table (https://developer.apple.com/xcode/system-requirements/): 27.0–27.3 need Tahoe 26.6+, deploy to iOS 15–27, device support iOS 17+, Swift 6.4. 26.6 needs Tahoe 26.2–26.x, iOS 26.5 SDK, Swift 6.3.
+- Runner images (raw readmes, `main`): `macos-latest` = `macos-26` arm64, image 20261207.0551.1, default Xcode 26.6 (17F113). The iOS 26.5 simulator includes iPhone 17 Pro, so the CI destination `name=iPhone 17 Pro,OS=26.5` is valid. `xcode-27` arm64, image 20261216.0451.1, default 27.1 (27A9275), with 27.3 RC at `/Applications/Xcode_27.3_Release_Candidate.app`. `macos-15` arm64 default 16.4 (16F6), newest 26.3. The one-major-Xcode-per-macOS policy is in the README.
+
+### Still UNVERIFIED after this pass
+- The Genmoji `onAdaptiveImageGlyphCreation:` overloads exist, but their exact closure type and availability were not re-checked.
+- Fields of `ImagePlaygroundOptions`.
+- WWDC26 lab paraphrases (glass-in-content guidance, lazy-stack prefetch quotes): these are videos, not re-watched.
+- `tabBarMinimizeBehavior` on iPad, LazyVGrid at 10k+ items, the Image Playground device matrix, and the Xcode release dates (unchanged from §12).

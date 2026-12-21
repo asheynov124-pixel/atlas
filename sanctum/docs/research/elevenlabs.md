@@ -31,7 +31,7 @@ Every fact cites its source URL. Anything not confirmed from a primary ElevenLab
 - Keys can be restricted by **scope** (endpoints), **credit quota**, and **IP allowlist** (non-allowlisted IP -> `403`). Source: https://elevenlabs.io/docs/api-reference/authentication
   - App note: recommend users create a dedicated key with only the scopes Sanctum uses and a credit quota cap; do NOT IP-allowlist (phone IP changes).
 - The docs warn not to expose keys in client-side code (browsers, apps). Source: https://elevenlabs.io/docs/api-reference/authentication. Sanctum's design (user's own key in Keychain, on their own device) is the user's own key on their own device, so this is acceptable for a personal app, but surface the advice to scope/cap the key.
-- Single-use tokens exist for some endpoints, e.g. STT accepts `?token=` created via `POST /v1/single-use-token/batch_scribe` (single use, expires after 15 minutes). Source: https://elevenlabs.io/docs/api-reference/speech-to-text/convert , https://elevenlabs.io/docs/api-reference/tokens/create (latter not fetched; **UNVERIFIED** detail).
+- Single-use tokens exist for some endpoints, e.g. STT accepts `?token=` created via `POST /v1/single-use-token/{token_type}` with `token_type` one of `realtime_scribe` | `batch_scribe` | `tts_websocket`; response `{ "token": "..." }`, single use, expires after 15 minutes. Sources: https://elevenlabs.io/docs/api-reference/speech-to-text/convert , https://elevenlabs.io/docs/api-reference/tokens/create
 - `enable_logging=false` query param = zero-retention mode; on text-to-dialogue the docs say it "may only be used by enterprise customers". Source: https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert , https://elevenlabs.io/docs/api-reference/speech-to-text/convert
   - Privacy note for a vault app: by default, ElevenLabs retains request history. Tell the user that anything sent (transcribed audio, reference photos) leaves the device.
 
@@ -103,7 +103,7 @@ Response:
 { "voices": [ { "voice_id": "...", "name": "...", "category": "generated", "labels": {...}, "preview_url": "...", "verified_languages": [{"language","model_id","accent","locale","preview_url"}], ... } ],
   "has_more": true, "total_count": 42, "next_page_token": "..." }
 ```
-Paginate with `has_more` + `next_page_token`. `preview_url` lets the app audition voices without spending credits (`preview_url` appears in `verified_languages`; top-level `preview_url` on VoiceResponseModel is **UNVERIFIED** from the excerpt).
+Paginate with `has_more` + `next_page_token`. `preview_url` lets the app audition voices without spending credits. Top-level `preview_url` (string, optional, nullable) on `VoiceResponseModel` is confirmed, as is the one inside `verified_languages`; handle `null`. Source: https://elevenlabs.io/docs/api-reference/voices/search
 Note: Free plan cannot use Voice Library voices via API (third-party source https://aitoolcodes.com/guides/elevenlabs-api-pricing/ , **UNVERIFIED**).
 
 ---
@@ -126,9 +126,9 @@ Note: Free plan cannot use Voice Library voices via API (third-party source http
 `POST https://api.elevenlabs.io/v1/music` , JSON. Source: https://elevenlabs.io/docs/api-reference/music/compose
 - `prompt` (string) XOR `composition_plan` (object)
 - `music_length_ms`: 3,000 to 600,000 (prompt mode only). Pricing page says "5 minute duration limit" (https://elevenlabs.io/pricing/api); **conflict, clamp to <= 300,000 ms to be safe**.
-- `model_id`: `music_v1` (default, deprecated per models page) | `music_v2` | `music_v2_5`. Use `music_v2_5`.
-- `seed`, `respect_sections_durations` (v1 only), `store_for_inpainting`, `sign_with_c2pa` (mp3 only; nice for provenance).
-- `composition_plan` for v2/v2.5: `{ "chunks": [ { "text": "[Verse 1] ...", "duration_ms": 3000..120000, "positive_styles"?, "negative_styles": [...] } ] }` (style field names partly from excerpt; `positive_styles` name is **UNVERIFIED**).
+- `model_id`: `music_v1` (**the API default**; deprecated, removed 2027-01-31 per models page) | `music_v2` | `music_v2_5`. Always send `music_v2_5` explicitly.
+- `seed`, `force_instrumental` (prompt mode only), `finetune_id`, `finetune_strength`, `respect_sections_durations` (default true; v1 only), `store_for_inpainting`, `sign_with_c2pa` (mp3 only; nice for provenance).
+- `composition_plan` for v2/v2.5 (`CompositionPlan`): `{ "chunks": [ { "text": "[Verse 1] ...", "duration_ms": 3000..120000, "positive_styles": [...] (required), "negative_styles": [...] (optional), "context_adherence"?, "conditioning_ref"?, "condition_strength"? } ] }`. The v1-style plan (`MusicPrompt`) is a different shape: `positive_global_styles`, `negative_global_styles`, `sections[]` with `section_name`, `positive_local_styles`, `negative_local_styles`, `duration_ms`, `lines`. Source: https://elevenlabs.io/docs/api-reference/music/compose
 - Query `output_format` default `auto` (mp3_44100_128 for v1, mp3_48000_192 for v2).
 - Response: audio bytes. Can take a long time for long songs: use a long `URLSession` timeout (e.g. 300 s+; exact latency **UNVERIFIED**).
 
@@ -138,7 +138,7 @@ Note: Free plan cannot use Voice Library voices via API (third-party source http
 
 `POST https://api.elevenlabs.io/v1/speech-to-text` , `multipart/form-data`. Source: https://elevenlabs.io/docs/api-reference/speech-to-text/convert
 - `model_id` (required): `scribe_v3` (current best, batch), `scribe_v2`, `scribe_v2_medical`; `scribe_v1` deprecated. Source: https://elevenlabs.io/docs/overview/models
-- `file` (any major audio OR video format, >= 100 ms, < 5.0 GB) XOR `cloud_storage_url`. You can upload the video file directly; extracting audio on-device first (AVAssetExportSession to m4a) is faster and smaller.
+- `file` (any major audio OR video format, >= 100 ms, < 5.0 GB). The URL alternative `cloud_storage_url` is **deprecated** ("will be removed"); its replacement is `source_url`. Sanctum should only ever send `file`. You can upload the video file directly; extracting audio on-device first (AVAssetExportSession to m4a) is faster and smaller.
 - `language_code` (ISO-639-1/3, optional; auto-detect otherwise)
 - `timestamps_granularity`: `word` | `character` (also `none`, **UNVERIFIED**)
 - `diarize` (bool), `num_speakers` (max 32), `diarization_threshold`, `infer_speaker_names`
@@ -161,7 +161,7 @@ Response 200 (`SpeechToTextChunkResponseModel`), source: https://elevenlabs.io/d
   "transcription_id": "...", "speaker_names": {"speaker_0":"Dana Kim"}
 }
 ```
-`words[].type` is `word` | `spacing` | `audio_event`. Multichannel returns `{ "transcripts": [ ... ] }`. Retrieve later with `GET /v1/speech-to-text/transcripts/{transcription_id}`.
+`words[].type` is `word` | `spacing` | `audio_event`. `start`/`end`/`speaker_id` are nullable; the returned `language_code` is documented with a 3-letter example (`'eng'`), so do not assume ISO-639-1 in the response. Multichannel returns `{ "transcripts": [ ... ] }`. Retrieve later with `GET /v1/speech-to-text/transcripts/{transcription_id}`.
 App plan: build captions on-device from `words` (group into ~42-char, <= 2-line cues), keep the JSON as source of truth, optionally burn in with AVFoundation. Realtime alternative: `wss://api.elevenlabs.io/v1/speech-to-text/realtime` with `model_id=scribe_v3_live` (https://elevenlabs.io/docs/overview/models).
 
 ---
@@ -191,15 +191,16 @@ Requirements: **Pro plan or above**, else `402 paid_plan_required`; API key need
 
 | model_id | refs | aspect_ratio | resolution | extras |
 |---|---|---|---|---|
-| `gpt-image-2` | up to 10 + `mask` | auto,1:1,4:5,5:4,3:4,4:3,2:3,3:2,1:2,2:1,9:16,16:9,21:9,1:3,3:1 (default 16:9) | 1K,2K,4K (default 1K) | `quality` low/medium/high |
-| `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` | up to 10 + `mask` | same 15 | 1K,2K,4K | `quality` low..max (default high), `background` transparent/opaque/auto |
+| `gpt-image-2` | up to 10 + `mask` | auto,1:1,4:5,5:4,3:4,4:3,2:3,3:2,1:2,2:1,9:16,16:9,21:9,1:3,3:1 (default 16:9) | 1K,2K,4K (default 1K) | `quality` low/medium/high (default medium) |
+| `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst` | up to 10 + `mask` | same 15 | 1K,2K,4K (default 1K) | `quality` low/medium/high/xhigh/max (default high), `background` transparent/opaque/auto (default auto) |
+| `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` | same as 2.5 | same 15 | 1K,2K,4K | same as 2.5. **In the API-reference schema, but NOT in the cookbook's "Available models" table and the capability page gives them no "API:" link — treat as possibly not enabled; fall back to 2.5 on 4xx.** |
 | `gemini-2.5-flash-image` (Nano Banana) | up to 5 | auto,1:1,2:3,3:2,3:4,4:3,4:5,5:4,9:16,16:9,21:9 | n/a | |
 | `gemini-3-pro-image` | up to 10 | same 11 | 1K,2K,4K (default 1K) | |
 | `gemini-3.1-flash-image` | up to 14 | above + 1:4,4:1,1:8,8:1 | 512,1K,2K,4K | |
 | `gemini-3.1-flash-lite-image` | up to 14 | same 11 | 1K | |
 | `bytedance-seedream-5-lite` | up to 10 | auto,1:1,3:4,16:9,4:3,9:16 | 2K,3K | `seed` |
 | `bytedance-seedream-5-pro` | up to 10 | same | 1K,2K | `seed` |
-| deprecated: `gpt-image-1`, `gpt-image-1.5` | | | | |
+| **RETIRED** (not just deprecated): `gpt-image-1` (retired 2026-10-23, requests refused), `gpt-image-1.5` (`410 model_retired`) | | | | do not send; cookbook says use `gpt-image-2.5-sunburst` |
 
 Common fields: `prompt` (required), `images` (list of ImageReference), `mask` (transparent areas = editable region of first image; OpenAI models), `webhook` (omit for polling). Docs also mention Runway Gen-4 Image and others in the overview (https://elevenlabs.io/docs/overview/capabilities/image-video); their API ids were not confirmed (**UNVERIFIED**).
 
@@ -210,14 +211,15 @@ Common fields: `prompt` (required), `images` (list of ImageReference), `mask` (t
 
 | model_id | inputs | controls |
 |---|---|---|
-| `veo-3.1-generate-001` | `start_frame`, `end_frame`, up to 3 `images` with a `role` | `duration_secs` 4/6/8, `aspect_ratio` 16:9/9:16, `resolution` 720p/1080p/4K, `generate_audio` |
+| `veo-3.1-generate-001` | `start_frame`, `end_frame`, OR up to 3 `images`, each a `VeoImageReference` = `{"image": ImageReference, "role": "subject"\|"style"}` | `duration_secs` 4/6/8 (default 8), `aspect_ratio` 16:9/9:16 (default 16:9), `resolution` 720p/1080p/4K (default 720p), `generate_audio` (default true), `enhance_prompt` (default true), `negative_prompt`, `seed` |
 | `veo-3.1-fast-generate-001` | same | same |
-| `bytedance-seedance-v2` | `start_frame`, `end_frame`, <=9 `images`, <=3 `videos`, <=3 `audios` | `duration_secs` 4..15 (default 5), aspect auto/21:9/16:9/4:3/1:1/3:4/9:16, `resolution` 480p/720p/1080p/4k (default 720p), `generate_audio` (default true), `seed` |
-| `bytedance-seedance-v2-fast`, `bytedance-seedance-v2-mini` | same | 4..15 s, 480p/720p |
-| `bytedance-seedance-v2.5` | <=30 images, 10 videos, 10 audios | 4..30 s, 480p/720p |
+| `bytedance-seedance-v2` | `start_frame`, `end_frame`, <=9 `images`, <=3 `videos`, <=3 `audios` (`audios` need at least one image or video) | `duration_secs` 4..15 (default 5), aspect auto/21:9/16:9/4:3/1:1/3:4/9:16 (default 16:9), `resolution` 480p/720p/1080p/4k (default 720p), `generate_audio` (default true), `seed` |
+| `bytedance-seedance-v2-fast`, `bytedance-seedance-v2-mini` | same | 4..15 s, 480p/720p, `seed` |
+| `bytedance-seedance-v2.5` | <=30 images, 10 videos, 10 audios | 4..30 s (default 5), `resolution` 480p/720p/1080p/4k per API reference and capability page (the cookbook table says only 480p/720p — conflict; default 720p is safe). **No `seed` field.** |
 | `creatify-aurora` (lip-sync) | `image` + `audio` both required | 480p/720p, `guidance_scale`, `audio_guidance_scale` |
+| `creatify-aurora-2` (lip-sync) | `image` + `audio` both required (audio <= 59.7 s, or <= 14.375 s at 2K) | 480p/720p/1080p/2K |
 
-Constraints: `end_frame` requires `start_frame`; for Seedance, `images`/`videos`/`audios` cannot be combined with `start_frame`/`end_frame`. Invalid combos are rejected at create time and not charged. Output is MP4.
+Constraints: `end_frame` requires `start_frame`. For **both Veo and Seedance**, reference `images` (and Seedance `videos`/`audios`) cannot be combined with `start_frame`/`end_frame`; Veo `images` additionally require `duration_secs: 8`. Each model accepts only its own fields; sending another model's field is a validation error. ByteDance models without approval fail with `model_access_denied`. Invalid combos are rejected at create time and not charged. Output is MP4.
 **This is "animate a vault photo"**: `start_frame` = the photo (inline_base64), prompt = motion description.
 
 ### 8.3 Create response, polling, result
@@ -237,7 +239,7 @@ App tip: iOS may suspend the app during multi-minute video polls. Persist genera
 Source: https://elevenlabs.io/docs/eleven-api/guides/how-to/image-and-video/references , https://elevenlabs.io/docs/api-reference/assets/create
 - ImageReference variants:
   - `{"type":"inline_base64","content_base64":"...","mime_type":"image/jpeg"}` — up to **25 MB decoded**; ephemeral (may be deleted after the generation). Image MIME: jpeg, png, webp, **heic, heif** (iPhone photos can be sent as-is). Audio: mpeg, wav. Video: mp4, quicktime, webm.
-  - `{"type":"asset","asset_id":"..."}` — from `POST /v1/assets` (multipart fields `asset` + `name`) -> `{asset_id,name,mime_type,created_at_unix,content_url}`; persists until deleted; Pro storage 11 GB. Also `GET /v1/assets`, `GET /v1/assets/{id}`, `DELETE /v1/assets/{id}`.
+  - `{"type":"asset","asset_id":"..."}` — from `POST /v1/assets` (multipart fields `asset` + `name`) -> `{asset_id,name,mime_type,created_at_unix,content_url}` (`content_url` is **nullable** while the upload is still processing); persists until deleted; Pro storage 11 GB. Also `GET /v1/assets`, `GET /v1/assets/{id}`, `DELETE /v1/assets/{id}`.
   - `{"type":"generation","generation_id":"..."}` — chain an image generation into a video without waiting (server queues it).
 - No arbitrary-URL reference type is documented.
 - Privacy: for Sanctum prefer `inline_base64` (ephemeral) over `assets` (persistent on ElevenLabs storage).
@@ -276,14 +278,50 @@ Plans: Free $0, Starter $6, Creator $22, Pro $99, Scale $299, Business $990 per 
 4. Async media: `POST` -> store `id` in the vault DB -> poll with backoff -> download `content_url` -> encrypt to vault -> discard.
 5. Gate the Image/Video features behind a capability check: on `402 paid_plan_required`, show "Requires ElevenLabs Pro" instead of an error.
 6. Defaults: TTS `eleven_multilingual_v2` (or v3 for tags), SFX `eleven_text_to_sound_v3`, Music `music_v2_5`, STT `scribe_v3`, Voice Changer `eleven_voice_changer_v2`, image `gemini-3-pro-image` or `gpt-image-2`, video `veo-3.1-fast-generate-001`.
-7. Usage visibility: ElevenLabs has a usage/subscription endpoint (`GET /v1/user/subscription`, **UNVERIFIED** in this pass) to show remaining credits in Settings.
+7. Usage visibility: `GET /v1/user/subscription` (confirmed) returns `tier`, `character_count`, `character_limit`, `next_character_count_reset_unix`, `status` (`trialing|active|incomplete|past_due|free|free_disabled`), etc. Use `character_limit - character_count` for remaining quota and `tier` to pre-check Pro for Image & Video. Source: https://elevenlabs.io/docs/api-reference/user/subscription/get
 
 ## UNVERIFIED summary
 - `eleven_v4` support on `/v1/text-to-speech/{voice_id}` (docs only say Text to Dialogue).
 - v4 character limit (100,000 on models page vs 10,000 max request in pricing FAQ).
 - SFX min duration (0.5 s API ref vs 0.1 s capabilities page).
 - Music max length (600,000 ms API ref vs "5 minute" pricing page).
-- Exact `additional_formats` request object shape for STT SRT export.
+- Exact `additional_formats` request object shape for STT SRT export; full `timestamps_granularity` enum (API page names only `word`, `character`).
 - Whether legacy `/v1/speech-to-speech/{voice_id}` still works.
-- Per-generation credit prices for Image & Video models; Runway/other image model API ids.
-- Lipsync API endpoint details; `GET /v1/user/subscription` shape.
+- Per-generation credit prices for Image & Video models. Runway, Kling, FLUX, MiniMax, LTX, Wan etc. appear on the capability page with **no "API:" link**, i.e. app-only; do not build against them.
+- Whether `gpt-image-2.6-*` are actually enabled for API keys (in schema, absent from cookbook table).
+- Seedance v2.5 resolutions above 720p (API ref + capability page say up to 4k; cookbook table says 480p/720p).
+- Lipsync (`eleven_lipsync_v1`) API endpoint details.
+
+## Verification
+
+Skeptical re-check performed 2026-12-21 by fetching the primary pages as Markdown (`https://elevenlabs.io/docs/<path>.md`): flows/image/create, flows/video/create, flows/image/get, flows/image/list, assets/create, authentication, text-to-speech/convert, text-to-dialogue/convert, speech-to-text/convert, speech-to-speech/convert, text-to-sound-effects/convert, music/compose, voices/search, user/subscription/get, tokens/create, overview/models, overview/capabilities/image-video, overview/capabilities/text-to-speech(/eleven-v4), eleven-api/guides/cookbooks/image-and-video, eleven-api/guides/how-to/image-and-video/references, and https://elevenlabs.io/pricing/api.
+
+### Confirmed as written
+- Auth header `xi-api-key`; key scope / credit-quota / IP-allowlist (`403`) restrictions; the five server base URLs.
+- Paths and methods: `POST /v1/text-to-speech/{voice_id}`, `POST /v1/text-to-dialogue`, `GET /v2/voices`, `POST /v1/sound-generation`, `POST /v1/music`, `POST /v1/speech-to-text`, `POST /v1/voice-changer/{voice_id}`, `POST|GET /v1/flows/image[/{generation_id}]`, `POST|GET /v1/flows/video[/{generation_id}]`, `POST /v1/assets`, `GET /v1/user/subscription`.
+- Flows create returns `{id, status:"pending"}`; GET is a union on `status` (`pending`/`generating` -> `{id,status}`; `completed` -> `content_url`, `content_mime_type`; `failed` -> `failure_reason` enum of 7 values + `error_message`). `content_url` expires ~1 h; re-GET for a fresh one. Polling: images >= 2 s, video >= 10 s; aggressive polling -> 429. List: `cursor`, `page_size` 1..100 default 30, `status`, `model_id`, `next_cursor`, `has_more`.
+- Pro plan required (`402 paid_plan_required`), Image & Video or Flows permission on the key; ByteDance needs approval.
+- ImageReference variants `asset` / `generation` / `inline_base64` (`content_base64`, `mime_type` incl. `image/heic`, `image/heif`, 25 MB decoded, ephemeral).
+- Image model ids, aspect ratios, reference counts and resolutions for gemini-*, seedream-*, gpt-image-2/2.5.
+- Text to Dialogue: `inputs[{text,voice_id}]`, max 10 unique voices, <= 2,000 chars recommended, default `eleven_v3`, `settings{stability,similarity,clone_strength}`, `previous_text`/`future_text` <= 100 chars, `previous_request_ids` <= 3.
+- TTS body fields and defaults (`eleven_multilingual_v2`, `apply_text_normalization auto|on|off`, `audio_effects` stereo rejection for ulaw/alaw/pcm). `language_code` unsupported on multilingual_v2.
+- Model ids: `eleven_v4`, `eleven_v4_turbo`, `eleven_v3`, `eleven_v3_conversational`, `eleven_multilingual_v2`, `eleven_flash_v2_5`, `eleven_flash_v2`, `eleven_voice_changer_v2`, `eleven_text_to_sound_v3`, `music_v2`, `music_v2_5`, `scribe_v3`, `scribe_v3_live`, `scribe_v2`, `scribe_v2_medical`, `eleven_lipsync_v1`; deprecated `music_v1` (removal 2027-01-31), `eleven_text_to_sound_v2` (removal 2027-03-01), `eleven_english_sts_v2`/`eleven_multilingual_sts_v2`, `scribe_v1`. Character limits table (v4 100,000 / v3 5,000 / flash_v2_5 40,000 / flash_v2 30,000 / multilingual_v2 10,000) and the pricing FAQ "maximum request size is 10,000 characters for Eleven v4 and Multilingual v2" conflict are both real.
+- SFX: `duration_seconds` 0.5..30, `prompt_influence` default 0.3, `model_id` enum default `eleven_text_to_sound_v2`.
+- Voice changer: multipart `audio`, `model_id` (omitted -> `eleven_english_sts_v2`), `voice_settings` as JSON string, v2-only `voice_changer_mode`, `pitch_shift_semitones`, `accent_strength`, `melody_strength`, `cadence_strength`, `target_accent` (american, british, australian, canadian, indian, nigerian, scottish, south_african).
+- STT response model fields (`words[].type` enum, `characters`, `additional_formats[].{requested_format,file_extension,content_type,is_base64_encoded,content}`, `transcription_id`, `speaker_names`, multichannel `transcripts`).
+
+### Corrected in this pass
+1. **TTS `output_format` enum** — brief claimed it equals the dialogue enum. Wrong: TTS lacks `wav_8000` and `wav_48000` (dialogue and voice-changer have them). Sending those to TTS would 422.
+2. **`gpt-image-1` / `gpt-image-1.5`** — listed as "deprecated"; they are **retired** (`410 model_retired` / refused). Use `gpt-image-2.5-sunburst`, noting its defaults differ (`quality` high, `aspect_ratio` 16:9).
+3. **`gpt-image-2.6-*`** — split out and flagged: in schema, but not in the cookbook's available-models table.
+4. **Veo constraint** — brief said the start/end-frame vs `images` exclusion applied only to Seedance. It applies to Veo too, and Veo `images` require `duration_secs: 8`. Added the `VeoImageReference` shape (`{image, role}`) and missing fields `enhance_prompt`, `negative_prompt`, `seed`, defaults (8 s, 720p).
+5. **Seedance v2.5** — brief said 480p/720p only; API ref and capability page say 480p/720p/1080p/4k (cookbook table disagrees, flagged). Also it has **no `seed`** field.
+6. **Missing model** — added `creatify-aurora-2` (480p/720p/1080p/2K, audio <= 59.7 s).
+7. **STT `cloud_storage_url`** — deprecated; replacement is `source_url`. Response `language_code` example is 3-letter (`eng`).
+8. **Music `composition_plan`** — `positive_styles` confirmed **required** (was marked UNVERIFIED/optional); documented the separate v1 `MusicPrompt` shape; noted `music_v1` is the API default so `model_id` must be sent explicitly.
+9. **Voices `preview_url`** — top-level field confirmed (was UNVERIFIED).
+10. **Single-use tokens** — path is `POST /v1/single-use-token/{token_type}` with three token types (confirmed).
+11. **`GET /v1/user/subscription`** — confirmed and response fields added (was UNVERIFIED).
+12. **Assets** — `content_url` can be `null` while processing; ByteDance-without-approval error code is `model_access_denied`.
+
+Still open: `eleven_v4` on the plain TTS endpoint. The models page and the TTS capability page still only say v4 is "available via the Text to Dialogue API", so keep the brief's recommendation (use `/v1/text-to-dialogue` for v4).

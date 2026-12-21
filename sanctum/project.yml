@@ -23,6 +23,10 @@ targets:
     platform: iOS
     sources:
       - path: Sanctum
+        excludes: ["Resources/DemoLibrary", "Resources/DemoLibrary/**"]
+      - path: Sanctum/Resources/DemoLibrary
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${SANCTUM_BUNDLE_ID}

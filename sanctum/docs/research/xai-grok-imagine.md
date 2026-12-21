@@ -349,3 +349,37 @@ Use a `URLSession` with `timeoutIntervalForRequest` of about 120 s for synchrono
 6. `"expired"` as a video status value (it appears only in the video-extension guide's polling loops).
 7. How a moderated image appears in the REST image response (no `respect_moderation` field in the REST image schema).
 8. The marketing page shows a `"size":"2K"` field (https://grok.com/product/api/imagine). The docs and schema use `resolution: "2k"`; follow the docs.
+
+---
+
+## Verification
+
+Re-checked on 2026-12-21 by a second pass. Each claim was checked against a fresh fetch of the raw doc Markdown from `docs.grok.com`, plus an unauthenticated live probe of both hosts.
+
+### Confirmed (no change needed)
+| # | Claim | Primary source |
+|---|---|---|
+| 1 | Inference base URL `https://api.grok.com`, auth `Authorization: Bearer <API key>`. Management APIs are on `management-api.x.ai`. Live probe: `GET https://api.grok.com/v1/models` and `GET https://api.x.ai/v1/models` both return 401 `unauthenticated:no-credentials` without a key, so both hosts are up. | https://docs.grok.com/developers/rest-api-reference/inference |
+| 2 | `https://us.api.grok.com/v1` serves only `grok-4.7` and `grok-4.6`, and no image or video APIs. | https://docs.grok.com/developers/advanced-api-usage/regions |
+| 3 | Paths: `POST /v1/images/generations`, `POST /v1/images/edits`, `GET /v1/images/{request_id}` (202 while pending; a failure is a 200 body), `POST /v1/videos/generations`, `POST /v1/videos/edits`, `POST /v1/videos/extensions`, `GET /v1/videos/{request_id}`, `GET /v1/api-key`. | https://docs.grok.com/developers/rest-api-reference/inference/images , .../videos , .../other |
+| 4 | Image request fields: `aspect_ratio` enum (16 values including `9:19.5` and `auto`), `resolution` `1k`/`2k`/`1.5k`, `response_format` `url`/`b64_json`, `image` XOR `images` with `{url}` or `{file_id}`, `prompt` required on edits, `n` 1–10. Response: `data[].b64_json` (no data-URI prefix), `mime_type`, `usage.cost_in_usd_ticks` (1 cent = 1e8 ticks). `quality` (`low`/`medium`/`auto`, 2.0 only) is in the guide and absent from the REST schema. | same, plus https://docs.grok.com/developers/model-capabilities/images/generation |
+| 5 | Edits must be JSON; the OpenAI SDK's multipart `images.edit()` is not supported. Up to 5 source images (raised from 3 in the August 2026 release notes). Output aspect follows the first image. | https://docs.grok.com/developers/model-capabilities/images/editing , .../multi-image-editing , https://docs.grok.com/developers/release-notes |
+| 6 | Model ids and prices: `grok-imagine-image` $0.02, `grok-imagine-image-2.0` $0.04, `grok-imagine-video` $0.050/s, `grok-imagine-video-1.5` $0.080/s, `grok-imagine-video-1.5-lite` $0.020/s. 1.5 aliases are `grok-imagine-video-1.5-preview` and `grok-imagine-video-1.5-2026-05-30`. The 2.0 low tier is $0.04 at 1K and $0.06 at 2K, plus $0.01 per input image on edits. `grok-imagine-image-quality` and `-pro` have been served by 2.0 `low` since 2026-11-02. | https://docs.grok.com/developers/models , .../models/grok-imagine-video-1.5 , .../migration/imagine-image-quality-nov-2 |
+| 7 | Video capability matrix (references 14/7, voices 3, first/last frame and ≤4 keyframes on 1.5 only, edit only on `grok-imagine-video` with a source ≤ 8.7 s, extension adds 2–10 s with default 6 on a 2–15 s source, all capped at 720p). Video defaults: `duration` 8, `resolution` 480p, `aspect_ratio` 16:9. `generate_audio: false` gives a silent video. Poll fields: `status`, `progress`, `video.{url,duration,respect_moderation}`. Error codes are as listed, and moderation blocks map to `invalid_argument`. | https://docs.grok.com/developers/model-capabilities/video/overview , .../video/generation , .../video/editing , .../video/extension , https://docs.grok.com/developers/rest-api-reference/inference/videos |
+| 8 | `reference_audios[].voice_id` is a preset TTS voice (e.g. `eve`), case-insensitive; an unknown id returns 400 with the list of voices. Prompt tags are `<IMAGE_n>` and `<AUDIO_n>`. If `image` is set, it takes `<IMAGE_0>`. | https://docs.grok.com/developers/model-capabilities/video/reference-to-video |
+| 9 | Rate-limit RPS by tier: image 6/12/25/50/100, video 10/20/39/79/158. | https://docs.grok.com/developers/rate-limits |
+| 10 | 30-day default retention with no training on the data. ZDR is a team-level Console setting (team admin; stored Files and Collections must be deleted first). Under ZDR, video needs `output.upload_url`. A bad key can return 400. | https://docs.grok.com/developers/faq/security , https://docs.grok.com/developers/debugging |
+
+### Corrected in this pass
+1. **`GET /v1/api-key` field name.** The brief said `acl`; the schema field is **`acls`** (array of strings). A Swift `Codable` keyed on `acl` would fail to decode. The full field list has been added.
+2. **Video `prompt` requirement.** The brief said it was required for reference-to-video. The guide says it is required only for text-to-video and optional whenever `image`, `reference_images`, `last_frame` or `keyframes` is present. The REST schema text disagrees; that conflict is now noted.
+3. **`last_frame` is not in the REST schema.** It is documented only in the guide and the overview, the same as `generate_audio`. This is now annotated.
+4. **`"expired"` source.** The value appears in the video **extension** guide's loops, not the generation guide. The attribution has been fixed, and a note added to accept HTTP 200 and 202 when polling video.
+5. **Retry-After is documented, not UNVERIFIED.** A ramp-limit 429 carries `"code": "slow_down"` and a `retry-after` header (December 2026 release note and the rate-limits page). Also noted: the page says tiers apply to text and voice, and image/video increases go through sales.
+6. **Video pricing endpoint.** The brief pointed to `GET /v1/video-generation-models` for prices; it returns **no price fields**. Also flagged: `image_price` is documented as "USD cents", but its example value (200000000) is in ticks. And the models schema's statement that "medium is the default quality" contradicts the guide's `auto` default.
+7. **`deferred: true` recommendation removed.** Deferred image results are kept server-side for 24 h, are URL-only, and require `output.upload_urls` under ZDR. All three conflict with Sanctum's privacy model. Use `n` or concurrent synchronous calls instead.
+8. **Deferred "done" body.** It includes `request_id` (a required field in the schema).
+9. **`user` vs `safety_identifier`.** Added that `safety_identifier` is now the documented end-user field, but only for text endpoints. The image and video schemas still list `user`.
+
+### Still UNVERIFIED after this pass
+These are unchanged from section 10: the per-resolution video price table (the overview says it is on the Models page, but that page lists only flat "from" prices), the lifetimes of the ephemeral `imgen.x.ai` and `vidgen.x.ai` URLs, whether a `b64_json` response also creates a hosted copy (the Files page says the ephemeral URL is "always returned by default"), maximum body and image size for edits, whether `quality: "high"` and `resolution: "1.5k"` are accepted, and how a moderated image appears in REST.

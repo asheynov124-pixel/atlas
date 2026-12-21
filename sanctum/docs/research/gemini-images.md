@@ -80,8 +80,9 @@ and https://aistudio.google.com/docs/pricing.md.
 | `gemini-3-pro-image` | Nano Banana Pro | 65,536 / 32,768 | 1K, 2K, 4K | thinking supported (levels not tabled) | Web search | Released May 28 2026 (GA). "Premium" choice for text-heavy and brand work. |
 | `gemini-2.5-flash-image` | Nano Banana (legacy) | 65,536 / 32,768 | ~1K fixed per aspect ratio | not supported | not supported | **Deprecated, shutdown Mar 15 2027** -> `gemini-3.1-flash-lite-image` |
 
-Inputs: Nano Banana 3, 2.1, 3.1 Flash and 3.1 Flash Lite accept **text + image + video**
-(Flash Lite also accepts PDF). Pro and 2.5 accept image + text. No model accepts audio input.
+Inputs: Nano Banana 3 accepts **text + image + video**. Nano Banana 2.1, 3.1 Flash and 3.1 Flash Lite
+accept **text + image + video + PDF** (corrected in verification: PDF is listed on all three model cards,
+not only Flash Lite). Pro and 2.5 accept image + text. No model accepts audio input.
 
 All outputs carry a **SynthID** watermark.
 
@@ -132,19 +133,26 @@ Content-Type: application/json
 - `responseModalities` defaults to text + image. Use `["IMAGE"]` to get images only.
 - `imageConfig.aspectRatio`: `1:1, 1:4, 4:1, 1:8, 8:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9`.
   If omitted, the output matches the input image or defaults to 1:1.
-- `imageConfig.imageSize`: `512` (3.1 Flash only, no `K`), `1K` (default), `2K`, `4K`, and `8K`
-  (Nano Banana 3, `v1beta`). The `K` must be **uppercase**; `1k` is rejected.
+- `imageConfig.imageSize`: `512` (3.1 Flash only, no `K`; the guide says it is *not* supported on
+  Nano Banana 3 or 2.1), `1K` (default), `2K`, `4K`, and `8K` (Nano Banana 3, `v1beta` only; the
+  API reference's ImageConfig enum lists only `512`/`1K`/`2K`/`4K`, so 8K is guide-only). The `K` must
+  be **uppercase**; `1k` is rejected.
 - **Do not send `maxOutputTokens`** to image models. It is unsupported and can cause failed or
   incomplete responses.
-- `thinkingConfig.thinkingLevel` and `includeThoughts: true` are optional. Thinking is always on for
+- `thinkingConfig.thinkingLevel` and `includeThoughts: true` are optional. The API reference enum is
+  `MINIMAL | LOW | MEDIUM | HIGH | XHIGH`, but image model cards list only `minimal`/`medium`/`high`
+  (NB3, NB2.1) or `minimal`/`high` (3.1 Flash, 3.1 Flash Lite). Send only the levels the card lists;
+  what other values do on image models is **UNVERIFIED**. Thinking is always on for
   Gemini 3 image models and cannot be disabled; `MINIMAL` gives the lowest latency. Thinking tokens
   are billed whether or not `includeThoughts` is set.
 - Output MIME: Nano Banana 3 **defaults to `image/jpeg`** for opaque output when the MIME type is
   unset, and to PNG when the output is transparent. The API reference also lists
   `generationConfig.responseFormat.image.mimeType` (`IMAGE_JPEG` | `IMAGE_PNG`) and `delivery`
-  (`INLINE` | `URI`). The guide itself only demonstrates PNG forcing on the Interactions API, so the
-  exact generateContent JSON for forcing PNG is **UNVERIFIED** (try
-  `"responseFormat": {"image": {"mimeType": "IMAGE_PNG"}}`). Check `inlineData.mimeType` on every
+  (`INLINE` | `URI`). The API reference places `responseFormat` inside `generationConfig`
+  (alongside `imageConfig`), so the reference-backed shape is
+  `"generationConfig": {"responseFormat": {"image": {"mimeType": "IMAGE_PNG"}}}`. The guide itself only
+  demonstrates PNG forcing on the Interactions API, so this shape is reference-backed but not shown in
+  a working example: treat it as **UNVERIFIED in practice** and test it. Check `inlineData.mimeType` on every
   response before writing the file extension.
 
 Sources: https://aistudio.google.com/docs/image-generation.md?generate-content=true (#aspect-ratios-and-image-size, #generate-4k-images, #thinking-process, #output-types, #limitations) and https://aistudio.google.com/api-reference/generate-content.md (ImageConfig and ResponseFormatConfig).
@@ -241,8 +249,11 @@ Rules:
 - 8K needs at least a 2K-tier input, so for small images go 2K first and then 8K.
 - Tools are not supported, and `thinkingLevel` is ignored.
 - Use a timeout of **300 s or more** for 4K and 8K.
+- If `imageSize` is omitted with `task: "UPSCALE"`, the API defaults to `"2K"` (not the usual `1K`).
+- `"4K"` scales 4x for inputs up to 2,048 32x32 patches (512x512 -> 2048x2048) and 2x above that.
 
-Billing: 1,120 input tokens per image. Output is billed at the actual output tier.
+Billing: 1,120 input tokens per image. Output is billed at the actual decoded output tier, capped at
+the requested tier (for example a 512x512 input with `"4K"` comes out 2048x2048 and bills at 2K).
 
 (https://aistudio.google.com/docs/image-generation.md?generate-content=true#direct-upsampling-rules)
 
@@ -342,7 +353,9 @@ Content-Type: application/json
   "store": false
 }
 ```
-- `aspect_ratio`: the docs show `"16:9"` (default) and `"9:16"`. Other values are **UNVERIFIED**.
+- `aspect_ratio`: `"16:9"` (default) or `"9:16"`. The Omni code samples annotate these as the only
+  supported values ("Supported values: \"9:16\", \"16:9\""), so do not offer 1:1 or other ratios.
+- `response_format` must include `"type": "video"` (every REST sample does).
 - `resolution`: `360p` | `720p` (default) | `1080p` (upscaled) | `4k` (upscaled). Output is 24 fps
   with native audio.
 - `duration`: whole seconds `"3s"`–`"15s"`, default 10 s. Over 15 s returns invalid-argument.
@@ -470,3 +483,84 @@ them. Call delete right after use.
   wait about 60 s (auth-key activation).
 - Model picker defaults: **NB3** (quality), **Flash Lite** (instant), **3 Pro Image** (text- and
   brand-heavy), **Omni** (video).
+
+---
+
+## Verification
+
+Re-checked on 2026-12-21 against the live primary sources (fetched as Markdown with curl:
+`https://aistudio.google.com/docs/<page>.md`, `.../api-reference/generate-content.md`, and the
+model cards at `.../docs/models/<id>.md`). `ai.google.dev/gemini-api/docs/image-generation` still
+returns `301` to `aistudio.google.com/docs/image-generation`.
+
+### Confirmed (no change needed)
+1. **Model ids and lifecycle dates** (https://aistudio.google.com/docs/deprecations.md):
+   `gemini-nano-banana-3` (Dec 8 2026), `gemini-nano-banana-2.1` (Oct 6 2026),
+   `gemini-3.1-flash-lite-image` (Jun 30 2026), `gemini-3.1-flash-image` and `gemini-3-pro-image`
+   (May 28 2026), `gemini-2.5-flash-image` shutdown Mar 15 2027. `gemini-3.1-flash-image-preview` and
+   `gemini-3-pro-image-preview` shut down Jun 25 2026. Imagen 4 `-generate-001` / `-ultra-` / `-fast-`
+   shut down Aug 17 2026. `veo-3.1-*-preview` shut down Oct 22 2026, and `veo-3.0-*-001` and
+   `veo-2.0-generate-001` on Jun 30 2026. `gemini-omni-1.2-flash` was released Nov 5 2026, and
+   `gemini-omni-1.1-flash` routes to 1.2 since Dec 10 2026.
+2. **Endpoint paths:** `POST /v1beta/models/{model}:generateContent`, `POST /v1beta/interactions`,
+   `GET` / `DELETE /v1beta/interactions/{id}`, `POST /v1beta/interactions/{id}/cancel`,
+   `POST /upload/v1beta/files`, `GET /v1beta/files/{id}` and `GET /v1beta/files/{id}:download?alt=media`.
+   Sources: image-generation.md, background-execution.md, omni.md, files.md.
+3. **`v1beta`-only features:** `imageConfig.background`, `imageConfig.task`, `Part.imageMetadata` and
+   `"8K"` each state "require the `v1beta` API version". The SDKs default to `v1` since the Nov 2026
+   releases (api-versions.md).
+4. **Field names and enums** (generate-content API reference): `imageConfig.aspectRatio` (14
+   ratios, as listed), `imageConfig.background` `AUTO|TRANSPARENT|OPAQUE`, `imageConfig.task`
+   `UPSCALE|SVG_LAYERING`, `imageMetadata.referenceType` `BASE_IMAGE|MASK`,
+   `responseFormat.image.mimeType` `IMAGE_JPEG|IMAGE_PNG`, `delivery` `INLINE|URI`, the
+   `blockReason` values, and the `finishReason` values `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT`,
+   `IMAGE_OTHER`, `NO_IMAGE` and `IMAGE_RECITATION`.
+5. **Header names:** `x-goog-api-key`. `Api-Revision: 2026-05-20` appears in the image and
+   background-execution Interactions samples; the Omni samples use `?key=` and no `Api-Revision`.
+   The Files resumable-upload headers (`X-Goog-Upload-Protocol/Command/Header-Content-Length/
+   Header-Content-Type/Offset`, response header `x-goog-upload-url`) match files.md.
+6. **Interactions image request and response shape:** `response_format` with `type`,
+   `aspect_ratio`, `image_size`, `mime_type` and `background`;
+   `generation_config.image_config.task: "upscale"`; and `generation_config.thinking_level`. Parse
+   with `.steps[] | select(.type=="model_output") | .content[] | select(.type=="image") | .data`.
+   `output_video` is stated as SDK-only (omni.md#rest-response-schema).
+7. **Storage and privacy:** `store=true` is the default. Paid-tier retention is 55 days
+   (configurable to 7, 14, 28 or 55); free-tier retention is 1 day. `store=false` is incompatible with
+   `background` and `previous_interaction_id`, and service-hosted `delivery:"uri"` requires
+   `store=true` (interactions.md, omni.md#best-practices).
+8. **Omni parameters:** `resolution` `360p|720p|1080p|4k`; `duration` `"3s"`–`"15s"`, default 10 s;
+   the `video_config.task` enum; the reference-image limits (6 images, at most 3 per character, 2
+   characters); and the EEA/CH/UK restrictions. The Omni per-second prices match pricing.md
+   (5,792 tokens/s at 720p ≈ $0.07/s).
+9. **Upsampling and hard-mask rules** (16–16,384 px per side, at most 8192x8192, aspect between 1:8 and
+   8:1, no text, no aspectRatio; mask must be a PNG at the EXIF-oriented size with white > 127; base
+   image between 512x512 and the 2K budget) and **thought-signature** behavior match
+   image-generation.md.
+10. **NB3 pricing** ($0.0336 / $0.0504 / $0.113 / $0.3402 per 1K / 2K / 4K / 8K image) and
+    **grounding** (5,000 free per month, then $14 per 1,000, with a 1,500 per day cap) match the model
+    card. **API keys:** from May 28 2026, new keys are authorization keys, unrestricted standard keys
+    are rejected, and activation can take up to about 1 minute with a `401` (api-key.md). Inline
+    request limit 20 MB (image-understanding.md) and Files API threshold 100 MB (files.md): both
+    quotes are accurate, so the conflict is real.
+
+### Corrected in this pass
+- **PDF input:** the brief said only Flash Lite accepts PDF. The `gemini-nano-banana-2.1` and
+  `gemini-3.1-flash-image` model cards also list "Text, Image, Video, and PDF" (section 2).
+- **Omni `aspect_ratio`:** the brief marked other values UNVERIFIED. The Omni samples state the
+  supported values are only `"9:16"` and `"16:9"`. Section 5.1 now says this, and that
+  `"type": "video"` is required.
+- **`imageSize` enum:** added that the generate-content API reference lists only
+  `512`/`1K`/`2K`/`4K` (8K appears only in the guide, `v1beta`), and that `512` is unsupported on
+  NB3 and NB2.1 (section 3.1).
+- **`thinkingLevel`:** added that the reference enum also has `LOW` and `XHIGH`, but image models
+  document only `minimal`/`medium`/`high` (NB3, NB2.1) or `minimal`/`high` (3.1 Flash and Lite)
+  (section 3.1).
+- **Forcing PNG on generateContent:** the API reference shows `responseFormat` is a
+  `GenerationConfig` field, so the suggested JSON path is reference-backed. It is still untested in
+  any guide example (section 3.1).
+- **Upscale:** added that `imageSize` defaults to `"2K"` under `task:"UPSCALE"`, the 4x/2x scaling
+  rule, and that output billing is capped at the requested tier (section 3.6).
+
+### Still UNVERIFIED after this pass
+The meaning of `Api-Revision`, Omni support for `background:true`, retention for plain
+`generateContent`, the legacy Imagen and Veo request shapes, and Omni latency.

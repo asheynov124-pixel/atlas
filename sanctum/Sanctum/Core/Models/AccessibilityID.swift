@@ -37,6 +37,8 @@ enum AXID {
     static let studioGenerate = "studio.generate"
     static let studioProviderPicker = "studio.provider"
     static let editorView = "editor.view"
+    static let editorCancel = "editor.cancel"     // editor's Cancel button
+    static let studioClose = "studio.close"       // composer's close button
     // Settings
     static let settingsView = "settings.view"
     static let settingsRecoveryKey = "settings.recoverykey"

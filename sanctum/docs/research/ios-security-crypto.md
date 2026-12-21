@@ -52,8 +52,9 @@ Conventions:
 
 - **`AES.GCM.seal(_:using:nonce:authenticating:)`** "Secures the given plaintext message with encryption and an authentication tag that covers both the encrypted data and additional data." iOS 13+. If you omit the nonce, a random one is generated.
   - https://developer.apple.com/documentation/cryptokit/aes/gcm/seal(_:using:nonce:authenticating:)
-- **`AES.GCM.open(_:using:authenticating:)`** decrypts and verifies the tag. Newer in-place span-based variants also exist, such as `open(inPlace:using:nonce:authenticating:tag:)` and a beta `seal(inPlace:...)`. They avoid copying large buffers.
+- **`AES.GCM.open(_:using:authenticating:)`** decrypts and verifies the tag. Newer in-place span-based variants also exist: `seal(inPlace:using:nonce:authenticating:tag:)` and `open(inPlace:using:nonce:authenticating:tag:)`. They take `inout MutableRawSpan` (plus `inout OutputRawSpan` / `RawSpan` for the tag) and avoid copying large buffers. **Both are iOS 27.0+** (not beta), so with an iOS 17/18 deployment target they need `if #available(iOS 27, *)` and the `Data`-based API as the fallback. (Corrected in verification; see the Verification section.)
   - https://developer.apple.com/documentation/cryptokit/aes/gcm
+  - https://developer.apple.com/documentation/cryptokit/aes/gcm/seal(inplace:using:nonce:authenticating:tag:)
 - **`SealedBox.combined`** is "nonce, ciphertext, then tag" and exists only when the nonce is the default 12 bytes. `SealedBox(nonce:ciphertext:tag:)` rebuilds a box from its parts.
   - https://developer.apple.com/documentation/cryptokit/aes/gcm/sealedbox/combined
   - https://developer.apple.com/documentation/cryptokit/aes/gcm/sealedbox
@@ -64,7 +65,7 @@ Conventions:
 - **`ChaChaPoly`** is ChaCha20-Poly1305, iOS 13+, with the same `seal`/`open` and `authenticating:` API.
   - https://developer.apple.com/documentation/cryptokit/chachapoly
   - https://developer.apple.com/documentation/cryptokit/chachapoly/seal(_:using:nonce:authenticating:)
-- **`HKDF`** (RFC 5869) is iOS 14+. `AES.KeyWrap` (RFC 3394) is also available.
+- **`HKDF`** (RFC 5869) is iOS 14+. `AES.KeyWrap` (RFC 3394) is iOS 15+.
   - https://developer.apple.com/documentation/cryptokit/hkdf
   - https://developer.apple.com/documentation/cryptokit/aes
 - **CryptoKit has no streaming AEAD API.** You chunk the stream yourself. Every file-level call is one-shot per chunk.
@@ -217,9 +218,10 @@ uint CCCalibratePBKDF(CCPBKDFAlgorithm, size_t passwordLen, size_t saltLen,
 
 - **Encoding:** the header says to use the same encoding and normalization on every call. **Design:** use UTF-8 after NFC normalization.
 - **Calibration:** `CCCalibratePBKDF` returns the iteration count for a target time, with a minimum of 10,000.
-- **An alternative:** swift-crypto's `CryptoExtras` has `KDF.Insecure.PBKDF2.deriveKey(from:salt:using:outputByteCount:rounds:)`.
-  - It enforces rounds of at least 210,000.
-  - It pulls BoringSSL into the app.
+- **An alternative:** swift-crypto's `CryptoExtras` has `KDF.Insecure.PBKDF2.deriveKey(from:salt:using:outputByteCount:rounds:)`, where `using:` takes a `KDF.Insecure.PBKDF2.HashFunction` such as `.sha256` and `rounds` is an `Int`.
+  - It throws if rounds are below 210,000. `deriveKey(..., unsafeUncheckedRounds:)` skips the check.
+  - On Apple platforms the PBKDF2 itself is backed by CommonCrypto (`#if canImport(CommonCrypto)`), but the `CryptoExtras` target still declares `CCryptoBoringSSL` as a dependency, so BoringSSL is still compiled and linked into the app. (Corrected in verification.)
+  - https://github.com/apple/swift-crypto/blob/main/Package.swift
   - https://github.com/apple/swift-crypto/blob/main/Sources/CryptoExtras/Key%20Derivation/PBKDF2/PBKDF2.swift
 
 ```swift
@@ -347,7 +349,8 @@ https://developer.apple.com/documentation/security/ksecattraccessiblewhenpasscod
   - https://developer.apple.com/documentation/bundleresources/information-property-list/nsfaceidusagedescription
 - **Detecting enrollment changes:**
   - `evaluatedPolicyDomainState` is deprecated, covering iOS 9 to 18.
-  - Use `domainState` (`LADomainState`, iOS 18+) to show a friendly "Face ID changed, enter your PIN" message.
+  - Use `domainState` (`LADomainState`, iOS 18+) to show a friendly "Face ID changed, enter your PIN" message. Compare `context.domainState.biometry.stateHash` (`Data?`) with the value saved at enrollment.
+    - https://developer.apple.com/documentation/localauthentication/ladomainstatebiometry
   - The real enforcement is still `.biometryCurrentSet`.
   - https://developer.apple.com/documentation/localauthentication/lacontext/evaluatedpolicydomainstate
   - https://developer.apple.com/documentation/localauthentication/lacontext/domainstate
@@ -382,7 +385,7 @@ https://developer.apple.com/documentation/security/ksecuseauthenticationcontext 
 ### 5.1 Facts
 
 - **`SecureEnclave.P256.KeyAgreement.PrivateKey`:**
-  - `init(compactRepresentable:accessControl:authenticationContext:)`. By default the access control is `AfterFirstUnlockThisDeviceOnly` with no flags, so always pass your own.
+  - `init(compactRepresentable:accessControl:authenticationContext:)`. By default the access control is `AfterFirstUnlockThisDeviceOnly` with no flags, so always pass your own. Every parameter has a default (`compactRepresentable: Bool = true`, `authenticationContext: LAContext? = nil`), so the `PrivateKey(accessControl:authenticationContext:)` call in Section 5.2 compiles.
   - `init(dataRepresentation:authenticationContext:)`.
   - `dataRepresentation` is an opaque blob, encrypted by the SE, that is safe to store, for example in the Keychain.
   - `publicKey`, `sharedSecretFromKeyAgreement(with:)`, and conformance to `HPKEDiffieHellmanPrivateKey`.
@@ -431,8 +434,16 @@ func openBioWrap(seBlob: Data, ephPub: Data, wrapped: Data, context: LAContext) 
 }
 ```
 
-- **On iOS 17+, HPKE can replace the hand-rolled ECDH, HKDF and GCM.** `HPKE.Sender(recipientKey: se.publicKey, ciphersuite: .P256_SHA256_AES_GCM_256, info:)` seals MK, and `HPKE.Recipient(privateKey: se, ...)` opens it.
-  - **UNVERIFIED:** the exact HPKE initializer labels and ciphersuite constant names. Check them against the HPKE docs page before coding.
+- **On iOS 17+, HPKE can replace the hand-rolled ECDH, HKDF and GCM.** Verified signatures:
+  - `var sender = try HPKE.Sender(recipientKey: se.publicKey, ciphersuite: .P256_SHA256_AES_GCM_256, info: Data("sanctum.bio.v1".utf8))`. `info:` is a required, non-optional `Data`.
+  - `let wrapped = try sender.seal(mkBytes, authenticating: Data("MK".utf8))`. `seal` is `mutating`, so `sender` must be a `var`.
+  - Persist `sender.encapsulatedKey` (`Data`) next to `wrapped`.
+  - `var recipient = try HPKE.Recipient(privateKey: se, ciphersuite: .P256_SHA256_AES_GCM_256, info: <same info>, encapsulatedKey: enc)`, then `try recipient.open(wrapped, authenticating: Data("MK".utf8))`.
+  - `SecureEnclave.P256.KeyAgreement.PrivateKey` conforms to `HPKEDiffieHellmanPrivateKey`, so it can be passed as `privateKey:`.
+  - https://developer.apple.com/documentation/cryptokit/hpke/sender
+  - https://developer.apple.com/documentation/cryptokit/hpke/recipient
+  - https://developer.apple.com/documentation/cryptokit/hpke/ciphersuite/p256_sha256_aes_gcm_256
+  - (Previously UNVERIFIED; confirmed in verification.)
 - **Why this shape:**
   - The SE never exports the private key.
   - Every unwrap needs an SE operation gated by `.biometryCurrentSet`.
@@ -449,7 +460,9 @@ func openBioWrap(seBlob: Data, ephPub: Data, wrapped: Data, context: LAContext) 
   - https://developer.apple.com/documentation/Foundation/NSData/WritingOptions/completeFileProtection
 - **"Encrypting Your App's Files":**
   - There are four levels. The default is `completeUntilFirstUserAuthentication`.
-  - Observe `applicationProtectedDataWillBecomeUnavailable` and `applicationProtectedDataDidBecomeAvailable`.
+  - A fifth case, `FileProtectionType.completeWhenUserInactive` (iOS 17+), also exists in the Foundation reference, but its page has no description. Do not use it until its behaviour is documented. https://developer.apple.com/documentation/foundation/fileprotectiontype/completewhenuserinactive
+  - Observe `UIApplication.protectedDataWillBecomeUnavailableNotification` / `protectedDataDidBecomeAvailableNotification`, or implement the `UIApplicationDelegate` methods `applicationProtectedDataWillBecomeUnavailable(_:)` / `applicationProtectedDataDidBecomeAvailable(_:)`. Check `UIApplication.shared.isProtectedDataAvailable` before starting a write.
+    - https://developer.apple.com/documentation/uikit/uiapplication/protecteddatawillbecomeunavailablenotification
   - https://developer.apple.com/documentation/uikit/encrypting-your-app-s-files
 - **Class A timing:** the Class A (Complete) key is discarded about 10 seconds after lock.
   - https://support.apple.com/guide/security/data-protection-classes-secb010e978a/web
@@ -471,8 +484,9 @@ func openBioWrap(seBlob: Data, ephPub: Data, wrapped: Data, context: LAContext) 
   - Encryption is already end-to-end under MK. Data Protection is a second layer, and it ensures nothing is readable while the device is locked.
 - **Background imports while locked:**
   - Writes to `.complete` files fail while the device is locked.
-  - Either pause the import on `protectedDataWillBecomeUnavailable`, or write the in-progress file as `.completeUnlessOpen`. With `.completeUnlessOpen` an open handle keeps working, and the file is reset to `.complete` when it closes.
-  - **UNVERIFIED:** the exact `completeUnlessOpen` semantics beyond the FileProtectionType index. Read that case's page before use.
+  - Either pause the import on `protectedDataWillBecomeUnavailableNotification`, or write the in-progress file as `.completeUnlessOpen`.
+  - Apple on `.completeUnlessOpen`: files "can be created while the device is locked, but once closed, cannot be opened again until the device is unlocked. If the file is opened when unlocked, you may continue to access the file normally, even if the user locks the device." https://developer.apple.com/documentation/foundation/fileprotectiontype/completeunlessopen
+  - **Corrected in verification:** the system does **not** reset the file to `.complete` when it closes. The app must do that itself: after the write finishes and the device is unlocked, set `.fileProtectionKey = .complete` on the file. Apple suggests the same change to avoid a small performance cost on open.
 - **Backups:**
   - Ciphertext is safe in iCloud or Finder backups, because MK is never in the backup.
   - Excluding the vault from backup is a user choice. The default is "exclude", which matches "fully local", with a clear warning.
@@ -642,7 +656,7 @@ final class VaultVideoLoader: NSObject, AVAssetResourceLoaderDelegate {
 - **SwiftUI `@Environment(\.isSceneCaptured)`:**
   - Does not distinguish recording, AirPlay mirroring or remote control. Apple recommends redacting sensitive views while it is true.
   - https://developer.apple.com/documentation/swiftui/protecting-sensitive-content-when-screen-sharing
-  - **UNVERIFIED:** the minimum OS version for `isSceneCaptured`. Confirm it on that page; fall back to `sceneCaptureState` via a UIKit trait observer if needed.
+  - `EnvironmentValues.isSceneCaptured` is **iOS 17.0+**, the same floor as `sceneCaptureState`. (Previously UNVERIFIED; confirmed in verification.) https://developer.apple.com/documentation/swiftui/environmentvalues/isscenecaptured
 
 ```swift
 struct VaultGrid: View {
@@ -725,9 +739,9 @@ Sources:
 2. **Rate limiting and key mixing for `.applicationPassword`.** Apple does not document whether wrong attempts are throttled, or how the password is mixed into the item key.
 3. **The AVAssetResourceLoader delegate fires only for custom URL schemes.** Apple's pages imply this but do not state it; secondary sources state it.
 4. **Two-byte data request alongside the content-info request.** This loading pattern comes from a secondary source.
-5. **Exact `HPKE.Sender` and `HPKE.Recipient` initializer labels and ciphersuite constant names** for SE P-256 keys.
-6. **`FileProtectionType.completeUnlessOpen` exact semantics.** Read its dedicated page.
-7. **Minimum OS version for SwiftUI `isSceneCaptured`.**
+5. ~~Exact `HPKE.Sender` and `HPKE.Recipient` initializer labels and ciphersuite constant names.~~ **Resolved:** confirmed in verification (Section 5.2).
+6. ~~`FileProtectionType.completeUnlessOpen` exact semantics.~~ **Resolved:** read the page in verification. There is no automatic reset to `.complete` (Section 6).
+7. ~~Minimum OS version for SwiftUI `isSceneCaptured`.~~ **Resolved:** iOS 17.0 (Section 8.2).
 8. **`AVAssetExportSession` cannot write to a custom (encrypted) sink.** This is an assumption, not a documented fact.
 9. **API to save a generated Recovery Key into the iOS Passwords app.**
 10. **Relative AES-GCM vs ChaChaPoly throughput on A-series chips.** No Apple primary source found; benchmark it.
@@ -830,3 +844,43 @@ Sources:
 - Tink Streaming AEAD: https://developers.google.com/tink/streaming-aead and https://developers.google.com/tink/streaming-aead/aes_gcm_hkdf_streaming
 - age v1 spec: https://c2sp.org/age@v1.0.0
 - Secondary, for the AVAssetResourceLoader custom-scheme pattern: https://jaredsinclair.com/2016/09/03/implementing-avassetresourceload.html
+
+---
+
+## Verification
+
+Verification pass, 2026-12-21. I re-checked the claims most likely to break code against primary sources: Apple's documentation JSON (`developer.apple.com/tutorials/data/documentation/<path>.json`, the data behind each doc page), the CommonCrypto and swift-crypto sources on GitHub, OWASP, and Google Tink.
+
+### Confirmed as written
+
+| Claim | Source checked |
+|---|---|
+| `SecureEnclave.P256.KeyAgreement.PrivateKey.init(compactRepresentable: Bool = true, accessControl: SecAccessControl = …kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, [] …, authenticationContext: LAContext? = nil)`. The default really is AfterFirstUnlockThisDeviceOnly with no flags. `init(dataRepresentation:authenticationContext:)` exists. The key conforms to `HPKEDiffieHellmanPrivateKey` | https://developer.apple.com/documentation/cryptokit/secureenclave/p256/keyagreement/privatekey |
+| `AES.GCM.Nonce(data:)` throws when given fewer than 12 bytes | swift-crypto `Sources/Crypto/AEADs/Nonces.swift`, which mirrors the CryptoKit API |
+| CommonCrypto constants: `kCCPBKDF2 = 2`, `kCCPRFHmacAlgSHA256 = 3`, `kCCPRFHmacAlgSHA512 = 5`. Signature `CCKeyDerivationPBKDF(…, const char *password, …, unsigned rounds, uint8_t *derivedKey, size_t derivedKeyLen)`. `CCCalibratePBKDF` returns at least 10,000 | https://github.com/apple-oss-distributions/CommonCrypto/blob/main/include/CommonKeyDerivation.h |
+| swift-crypto `KDF.Insecure.PBKDF2.deriveKey(from:salt:using:outputByteCount:rounds:)` throws when rounds are below 210,000 | swift-crypto `CryptoExtras/Key Derivation/PBKDF2/PBKDF2.swift` |
+| OWASP: Argon2id m=19456, t=2, p=1 (plus the 46/12/9/7 MiB alternatives). PBKDF2-HMAC-SHA256 600,000, SHA512 220,000, SHA1 1,400,000 (legacy). PBKDF2 when FIPS-140 is required | OWASP Password Storage Cheat Sheet (GitHub source) |
+| MASWE-0022 quotes on `biometryCurrentSet` and on "Unsafe Invalidation Recovery" | https://mas.owasp.org/MASWE-0022/ |
+| `.biometryAny` and `.biometryCurrentSet` are iOS 11.3+. `.userPresence` is iOS 8+ ("Biometry doesn't have to be available or enrolled"). `.privateKeyUsage` quote is accurate | `security/secaccesscontrolcreateflags/*` |
+| `evaluatedPolicyDomainState`: iOS 9.0, deprecated in 18.0. `domainState`: `LADomainState`, iOS 18.0+ | `localauthentication/lacontext/*` |
+| `kSecUseAuthenticationContext` reuse rules (iOS 9+). `touchIDAuthenticationAllowableReuseDuration` defaults to 0. `setCredential(_ credential: Data?, type:) -> Bool` | `security/ksecuseauthenticationcontext`, `localauthentication/lacontext/*` |
+| `UIScreen.isCaptured`: iOS 11.0, deprecated in 27.0. `UITraitCollection.sceneCaptureState`: iOS 17.0+. `capturedDidChangeNotification`: iOS 11+ | `uikit/uiscreen/iscaptured`, `uikit/uitraitcollection/scenecapturestate` |
+| `isEntireLengthAvailableOnDemand` is iOS 16.0+. `resourceLoader(_:didCancel:)` quote is accurate. `AVAssetResourceLoadingRequest.isCancelled` exists (iOS 7+) | `avfoundation/*` |
+| HKDF is iOS 14+. `SecureEnclave.isAvailable` is iOS 13+ | `cryptokit/hkdf`, `cryptokit/secureenclave/isavailable` |
+| Tink IV = `NoncePrefix(7) ‖ i (4-byte BE) ‖ b`, header = `len ‖ Salt ‖ NoncePrefix`, at most 2^32 segments. Note: Tink's per-segment AAD is empty, because the associated data goes into HKDF `info` | https://developers.google.com/tink/streaming-aead/aes_gcm_hkdf_streaming |
+
+### Corrected in place
+
+1. **In-place `AES.GCM.seal(inPlace:)` / `open(inPlace:)`** were described as "newer" and "beta". Both are **iOS 27.0+** (not beta) and take `MutableRawSpan`, so they need an availability guard (Section 1.1).
+2. **`AES.KeyWrap`** had no version. It is **iOS 15+**, one release later than HKDF (Section 1.1).
+3. **swift-crypto PBKDF2 and BoringSSL.** The brief said it "pulls BoringSSL into the app". On Apple platforms the PBKDF2 runs on CommonCrypto, but the `CryptoExtras` target still depends on `CCryptoBoringSSL`, so BoringSSL is still linked. The `HashFunction` and `unsafeUncheckedRounds` details were also added (Section 2.2).
+4. **HPKE signatures**, previously UNVERIFIED, are now confirmed, with two details that would break naive code. `info:` is a required `Data`, and `HPKE.Sender.seal` / `HPKE.Recipient.open` are `mutating`, so both need `var`. `encapsulatedKey` must also be persisted (Section 5.2).
+5. **`.completeUnlessOpen`.** The brief said the file "is reset to `.complete` when it closes". Apple documents no automatic reset, so the app must set `.complete` itself once the device is unlocked (Section 6).
+6. **Protected-data notification names.** The bare `protectedDataWillBecomeUnavailable` is not a symbol. The real names are `UIApplication.protectedDataWillBecomeUnavailableNotification` and the delegate method `applicationProtectedDataWillBecomeUnavailable(_:)` (Section 6).
+7. **`FileProtectionType.completeWhenUserInactive`** (iOS 17+) exists but was missing. It has no documentation, so it is noted and not to be used (Section 6).
+8. **`isSceneCaptured` minimum OS**, previously UNVERIFIED, is iOS 17.0 (Section 8.2).
+9. **`LADomainState` usage.** Added the concrete comparison field, `domainState.biometry.stateHash` (Section 4).
+
+### Still UNVERIFIED after this pass
+
+These have no primary source: the custom-URL-scheme requirement for `AVAssetResourceLoader` (Apple implies it but never states it), the 2-byte content-info data request, rate limiting for `.applicationPassword`, `AVAssetExportSession` custom sinks, the API for writing to the Passwords app, the AES-GCM vs ChaChaPoly throughput comparison, and the claim that CryptoKit has no PBKDF2. For the last one, the CryptoKit index still lists no PBKDF2, and swift-crypto puts it in `CryptoExtras` under `KDF.Insecure`, which supports the claim.
