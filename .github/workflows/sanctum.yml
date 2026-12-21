@@ -1,6 +1,6 @@
 # Sanctum iOS: compile, run unit + UI tests in the Simulator, capture screenshots,
 # build an unsigned .ipa for sideloading (AltStore / Sideloadly re-sign it with a free Apple ID).
-# Results are published to the `sanctum-ci` branch (force-pushed, latest run only):
+# Results are published to the `sanctum-ci` branch (ordinary pushes: runs/<n>-<sha>/ plus latest/):
 #   summary.md, build.log, test.log, screenshots/*.png, Sanctum-unsigned.ipa
 name: Sanctum iOS
 
@@ -70,7 +70,8 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project Sanctum.xcodeproj -scheme Sanctum \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ci-out/build-full.log | xcbeautify --renderer github-actions || BUILD_FAILED=1
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            2>&1 | tee ci-out/build-full.log | xcbeautify --renderer github-actions || BUILD_FAILED=1
           grep -E "error:|warning: .*(deprecated|never used)" ci-out/build-full.log | sort -u | head -400 > ci-out/build.log || true
           if [ -n "$BUILD_FAILED" ]; then echo "failed=1" >> "$GITHUB_OUTPUT"; exit 1; fi
 
@@ -82,6 +83,15 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
             -resultBundlePath ci-out/Test.xcresult 2>&1 | tee ci-out/test-full.log | xcbeautify --renderer github-actions || echo "TESTS FAILED" >> ci-out/test-status.txt
           grep -E "Test Case .*(passed|failed)|error:|XCTAssert|Executed" ci-out/test-full.log | head -400 > ci-out/test.log || true
+
+      - name: Collect app log
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          # Ad-hoc ("Sign to Run Locally") signing above gives the simulator app its entitlements, so the Keychain
+          # works in the UI tour. The app's own os_log lines show why a demo vault failed to set up, if it did.
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 45m --style compact \
+            --predicate 'subsystem BEGINSWITH "app.sanctum"' > ci-out/app-log.txt 2>&1 || true
+          tail -c 200000 ci-out/app-log.txt > ci-out/app-log.tmp && mv ci-out/app-log.tmp ci-out/app-log.txt
 
       - name: Export screenshots
         if: always() && steps.build.outcome == 'success'
