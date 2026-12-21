@@ -136,6 +136,10 @@ final class IntelligenceEngine {
     @ObservationIgnored private let sidecarURL: URL
     @ObservationIgnored private let sidecarKey: SymmetricKey
     @ObservationIgnored let index = FeaturePrintIndex()
+    /// Set while a screen that shows this engine's progress is open (Clean Up). Prints then run at
+    /// user-initiated priority instead of background, so the person isn't left watching "0 of 35";
+    /// iOS throttles background work hard, and can pause it in Low Power Mode.
+    @ObservationIgnored var isWatched = false
     @ObservationIgnored private var workTask: Task<Void, Never>?
     @ObservationIgnored private var workToken = UUID()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -320,7 +324,8 @@ final class IntelligenceEngine {
         }
         guard !inputs.isEmpty else { return 0 }
         let snapshot = inputs
-        let results: [(id: UUID, fingerprint: ImageFingerprint)] = await Task.detached(priority: .background) {
+        let priority: TaskPriority = isWatched ? .userInitiated : .background
+        let results: [(id: UUID, fingerprint: ImageFingerprint)] = await Task.detached(priority: priority) {
             var output: [(id: UUID, fingerprint: ImageFingerprint)] = []
             output.reserveCapacity(snapshot.count)
             for input in snapshot {

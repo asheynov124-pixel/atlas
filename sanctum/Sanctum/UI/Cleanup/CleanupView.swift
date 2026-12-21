@@ -107,9 +107,12 @@ private struct CleanupScreen: View {
         }
         .animation(Theme.spring, value: undo)
         .task {
-            // Opening Clean Up is an explicit request, so prints run even if background indexing is off.
+            // Opening Clean Up is an explicit request, so prints run even if background indexing is off,
+            // and at full speed while this screen is open.
+            engine.isWatched = true
             engine.start(captions: store.settings.searchIndexingEnabled)
         }
+        .onDisappear { engine.isWatched = false }
         .task(id: engine.revision) {
             await rescan(debounce: hasScanned)
         }
