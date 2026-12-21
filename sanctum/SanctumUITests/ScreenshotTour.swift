@@ -32,12 +32,19 @@ final class ScreenshotTour: XCTestCase {
         }
     }
 
-    /// True when the element sits fully inside the window, clear of the bottom edge (home indicator, bars).
+    /// The part of the window a tap can safely land in: clear of the navigation bar at the top and of the
+    /// home indicator and floating bars at the bottom.
+    private func tappableBand(_ app: XCUIApplication) -> CGRect {
+        app.windows.firstMatch.frame
+            .divided(atDistance: 100, from: .minYEdge).remainder
+            .divided(atDistance: 90, from: .maxYEdge).remainder
+    }
+
+    /// True when the element's centre (where a tap lands) is inside the tappable band. The centre, not the
+    /// whole frame, so an element taller than the screen still counts.
     private func isOnScreen(_ app: XCUIApplication, _ el: XCUIElement) -> Bool {
-        guard el.exists, el.isHittable else { return false }
-        let window = app.windows.firstMatch.frame
-        let visible = window.divided(atDistance: 90, from: .maxYEdge).remainder
-        return !el.frame.isEmpty && visible.contains(el.frame)
+        guard el.exists, el.isHittable, !el.frame.isEmpty else { return false }
+        return tappableBand(app).contains(CGPoint(x: el.frame.midX, y: el.frame.midY))
     }
 
     /// Finds an element by accessibility identifier anywhere in the tree.
@@ -100,7 +107,12 @@ final class ScreenshotTour: XCTestCase {
         let el = element(app, id)
         for _ in 0..<maxSwipes {
             if isOnScreen(app, el) { return true }
-            app.swipeUp(velocity: .slow)
+            // Swipe toward the element: down if it has gone above the band (overshot), up otherwise.
+            if el.exists, !el.frame.isEmpty, el.frame.midY < tappableBand(app).minY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
         }
         if isOnScreen(app, el) { return true }
         XCTFail("Could not scroll to \(id)")
