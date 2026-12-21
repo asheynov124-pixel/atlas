@@ -1,0 +1,10 @@
+getpwuid_r did not find a match for uid 501
+Timestamp               Ty Process[PID:TID]
+2026-12-21 11:20:32.552 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 11:20:32.552 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 11:20:32.628 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Dropping a vault entry whose blobs are missing
+2026-12-21 11:20:32.932 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 11:20:32.932 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 11:20:33.033 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
+2026-12-21 11:20:35.207 Df Sanctum[3585:42fe] [app.sanctum:harbor] Harbor host name didn't resolve to a tailnet address; nothing sent
+2026-12-21 11:20:36.261 E  Sanctum[3585:3e5f] [app.sanctum:vault-store] Index save failed: io("Could not write index.snc.")
