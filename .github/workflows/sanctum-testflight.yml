@@ -21,16 +21,22 @@ jobs:
     env:
       SANCTUM_BUNDLE_ID: ${{ vars.SANCTUM_BUNDLE_ID }}
       SANCTUM_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # Secrets reach the scripts only as environment variables, never as text pasted into a run: script.
+      # The private key itself is given only to the two steps that need it (below).
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Check configuration
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: |
           missing=""
-          [ -n "${{ secrets.ASC_KEY_ID }}" ] || missing="$missing ASC_KEY_ID"
-          [ -n "${{ secrets.ASC_ISSUER_ID }}" ] || missing="$missing ASC_ISSUER_ID"
-          [ -n "${{ secrets.ASC_KEY_P8_BASE64 }}" ] || missing="$missing ASC_KEY_P8_BASE64"
-          [ -n "${{ secrets.APPLE_TEAM_ID }}" ] || missing="$missing APPLE_TEAM_ID"
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$ASC_KEY_P8_BASE64" ] || missing="$missing ASC_KEY_P8_BASE64"
+          [ -n "$SANCTUM_TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
           [ -n "${{ vars.SANCTUM_BUNDLE_ID }}" ] || missing="$missing SANCTUM_BUNDLE_ID(variable)"
           if [ -n "$missing" ]; then echo "::error::Missing:$missing"; exit 1; fi
 
@@ -41,9 +47,11 @@ jobs:
         run: brew install xcodegen && ./scripts/generate.sh
 
       - name: Write API key
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: |
           mkdir -p "$RUNNER_TEMP/asc"
-          echo "${{ secrets.ASC_KEY_P8_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey.p8"
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey.p8"
 
       - name: Archive
         run: |
@@ -53,8 +61,8 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} DEVELOPMENT_TEAM="$SANCTUM_TEAM_ID" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
-            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
-            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}" | xcbeautify
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | xcbeautify
 
       - name: Upload to TestFlight
         run: |
@@ -74,6 +82,10 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
-            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
-            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}" | xcbeautify
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | xcbeautify
           echo "Uploaded build ${{ github.run_number }}. It appears in TestFlight after Apple finishes processing (5–30 min)."
+
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
