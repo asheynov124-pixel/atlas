@@ -104,8 +104,10 @@ final class ScreenshotTour: XCTestCase {
     /// A single tap on the photo hides the viewer's buttons. If the tap that opened the viewer also reached it,
     /// the buttons start hidden: tap the middle of the photo once to bring them back.
     private func revealViewerChrome(_ app: XCUIApplication) {
+        // Hidden chrome removes the buttons from the screen. A Close that exists but can't be tapped is covered
+        // by something else (the Info sheet), and a tap in the middle would land on that, so leave it alone.
         let close = element(app, "viewer.close")
-        if close.waitForExistence(timeout: 2), close.isHittable { return }
+        if close.waitForExistence(timeout: 2) { return }
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         _ = close.waitForExistence(timeout: 3)
     }
@@ -212,7 +214,10 @@ final class ScreenshotTour: XCTestCase {
             if tap(app, "viewer.info", fallbackLabel: "Info", timeout: 3) {
                 sleep(1)
                 snap(app, "04b-viewer-info")
-                app.swipeDown(velocity: .fast)
+                // Close Info with its Done button; a swipe in the middle can scroll the sheet instead.
+                let done = app.buttons["Done"].firstMatch
+                if done.waitForExistence(timeout: 2), done.isHittable { done.tap() } else { app.swipeDown(velocity: .fast) }
+                if !done.waitForNonExistence(timeout: 4) { XCTFail("Info sheet did not close") }
             }
             revealViewerChrome(app)
             if tap(app, "viewer.edit", fallbackLabel: "Edit", timeout: 3) {
