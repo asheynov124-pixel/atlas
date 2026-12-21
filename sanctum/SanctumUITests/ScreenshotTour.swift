@@ -32,12 +32,17 @@ final class ScreenshotTour: XCTestCase {
         }
     }
 
-    /// The part of the window a tap can safely land in: clear of the navigation bar at the top and of the
-    /// home indicator and floating bars at the bottom.
+    /// The part of the window a tap can safely land in: below the visible navigation bar (measured, since a
+    /// sheet's bar sits lower than a full-screen one) and clear of the home indicator and floating bars.
     private func tappableBand(_ app: XCUIApplication) -> CGRect {
-        app.windows.firstMatch.frame
-            .divided(atDistance: 100, from: .minYEdge).remainder
-            .divided(atDistance: 90, from: .maxYEdge).remainder
+        let window = app.windows.firstMatch.frame
+        var top = window.minY + 60 // status bar, when no navigation bar is showing
+        let bar = app.navigationBars.firstMatch
+        if bar.exists, !bar.frame.isEmpty, bar.frame.maxY < window.midY {
+            top = max(top, bar.frame.maxY + 8)
+        }
+        let bottom = window.maxY - 90
+        return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
     }
 
     /// True when the element's centre (where a tap lands) is inside the tappable band. The centre, not the
