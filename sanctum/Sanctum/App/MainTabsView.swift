@@ -122,7 +122,9 @@ struct MainTabsView: View {
 private extension View {
     @ViewBuilder
     func minimizesTabBarOnScroll() -> some View {
-        if #available(iOS 26.0, *) {
+        // The UI screenshot tour (-SanctumStillMotion) keeps the bar full size: a shrunk bar hides the tabs it
+        // needs to switch between, and restoring it by gesture is unreliable on CI.
+        if #available(iOS 26.0, *), !MotionPolicy.isStill {
             self.tabBarMinimizeBehavior(.onScrollDown)
         } else {
             self
