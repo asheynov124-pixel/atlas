@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
 import { api, dollars, money } from '../lib/api';
-import { useSpendLimit } from '../lib/store';
+import { useBackupProblem, useSpendLimit } from '../lib/store';
 import { cx } from './ui';
 
 const NAV = [
@@ -57,6 +57,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
   const limit = useSpendLimit(loc.pathname);
+  const backupProblem = useBackupProblem(loc.pathname);
 
   const nav = (
     <nav className="flex h-full flex-col gap-1 overflow-y-auto p-3 *:shrink-0">
@@ -146,6 +147,14 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
             </span>
             <Link to="/settings#spend" className="inline-flex min-h-11 shrink-0 items-center font-medium text-accent">
               Change limit
+            </Link>
+          </div>
+        )}
+        {backupProblem && (
+          <div role="status" className="flex items-center gap-3 border-b border-line bg-warn/10 px-4 text-sm">
+            <span className="min-w-0 flex-1 py-2">Nightly backups have stopped working.</span>
+            <Link to="/settings#backups" className="inline-flex min-h-11 shrink-0 items-center font-medium text-accent">
+              See why
             </Link>
           </div>
         )}

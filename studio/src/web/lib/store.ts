@@ -67,6 +67,18 @@ export interface SpendLimit {
   resetsAt: number;
 }
 
+/** True when nightly backups are on but have stopped working. Checked when the page changes. */
+export function useBackupProblem(page: string) {
+  const [problem, setProblem] = useState(false);
+  useEffect(() => {
+    api
+      .get('/backups')
+      .then((b) => setProblem(b.problem))
+      .catch(() => {});
+  }, [page]);
+  return problem;
+}
+
 /** Tell the sidebar and banner that spend or the limit may have changed. */
 export function spendChanged() {
   window.dispatchEvent(new Event('atlas:spend'));

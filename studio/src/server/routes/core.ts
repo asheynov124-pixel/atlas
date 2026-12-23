@@ -14,6 +14,7 @@ import { getSettings, updateSettings, type Settings } from '../settings.js';
 import { secretStatus, setSecret } from '../secrets.js';
 import { budgetStatus, monthSpend, providerStatus, refreshModels, testProvider } from '../llm/index.js';
 import { all, get } from '../db.js';
+import { backupStatus, runBackup } from '../backup.js';
 import { cancelRun, getRun, listRuns } from '../hub.js';
 import { sseRun } from './sse.js';
 import { engineStatus } from '../research/search.js';
@@ -77,7 +78,24 @@ core.patch('/settings', async (c) => {
   const patch = (await c.req.json()) as Partial<Settings>;
   if ('monthlyBudgetUsd' in patch && !(Number.isFinite(patch.monthlyBudgetUsd) && patch.monthlyBudgetUsd! > 0)) return c.json({ error: 'Enter a monthly limit above $0.' }, 400);
   if ('monthlyBudgetOn' in patch && typeof patch.monthlyBudgetOn !== 'boolean') return c.json({ error: 'The monthly limit is either on or off.' }, 400);
+  if ('backups' in patch) {
+    const b = patch.backups as any;
+    if (!b || typeof b !== 'object' || Object.keys(b).some((k) => k !== 'auto' && k !== 'keep')) return c.json({ error: 'Unknown backup setting.' }, 400);
+    if ('auto' in b && typeof b.auto !== 'boolean') return c.json({ error: 'Nightly backups are either on or off.' }, 400);
+    if ('keep' in b && !(Number.isInteger(b.keep) && (b.keep === 0 || (b.keep >= 7 && b.keep <= 365)))) return c.json({ error: 'Keep every backup, or between 7 and 365.' }, 400);
+  }
   return c.json(updateSettings(patch));
+});
+
+// ——— backups ———
+core.get('/backups', (c) => c.json(backupStatus()));
+core.post('/backups', async (c) => {
+  try {
+    await runBackup();
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 500);
+  }
+  return c.json(backupStatus());
 });
 
 core.get('/secrets', (c) => c.json(secretStatus()));

@@ -8,6 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { config, ensureDirs } from './config.js';
 import { db } from './db.js';
 import { requireAuth } from './auth.js';
+import { startBackups } from './backup.js';
 import { markInterruptedRuns } from './hub.js';
 import { core } from './routes/core.js';
 import { router as projects } from './routes/projects.js';
@@ -75,6 +76,7 @@ if (isMain || process.env.ATLAS_START === '1') {
     console.log(`\n  Atlas Studio → http://localhost:${info.port}  (data: ${config.dataDir})\n`);
   });
   startScheduler();
+  startBackups();
   const shutdown = async () => {
     console.log('Shutting down…');
     await closeMcp();

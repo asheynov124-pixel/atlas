@@ -39,7 +39,14 @@ Why a Mac mini rather than Cloudflare Workers? Atlas runs coding agents (Claude 
 Recommended energy settings so it never sleeps and comes back after a power cut:
 `sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.
 
-Other scripts: `update.sh` (pull, rebuild, restart), `backup.sh` (online SQLite backup + projects + key).
+Other scripts: `update.sh` (backs up, then pulls, rebuilds and restarts), `backup.sh` (back up now), `restore.sh <file>` (put a backup back; the replaced data is moved aside, not deleted).
+
+### Backups
+
+Every night at 3:00 Atlas saves the database, encryption key, projects, skills and plugins into one file in `~/AtlasBackups`. If the machine was off, it catches up when it's back. Turn this off, back up now, or limit how many are kept in **Settings → Backups**. Every backup is kept unless you choose a limit.
+
+- The files contain your saved API keys *and* the key that unlocks them. Keep them private.
+- They sit on the same machine by default, so they don't protect against losing it. Set `ATLAS_BACKUP_DIR` to a folder on another drive.
 
 ### Docker / VPS / Cloudflare Containers
 
@@ -55,6 +62,7 @@ CLOUDFLARE_TUNNEL_TOKEN=… docker compose -f deploy/docker/docker-compose.yml -
 | `ATLAS_PORT` | `7777` | HTTP port |
 | `ATLAS_HOST` | `0.0.0.0` (`127.0.0.1` under launchd) | Bind address |
 | `ATLAS_DATA_DIR` | `~/.atlas-studio` | Database, projects, skills, encryption key |
+| `ATLAS_BACKUP_DIR` | `~/AtlasBackups` (`backups` inside a custom data folder) | Where backups are saved |
 | `ATLAS_PUBLIC_URL` | — | Your tunnel URL; used for published apps and deploys |
 | `ATLAS_PASSCODE` | — | Set the passcode from the environment instead of the UI |
 | `ATLAS_AUTH` | `on` | `off` only on a machine nobody else can reach |
