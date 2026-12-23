@@ -132,7 +132,7 @@ export default function SlidesEditor({ content, onChange }: EditorProps<Deck>) {
         <div className="hidden w-48 shrink-0 space-y-2 overflow-y-auto border-r border-line bg-panel/50 p-2 md:block">
           {slides.map((s, k) => (
             <button key={s.id} onClick={() => setCur(k)} className={cx('flex w-full gap-1.5 text-left', k === i ? '' : 'opacity-80 hover:opacity-100')}>
-              <span className="w-4 shrink-0 pt-0.5 text-right text-[10px] text-faint">{k + 1}</span>
+              <span className="w-4 shrink-0 pt-0.5 text-right text-[12px] text-faint">{k + 1}</span>
               <div className={cx('pointer-events-none flex-1 overflow-hidden rounded-md ring-2', k === i ? 'ring-accent' : 'ring-transparent')}>
                 <SlideCanvas slide={s} themeId={content.theme} />
               </div>
@@ -299,7 +299,7 @@ function AddMenu({ onAdd }: { onAdd: (l: Slide['layout']) => void }) {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-8 z-40 w-44 rounded-xl border border-line bg-panel p-1 shadow-2xl">
+          <div className="absolute left-0 top-full z-40 mt-1 w-44 rounded-xl border border-line bg-panel p-1 shadow-2xl">
             {LAYOUTS.map((l) => (
               <button key={l.id} onClick={() => (onAdd(l.id), setOpen(false))} className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-panel2">
                 {l.label}

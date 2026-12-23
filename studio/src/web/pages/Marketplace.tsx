@@ -185,7 +185,7 @@ export default function Marketplace() {
             <div className="mt-3 space-y-1.5">
               {(['framework', 'styling', 'kind'] as const).map((k) => (
                 <div key={k} className="flex flex-wrap items-center gap-1.5">
-                  <span className="w-20 shrink-0 text-[11px] uppercase tracking-wider text-faint">{k === 'kind' ? 'Type' : k}</span>
+                  <span className="w-20 shrink-0 text-[12px] uppercase tracking-wider text-faint">{k === 'kind' ? 'Type' : k}</span>
                   {featured.facets[k].map((f) => (
                     <button
                       key={f.id}

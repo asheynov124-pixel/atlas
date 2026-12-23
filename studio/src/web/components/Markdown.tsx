@@ -21,7 +21,7 @@ export function Markdown({ children, className, onCite }: { children: string; cl
               <button
                 key={num}
                 onClick={() => onCite(Number(num))}
-                className="mx-[1px] inline-flex h-[18px] min-w-[18px] -translate-y-[1px] items-center justify-center rounded-md bg-accent/15 px-1 align-middle text-[10.5px] font-semibold text-accent hover:bg-accent/30"
+                className="tap-text mx-[1px] inline-flex h-[18px] min-w-[18px] -translate-y-[1px] items-center justify-center rounded-md bg-accent/15 px-1 align-middle text-[12px] font-semibold text-accent hover:bg-accent/30"
               >
                 {num}
               </button>

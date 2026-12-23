@@ -131,7 +131,10 @@ export function ChatTab({ agent }: { agent: any }) {
       loadThreads();
     }
   }, [state.status]);
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: 'smooth' }), [messages, state.items.length]);
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise here, which React would try to call as clean-up.
+    bottom.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, state.items.length]);
 
   const send = async () => {
     const text = msg.trim();
@@ -175,7 +178,7 @@ export function ChatTab({ agent }: { agent: any }) {
           {messages.map((m, i) => (
             <div key={i} className={cx('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
               <div className={cx('max-w-[85%] rounded-2xl px-3.5 py-2', m.role === 'user' ? 'bg-accent/15' : 'border border-line bg-panel')}>
-                {m.tools.length > 0 && <div className="mb-1 text-[11px] text-faint">used {m.tools.join(', ')}</div>}
+                {m.tools.length > 0 && <div className="mb-1 text-[12px] text-faint">used {m.tools.join(', ')}</div>}
                 {m.text && <Markdown>{m.text}</Markdown>}
               </div>
             </div>
@@ -260,8 +263,8 @@ export function MemoryTab({ agent }: { agent: any }) {
           <option value="lesson">Lesson</option>
           <option value="note">Note</option>
         </Select>
-        <Input className="min-w-0 flex-[3]" value={add.content} onChange={(e) => setAdd({ ...add, content: e.target.value })} placeholder="Teach it something…" />
-        <Input className="min-w-0 flex-1" value={add.tags} onChange={(e) => setAdd({ ...add, tags: e.target.value })} placeholder="tags" />
+        <Input className="min-w-48 flex-[3]" value={add.content} onChange={(e) => setAdd({ ...add, content: e.target.value })} placeholder="Teach it something…" />
+        <Input className="min-w-20 flex-1" value={add.tags} onChange={(e) => setAdd({ ...add, tags: e.target.value })} placeholder="tags" />
         <Button
           icon={<Plus className="size-4" />}
           disabled={!add.content.trim()}
@@ -295,14 +298,15 @@ export function MemoryTab({ agent }: { agent: any }) {
                 </Badge>
                 <div className="min-w-0 flex-1">
                   <div className="break-words">{r.content}</div>
-                  <div className="text-[11px] text-faint">
+                  <div className="text-[12px] text-faint">
                     {r.tags && `${r.tags} · `}
                     {timeAgo(r.created_at)}
                   </div>
                 </div>
                 <button
-                  className="text-faint opacity-0 hover:text-bad group-hover:opacity-100"
+                  className="inline-flex items-center justify-center text-faint opacity-0 hover:text-bad focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                   onClick={async () => {
+                    if (!confirm('Delete this memory?')) return;
                     await api.del(`/agents/${agent.id}/memory/${r.id}`);
                     load();
                   }}
@@ -470,7 +474,7 @@ export function DeployTab({ agent, onChanged }: { agent: any; onChanged: () => v
               { id: 'py', label: 'Python' },
             ]}
           />
-          <pre className="overflow-x-auto rounded-lg border border-line bg-panel2 p-3 font-mono text-[11.5px] leading-relaxed">{snippets[lang]}</pre>
+          <pre className="overflow-x-auto rounded-lg border border-line bg-panel2 p-3 font-mono text-[12px] leading-relaxed">{snippets[lang]}</pre>
           <p className="text-xs text-faint">Synchronous calls wait up to 120 s (set "wait" up to 300). Reachable from the internet only if this server is exposed, e.g. via Cloudflare Tunnel.</p>
         </Card>
       </section>
@@ -492,10 +496,10 @@ export function DeployTab({ agent, onChanged }: { agent: any; onChanged: () => v
               />
               <div className="min-w-0 flex-1">
                 <div>
-                  {s.summary} <code className="ml-1 font-mono text-[11px] text-faint">{s.cron}</code>
+                  {s.summary} <code className="ml-1 font-mono text-[12px] text-faint">{s.cron}</code>
                 </div>
                 <div className="truncate text-xs text-mute">{s.input || '(empty input)'}</div>
-                <div className="text-[11px] text-faint">
+                <div className="text-[12px] text-faint">
                   {s.enabled && s.next_run_at ? `Next: ${new Date(s.next_run_at).toLocaleString()}` : 'Paused'}
                   {s.last_run_at ? ` · last ran ${timeAgo(s.last_run_at)}` : ''}
                 </div>
@@ -538,7 +542,7 @@ export function DeployTab({ agent, onChanged }: { agent: any; onChanged: () => v
           </div>
           <div className="flex flex-wrap gap-1.5">
             {CRON_PRESETS.map((p) => (
-              <button key={p.cron} onClick={() => setNs({ ...ns, cron: p.cron })} className="rounded-md border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink">
+              <button key={p.cron} onClick={() => setNs({ ...ns, cron: p.cron })} className="rounded-md border border-line px-2 py-0.5 text-[12px] text-mute hover:text-ink">
                 {p.label}
               </button>
             ))}
@@ -590,7 +594,7 @@ export function EvalsTab({ agent }: { agent: any }) {
           <div className="divide-y divide-line rounded-xl border border-line">
             {suites.map((s) => (
               <div key={s.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                <Link to={`/lab/${s.id}`} className="min-w-0 flex-1 truncate hover:text-accent">
+                <Link to={`/lab/${s.id}`} className="tap min-w-0 flex-1 truncate hover:text-accent">
                   {s.name}
                 </Link>
                 <span className="text-xs text-faint">{s.caseCount} cases</span>

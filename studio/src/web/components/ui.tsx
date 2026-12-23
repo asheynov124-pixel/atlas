@@ -75,7 +75,7 @@ export function Badge({ children, tone = 'default', className }: { children: Rea
     bad: 'bg-bad/10 text-bad border-bad/25',
     accent: 'bg-accent/10 text-accent border-accent/25',
   }[tone];
-  return <span className={cx('inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none', t, className)}>{children}</span>;
+  return <span className={cx('inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-medium leading-none', t, className)}>{children}</span>;
 }
 
 export function Spinner({ className }: { className?: string }) {
@@ -100,9 +100,11 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cx('relative h-5 w-9 rounded-full transition', checked ? 'grad-bg' : 'bg-line')}
+        className="inline-flex shrink-0 items-center justify-center"
       >
-        <span className={cx('absolute top-0.5 size-4 rounded-full bg-white shadow transition', checked ? 'left-[18px]' : 'left-0.5')} />
+        <span className={cx('relative h-5 w-9 rounded-full transition', checked ? 'grad-bg' : 'bg-line')}>
+          <span className={cx('absolute top-0.5 size-4 rounded-full bg-white shadow transition', checked ? 'left-[18px]' : 'left-0.5')} />
+        </span>
       </button>
       {label && <span className="text-sm">{label}</span>}
     </label>
@@ -122,7 +124,7 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
       <div className={cx('w-full rounded-2xl border border-line bg-panel shadow-2xl', wide ? 'max-w-4xl' : 'max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <div className="font-semibold">{title}</div>
-          <button onClick={onClose} className="text-mute hover:text-ink" aria-label="Close">
+          <button onClick={onClose} className="inline-flex shrink-0 items-center justify-center text-mute hover:text-ink" aria-label="Close">
             <X className="size-4" />
           </button>
         </div>
@@ -136,12 +138,12 @@ export function Modal({ open, onClose, title, children, wide, footer }: { open: 
 
 export function Tabs<T extends string>({ tabs, value, onChange, className }: { tabs: { id: T; label: ReactNode; icon?: ReactNode }[]; value: T; onChange: (v: T) => void; className?: string }) {
   return (
-    <div className={cx('inline-flex rounded-lg border border-line bg-panel2 p-0.5', className)}>
+    <div className={cx('inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-panel2 p-0.5', className)}>
       {tabs.map((t) => (
         <button
           key={t.id}
           onClick={() => onChange(t.id)}
-          className={cx('inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition', value === t.id ? 'bg-panel text-ink shadow-sm' : 'text-mute hover:text-ink')}
+          className={cx('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition', value === t.id ? 'bg-panel text-ink shadow-sm' : 'text-mute hover:text-ink')}
         >
           {t.icon}
           {t.label}
@@ -166,13 +168,13 @@ export function PageHeader({ title, subtitle, actions, icon }: { title: ReactNod
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="flex items-center gap-3">
-        {icon && <div className="grid size-10 place-items-center rounded-xl border border-line bg-panel2 text-accent">{icon}</div>}
+        {icon && <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-panel2 text-accent">{icon}</div>}
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
           {subtitle && <p className="mt-0.5 text-sm text-mute">{subtitle}</p>}
         </div>
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -193,7 +195,7 @@ export function Toaster() {
     };
   }, []);
   return createPortal(
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+    <div className="fixed bottom-4 left-4 right-4 z-[60] flex flex-col items-end gap-2">
       {list.map((t) => (
         <div
           key={t.id}

@@ -23,11 +23,12 @@ export function ModelPicker({ value, onChange, allowRoles = false, compact = fal
   const { providers, settings } = useShared();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const [alignRight, setAlignRight] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
+    document.addEventListener('pointerdown', h);
+    return () => document.removeEventListener('pointerdown', h);
   }, []);
 
   const isRole = !value.includes(':');
@@ -42,7 +43,11 @@ export function ModelPicker({ value, onChange, allowRoles = false, compact = fal
     <div ref={ref} className={cx('relative', className)}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          // The menu is 320px wide: open it leftwards when it wouldn't fit to the right.
+          setAlignRight(e.currentTarget.getBoundingClientRect().left + 328 > window.innerWidth);
+          setOpen((o) => !o);
+        }}
         className={cx('inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-panel2 text-left text-xs hover:border-faint', compact ? 'h-7 px-2' : 'h-8 px-2.5')}
         title={resolved}
       >
@@ -51,14 +56,14 @@ export function ModelPicker({ value, onChange, allowRoles = false, compact = fal
         <ChevronDown className="size-3.5 shrink-0 text-mute" />
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-40 mb-1 max-h-[60vh] w-80 overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-2xl">
+        <div className={cx(alignRight ? 'right-0' : 'left-0', 'absolute bottom-full z-40 mb-1 max-h-[60vh] w-80 overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-2xl max-md:fixed max-md:inset-x-3 max-md:bottom-3 max-md:mb-0 max-md:w-auto')}>
           <div className="sticky top-0 z-10 mb-1 flex items-center gap-2 rounded-lg border border-line bg-panel2 px-2">
             <Search className="size-3.5 text-mute" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models…" className="h-8 w-full bg-transparent text-xs outline-none" />
           </div>
           {allowRoles && !q && (
             <div className="mb-1 border-b border-line pb-1">
-              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-faint">Follow settings</div>
+              <div className="px-2 py-1 text-[12px] font-semibold uppercase tracking-wider text-faint">Follow settings</div>
               {roles.map((r) => (
                 <Item key={r} active={value === r} onClick={() => (onChange(r), setOpen(false))}>
                   <span className="capitalize">{r}</span>
@@ -72,12 +77,12 @@ export function ModelPicker({ value, onChange, allowRoles = false, compact = fal
             if (!models.length) return null;
             return (
               <div key={p.id} className="mb-1">
-                <div className="flex items-center gap-2 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-faint">
+                <div className="flex items-center gap-2 px-2 py-1 text-[12px] font-semibold uppercase tracking-wider text-faint">
                   <span className={cx('size-1.5 rounded-full', FAMILY_DOT[p.id] ?? 'bg-accent')} />
                   {p.family}
                   <span className="font-normal normal-case tracking-normal">({p.label})</span>
                   {!p.configured && (
-                    <Link to="/settings" className="ml-auto inline-flex items-center gap-1 normal-case tracking-normal text-accent" onClick={() => setOpen(false)}>
+                    <Link to="/settings" className="tap ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap normal-case tracking-normal text-accent" onClick={() => setOpen(false)}>
                       <KeyRound className="size-3" /> add key
                     </Link>
                   )}
@@ -89,7 +94,7 @@ export function ModelPicker({ value, onChange, allowRoles = false, compact = fal
                       <span className="truncate">{m.label ?? m.id}</span>
                       <span className="ml-auto flex gap-1">
                         {m.tags?.slice(0, 2).map((t) => (
-                          <span key={t} className="rounded bg-panel2 px-1 text-[10px] text-faint">
+                          <span key={t} className="rounded bg-panel2 px-1 text-[12px] text-faint">
                             {t}
                           </span>
                         ))}

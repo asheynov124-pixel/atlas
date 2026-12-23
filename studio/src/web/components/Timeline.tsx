@@ -55,7 +55,7 @@ function ToolRow({ t }: { t: NonNullable<TimelineItem['tool']> }) {
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs">
         <span className={cx('shrink-0', t.isError ? 'text-bad' : 'text-mute')}>{meta.icon}</span>
         <span className="shrink-0 text-mute">{meta.verb}</span>
-        <span className="truncate font-mono text-[11px] text-ink/90">{arg}</span>
+        <span className="truncate font-mono text-[12px] text-ink/90">{arg}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {!t.done ? <Dots /> : t.isError ? <XCircle className="size-3.5 text-bad" /> : <CheckCircle2 className="size-3.5 text-good/80" />}
           <ChevronRight className={cx('size-3.5 text-faint transition', open && 'rotate-90')} />
@@ -63,9 +63,9 @@ function ToolRow({ t }: { t: NonNullable<TimelineItem['tool']> }) {
       </button>
       {open && (
         <div className="space-y-2 border-t border-line/70 px-2.5 py-2">
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-mute">{JSON.stringify(t.input, null, 2)}</pre>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[12px] text-mute">{JSON.stringify(t.input, null, 2)}</pre>
           {t.output != null && (
-            <pre className={cx('max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]', t.isError ? 'text-bad' : 'text-ink/80')}>{t.output}</pre>
+            <pre className={cx('max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]', t.isError ? 'text-bad' : 'text-ink/80')}>{t.output}</pre>
           )}
         </div>
       )}

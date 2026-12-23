@@ -90,7 +90,7 @@ export default function BuildList() {
                 <div className="mt-0.5 line-clamp-2 min-h-[2.5em] text-xs text-mute">{p.description || 'No description'}</div>
                 <div className="mt-2 flex items-center justify-between text-xs text-faint">
                   <span>{timeAgo(p.updated_at)}</span>
-                  <span className="flex gap-1 opacity-0 transition group-hover:opacity-100">
+                  <span className="flex gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                     <button
                       title="Duplicate"
                       className="rounded p-1 hover:bg-panel2 hover:text-ink"

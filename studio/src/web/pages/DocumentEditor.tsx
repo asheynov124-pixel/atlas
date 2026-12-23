@@ -204,7 +204,7 @@ export default function DocumentEditor() {
     <div className="flex h-full flex-col">
       {/* Header */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-panel px-2 sm:px-3">
-        <Link to="/docs" className="rounded-md p-1.5 text-mute hover:bg-panel2 hover:text-ink" aria-label="Back">
+        <Link to="/docs" className="tap rounded-md p-1.5 text-mute hover:bg-panel2 hover:text-ink" aria-label="Back">
           <ArrowLeft className="size-4" />
         </Link>
         <M.icon className={cx('size-4 shrink-0', M.color)} />
@@ -228,15 +228,15 @@ export default function DocumentEditor() {
           {exportOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setExportOpen(false)} />
-              <div className="absolute right-0 top-9 z-40 w-52 rounded-xl border border-line bg-panel p-1 shadow-2xl">
+              <div className="absolute right-0 top-full z-40 mt-1 w-52 rounded-xl border border-line bg-panel p-1 shadow-2xl">
                 {EXPORTS[doc.type].map((f) => (
                   <button key={f.id} onClick={() => doExport(f)} className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs hover:bg-panel2">
                     {f.print ? <Printer className="size-3.5 text-mute" /> : <Download className="size-3.5 text-mute" />}
                     {f.label}
                   </button>
                 ))}
-                {doc.type === 'whiteboard' && <div className="px-2.5 py-1.5 text-[11px] text-faint">PNG and SVG export are in the board’s own menu (top-left).</div>}
-                {doc.type === 'animation' && <div className="px-2.5 py-1.5 text-[11px] text-faint">Use “Record video” in the preview for WebM.</div>}
+                {doc.type === 'whiteboard' && <div className="px-2.5 py-1.5 text-[12px] text-faint">PNG and SVG export are in the board’s own menu (top-left).</div>}
+                {doc.type === 'animation' && <div className="px-2.5 py-1.5 text-[12px] text-faint">Use “Record video” in the preview for WebM.</div>}
               </div>
             </>
           )}
@@ -334,12 +334,12 @@ const AI_HINT: Record<DocType, string> = {
 function SaveBadge({ state }: { state: SaveState }) {
   if (state === 'error')
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-bad">
+      <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-bad">
         <CloudOff className="size-3.5" /> Not saved
       </span>
     );
   return (
-    <span className="hidden shrink-0 items-center gap-1 text-[11px] text-faint sm:inline-flex">
+    <span className="hidden shrink-0 items-center gap-1 text-[12px] text-faint sm:inline-flex">
       {state === 'saved' ? <Check className="size-3" /> : <Loader2 className="size-3 animate-spin" />}
       {state === 'saved' ? 'Saved' : 'Saving'}
     </span>

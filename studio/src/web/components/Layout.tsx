@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
 import { api, dollars, money } from '../lib/api';
@@ -16,15 +16,17 @@ const NAV = [
 ];
 
 export function Logo({ className }: { className?: string }) {
+  // Unique per copy: a shared id breaks when the first copy is hidden, which it is on phones.
+  const id = useId();
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>
       <defs>
-        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="var(--c-accent)" />
           <stop offset="1" stopColor="var(--c-accent2)" />
         </linearGradient>
       </defs>
-      <rect width="32" height="32" rx="9" fill="url(#lg)" />
+      <rect width="32" height="32" rx="9" fill={`url(#${id})`} />
       <path d="M9 23 16 8l7 15M11.8 18h8.4" stroke="white" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -57,12 +59,12 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
   const limit = useSpendLimit(loc.pathname);
 
   const nav = (
-    <nav className="flex h-full flex-col gap-1 p-3">
+    <nav className="flex h-full flex-col gap-1 overflow-y-auto p-3 *:shrink-0">
       <div className="mb-4 flex items-center gap-2.5 px-2 pt-1">
         <Logo className="size-7" />
         <div className="leading-tight">
           <div className="text-[15px] font-semibold tracking-tight">Atlas Studio</div>
-          <div className="text-[10.5px] text-faint">build · research · agents</div>
+          <div className="text-[12px] text-faint">build · research · agents</div>
         </div>
       </div>
       {NAV.map((n) => (
@@ -71,7 +73,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
           to={n.to}
           end={n.end}
           className={({ isActive }) =>
-            cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition', isActive ? 'bg-panel2 font-medium text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')
+            cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition max-md:min-h-11 pointer-coarse:min-h-11', isActive ? 'bg-panel2 font-medium text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')
           }
         >
           <n.icon className="size-4" />
@@ -80,7 +82,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
       ))}
       <div className="mt-auto space-y-1">
         {limit && (
-          <Link to="/settings#spend" className="mb-2 block rounded-lg border border-line px-2.5 py-2 text-xs text-mute hover:text-ink">
+          <Link to="/settings#spend" className="mb-2 block shrink-0 rounded-lg border border-line px-2.5 py-2 text-xs text-mute hover:text-ink">
             <span className="flex justify-between gap-2">
               This month
               <span className="font-medium text-ink">
@@ -98,7 +100,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
             )}
           </Link>
         )}
-        <NavLink to="/settings" className={({ isActive }) => cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm', isActive ? 'bg-panel2 text-ink' : 'text-mute hover:text-ink')}>
+        <NavLink to="/settings" className={({ isActive }) => cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm max-md:min-h-11 pointer-coarse:min-h-11', isActive ? 'bg-panel2 text-ink' : 'text-mute hover:text-ink')}>
           <Settings className="size-4" /> Settings
         </NavLink>
         <div className="flex gap-1">
@@ -128,7 +130,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 items-center gap-3 border-b border-line px-4 md:hidden">
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-1.5 md:hidden">
           <button onClick={() => setOpen(true)} aria-label="Menu">
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>

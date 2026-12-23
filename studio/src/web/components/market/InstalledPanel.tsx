@@ -73,7 +73,7 @@ export function InstalledPanel({ refreshKey, onChanged }: { refreshKey: number; 
                   <div className="truncate text-sm font-medium">{s.name}</div>
                   <div className="line-clamp-2 text-xs text-mute">{s.description}</div>
                   {s.source && s.source.startsWith('http') && (
-                    <a href={s.source} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] text-accent2">
+                    <a href={s.source} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[12px] text-accent2">
                       source <ExternalLink className="size-3" />
                     </a>
                   )}
@@ -105,8 +105,8 @@ export function InstalledPanel({ refreshKey, onChanged }: { refreshKey: number; 
                       {s.transport === 'http' ? <Globe className="size-3.5 text-mute" /> : <Terminal className="size-3.5 text-mute" />}
                       {s.name}
                     </div>
-                    <code className="mt-1 block truncate font-mono text-[11px] text-mute">{s.transport === 'http' ? s.url : [s.command, ...(s.args ?? [])].join(' ')}</code>
-                    {(s.envKeys.length > 0 || s.headerKeys.length > 0) && <div className="mt-1 text-[11px] text-faint">Secrets set: {[...s.envKeys, ...s.headerKeys].join(', ')}</div>}
+                    <code className="mt-1 block truncate font-mono text-[12px] text-mute">{s.transport === 'http' ? s.url : [s.command, ...(s.args ?? [])].join(' ')}</code>
+                    {(s.envKeys.length > 0 || s.headerKeys.length > 0) && <div className="mt-1 text-[12px] text-faint">Secrets set: {[...s.envKeys, ...s.headerKeys].join(', ')}</div>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <Toggle checked={s.enabled} onChange={(v) => toggle(`mcp:${s.id}`, v)} />
@@ -124,7 +124,7 @@ export function InstalledPanel({ refreshKey, onChanged }: { refreshKey: number; 
                   ) : (
                     <div className="mt-2 flex flex-wrap gap-1">
                       {(tools[s.id] as any[]).map((t) => (
-                        <code key={t.name} title={t.description} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[10.5px]">
+                        <code key={t.name} title={t.description} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[12px]">
                           {t.name}
                         </code>
                       ))}
@@ -148,7 +148,7 @@ export function InstalledPanel({ refreshKey, onChanged }: { refreshKey: number; 
                     {p.meta.skills?.length > 0 && <Badge>{p.meta.skills.length} skills</Badge>}
                     {p.meta.mcp?.length > 0 && <Badge>{p.meta.mcp.length} MCP</Badge>}
                     {p.meta.agents?.length > 0 && <Badge>{p.meta.agents.length} agents</Badge>}
-                    <span className="text-[11px] text-faint">{timeAgo(p.created_at)}</span>
+                    <span className="text-[12px] text-faint">{timeAgo(p.created_at)}</span>
                   </div>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => remove(p.id, p.meta.title ?? p.name)} title="Remove plugin and what it installed">
@@ -192,7 +192,7 @@ export function InstalledPanel({ refreshKey, onChanged }: { refreshKey: number; 
               <Card key={t.id} className="flex items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{t.name}</div>
-                  <div className="text-[11px] text-faint">
+                  <div className="text-[12px] text-faint">
                     {t.meta.framework} · {t.meta.files} files · {timeAgo(t.created_at)}
                   </div>
                 </div>

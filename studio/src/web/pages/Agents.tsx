@@ -228,7 +228,7 @@ function MarketModal({ open, onClose }: { open: boolean; onClose: () => void }) 
       ) : items.length === 0 ? (
         <div className="space-y-3 text-sm text-mute">
           <p>{err || 'No agent templates installed yet.'}</p>
-          <Link to="/market" className="text-accent">
+          <Link to="/market" className="tap text-accent">
             Browse the Marketplace →
           </Link>
         </div>
