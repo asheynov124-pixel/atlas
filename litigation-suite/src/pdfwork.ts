@@ -56,7 +56,8 @@ export function locate(boxes: TextBox[], page: number, passage: string): Mark["r
     lines.set(y, [...(lines.get(y) ?? []), b]);
   }
   const rows = [...lines.entries()].sort((a, b) => b[0] - a[0]).map(([, bs]) => bs.sort((a, b) => a.x - b.x));
-  const texts = rows.map((r) => squash(r.map((b) => b.text).join(" ")));
+  // A transcript line carries its line number in front and sometimes a clock time behind; neither is part of the testimony.
+  const texts = rows.map((r) => squash(r.map((b) => b.text).join(" ")).replace(/^\d{1,2}\s+(?=\D)/, "").replace(/\s+\d{2} \d{2}$/, ""));
   const want = squash(passage);
   if (!want) return [];
   // Grow a window of consecutive lines until it contains the passage, then shrink from the top.
@@ -147,3 +148,18 @@ export async function readMarks(data: Uint8Array): Promise<{ highlights: { page:
 }
 
 export const loadPdf = (file: string) => readFile(file).then((b) => new Uint8Array(b));
+
+/**
+ * Writes a deposition digest into the transcript itself: a bookmark per topic and a highlight on each quoted answer,
+ * so the digest is read in Acrobat on the page it describes. `placed` counts the quotations found on their page.
+ */
+export async function markTranscript(doc: { pages: { n: number }[] }, topics: { title: string; summary: string; quote?: string; helps: string; start: { page: number; line: number }; end: { page: number } }[], data: Uint8Array): Promise<{ pdf: Uint8Array; placed: number; quoted: number }> {
+  const boxes = await textBoxes(data);
+  const phys = (n: number) => doc.pages.findIndex((p) => p.n === n) + 1;
+  // The quoted answer may sit on any page of the topic, not only its first.
+  const find = (t: (typeof topics)[number]) => { for (const p of doc.pages.filter((x) => x.n >= t.start.page && x.n <= t.end.page)) { const rects = locate(boxes, phys(p.n), t.quote!); if (rects.length) return { page: phys(p.n), rects }; } return { page: phys(t.start.page), rects: [] }; };
+  const marks = topics.filter((t) => t.quote).map((t) => ({ ...find(t), note: `${t.title}: ${t.summary}`, color: t.helps === "them" ? [1, 0.6, 0.6] as [number, number, number] : undefined }));
+  let pdf = await addHighlights(data, marks);
+  pdf = await setBookmarks(pdf, topics.map((t) => ({ title: `${t.start.page}:${t.start.line}  ${t.title}`, page: phys(t.start.page) })));
+  return { pdf, placed: marks.filter((m) => m.rects.length).length, quoted: marks.length };
+}

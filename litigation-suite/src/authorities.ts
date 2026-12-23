@@ -21,7 +21,7 @@ export interface Authority {
 
 export interface Unit { ref: number; text: string }
 
-const REPORTER = String.raw`N\.J\.\s?Super\.|N\.J\.\s?Tax|N\.J\.\s?Eq\.|N\.J\.L\.|N\.J\.|A\.\s?[23]d|A\.|U\.S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.\s?Supp\.(?:\s?[23]d)?|F\.\s?App'x|F\.\s?[234](?:d|th)|F\.R\.D\.|F\.|B\.R\.`;
+const REPORTER = String.raw`N\.J\.\s?Super\.|N\.J\.\s?Tax|N\.J\.\s?Eq\.|N\.J\.L\.|N\.J\.|A\.\s?[23]d|A\.(?!\s?[23]d)|U\.S\.|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.\s?Supp\.(?:\s?[23]d\.?)?|F\.\s?App'x|F\.\s?[234](?:d|th)\.?|F\.R\.D\.|F\.(?!\s?(?:[234](?:d|th)|Supp|App))|B\.R\.`;
 const CASE = new RegExp(String.raw`(\d{1,3})\s+(${REPORTER})\s+(\d{1,4})(?!\d)((?:,\s*\d{1,4}(?:\s?[-–]\s?\d{1,4})?(?:\s+n\.\s?\d+)?)*)(?:\s*\(([^()]{0,60}?(\d{4}))\))?`, "g");
 const SHORT = new RegExp(String.raw`(\d{1,3})\s+(${REPORTER})\s+at\s+(\d{1,4}(?:\s?[-–]\s?\d{1,4})?)`, "g");
 const SUB = String.raw`(?:\([a-zA-Z0-9]{1,4}\))*`;

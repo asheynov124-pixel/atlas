@@ -88,3 +88,25 @@ test("opinion cache: a fetched opinion is not fetched twice; a throttled reply i
   throttle = false;
   assert.equal((await cf("https://x/api/opinions/?cluster=2")).status, 200);
 });
+
+test("personal Claude key provider: needs a key, and says in its name that it is not the firm's cloud", async () => {
+  const { providerFromEnv } = await import("../src/model.ts");
+  await assert.rejects(providerFromEnv({ LS_MODEL_PROVIDER: "anthropic" }), /needs a Claude API key/);
+  const p = await providerFromEnv({ LS_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" });
+  assert.match(p!.name, /testing only, not firm cloud: claude-opus-5-5/);
+  assert.equal(await providerFromEnv({}), undefined);
+});
+
+test("local certificate: made for localhost, valid about two years, reused until 30 days before expiry", async () => {
+  const { ensureCerts } = await import("../src/certs.ts");
+  const { X509Certificate } = await import("node:crypto");
+  const dir = await mkdtemp(join(tmpdir(), "ls-cert-"));
+  const a = await ensureCerts(dir);
+  const x = new X509Certificate(a.cert);
+  assert.equal(a.created, true);
+  assert.match(x.subjectAltName ?? "", /DNS:localhost/);
+  assert.ok(new Date(x.validTo).getTime() - Date.now() > 700 * 864e5);
+  assert.equal(x.verify(new X509Certificate(await readFile(a.caPath)).publicKey), true);
+  assert.equal((await ensureCerts(dir)).created, false);
+  assert.equal((await ensureCerts(dir, Date.now() + 790 * 864e5)).created, true);
+});

@@ -92,3 +92,15 @@ test("drafts a responding statement shell that Word can open, one response per f
   assert.equal(text.filter((t) => t.startsWith("RESPONSE:")).length, 9);
   assert.ok(text.some((t) => t.includes("No. I wore a cast for six weeks")));
 });
+
+test("real-record cite forms: parenthetical before the pinpoint, Id., and plural exhibits", async () => {
+  const { findRecordCites } = await import("../src/cites.ts");
+  const a = findRecordCites("TECS is CBP’s main database. Exh. 13 (CBP 30(b)(6) depo.) at 46:9– 11. It shares records. Id. at 47:5 – 15. See also id. at 104:11 – 14, 106:8 – 16.");
+  assert.deepEqual(a.map((c) => [c.label, c.loc.kind === "pageline" && `${c.loc.p1}:${c.loc.l1}-${c.loc.p2}:${c.loc.l2}`]), [["13", "46:9-46:11"], ["13", "47:5-47:15"], ["13", "104:11-104:14"], ["13", "106:8-106:16"]]);
+  const carried = findRecordCites("She arrived at JFK. Id. at ¶ 19.", [], a[0]);
+  assert.equal(carried[0].label, "13");
+  assert.equal(findRecordCites("Id. at 5:1.").length, 0);
+  const two = findRecordCites("Officers searched the phone. Exhs. 15 & 16 (Answer and Complaint) at ¶ 74.");
+  assert.deepEqual(two.map((c) => c.label), ["15", "16"]);
+  assert.deepEqual(findRecordCites("Exhibit A and I went home.").map((c) => c.label), ["A"]);
+});

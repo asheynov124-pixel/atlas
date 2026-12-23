@@ -12,6 +12,7 @@ export interface RecordDoc {
   file: string;
   kind: "transcript" | "document";
   pages: RecordPage[];
+  unread?: { pages: number[]; why?: string }; // scanned pages no words could be read from (counted from the first page of the PDF)
 }
 
 export type Locator =

@@ -1,0 +1,69 @@
+QUESTION
+Tort Claims Act dangerous condition public property constructive notice palpably unreasonable pothole
+
+SHORT ANSWER
+The supplied opinions support the client's position in principle but do not decide it; the outcome depends on facts the question does not give. Under N.J.S.A. 59:4-2 and Polzo v. County of Essex (N.J. 2012) (id 7409328), a municipality is liable for a pothole only if the plaintiff proves a dangerous condition, that the municipality either created it or had actual or constructive notice of it in time to act, and that the failure to protect against it was palpably unreasonable. Constructive notice requires proof that the condition existed long enough and was obvious enough that due care would have revealed both the condition and its dangerous character; the mere existence of the pothole, a net expert opinion, or the lack of a systematic inspection program is not enough (ids 7409328, 1563101). Palpable unreasonableness can be resolved on summary judgment where there were no prior complaints or injuries and the defect was a low-priority item. The authority against the client is substantial and more recent: complaints or repeated repairs at the location can supply notice and create a jury question on palpable unreasonableness (Massi, App. Div. 2024, id 9988098); notice is irrelevant if the municipality's own negligent work created the pothole, and no expert is needed to send palpable unreasonableness to a jury (Wilson v. City of Newark, N.J. 2026, id 11066598). Polzo also involved a shallow depression on a shoulder struck by a bicycle, so a plaintiff will argue it does not control a pothole in a travel lane. None of the supplied opinions is from the Third Circuit.
+
+AUTHORITY AGAINST US
+- ADVERSE. Prior complaints about the same stretch of road, or prior accidents there, can establish actual or constructive notice. If the municipality's records show complaints or repeated patching at this location, the no-notice position is exposed. (Polzo II itself turned on the absence of any complaint or injury report about the specific defect.)
+  Estate of William Massi v. Bette Barr, unreported (N.J. Super. Ct. App. Div. 2024)
+  "Evidence that previous complaints have been made about a particular problem on public land, or that there have been other accidents in the same area due to the same cause, may help to establish actual or constructive notice of that dangerous condition."
+  https://www.courtlistener.com/opinion/9988098/estate-of-william-massi-v-bette-barr/
+- ADVERSE. Where a road is chronically potholed, repeatedly and unsuccessfully patched, and the subject of numerous complaints, the Appellate Division vacated summary judgment and held palpable unreasonableness was for the jury. The panel also distinguished Polzo as a case about a small depression on the shoulder, not potholes in the travel lane.
+  Estate of William Massi v. Bette Barr, unreported (N.J. Super. Ct. App. Div. 2024)
+  "The chronically poor condition of the roadway, and the failure of hundreds of attempted repairs and patches to cure the defect, plus the numerous complaints received, are enough to present a triable issue."
+  https://www.courtlistener.com/opinion/9988098/estate-of-william-massi-v-bette-barr/
+- ADVERSE. The most recent Supreme Court authority confirms that notice is not an element at all if the plaintiff proves that a public employee's negligent act or omission created the dangerous condition. Polzo II gives a snow plow gouging a pothole or negligently performed paving as examples, and the Massi plaintiff's expert attacked the patching method itself. A no-notice defense therefore does not answer a claim that the municipality's own work caused the pothole.
+  David B. Wilson v. City of Newark, unreported (N.J. 2026)
+  "Because the statute uses the word “or,” if the public entity “created the dangerous condition” under subsection (a), the plaintiff need not prove that the public entity had “actual or constructive notice of the dangerous condition” under subsection (b)."
+  https://www.courtlistener.com/opinion/11066598/david-b-wilson-v-city-of-newark/
+- ADVERSE. The Supreme Court in 2026 reinstated a jury verdict against a municipality and rejected the argument that the plaintiff needed an expert to prove palpable unreasonableness; the need for safety measures against a roadway hazard is ordinarily within a lay jury's competence. The client should not count on the absence of a plaintiff's expert to win summary judgment on this element (although the Court stressed that the case did not involve an exercise of discretion).
+  David B. Wilson v. City of Newark, unreported (N.J. 2026)
+  "But New Jersey “courts have recognized that the need for warnings or other safety measures to protect the public from a dangerous condition ordinarily can be determined by a jury without the aid of expert testimony.”"
+  https://www.courtlistener.com/opinion/11066598/david-b-wilson-v-city-of-newark/
+- ADVERSE. A pothole caused by ordinary wear and tear, rather than faulty construction or repair, is actionable under the Act if the statutory elements are met; summary judgment was denied on that basis. (The text supplied is a 1976 Law Division decision, so it is the weakest authority in the set.)
+  Whaley v. County of Hudson, 146 N.J. Super. 76 (N.J. Super. Ct. App. Div. 1976)
+  "I find that by N.J.S.A. 59:4-1 and 59:4-2 the Legislature has extended governmental liability to road defects caused by wear and tear."
+  https://www.courtlistener.com/opinion/2268725/whaley-v-county-of-hudson/
+
+AUTHORITY FOR US
+- The Supreme Court's controlling statement of the test for a roadway pothole: the plaintiff must show a dangerous condition, that the entity either caused it or had actual or constructive notice of it, and that the failure to protect against it was palpably unreasonable. Each element is the plaintiff's burden, so the client prevails if any one fails.
+  Polzo v. County of Essex, 209 N.J. 51 (N.J. 2012)  (treated with caution by a later court)
+  "Liability attaches to a public entity only when a pothole or depression on a roadway constitutes a dangerous condition; the public entity either causes the condition or is on actual or constructive notice of it; and, if so, the public entity’s failure to protect against the roadway defect is palpably unreasonable."
+  https://www.courtlistener.com/opinion/7409328/polzo-v-county-of-essex/
+- Notice is measured by the statutory standards of N.J.S.A. 59:4-3 (actual knowledge, or a condition so obvious and long-standing that due care would have found it), not by whether a routine inspection program would have found the defect. The Court refused to require 'roving pothole patrols.'
+  Polzo v. County of Essex, 209 N.J. 51 (N.J. 2012)  (treated with caution by a later court)
+  "Whether a public entity is on actual or constructive notice of a dangerous condition is measured by the standards set forth in N.J.S.A 59:4-3(a) and (b), not by whether “a routine inspection program” by the County—as suggested by plaintiff—would have discovered the condition."
+  https://www.courtlistener.com/opinion/7409328/polzo-v-county-of-essex/
+- A plaintiff cannot avoid the notice requirement by recasting a failure to discover and repair a pothole as 'creating' it under N.J.S.A. 59:4-2(a).
+  Polzo v. County of Essex, 209 N.J. 51 (N.J. 2012)  (treated with caution by a later court)
+  "But a public entity does not create a dangerous condition merely because it should have discovered and repaired it within a reasonable time before an accident."
+  https://www.courtlistener.com/opinion/7409328/polzo-v-county-of-essex/
+- The mere existence of the pothole does not establish constructive notice; the plaintiff needs proof of how long it existed and how obvious it was.
+  Polzo v. County of Essex, 196 N.J. 569 (N.J. 2008)  (treated with caution by a later court)
+  "The logical point of departure is the unremarkable proposition that the mere “[e]xistence of an alleged dangerous condition is not constructive notice of it.”"
+  https://www.courtlistener.com/opinion/1563101/polzo-v-county-of-essex/
+- An expert's unexplained conclusion that the defect existed for 'months if not years' and should have been noticed is a net opinion and does not carry the plaintiff's burden on constructive notice at summary judgment.
+  Polzo v. County of Essex, 196 N.J. 569 (N.J. 2008)  (treated with caution by a later court)
+  "a net opinion alone is insufficient to sustain plaintiffs burden of establishing that the public entity was on constructive notice of a dangerous condition."
+  https://www.courtlistener.com/opinion/1563101/polzo-v-county-of-essex/
+- Palpable unreasonableness, though ordinarily a jury question, can be decided for the public entity on summary judgment in an appropriate case; in Polzo II the Court did so where there were no prior complaints or injuries and the defect could fairly be treated as a low-priority maintenance item given limited resources.
+  Polzo v. County of Essex, 209 N.J. 51 (N.J. 2012)  (treated with caution by a later court)
+  "Although ordinarily the question of whether a public entity acted in a palpably unreasonable manner is a matter for the jury, in appropriate circumstances, the issue is ripe for a court to decide on summary judgment."
+  https://www.courtlistener.com/opinion/7409328/polzo-v-county-of-essex/
+- The palpably-unreasonable standard is demanding: the plaintiff must show conduct that no prudent person would approve, a breach different in degree from ordinary negligence.
+  Polzo v. County of Essex, 209 N.J. 51 (N.J. 2012)  (treated with caution by a later court)
+  "When a public entity acts in a palpably unreasonable manner, it should be “obvious that no prudent person would approve of its course of action or inaction.”"
+  https://www.courtlistener.com/opinion/7409328/polzo-v-county-of-essex/
+
+OPEN QUESTIONS
+- The facts that control the outcome are not in the materials: the pothole's size and depth, whether it was in the travel lane or on the shoulder, how long it had existed, whether the municipality had received complaints or accident reports about that location, when the road was last inspected or patched, and whether municipal work (paving, patching, plowing) caused the defect.
+- The opinions do not say how long a pothole must exist, or how large it must be, before constructive notice attaches. Massi cites Chatman v. Hall, 128 N.J. 394 (1992), for the point that a pothole's duration and size can support an inference of notice, but Chatman itself was not supplied.
+- The opinions do not decide whether repeated patching of the same location counts as actual notice of a dangerous condition as a matter of law; Massi's discussion of notice is in the unpublished, redacted portion of that opinion, and the published portion treats repeated repairs and complaints only as creating a triable issue.
+- Polzo II's holding concerned a depression on the shoulder that injured a bicyclist. The opinions do not squarely apply its constructive-notice and palpable-unreasonableness analysis to a pothole in a vehicular travel lane that injures a motorist or pedestrian.
+- No opinion sets a recognized standard of care for municipal road inspection or pothole repair response times; Polzo II found the plaintiff had offered none, and left open what such a standard would show.
+- Wilson did not reach whether expert testimony is required when a dangerous-condition claim challenges a public entity's discretionary decisions, which is how a pothole-repair prioritization defense would likely be framed.
+- No Third Circuit opinion was supplied, and Speaks v. Jersey City Housing Authority (id 2330864) does not address roadway potholes or notice in a way that bears on the question beyond a passing reference to driving on a highway with potholes with due care.
+
+METHOD
+Read 6 opinions from the case-law source. 0 proposed point(s) were dropped because the quotation could not be found in the opinion cited. Every quotation above was matched against the opinion's text. This memo is a starting point: read the cases.

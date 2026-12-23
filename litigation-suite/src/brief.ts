@@ -15,7 +15,7 @@ export const LIMITS: Record<Forum, { brief: number; reply: number; rule: string 
 };
 
 const HEADING = /^(?:POINT\s+[IVXLC\d]+|[IVXLC]+\.|[A-Z]\.)\s*\S/;
-const SECTION = { prelim: /^PRELIMINARY STATEMENT\b/i, facts: /^(?:COUNTER-?)?STATEMENT OF (?:MATERIAL )?FACTS\b|^FACTUAL BACKGROUND\b|^STATEMENT OF FACTS AND PROCEDURAL HISTORY\b/i, argument: /^(?:LEGAL )?ARGUMENT\b/i, conclusion: /^CONCLUSION\b/i };
+const SECTION = { prelim: /^PRELIMINARY STATEMENT\b/i, facts: /^(?:COUNTER-?|PRELIMINARY )?STATEMENT OF (?:MATERIAL )?FACTS\b|^FACTUAL BACKGROUND\b|^STATEMENT OF FACTS AND PROCEDURAL HISTORY\b/i, argument: /^(?:LEGAL )?ARGUMENT\b/i, conclusion: /^CONCLUSION\b/i };
 
 export interface BriefShape { sections: Partial<Record<keyof typeof SECTION, number>>; headings: { para: number; text: string }[]; words: number }
 
@@ -23,10 +23,15 @@ export function shapeOf(paras: Para[]): BriefShape {
   const sections: BriefShape["sections"] = {};
   const headings: BriefShape["headings"] = [];
   for (const p of paras) {
-    const t = p.text.trim();
+    let t = p.text.trim();
+    if (/\.{5,}/.test(t) || /^TABLE OF /i.test(t)) continue; // a table of contents repeats every heading; read the body
+    // "POINT II" alone on its line: the heading's words are the capitalised lines under it.
+    if (/^POINT\s+[IVXLC\d]+\.?$/i.test(t)) for (let j = p.index + 1; paras[j] && /^[^a-z]{8,}$/.test(paras[j].text.trim()) && !/^POINT\s/i.test(paras[j].text.trim()); j++) t += " " + paras[j].text.trim();
     for (const [k, re] of Object.entries(SECTION) as [keyof typeof SECTION, RegExp][]) if (sections[k] === undefined && re.test(t) && t.length < 90) sections[k] = p.index;
     if (HEADING.test(t) && t.length < 400 && (/^POINT/i.test(t) || t === t.toUpperCase() || sections.argument !== undefined)) headings.push({ para: p.index, text: t });
   }
+  // Many briefs go straight from the facts to "POINT I" with no "LEGAL ARGUMENT" banner; the first point is where argument starts.
+  if (sections.argument === undefined) { const first = headings.find((h) => /^POINT/i.test(h.text)); if (first) sections.argument = first.para - 1; }
   return { sections, headings, words: paras.reduce((n, p) => n + p.text.split(/\s+/).filter(Boolean).length, 0) };
 }
 
