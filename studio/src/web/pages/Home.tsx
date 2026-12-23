@@ -93,7 +93,7 @@ export default function Home() {
       {noKeys && (
         <Card className="mx-auto mt-6 flex items-center justify-between gap-3 border-accent/30 bg-accent/5 p-3 text-sm">
           <span>Add at least one model key to get started (Anthropic, OpenAI, xAI, Google, Nous or OpenRouter) — or run Hermes locally with Ollama.</span>
-          <Link to="/settings" className="shrink-0 font-medium text-accent">
+          <Link to="/settings" className="tap shrink-0 font-medium text-accent">
             Open Settings →
           </Link>
         </Card>
@@ -155,7 +155,7 @@ export default function Home() {
         </div>
       </div>
 
-      <div className="mt-12 grid gap-4 md:grid-cols-2">
+      <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
         <RecentList title="Apps" to="/build" items={recent.projects} render={(p: any) => [p.name, `/build/${p.id}`, p.updated_at]} />
         <RecentList title="Research" to="/research" items={recent.research} render={(r: any) => [r.query, `/research/${r.id}`, r.created_at, r.status]} />
         <RecentList title="Documents" to="/docs" items={recent.docs} render={(d: any) => [d.title, `/docs/${d.id}`, d.updated_at, d.type]} />
@@ -168,10 +168,10 @@ export default function Home() {
 
 function RecentList({ title, to, items, render }: { title: string; to: string; items?: any[]; render: (x: any) => [string, string, number, string?] }) {
   return (
-    <Card className="p-4">
+    <Card className="min-w-0 p-4">
       <div className="mb-2 flex items-center justify-between">
         <div className="text-sm font-semibold">{title}</div>
-        <Link to={to} className="text-xs text-mute hover:text-ink">
+        <Link to={to} className="tap justify-end text-xs text-mute hover:text-ink">
           All →
         </Link>
       </div>
@@ -182,7 +182,7 @@ function RecentList({ title, to, items, render }: { title: string; to: string; i
           {items.slice(0, 4).map((x, i) => {
             const [name, href, ts, tag] = render(x);
             return (
-              <Link key={i} to={href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-panel2">
+              <Link key={i} to={href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-panel2 max-md:min-h-11 pointer-coarse:min-h-11">
                 <span className="truncate">{name}</span>
                 {tag && <Badge className="shrink-0">{tag}</Badge>}
                 <span className="ml-auto shrink-0 text-xs text-faint">{ts ? timeAgo(ts) : ''}</span>

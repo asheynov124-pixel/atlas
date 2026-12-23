@@ -194,7 +194,7 @@ function SuiteView({ id }: { id: string }) {
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">Cases ({cases.length})</h2>
-          <div className="ml-auto flex gap-1.5">
+          <div className="ml-auto flex flex-wrap gap-1.5">
             <Button size="sm" icon={<ClipboardPaste className="size-3.5" />} onClick={() => setBulk(true)}>
               Paste many
             </Button>
@@ -302,9 +302,9 @@ function CaseRow({ c, n, onChange, onDelete }: { c: any; n: number; onChange: (p
             </option>
           ))}
         </Select>
-        <div className="mt-1 text-[10.5px] leading-tight text-faint">{g?.hint}</div>
+        <div className="mt-1 text-[12px] leading-tight text-faint">{g?.hint}</div>
       </div>
-      <Textarea rows={2} value={argValue} onChange={(e) => setArg(e.target.value)} placeholder={argLabel} className={cx('text-[13px]', c.grader === 'js' && 'font-mono text-[11.5px]')} />
+      <Textarea rows={2} value={argValue} onChange={(e) => setArg(e.target.value)} placeholder={argLabel} className={cx('text-[13px]', c.grader === 'js' && 'font-mono text-[12px]')} />
       <Input type="number" min={0} step={0.5} value={c.weight ?? 1} onChange={(e) => onChange({ weight: Number(e.target.value) })} title="Weight" />
       <button onClick={onDelete} className="pt-2 text-faint hover:text-bad" aria-label="Delete case">
         <Trash2 className="size-4" />
@@ -567,7 +567,7 @@ function BatchView({ runId, onDone }: { runId: string; onDone: () => void }) {
           </div>
         ))}
       </div>
-      {T.length > 1 && <div className="border-t border-line px-3 py-1.5 text-[11px] text-faint">{detail.ties} tied case(s)</div>}
+      {T.length > 1 && <div className="border-t border-line px-3 py-1.5 text-[12px] text-faint">{detail.ties} tied case(s)</div>}
       <div className="overflow-x-auto border-t border-line">
         <table className="w-full text-sm">
           <thead className="bg-panel2 text-left text-xs text-mute">
@@ -719,7 +719,7 @@ function Arena() {
                     <Badge tone="accent">Model {String.fromCharCode(65 + i)}</Badge>
                     {reveal && <span className="truncate text-xs text-mute">{reveal.models[i]}</span>}
                     {reveal?.winner === i && <Trophy className="size-4 text-warn" />}
-                    {d?.type === 'slot_done' && <span className="ml-auto text-[11px] text-faint">{(d.ms / 1000).toFixed(1)}s</span>}
+                    {d?.type === 'slot_done' && <span className="ml-auto text-[12px] text-faint">{(d.ms / 1000).toFixed(1)}s</span>}
                   </div>
                   <div className="min-h-[120px] flex-1 text-sm">{d?.type === 'slot_error' ? <div className="text-bad">{d.error}</div> : <Markdown>{slotText(i) || '…'}</Markdown>}</div>
                   {allDone && !reveal && (
@@ -785,7 +785,7 @@ function Experiments() {
         Every time a recursive researcher proposes a change to its own playbook, it’s tested against the incumbent on its eval suite and adopted only if it wins. {rows.length > 0 && `${promoted} of ${rows.length} proposals promoted.`}
       </p>
       {rows.length === 0 ? (
-        <EmptyState icon={<Brain className="size-8" />} title="No self-improvement attempts yet" action={<Link to="/agents"><Button>Create a researcher</Button></Link>}>
+        <EmptyState icon={<Brain className="size-8" />} title="No self-improvement attempts yet" action={<Link to="/agents" className="tap"><Button>Create a researcher</Button></Link>}>
           Start a Recursive AI Researcher from the Agents templates, link an eval suite, and run it.
         </EmptyState>
       ) : (

@@ -59,7 +59,7 @@ export function MarketCard({ item, onOpen }: { item: MarketItem; onOpen: () => v
               {item.official && <BadgeCheck className="size-3.5 shrink-0 text-accent2" aria-label="Official" />}
             </div>
             {item.owner && (
-              <div className="truncate text-[11px] text-faint">
+              <div className="truncate text-[12px] text-faint">
                 {item.owner}/{item.repo}
                 {item.path ? `/${item.path}` : ''}
               </div>
@@ -73,7 +73,7 @@ export function MarketCard({ item, onOpen }: { item: MarketItem; onOpen: () => v
         </div>
         <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-mute">{item.description || <span className="italic text-faint">No description</span>}</p>
         {item.mcp && (
-          <div className="mt-2 flex items-center gap-1.5 truncate rounded-md bg-panel2 px-2 py-1 font-mono text-[10.5px] text-mute">
+          <div className="mt-2 flex items-center gap-1.5 truncate rounded-md bg-panel2 px-2 py-1 font-mono text-[12px] text-mute">
             {item.mcp.transport === 'http' ? <Globe className="size-3 shrink-0" /> : <Terminal className="size-3 shrink-0" />}
             <span className="truncate">{item.mcp.summary}</span>
           </div>
@@ -85,7 +85,7 @@ export function MarketCard({ item, onOpen }: { item: MarketItem; onOpen: () => v
             ))}
           </div>
         )}
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-[11px] text-faint">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-[12px] text-faint">
           {item.stars != null && (
             <span className="inline-flex items-center gap-0.5">
               <Star className="size-3" /> {fmtStars(item.stars)}

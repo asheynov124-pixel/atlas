@@ -65,7 +65,7 @@ export function ScoreChart({ points, height = 140, label }: { points: { x: strin
         {[0, 0.25, 0.5, 0.75, 1].map((g) => (
           <g key={g}>
             <line x1={pad.l} x2={W - pad.r} y1={yFor(g)} y2={yFor(g)} stroke="var(--c-line)" strokeDasharray={g === 0 || g === 1 ? '' : '3 4'} />
-            <text x={pad.l - 6} y={yFor(g) + 3.5} fontSize="10" textAnchor="end" fill="var(--c-faint)">
+            <text x={pad.l - 6} y={yFor(g) + 3.5} fontSize="12" textAnchor="end" fill="var(--c-faint)">
               {Math.round(g * 100)}
             </text>
           </g>
@@ -80,7 +80,7 @@ export function ScoreChart({ points, height = 140, label }: { points: { x: strin
         ))}
         {points.map((p, i) =>
           points.length <= 12 || i % Math.ceil(points.length / 12) === 0 ? (
-            <text key={i} x={xFor(i)} y={H - 6} fontSize="10" textAnchor="middle" fill="var(--c-faint)">
+            <text key={i} x={xFor(i)} y={H - 6} fontSize="12" textAnchor="middle" fill="var(--c-faint)">
               {p.x}
             </text>
           ) : null,
@@ -115,7 +115,7 @@ export function DiffView({ before, after, className }: { before: string; after: 
   }, [before, after]);
   const changed = rows.some((r) => r.k !== ' ');
   return (
-    <div className={cx('max-h-96 overflow-auto rounded-lg border border-line bg-panel2 font-mono text-[11.5px] leading-relaxed', className)}>
+    <div className={cx('max-h-96 overflow-auto rounded-lg border border-line bg-panel2 font-mono text-[12px] leading-relaxed', className)}>
       {!changed && <div className="px-3 py-2 text-mute">No differences.</div>}
       {changed &&
         rows.map((r, i) => (

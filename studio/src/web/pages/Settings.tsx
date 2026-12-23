@@ -83,7 +83,7 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
           <p className="mt-1 text-xs text-mute">{p.blurb}</p>
         </div>
         {p.keyUrl && (
-          <a href={p.keyUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs text-accent2">
+          <a href={p.keyUrl} target="_blank" rel="noreferrer" className="tap inline-flex shrink-0 items-center gap-1 text-xs text-accent2">
             Get a key <ExternalLink className="size-3" />
           </a>
         )}
@@ -276,7 +276,7 @@ export default function Settings() {
             <Card key={k.id} className="p-4">
               <div className="mb-2 flex items-center justify-between text-sm font-medium">
                 {k.label}
-                <a href={k.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-normal text-accent2">
+                <a href={k.url} target="_blank" rel="noreferrer" className="tap inline-flex items-center gap-1 text-xs font-normal text-accent2">
                   Get a key <ExternalLink className="size-3" />
                 </a>
               </div>

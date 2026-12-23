@@ -69,11 +69,11 @@ export default function AgentEditor() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-        <Link to="/agents" className="text-mute hover:text-ink" aria-label="Back">
+        <Link to="/agents" className="tap text-mute hover:text-ink" aria-label="Back">
           <ArrowLeft className="size-4" />
         </Link>
         <div className="grid size-7 place-items-center rounded-lg bg-accent/10 text-accent">{draft.kind === 'researcher' ? <Brain className="size-4" /> : <Bot className="size-4" />}</div>
-        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="min-w-0 max-w-xs flex-1 bg-transparent font-semibold outline-none" aria-label="Agent name" />
+        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="min-w-40 max-w-xs flex-1 bg-transparent font-semibold outline-none" aria-label="Agent name" />
         <Badge>v{agent.version}</Badge>
         {dirty && <Badge tone="warn">unsaved</Badge>}
         <div className="ml-auto flex items-center gap-1.5">
@@ -234,7 +234,7 @@ function ConfigForm({ draft, setDraft, setCfg }: { draft: any; setDraft: (d: any
                   <span className={cx('size-3.5 rounded-full border-2', on ? 'border-accent bg-accent' : 'border-line')} />
                 </div>
                 <div className="mt-0.5 text-xs text-mute">{g.description}</div>
-                {on && blocked && <div className="mt-1 text-[11px] text-warn">Disabled in Settings — the agent won’t get this tool.</div>}
+                {on && blocked && <div className="mt-1 text-[12px] text-warn">Disabled in Settings — the agent won’t get this tool.</div>}
               </button>
             );
           })}

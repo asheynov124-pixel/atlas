@@ -61,7 +61,7 @@ export function ResearchProgram({ state }: { state: RunState }) {
               label="Score per cycle (independent verifier)"
               points={evals.map((e) => ({ x: `C${e.cycle}`, y: e.score, tip: `Cycle ${e.cycle}: ${Math.round(e.score * 100)}% — ${e.reason}`, marked: promos.some((p) => p.cycle === e.cycle && p.promoted) }))}
             />
-            {promos.some((p) => p.promoted) && <div className="text-[11px] text-good">● green points: cycles where the self-improved playbook was promoted</div>}
+            {promos.some((p) => p.promoted) && <div className="text-[12px] text-good">● green points: cycles where the self-improved playbook was promoted</div>}
           </div>
         )}
         {end && (
@@ -105,7 +105,7 @@ function HypothesisTree({ hyps, findings }: { hyps: Hyp[]; findings: Map<string,
       <div>
         <div className="flex items-start gap-2 py-1 text-sm" style={{ paddingLeft: depth * 18 }}>
           {depth > 0 && <GitBranch className="mt-0.5 size-3.5 shrink-0 text-faint" />}
-          <span className="shrink-0 font-mono text-[11px] text-faint">{h.id}</span>
+          <span className="shrink-0 font-mono text-[12px] text-faint">{h.id}</span>
           <span className="min-w-0 flex-1">{h.text}</span>
           {f ? <Badge tone={VERDICT_TONE[f.verdict]}>{f.verdict}</Badge> : <Badge>pending</Badge>}
         </div>
@@ -228,7 +228,7 @@ function HypothesisBlock({ h, finding, state }: { h: Hyp; finding?: RunEvent; st
         <Icon className="mt-0.5 size-4 shrink-0 text-accent2" />
         <div className="min-w-0 flex-1">
           <div>
-            <span className="mr-1.5 font-mono text-[11px] text-faint">{h.id}</span>
+            <span className="mr-1.5 font-mono text-[12px] text-faint">{h.id}</span>
             {h.text}
           </div>
           {h.rationale && <div className="mt-0.5 text-xs text-mute">{h.rationale}</div>}
@@ -236,7 +236,7 @@ function HypothesisBlock({ h, finding, state }: { h: Hyp; finding?: RunEvent; st
         {finding ? (
           <div className="shrink-0 text-right">
             <Badge tone={VERDICT_TONE[finding.verdict]}>{finding.verdict}</Badge>
-            <div className="mt-0.5 text-[10px] text-faint">{Math.round(finding.confidence * 100)}% confident</div>
+            <div className="mt-0.5 text-[12px] text-faint">{Math.round(finding.confidence * 100)}% confident</div>
           </div>
         ) : (
           <Dots />
@@ -248,7 +248,7 @@ function HypothesisBlock({ h, finding, state }: { h: Hyp; finding?: RunEvent; st
           {finding.sources?.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {finding.sources.map((s: any, i: number) => (
-                <a key={i} href={s.url} target="_blank" rel="noreferrer" className="inline-flex max-w-[260px] items-center gap-1 truncate rounded-md border border-line px-1.5 py-0.5 text-[11px] text-accent2 hover:border-faint">
+                <a key={i} href={s.url} target="_blank" rel="noreferrer" className="inline-flex max-w-[260px] items-center gap-1 truncate rounded-md border border-line px-1.5 py-0.5 text-[12px] text-accent2 hover:border-faint">
                   <ExternalLink className="size-3 shrink-0" />
                   <span className="truncate">{s.title || new URL(s.url).hostname}</span>
                 </a>

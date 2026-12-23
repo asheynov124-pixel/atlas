@@ -1,34 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  Telescope,
-  Scale,
-  GraduationCap,
-  Newspaper,
-  Code2,
-  BookOpen,
-  ArrowUp,
-  ShieldCheck,
-  ShieldAlert,
-  Shield,
-  CheckCircle2,
-  CircleDot,
-  Loader2,
-  XCircle,
-  AlertTriangle,
-  HelpCircle,
-  ExternalLink,
-  Download,
-  Trash2,
-  Copy,
-  Square,
-  Plus,
-  Gavel,
-  FileSearch,
-  Quote,
-  Search,
-  Menu,
-} from 'lucide-react';
+import { Telescope, Scale, GraduationCap, Newspaper, Code2, BookOpen, ArrowUp, ShieldCheck, ShieldAlert, Shield, CheckCircle2, CircleDot, Loader2, XCircle, AlertTriangle, HelpCircle, ExternalLink, Download, Trash2, Copy, Square, Plus, Gavel, FileSearch, Quote, Search, History } from 'lucide-react';
 import { api, download, money, timeAgo } from '../lib/api';
 import { useRun } from '../lib/useRun';
 import { Badge, Button, Card, Spinner, Tabs, cx, toast } from '../components/ui';
@@ -104,7 +76,7 @@ export default function Research() {
                 className={cx('mb-0.5 block rounded-lg px-2.5 py-2 text-sm', id === r.id ? 'bg-panel2 text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')}
               >
                 <div className="line-clamp-2">{r.query}</div>
-                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-faint">
+                <div className="mt-0.5 flex items-center gap-2 text-[12px] text-faint">
                   {r.status === 'running' ? <Loader2 className="size-3 animate-spin" /> : r.trust != null ? <span>trust {r.trust}</span> : <span>{r.status}</span>}
                   <span>{r.mode}</span>
                   <span className="ml-auto">{timeAgo(r.created_at)}</span>
@@ -116,9 +88,9 @@ export default function Research() {
       </aside>
       {sideOpen && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setSideOpen(false)} />}
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <button className="m-3 rounded-md border border-line p-1.5 text-mute lg:hidden" onClick={() => setSideOpen(true)}>
-          <Menu className="size-4" />
-        </button>
+        <Button size="sm" className="m-3 lg:hidden" icon={<History className="size-3.5" />} onClick={() => setSideOpen(true)}>
+          Past research
+        </Button>
         {id ? <ReportView key={id} id={id} onChanged={loadList} /> : <NewResearch />}
       </div>
     </div>
@@ -204,7 +176,7 @@ function TrustBadge({ trust }: { trust: any }) {
         <Icon className="size-4" /> Trust {trust.score}/100 · {trust.label}
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-xl border border-line bg-panel p-4 text-sm shadow-2xl" onMouseLeave={() => setOpen(false)}>
+        <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-xl max-md:left-0 max-md:right-auto border border-line bg-panel p-4 text-sm shadow-2xl" onMouseLeave={() => setOpen(false)}>
           <div className="mb-2 font-medium">How this score is built</div>
           {Object.entries(trust.breakdown).map(([k, v]: any) => (
             <div key={k} className="mb-1.5">
@@ -405,7 +377,7 @@ function ReportView({ id, onChanged }: { id: string; onChanged: () => void }) {
           </Card>
         )}
 
-        <div className="mt-5 flex items-center gap-2">
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           <Tabs
             value={tab}
             onChange={setTab}
@@ -456,7 +428,7 @@ function ReportView({ id, onChanged }: { id: string; onChanged: () => void }) {
                         {c.citation}
                       </span>
                       {c.url && (
-                        <a href={c.url} target="_blank" rel="noreferrer" className="text-accent2">
+                        <a href={c.url} target="_blank" rel="noreferrer" className="tap text-accent2" aria-label="Open source">
                           <ExternalLink className="size-3.5" />
                         </a>
                       )}
@@ -482,7 +454,7 @@ function ReportView({ id, onChanged }: { id: string; onChanged: () => void }) {
               <div className="mt-6 space-y-1">
                 <div className="text-xs font-semibold uppercase tracking-wider text-faint">In this thread</div>
                 {row.thread.map((t: any) => (
-                  <Link key={t.id} to={`/research/${t.id}`} className="block text-sm text-accent2 hover:underline">
+                  <Link key={t.id} to={`/research/${t.id}`} className="tap block text-sm text-accent2 hover:underline">
                     {t.query}
                   </Link>
                 ))}
@@ -550,7 +522,7 @@ function VerificationTab({ report: r, onSource }: { report: any; onSource: (n: n
             {VERDICT[k]?.label}: {n}
           </Badge>
         ))}
-        <label className="ml-auto flex items-center gap-1.5 text-xs text-mute">
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-mute max-md:min-h-11 pointer-coarse:min-h-11">
           <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Only show items to review
         </label>
       </div>
@@ -567,7 +539,7 @@ function VerificationTab({ report: r, onSource }: { report: any; onSource: (n: n
                     <Badge tone={v.tone}>{v.label}</Badge>
                     {c.revised && <Badge tone="accent">corrected</Badge>}
                     {c.sources.map((n: number) => (
-                      <button key={n} onClick={() => onSource(n)} className="rounded-md bg-accent/15 px-1.5 text-[11px] font-semibold text-accent">
+                      <button key={n} onClick={() => onSource(n)} className="rounded-md bg-accent/15 px-1.5 text-[12px] font-semibold text-accent">
                         {n}
                       </button>
                     ))}
@@ -603,7 +575,7 @@ function SourcePanel({ s, report, onClose }: { s: any; report: any; onClose: () 
           <Favicon domain={s.domain} />
           <span className="text-xs text-mute">{s.domain}</span>
         </div>
-        <button onClick={onClose} className="text-mute hover:text-ink">
+        <button onClick={onClose} aria-label="Close" className="text-mute hover:text-ink">
           <XCircle className="size-5" />
         </button>
       </div>

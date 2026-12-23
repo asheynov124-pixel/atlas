@@ -181,3 +181,48 @@ body {
 .dot-pulse span:nth-child(3) {
   animation-delay: 0.4s;
 }
+
+/*
+ * Phones and tablets: every control is at least 44 x 44 pt, and text boxes use 16px text because
+ * iPhones zoom the whole page in when a smaller one is tapped. The whiteboard brings its own
+ * touch layout, and `.tap-text` marks buttons that sit inside a sentence.
+ */
+@media (pointer: coarse), (max-width: 767px) {
+  body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  :is(button, select, summary, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])):not(.excalidraw *, .tap-text) {
+    min-height: 44px;
+  }
+  button:not(.excalidraw *, .tap-text) {
+    min-width: 44px;
+  }
+  /* Links that act as buttons. */
+  .tap {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+  }
+  .tap:has(> svg:only-child) {
+    justify-content: center;
+  }
+  /* Small buttons inside a sentence: same look, with a larger invisible area around them. */
+  .tap-text {
+    position: relative;
+  }
+  .tap-text::after {
+    position: absolute;
+    inset: -13px -8px;
+    content: '';
+  }
+  /* Icon-only buttons without their own layout: keep the icon centred in the larger target. */
+  button:not(.excalidraw *, .flex, .inline-flex, .grid, .hidden):has(> svg:only-child) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  :is(input, textarea, select, .cm-content):not(.excalidraw *) {
+    font-size: 16px;
+  }
+}

@@ -164,7 +164,7 @@ export default function Builder() {
 
   const workPane = (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 border-b border-line px-3 max-md:py-1 pointer-coarse:py-1">
         <Tabs
           value={tab}
           onChange={setTab}
@@ -189,7 +189,7 @@ export default function Builder() {
             <button onClick={() => reloadPreview(0)} className="rounded-md p-1.5 text-mute hover:text-ink" title="Reload">
               <RefreshCw className="size-4" />
             </button>
-            <a href={`/preview/${pid}/`} target="_blank" rel="noreferrer" className="rounded-md p-1.5 text-mute hover:text-ink" title="Open in new tab">
+            <a href={`/preview/${pid}/`} target="_blank" rel="noreferrer" className="tap rounded-md p-1.5 text-mute hover:text-ink" title="Open in new tab">
               <ExternalLink className="size-4" />
             </a>
           </div>
@@ -236,8 +236,8 @@ export default function Builder() {
   return (
     <div className="flex h-full flex-col">
       {/* Header */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
-        <Link to="/build" className="rounded-md p-1.5 text-mute hover:text-ink">
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line px-3 max-md:px-1.5 max-md:py-1 pointer-coarse:py-1">
+        <Link to="/build" aria-label="Back" className="tap shrink-0 rounded-md p-1.5 text-mute hover:text-ink">
           <ArrowLeft className="size-4" />
         </Link>
         <input
@@ -253,7 +253,7 @@ export default function Builder() {
           </Badge>
         )}
         <div className="ml-auto flex items-center gap-1.5">
-          <div className="md:hidden">
+          <div className="lg:hidden">
             <Tabs
               value={mobileView}
               onChange={setMobileView}
@@ -263,11 +263,11 @@ export default function Builder() {
               ]}
             />
           </div>
-          <Button size="sm" variant="primary" icon={<Globe className="size-3.5" />} onClick={() => setPublishOpen(true)}>
-            Publish
+          <Button size="sm" variant="primary" icon={<Globe className="size-3.5" />} aria-label="Publish" onClick={() => setPublishOpen(true)}>
+            <span className="max-sm:hidden">Publish</span>
           </Button>
           <div className="relative">
-            <Button size="sm" variant="ghost" onClick={() => setMenuOpen((o) => !o)}>
+            <Button size="sm" variant="ghost" aria-label="More" onClick={() => setMenuOpen((o) => !o)}>
               <MoreHorizontal className="size-4" />
             </Button>
             {menuOpen && (
@@ -303,7 +303,7 @@ export default function Builder() {
 
       <div className="flex min-h-0 flex-1">
         {/* Chat */}
-        <div className={cx('min-h-0 w-full flex-col border-r border-line md:flex md:w-[420px] md:shrink-0 lg:w-[460px]', mobileView === 'chat' ? 'flex' : 'hidden')}>
+        <div className={cx('min-h-0 w-full flex-col border-r border-line lg:flex lg:w-[460px] lg:shrink-0', mobileView === 'chat' ? 'flex' : 'hidden')}>
           <ChatLog messages={data.messages} live={live} running={running} onApprove={(m, extra) => send(extra, { planMessageId: m.id, mode: 'build' })} onRevise={() => setMode('plan')} />
           <Composer
             running={running}
@@ -326,7 +326,7 @@ export default function Builder() {
           />
         </div>
         {/* Work area */}
-        <div className={cx('min-h-0 min-w-0 flex-1 md:block', mobileView === 'work' ? 'block' : 'hidden')}>{workPane}</div>
+        <div className={cx('min-h-0 min-w-0 flex-1 lg:block', mobileView === 'work' ? 'block' : 'hidden')}>{workPane}</div>
       </div>
 
       <PublishModal open={publishOpen} onClose={() => setPublishOpen(false)} project={p} publicUrl={data.publicUrl} onChange={load} />

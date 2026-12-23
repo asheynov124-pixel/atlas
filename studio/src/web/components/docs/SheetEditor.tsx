@@ -363,7 +363,7 @@ export default function SheetEditor({ content, onChange, onMeta }: EditorProps<B
         <TB title="Align right" onClick={() => setAlign('right')} active={activeCell?.align === 'right'}>
           <AlignRight className="size-3.5" />
         </TB>
-        <span className="ml-auto hidden text-[11px] text-faint lg:inline">⌘C/⌘V copy · ⌘D fill down · F2 edit · = starts a formula</span>
+        <span className="ml-auto hidden text-[12px] text-faint lg:inline">⌘C/⌘V copy · ⌘D fill down · F2 edit · = starts a formula</span>
       </div>
 
       {/* Formula bar */}
@@ -385,7 +385,7 @@ export default function SheetEditor({ content, onChange, onMeta }: EditorProps<B
           className="h-7 min-w-0 flex-1 bg-transparent font-mono text-xs outline-none"
           placeholder="Value or =formula"
         />
-        {activeErr && <span className="shrink-0 text-[11px] text-bad">{activeErr}</span>}
+        {activeErr && <span className="shrink-0 text-[12px] text-bad">{activeErr}</span>}
       </div>
 
       {/* Grid */}
@@ -403,7 +403,7 @@ export default function SheetEditor({ content, onChange, onMeta }: EditorProps<B
                     id={`col-${name}`}
                     style={{ width: w, minWidth: w }}
                     onClick={() => setSel({ a: { r: 1, c }, b: { r: Math.max(nRows, 1), c } })}
-                    className={cx('sticky top-0 z-10 select-none border-b border-r border-line bg-panel2 px-1 text-center text-[11px] font-medium text-mute', c >= box.c1 && c <= box.c2 && 'bg-accent/15 text-ink')}
+                    className={cx('sticky top-0 z-10 select-none border-b border-r border-line bg-panel2 px-1 text-center text-[12px] font-medium text-mute', c >= box.c1 && c <= box.c2 && 'bg-accent/15 text-ink')}
                   >
                     <div className="relative h-6 leading-6">
                       {name}
@@ -419,7 +419,7 @@ export default function SheetEditor({ content, onChange, onMeta }: EditorProps<B
               <tr key={r} style={{ height: ROW_H }}>
                 <th
                   onClick={() => setSel({ a: { r, c: 1 }, b: { r, c: nCols } })}
-                  className={cx('sticky left-0 z-10 select-none border-b border-r border-line bg-panel2 text-center text-[11px] font-medium text-mute', r >= box.r1 && r <= box.r2 && 'bg-accent/15 text-ink')}
+                  className={cx('sticky left-0 z-10 select-none border-b border-r border-line bg-panel2 text-center text-[12px] font-medium text-mute', r >= box.r1 && r <= box.r2 && 'bg-accent/15 text-ink')}
                 >
                   {r}
                 </th>
@@ -527,7 +527,7 @@ export default function SheetEditor({ content, onChange, onMeta }: EditorProps<B
           <Plus className="size-3.5" />
         </button>
         {sum && (
-          <span className="ml-auto shrink-0 pl-3 text-[11px] text-mute">
+          <span className="ml-auto shrink-0 pl-3 text-[12px] text-mute">
             Sum {formatValue(sum.total, 'number')} · Avg {formatValue(sum.avg, 'number')} · Count {sum.count}
           </span>
         )}

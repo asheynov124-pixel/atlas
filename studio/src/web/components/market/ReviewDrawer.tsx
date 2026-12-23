@@ -223,12 +223,12 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
               {it.license && <span>{it.license}</span>}
               {it.updatedAt && <span>updated {timeAgo(Date.parse(it.updatedAt))}</span>}
               {repoUrl && (
-                <a href={repoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent2">
+                <a href={repoUrl} target="_blank" rel="noreferrer" className="tap inline-flex items-center gap-0.5 text-accent2">
                   Source <ExternalLink className="size-3" />
                 </a>
               )}
               {it.homepage && (
-                <a href={it.homepage} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent2">
+                <a href={it.homepage} target="_blank" rel="noreferrer" className="tap inline-flex items-center gap-0.5 text-accent2">
                   Live demo <ExternalLink className="size-3" />
                 </a>
               )}
@@ -294,7 +294,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                 <div className="rounded-xl border border-line p-3.5">
                   <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-faint">{review.mcp.transport === 'http' ? 'Endpoint' : 'Command'}</div>
                   <code className="block break-all rounded-lg bg-panel2 px-2.5 py-2 font-mono text-xs">{review.mcp.transport === 'http' ? review.mcp.url : review.mcp.summary}</code>
-                  <div className="mt-2 text-[11px] text-faint">Config source: {review.mcp.derivedFrom.replace('-', ' ')}</div>
+                  <div className="mt-2 text-[12px] text-faint">Config source: {review.mcp.derivedFrom.replace('-', ' ')}</div>
                 </div>
               )}
 
@@ -326,7 +326,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                         {i.secret && <Badge>secret · stored encrypted</Badge>}
                       </div>
                       <Input type={i.secret ? 'password' : 'text'} autoComplete="off" placeholder={i.description ?? i.default ?? ''} value={values[i.name] ?? ''} onChange={(e) => setValues({ ...values, [i.name]: e.target.value })} />
-                      {i.description && <div className="mt-0.5 text-[11px] text-faint">{i.description}</div>}
+                      {i.description && <div className="mt-0.5 text-[12px] text-faint">{i.description}</div>}
                     </label>
                   ))}
                 </div>
@@ -349,7 +349,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                       <label key={s.dir} className="flex cursor-pointer items-start gap-2.5 rounded-lg p-1.5 hover:bg-panel2">
                         <input type="checkbox" className="mt-1 accent-[var(--c-accent)]" checked={skills.includes(s.dir)} onChange={(e) => setSkills(e.target.checked ? [...skills, s.dir] : skills.filter((x) => x !== s.dir))} />
                         <span className="min-w-0">
-                          <span className="text-sm font-medium">{s.name}</span> <span className="text-[11px] text-faint">{s.files} files</span>
+                          <span className="text-sm font-medium">{s.name}</span> <span className="text-[12px] text-faint">{s.files} files</span>
                           <span className="line-clamp-2 block text-xs text-mute">{s.description}</span>
                         </span>
                       </label>
@@ -361,11 +361,11 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
               {review.mcpServers && review.mcpServers.length > 0 && (
                 <Section title="MCP servers" count={review.mcpServers.length}>
                   {review.mcpServers.map((m) => (
-                    <label key={m.name} className="flex items-start gap-2.5 p-1.5">
+                    <label key={m.name} className="flex items-start gap-2.5 p-1.5 max-md:min-h-11 pointer-coarse:min-h-11">
                       <input type="checkbox" className="mt-1 accent-[var(--c-accent)]" checked={mcpSel.includes(m.name)} onChange={(e) => setMcpSel(e.target.checked ? [...mcpSel, m.name] : mcpSel.filter((x) => x !== m.name))} />
                       <span className="min-w-0 text-sm">
                         {m.name}
-                        <code className="block break-all font-mono text-[11px] text-mute">{m.config.summary}</code>
+                        <code className="block break-all font-mono text-[12px] text-mute">{m.config.summary}</code>
                       </span>
                     </label>
                   ))}
@@ -377,7 +377,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                   <div className="space-y-2">
                     {review.agents.map((a) => (
                       <div key={a.name} className="rounded-lg border border-line p-2.5">
-                        <label className="flex items-start gap-2">
+                        <label className="flex items-start gap-2 max-md:min-h-11 pointer-coarse:min-h-11">
                           {!review.item.agent && (
                             <input type="checkbox" className="mt-1 accent-[var(--c-accent)]" checked={agents.includes(a.name)} onChange={(e) => setAgents(e.target.checked ? [...agents, a.name] : agents.filter((x) => x !== a.name))} />
                           )}
@@ -391,7 +391,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                             <span className="line-clamp-2 block text-xs text-mute">{a.description}</span>
                           </span>
                         </label>
-                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-panel2 p-2 font-mono text-[11px] text-mute">{a.system}</pre>
+                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-panel2 p-2 font-mono text-[12px] text-mute">{a.system}</pre>
                       </div>
                     ))}
                   </div>
@@ -402,7 +402,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                 <Section title="Slash commands (listed, not installed)" count={review.commands.length} defaultOpen={false}>
                   <div className="flex flex-wrap gap-1">
                     {review.commands.map((c) => (
-                      <code key={c} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[11px]">
+                      <code key={c} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[12px]">
                         {c}
                       </code>
                     ))}
@@ -412,13 +412,13 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
 
               {review.skillMd && (
                 <Section title="SKILL.md — read before installing" defaultOpen={review.risk.level !== 'low'}>
-                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-ink/85">{review.skillMd}</pre>
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-ink/85">{review.skillMd}</pre>
                 </Section>
               )}
 
               {review.files && review.files.length > 0 && (
                 <Section title="Files" count={review.files.length} defaultOpen={false}>
-                  <div className="max-h-72 overflow-auto font-mono text-[11px] text-mute">
+                  <div className="max-h-72 overflow-auto font-mono text-[12px] text-mute">
                     {review.files.map((f) => (
                       <div key={f.path} className="flex justify-between gap-3">
                         <span className="truncate">{f.path}</span>
@@ -443,7 +443,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
                 {run.status === 'running' ? <Spinner /> : run.status === 'done' ? <CheckCircle2 className="size-4 text-good" /> : <AlertTriangle className="size-4 text-bad" />}
                 {run.status === 'running' ? 'Installing…' : run.status === 'done' ? 'Installed' : 'Install failed'}
               </div>
-              <div className="max-h-40 space-y-0.5 overflow-auto font-mono text-[11px] text-mute">
+              <div className="max-h-40 space-y-0.5 overflow-auto font-mono text-[12px] text-mute">
                 {progress.map((p, i) => (
                   <div key={i}>{p}</div>
                 ))}
@@ -457,7 +457,7 @@ export function ReviewDrawer({ item, onClose, onInstalled, onOpenItem }: { item:
         {review && !isMarketplace && (
           <footer className="space-y-2 border-t border-line p-4">
             {needsConsent && !runId && (
-              <label className="flex items-start gap-2 text-xs text-mute">
+              <label className="flex items-start gap-2 text-xs text-mute max-md:min-h-11 pointer-coarse:min-h-11">
                 <input type="checkbox" className="mt-0.5 accent-[var(--c-accent)]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                 I’ve reviewed this and trust it to run on this machine.
               </label>
@@ -511,7 +511,7 @@ function InstallResult({ result, onNav }: { result: any; onNav: (to: string) => 
             </div>
             <div className="flex flex-wrap gap-1">
               {result.tools.slice(0, 40).map((t: any) => (
-                <code key={t.name} title={t.description} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[11px]">
+                <code key={t.name} title={t.description} className="rounded bg-panel2 px-1.5 py-0.5 font-mono text-[12px]">
                   {t.name}
                 </code>
               ))}
