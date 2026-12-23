@@ -2,6 +2,7 @@ import { all, run as dbRun, get } from '../db.js';
 import { id, HttpError } from '../util.js';
 import { nextRun, parseCron, describeCron } from './cron.js';
 import { startAgentRun } from './runner.js';
+import { budgetStatus } from '../llm/budget.js';
 
 /**
  * Cron scheduler for agents. Ticks every 30s. For each enabled schedule it finds the first
@@ -63,6 +64,8 @@ export function deleteSchedule(sid: string) {
 /** One scheduler pass. Exposed for tests. Returns the schedule ids that fired. */
 export async function tick(now = new Date()): Promise<string[]> {
   const fired: string[] = [];
+  // At the monthly limit schedules wait, then catch up with a single run once there's room.
+  if (budgetStatus().state === 'paused') return fired;
   const rows = all<any>('SELECT s.* FROM schedules s JOIN agents a ON a.id = s.agent_id WHERE s.enabled = 1');
   for (const s of rows) {
     let due: Date | null = null;

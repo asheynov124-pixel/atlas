@@ -1,5 +1,8 @@
 import type { AgentEvent } from '../loop.js';
 import { getSecret } from '../../secrets.js';
+import { getRaw, setRaw } from '../../settings.js';
+import { costOf } from '../../llm/index.js';
+import { assertBudget, budgetRemaining, recordUsage } from '../../llm/budget.js';
 import { cleanEnv } from '../tools/shell.js';
 
 /**
@@ -48,13 +51,17 @@ export async function engineAvailability() {
   return out;
 }
 
-export async function runClaudeCode(r: EngineRun): Promise<EngineResult> {
-  const { query } = await import('@anthropic-ai/claude-agent-sdk');
+export async function runClaudeCode(r: EngineRun, load: () => Promise<any> = () => import('@anthropic-ai/claude-agent-sdk')): Promise<EngineResult> {
+  assertBudget();
+  const { query } = await load();
   const abortController = new AbortController();
   r.signal.addEventListener('abort', () => abortController.abort(), { once: true });
   const env = cleanEnv({ ANTHROPIC_API_KEY: getSecret('anthropic') ?? '' }) as Record<string, string>;
   let text = '';
   let cost = 0;
+  let total: number | undefined;
+  // Per-message usage, used only if the engine stops before reporting its total.
+  const seen = new Map<string, { model: string; usage: any }>();
   let sessionId = r.sessionId;
   let error: string | undefined;
   const q = query({
@@ -69,6 +76,7 @@ export async function runClaudeCode(r: EngineRun): Promise<EngineResult> {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: r.appendSystem },
       settingSources: [],
       maxTurns: 80,
+      maxBudgetUsd: budgetRemaining(),
       // Auto-approve inside the workspace; refuse obviously destructive shell commands.
       canUseTool: async (toolName: string, input: Record<string, unknown>) => {
         if (toolName === 'Bash' && DENY.test(String(input.command ?? ''))) {
@@ -78,35 +86,60 @@ export async function runClaudeCode(r: EngineRun): Promise<EngineResult> {
       },
     } as any,
   });
-  for await (const m of q as AsyncIterable<any>) {
-    if (m.type === 'system' && m.subtype === 'init') sessionId = m.session_id;
-    if (m.type === 'assistant') {
-      for (const b of m.message?.content ?? []) {
-        if (b.type === 'text') {
-          r.onEvent({ type: 'text', delta: b.text + '\n' });
-          text = b.text;
-        } else if (b.type === 'thinking' && b.thinking) r.onEvent({ type: 'reasoning', delta: b.thinking });
-        else if (b.type === 'tool_use') r.onEvent({ type: 'tool_call', id: b.id, name: b.name, input: b.input });
-      }
-    } else if (m.type === 'user') {
-      const content = Array.isArray(m.message?.content) ? m.message.content : [];
-      for (const b of content) {
-        if (b.type === 'tool_result') {
-          const out = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c: any) => c.text ?? '').join('');
-          r.onEvent({ type: 'tool_result', id: b.tool_use_id, name: '', output: String(out).slice(0, 4000), isError: !!b.is_error, ms: 0 });
+  try {
+    for await (const m of q as AsyncIterable<any>) {
+      if (m.type === 'system' && m.subtype === 'init') sessionId = m.session_id;
+      if (m.type === 'assistant') {
+        if (m.message?.id && m.message.usage) seen.set(m.message.id, { model: m.message.model, usage: m.message.usage });
+        for (const b of m.message?.content ?? []) {
+          if (b.type === 'text') {
+            r.onEvent({ type: 'text', delta: b.text + '\n' });
+            text = b.text;
+          } else if (b.type === 'thinking' && b.thinking) r.onEvent({ type: 'reasoning', delta: b.thinking });
+          else if (b.type === 'tool_use') r.onEvent({ type: 'tool_call', id: b.id, name: b.name, input: b.input });
         }
+      } else if (m.type === 'user') {
+        const content = Array.isArray(m.message?.content) ? m.message.content : [];
+        for (const b of content) {
+          if (b.type === 'tool_result') {
+            const out = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c: any) => c.text ?? '').join('');
+            r.onEvent({ type: 'tool_result', id: b.tool_use_id, name: '', output: String(out).slice(0, 4000), isError: !!b.is_error, ms: 0 });
+          }
+        }
+      } else if (m.type === 'result') {
+        total = m.total_cost_usd;
+        if (m.subtype === 'success') text = m.result ?? text;
+        else error = m.subtype === 'error_max_budget_usd' ? 'the monthly spending limit was reached' : m.subtype;
       }
-    } else if (m.type === 'result') {
-      cost = m.total_cost_usd ?? 0;
-      if (m.subtype === 'success') text = m.result ?? text;
-      else error = m.subtype;
     }
+  } finally {
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let estimate = 0;
+    for (const { model, usage: u } of seen.values()) {
+      const cacheReadTokens = u.cache_read_input_tokens ?? 0;
+      const cacheWriteTokens = u.cache_creation_input_tokens ?? 0;
+      const usage = { inputTokens: (u.input_tokens ?? 0) + cacheReadTokens + cacheWriteTokens, outputTokens: u.output_tokens ?? 0, cacheReadTokens, cacheWriteTokens, costUsd: null };
+      inputTokens += usage.inputTokens;
+      outputTokens += usage.outputTokens;
+      estimate += costOf('anthropic', model, usage) ?? 0;
+    }
+    // A resumed session reports a running total that includes earlier turns, so count only the difference.
+    const key = (sid: string) => `claudeSessionCost_${sid}`;
+    const before = r.sessionId ? getRaw(key(r.sessionId), 0) : 0;
+    cost = total === undefined ? estimate : total >= before ? total - before : total;
+    if (sessionId) setRaw(key(sessionId), total !== undefined && total >= before ? total : before + cost);
+    if (cost || inputTokens || outputTokens) recordUsage({ provider: 'claude-code', model: r.model ?? 'default', inputTokens, outputTokens, cost, source: 'builder' });
   }
   return { text, costUsd: cost, sessionId, error };
 }
 
-export async function runCodex(r: EngineRun): Promise<EngineResult> {
-  const { Codex } = await import('@openai/codex-sdk');
+/** Estimate from the Codex list price. */
+const codexCost = (input: number, output: number) => (input * 1.25 + output * 10) / 1e6;
+
+export async function runCodex(r: EngineRun, load: () => Promise<any> = () => import('@openai/codex-sdk')): Promise<EngineResult> {
+  assertBudget();
+  const { Codex } = await load();
   const codex = new Codex({ apiKey: getSecret('openai'), env: cleanEnv() as Record<string, string> });
   const opts = {
     model: r.model,
@@ -141,10 +174,11 @@ export async function runCodex(r: EngineRun): Promise<EngineResult> {
     } else if (ev.type === 'turn.completed') {
       tokensIn += ev.usage?.input_tokens ?? 0;
       tokensOut += ev.usage?.output_tokens ?? 0;
+      // Recorded as it happens, so it still counts if the job is stopped later. Codex reports tokens, not dollars.
+      const cost = codexCost(ev.usage?.input_tokens ?? 0, ev.usage?.output_tokens ?? 0);
+      recordUsage({ provider: 'codex', model: r.model ?? 'default', inputTokens: ev.usage?.input_tokens ?? 0, outputTokens: ev.usage?.output_tokens ?? 0, cost, source: 'builder' });
     } else if (ev.type === 'turn.failed') error = ev.error?.message;
     else if (ev.type === 'error') error = ev.message;
   }
-  // Codex reports tokens, not dollars: estimate with the Codex list price.
-  const costUsd = (tokensIn * 1.25 + tokensOut * 10) / 1e6;
-  return { text, costUsd, sessionId: thread.id ?? r.sessionId, error };
+  return { text, costUsd: codexCost(tokensIn, tokensOut), sessionId: thread.id ?? r.sessionId, error };
 }

@@ -12,7 +12,7 @@ import {
 } from '../auth.js';
 import { getSettings, updateSettings, type Settings } from '../settings.js';
 import { secretStatus, setSecret } from '../secrets.js';
-import { monthSpend, providerStatus, refreshModels, testProvider } from '../llm/index.js';
+import { budgetStatus, monthSpend, providerStatus, refreshModels, testProvider } from '../llm/index.js';
 import { all, get } from '../db.js';
 import { cancelRun, getRun, listRuns } from '../hub.js';
 import { sseRun } from './sse.js';
@@ -73,7 +73,12 @@ core.post('/account/passcode', async (c) => {
 
 // ——— settings & keys ———
 core.get('/settings', (c) => c.json(getSettings()));
-core.patch('/settings', async (c) => c.json(updateSettings((await c.req.json()) as Partial<Settings>)));
+core.patch('/settings', async (c) => {
+  const patch = (await c.req.json()) as Partial<Settings>;
+  if ('monthlyBudgetUsd' in patch && !(Number.isFinite(patch.monthlyBudgetUsd) && patch.monthlyBudgetUsd! > 0)) return c.json({ error: 'Enter a monthly limit above $0.' }, 400);
+  if ('monthlyBudgetOn' in patch && typeof patch.monthlyBudgetOn !== 'boolean') return c.json({ error: 'The monthly limit is either on or off.' }, 400);
+  return c.json(updateSettings(patch));
+});
 
 core.get('/secrets', (c) => c.json(secretStatus()));
 core.put('/secrets/:name', async (c) => {
@@ -110,7 +115,7 @@ core.get('/usage', (c) => {
     since,
   );
   const bySource = all('SELECT source, SUM(cost) AS cost, COUNT(*) AS calls FROM usage WHERE ts >= ? GROUP BY source ORDER BY cost DESC', since);
-  return c.json({ month: monthSpend(), budget: getSettings().monthlyBudgetUsd, byDay, byModel, bySource });
+  return c.json({ month: monthSpend(), limit: budgetStatus(), byDay, byModel, bySource });
 });
 
 // ——— runs ———

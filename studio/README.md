@@ -94,7 +94,7 @@ studio/
 - **Generated and imported apps are untrusted code.** They're served with `Content-Security-Policy: sandbox`, which gives them an opaque origin even when opened in their own tab, so they can never use your session. Each app reaches only its own data, through a per-app token.
 - Agent file tools are confined to their workspace, and symlink escapes are blocked. On macOS, shell commands run under a Seatbelt profile that blocks writes outside the workspace. Every child process has its API keys stripped from the environment.
 - URL fetching refuses private, loopback and link-local addresses at every redirect hop (SSRF), so a prompt-injected agent can't probe your home network.
-- Budgets: a monthly ceiling, per-turn and per-run dollar caps, step limits, and recursion depth limits for sub-agents.
+- Budgets: a monthly spending limit ($50 and on by default; change it or turn it off in **Settings → Spend**) that pauses model calls, Claude Code, Codex and schedules when reached, per-turn and per-run dollar caps, step limits, and recursion depth limits for sub-agents.
 - Marketplace installs show the files, commands, required keys and risk before anything is written. Skills and MCP servers can be disabled or removed at any time.
 
 ## Tests
@@ -106,4 +106,4 @@ npm run typecheck
 
 ## Model IDs
 
-Defaults ship for each provider. **Settings → Refresh models** pulls each provider's live model list, so new releases appear without an update. Prices for cost tracking are estimates. You can override them per model in settings (`pricing`).
+Defaults ship for each provider. **Settings → Refresh models** pulls each provider's live model list, so new releases appear without an update. Prices for cost tracking are estimates; a paid model with no known price is counted at a cautious $5 / $25 per million tokens in / out. You can override them per model in settings (`pricing`).

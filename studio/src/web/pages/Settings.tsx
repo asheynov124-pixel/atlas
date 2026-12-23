@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet } from 'lucide-react';
-import { api, money } from '../lib/api';
-import { loadShared, setSharedSettings, useShared, type ProviderInfo } from '../lib/store';
+import { api, dollars, money } from '../lib/api';
+import { loadShared, setSharedSettings, spendChanged, useShared, type ProviderInfo } from '../lib/store';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
 
@@ -105,6 +106,53 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
   );
 }
 
+function SpendLimitSetting({ on, usd, patch }: { on: boolean; usd: number; patch: (p: any) => Promise<void> }) {
+  const [draft, setDraft] = useState(String(usd));
+  useEffect(() => setDraft(String(usd)), [usd]);
+  const save = async (p: any, message: string) => {
+    try {
+      await patch(p);
+      spendChanged();
+      toast(message, 'good');
+    } catch (e) {
+      setDraft(String(usd));
+      toast((e as Error).message, 'bad');
+    }
+  };
+  const commit = () => {
+    const n = Number(draft);
+    if (n !== usd) save({ monthlyBudgetUsd: n }, `Monthly limit set to ${dollars(n)}`);
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex min-h-11 items-center">
+        <Toggle checked={on} onChange={(v) => save({ monthlyBudgetOn: v }, v ? 'Monthly limit is on' : 'Monthly limit is off')} label="Pause AI work at a monthly limit" />
+      </div>
+      <label className={on ? 'flex items-center gap-2 whitespace-nowrap text-sm' : 'flex items-center gap-2 whitespace-nowrap text-sm opacity-50'}>
+        Limit: $
+        <span className="w-24">
+          <Input
+            type="number"
+            min={1}
+            inputMode="decimal"
+            aria-label="Monthly limit in dollars"
+            className="h-11"
+            disabled={!on}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+        </span>
+        a month
+      </label>
+      <p className="text-xs text-mute">
+        Amounts are estimates. A job already under way (especially a Codex build) can go over, and paid search services aren’t counted, so also set a limit with each AI provider.
+      </p>
+    </div>
+  );
+}
+
 export default function Settings() {
   const shared = useShared();
   const [secrets, setSecrets] = useState<any>({});
@@ -130,6 +178,13 @@ export default function Settings() {
     setSharedSettings(next);
     await loadShared(true);
   };
+
+  // Opened from the "Change limit" link: bring the Spend section into view once it's drawn.
+  const spendRef = useRef<HTMLElement>(null);
+  const loc = useLocation();
+  useEffect(() => {
+    if (s && usage && loc.hash === '#spend') spendRef.current?.scrollIntoView();
+  }, [!!s, !!usage, loc.key]);
 
   if (!s) return null;
   const searchKeys = [
@@ -280,7 +335,7 @@ export default function Settings() {
         </Card>
       </section>
 
-      <section>
+      <section ref={spendRef}>
         <h2 className="mb-1 flex items-center gap-2 font-semibold">
           <Wallet className="size-4 text-accent" /> Spend
         </h2>
@@ -290,12 +345,12 @@ export default function Settings() {
               <div className="text-xs text-mute">This month</div>
               <div className="text-2xl font-semibold">{money(usage?.month ?? 0)}</div>
             </div>
-            <Field label="Monthly ceiling (USD, 0 = none)">
-              <Input type="number" className="w-32" defaultValue={s.monthlyBudgetUsd} onBlur={(e) => patch({ monthlyBudgetUsd: Number(e.target.value) || 0 })} />
-            </Field>
             <Field label="Default per-run agent budget (USD)">
               <Input type="number" className="w-32" defaultValue={s.agents.defaultBudgetUsd} onBlur={(e) => patch({ agents: { defaultBudgetUsd: Number(e.target.value) || 0 } })} />
             </Field>
+          </div>
+          <div className="mt-4 border-t border-line pt-3">
+            <SpendLimitSetting on={s.monthlyBudgetOn} usd={s.monthlyBudgetUsd} patch={patch} />
           </div>
           {usage?.byModel?.length > 0 && (
             <table className="mt-4 w-full text-sm">
