@@ -308,8 +308,6 @@ else app.whenReady().then(async () => {
       const { checkPrivilegeLog, parseCsv } = await import("../src/discovery.ts");
       const rfp = checkResponses(await readParas(join(settings.matter!, "Plaintiff Responses to Document Requests (practice).docx")), "nj-state", "rfp").filter((x) => x.severity !== "info").length;
       const priv = checkPrivilegeLog(parseCsv(await readFile(join(settings.matter!, "Privilege Log (practice).csv"), "utf8")), {}).filter((x) => x.severity !== "info").length;
-      // Page reading needs a drawing library built for this kind of processor. Read one picture of a page to prove it is in the package.
-      if (process.env.LS_APP_SCAN) { const scan = await readParas(process.env.LS_APP_SCAN); console.log(`SMOKE scan=${scan.some((x) => /Rivera/.test(x.text)) ? "read" : "NOT READ"} arch=${process.arch}`); }
       console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000} rfp=${rfp} privlog=${priv}`);
       app.quit(); }
   } catch (e) { fatal(e); app.quit(); }
