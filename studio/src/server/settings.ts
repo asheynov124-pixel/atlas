@@ -38,7 +38,8 @@ export interface Settings {
     allowCodeExec: boolean;
     defaultBudgetUsd: number;
   };
-  /** Hard monthly ceiling across the whole platform. 0 = no ceiling. */
+  /** Pause all AI work once this month's estimated spend reaches `monthlyBudgetUsd`. */
+  monthlyBudgetOn: boolean;
   monthlyBudgetUsd: number;
   setupComplete: boolean;
 }
@@ -62,7 +63,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   builder: { engine: 'atlas', allowShell: true, autoCheckpoint: true },
   agents: { allowShell: false, allowCodeExec: true, defaultBudgetUsd: 2 },
-  monthlyBudgetUsd: 0,
+  monthlyBudgetOn: true,
+  monthlyBudgetUsd: 50,
   setupComplete: false,
 };
 
@@ -90,8 +92,15 @@ export function getSettings(): Settings {
       /* ignore corrupt row */
     }
   }
+  // Before the on/off switch existed, 0 was the default and meant "no limit". Give those installs the new default.
+  if (stored.monthlyBudgetOn === undefined && !stored.monthlyBudgetUsd) delete stored.monthlyBudgetUsd;
   cache = deepMerge(DEFAULT_SETTINGS, stored);
   return cache;
+}
+
+/** Forget the in-memory copy so the next read comes from the database. */
+export function reloadSettings() {
+  cache = null;
 }
 
 export function updateSettings(patch: Partial<Settings>): Settings {

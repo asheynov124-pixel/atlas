@@ -78,3 +78,8 @@ export function money(n: number | null | undefined) {
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(2)}`;
 }
+
+/** A round amount without cents: $50, $49.50. */
+export function dollars(n: number) {
+  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
+}

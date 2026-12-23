@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { spendChanged } from './store';
 
 /**
  * Subscribe to a server Run over SSE and fold its events into a timeline.
@@ -94,6 +95,7 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
           lastSeq = ev.seq;
         }
         cb.current?.(ev);
+        if (ev.type === 'end') spendChanged();
         setState((s) => {
           const next: RunState = { ...s, items: foldEvent(s.items, ev), events: ev.type === 'text' || ev.type === 'reasoning' ? s.events : [...s.events, ev] };
           if (ev.type === 'usage') next.cost = s.cost + (ev.usage?.costUsd ?? 0);

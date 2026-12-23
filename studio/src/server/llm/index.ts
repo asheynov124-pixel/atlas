@@ -7,10 +7,11 @@ import { openaiChatAdapter } from './openai-chat.js';
 import { mockAdapter } from './mock.js';
 import { getSecret } from '../secrets.js';
 import { getSettings, updateSettings } from '../settings.js';
-import { get, run } from '../db.js';
+import { assertBudget, recordUsage } from './budget.js';
 import { extractJson, sleep } from '../util.js';
 
 export * from './types.js';
+export { monthSpend, budgetStatus } from './budget.js';
 
 const ADAPTERS: Record<string, ProviderAdapter> = {
   anthropic: anthropicAdapter,
@@ -37,28 +38,26 @@ export function resolveModel(roleOrRef: string | undefined, fallbackRole: keyof 
   return s.models[fallbackRole];
 }
 
+/** Used when a paid model has no listed price, so its spend still counts towards the monthly limit. */
+const UNKNOWN_PRICE: [number, number] = [5, 25];
+
+function runsLocally(providerId: string) {
+  try {
+    const host = new URL(getProvider(providerId)?.baseURL ?? '').hostname;
+    return host === 'localhost' || host === '[::1]' || host.startsWith('127.');
+  } catch {
+    return false;
+  }
+}
+
 export function costOf(provider: string, model: string, u: Usage): number | null {
   if (u.costUsd != null) return u.costUsd;
-  const price = priceFor(provider, model);
+  const price = priceFor(provider, model) ?? (runsLocally(provider) ? null : UNKNOWN_PRICE);
   if (!price) return null;
   const cached = u.cacheReadTokens ?? 0;
   const write = u.cacheWriteTokens ?? 0;
   const fresh = Math.max(0, u.inputTokens - cached - write);
   return (fresh * price[0] + cached * price[0] * 0.1 + write * price[0] * 1.25 + u.outputTokens * price[1]) / 1e6;
-}
-
-export function monthSpend(): number {
-  const start = new Date();
-  start.setDate(1);
-  start.setHours(0, 0, 0, 0);
-  return get<{ c: number }>('SELECT COALESCE(SUM(cost), 0) AS c FROM usage WHERE ts >= ?', start.getTime())?.c ?? 0;
-}
-
-function checkBudget() {
-  const cap = getSettings().monthlyBudgetUsd;
-  if (cap > 0 && monthSpend() >= cap) {
-    throw new LlmError(`Monthly budget of $${cap.toFixed(2)} reached. Raise it in Settings.`, 'atlas', 402);
-  }
 }
 
 /**
@@ -71,27 +70,21 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
   const provider = getProvider(pid);
   if (!provider) throw new LlmError(`Unknown provider "${pid}"`, pid, 400);
   const adapter = ADAPTERS[provider.kind];
-  checkBudget();
+  assertBudget();
 
   let attempt = 0;
   for (;;) {
     let yielded = false;
+    let recorded = false;
+    let outChars = 0;
     try {
       for await (const ev of adapter.stream(req, model, ctxFor(provider))) {
         if (ev.type === 'done') {
           const cost = costOf(pid, model, ev.usage);
           ev.usage.costUsd = cost;
-          run(
-            'INSERT INTO usage (ts, provider, model, input_tokens, output_tokens, cost, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            Date.now(),
-            pid,
-            model,
-            ev.usage.inputTokens,
-            ev.usage.outputTokens,
-            cost ?? 0,
-            req.source ?? null,
-          );
-        }
+          recorded = true;
+          recordUsage({ provider: pid, model, inputTokens: ev.usage.inputTokens, outputTokens: ev.usage.outputTokens, cost, source: req.source });
+        } else if ('delta' in ev) outChars += ev.delta.length;
         yielded = true;
         yield ev;
       }
@@ -105,6 +98,16 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
         continue;
       }
       throw err;
+    } finally {
+      // Stopped or dropped mid-reply: the provider still bills it, so count an estimate (~4 characters a token).
+      if (yielded && !recorded) {
+        const usage: Usage = {
+          inputTokens: Math.ceil(((req.system?.length ?? 0) + JSON.stringify([req.messages, req.tools ?? []], (k, v) => (k === 'data' ? undefined : v)).length) / 4),
+          outputTokens: Math.ceil(outChars / 4),
+          costUsd: null,
+        };
+        recordUsage({ provider: pid, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cost: costOf(pid, model, usage), source: req.source });
+      }
     }
   }
 }

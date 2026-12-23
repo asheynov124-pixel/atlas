@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
-import { api, money } from '../lib/api';
+import { api, dollars, money } from '../lib/api';
+import { useSpendLimit } from '../lib/store';
 import { cx } from './ui';
 
 const NAV = [
@@ -51,15 +52,9 @@ function useTheme() {
 export function Layout({ children, full }: { children: ReactNode; full?: boolean }) {
   const [open, setOpen] = useState(false);
   const [light, setLight] = useTheme();
-  const [spend, setSpend] = useState<number | null>(null);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
-  useEffect(() => {
-    api
-      .get('/usage')
-      .then((u) => setSpend(u.month))
-      .catch(() => {});
-  }, [loc.pathname]);
+  const limit = useSpendLimit(loc.pathname);
 
   const nav = (
     <nav className="flex h-full flex-col gap-1 p-3">
@@ -84,10 +79,24 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
         </NavLink>
       ))}
       <div className="mt-auto space-y-1">
-        {spend != null && (
-          <div className="mb-2 rounded-lg border border-line px-2.5 py-2 text-[11px] text-mute">
-            This month <span className="float-right font-medium text-ink">{money(spend)}</span>
-          </div>
+        {limit && (
+          <Link to="/settings#spend" className="mb-2 block rounded-lg border border-line px-2.5 py-2 text-xs text-mute hover:text-ink">
+            <span className="flex justify-between gap-2">
+              This month
+              <span className="font-medium text-ink">
+                {money(limit.spent)}
+                {limit.on && <span className="font-normal text-mute"> of {dollars(limit.usd)}</span>}
+              </span>
+            </span>
+            {limit.on && (
+              <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-line">
+                <span
+                  className={cx('block h-full rounded-full', limit.state === 'paused' ? 'bg-bad' : limit.state === 'near' ? 'bg-warn' : 'bg-accent')}
+                  style={{ width: `${Math.min(100, (limit.spent / limit.usd) * 100)}%` }}
+                />
+              </span>
+            )}
+          </Link>
         )}
         <NavLink to="/settings" className={({ isActive }) => cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm', isActive ? 'bg-panel2 text-ink' : 'text-mute hover:text-ink')}>
           <Settings className="size-4" /> Settings
@@ -126,6 +135,18 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
           <Logo className="size-6" />
           <span className="font-semibold">Atlas Studio</span>
         </div>
+        {limit && (limit.state === 'near' || limit.state === 'paused') && (
+          <div role="status" className={cx('flex items-center gap-3 border-b border-line px-4 text-sm', limit.state === 'paused' ? 'bg-bad/10' : 'bg-warn/10')}>
+            <span className="min-w-0 flex-1 py-2">
+              {limit.state === 'paused'
+                ? `AI work is paused: you've reached your ${dollars(limit.usd)} monthly limit. It starts again on ${new Date(limit.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.`
+                : `You've used ${money(limit.spent)} of your ${dollars(limit.usd)} monthly limit.`}
+            </span>
+            <Link to="/settings#spend" className="inline-flex min-h-11 shrink-0 items-center font-medium text-accent">
+              Change limit
+            </Link>
+          </div>
+        )}
         <main className={cx('min-h-0 flex-1', full ? 'overflow-hidden' : 'overflow-y-auto')}>{full ? children : <div className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">{children}</div>}</main>
       </div>
     </div>

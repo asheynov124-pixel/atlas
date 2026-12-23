@@ -58,3 +58,32 @@ export function modelLabel(ref: string, providers?: ProviderInfo[]) {
   const m = p?.models.find((x) => x.id === mid);
   return m?.label ?? mid;
 }
+
+export interface SpendLimit {
+  on: boolean;
+  usd: number;
+  spent: number;
+  state: 'off' | 'ok' | 'near' | 'paused';
+  resetsAt: number;
+}
+
+/** Tell the sidebar and banner that spend or the limit may have changed. */
+export function spendChanged() {
+  window.dispatchEvent(new Event('atlas:spend'));
+}
+
+/** This month's spend and limit. Reloads when the page changes or `spendChanged()` is called. */
+export function useSpendLimit(page: string) {
+  const [limit, setLimit] = useState<SpendLimit | null>(null);
+  useEffect(() => {
+    const load = () =>
+      api
+        .get('/usage')
+        .then((u) => setLimit(u.limit))
+        .catch(() => {});
+    load();
+    window.addEventListener('atlas:spend', load);
+    return () => window.removeEventListener('atlas:spend', load);
+  }, [page]);
+  return limit;
+}
