@@ -1,0 +1,10 @@
+# Minimal SearXNG config: JSON output enabled so Atlas can query it.
+use_default_settings: true
+server:
+  secret_key: "change-me-to-a-long-random-string"
+  limiter: false
+  image_proxy: false
+search:
+  formats:
+    - html
+    - json
