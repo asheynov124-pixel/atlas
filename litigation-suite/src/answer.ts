@@ -11,7 +11,8 @@ export interface AnswerLine { kind: AnswerKind; num?: string; text: string; cue?
 export interface AnswerShell { lines: AnswerLine[]; defenses: { text: string; authority?: string; facts: string[] }[]; notes: string[]; counts: { repeat: number; law: number; decide: number; compound: number } }
 
 const INCORPORATES = /\b(?:repeat(?:s|ed)?|re-?alleg(?:es?|ed)|incorporat(?:es?|ed|ing)|restat(?:es?|ed))\b[^.]{0,200}\b(?:as if|as though|herein|above|foregoing|preceding|previous|hereof|by reference)/i;
-const LAW = /^(?:the\s+)?(?:NJLAD|LAD|CEPA|NJCRA|TCA|New Jersey(?:'s)? (?:Law Against|Civil Rights|Conscientious|Tort Claims|enacted|Legislature)|N\.J\.S\.A|\d+ U\.\s?S\.\s?C|Title VII|Section 1983|Under (?:the |\d+ U)|Pursuant to)\b.{0,200}?\b(?:provides?|states?|prohibits?|makes? it|et seq|enacted|declares?|requires?)\b|^(?:This Court has|Venue|Jurisdiction)\b/i;
+const LAW = /^(?:the\s+)?(?:NJLAD|LAD|CEPA|NJCRA|TCA|New Jersey(?:'s)? (?:Law Against|Civil Rights|Conscientious|Tort Claims|enacted|Legislature)|N\.J\.S\.A|\d+ U\.\s?S\.\s?C|Title VII|Section 1983|(?:Under|Pursuant to) (?:(?:the )?(?:NJ)?(?:LAD|CEPA|NJCRA|TCA|New Jersey\b)|(?:the )?[A-Z][\w' ]{2,60}\bAct\b|N\.J\.S\.A|N\.J\.A\.C|R\. \d|\d+ (?:U\.\s?S\.\s?C|C\.\s?F\.\s?R)|Title VII|(?:Section|§)\s*\d|(?:New Jersey|federal|state|common) law|the (?:common )?law\b)).{0,200}?\b(?:provides?|states?|prohibits?|makes? it|et seq|enacted|declares?|requires?)\b|^(?:This Court has|Venue|Jurisdiction)\b/i;
+// "Under the agreement, defendant ..." and "Pursuant to its policy ..." are facts to admit or deny, so those two openings count only before a named law.
 const DEMAND = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR)/i;
 const lower = (s: string) => s.replace(/\s*\([^)]*\)/g, "").replace(/\.$/, "").replace(/^(?:The|An?|Plaintiff|Defendant|Bringing|Filing)\b/, (w) => w.toLowerCase());
 

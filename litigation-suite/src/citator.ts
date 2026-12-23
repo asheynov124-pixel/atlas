@@ -208,8 +208,9 @@ export async function checkAuthority(a: Authority, source: AuthoritySource, opts
   if (a.kind !== "case" || a.volume === undefined || !a.reporter || a.page === undefined) return { ...base, found: false, treatments: [], status: "not-found", citingRead: 0 };
   const hits = await source.lookup(a.volume, a.reporter, a.page);
   if (!hits.length) return { ...base, found: false, treatments: [], status: "not-found", citingRead: 0 };
-  const op = hits[0];
   const want = lastName(a.name)?.toLowerCase();
+  // Two short decisions can start on one page. The report has to be about the one the brief names.
+  const op = hits.find((h) => want && h.name.toLowerCase().includes(want)) ?? hits[0];
   const nameMismatch = want && !hits.some((h) => h.name.toLowerCase().includes(want)) ? op.name : undefined;
   const citing = await source.citing(op, opts.limit ?? source.defaultLimit ?? 40);
   let treatments = citing.flatMap((c) => treatmentsIn(c, { volume: a.volume!, reporter: a.reporter!, page: a.page!, name: op.name }));

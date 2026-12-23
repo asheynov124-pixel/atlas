@@ -21,7 +21,7 @@ import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
 import { squash, type ModelProvider } from "./model.ts";
 import { addHighlights, loadPdf, locate, readMarks, textBoxes } from "./pdfwork.ts";
-import { indexMatter } from "./record.ts";
+import { indexMatter, unreadNote } from "./record.ts";
 import { chronology } from "./trial.ts";
 import type { Finding, Forum, RecordDoc } from "./types.ts";
 import { audit, tokenVerifier, type FirmUser } from "./auth.ts";
@@ -56,7 +56,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
       }
       if (req.method === "GET" && url.pathname === "/api/record") {
         if (url.searchParams.has("refresh")) record = undefined;
-        return send(200, (await load()).map((d) => ({ label: d.label, title: d.title, kind: d.kind, pages: d.pages.length })));
+        return send(200, (await load()).map((d) => ({ label: d.label, title: d.title, kind: d.kind, pages: d.pages.length, unread: d.unread ? unreadNote(`Ex. ${d.label}`, d.unread) : undefined })));
       }
       if (req.method === "POST" && url.pathname === "/api/check") {
         const body = (await readBody()) as { paragraphs: { text: string; num?: string }[]; forum?: Forum; mode?: "sumf" | "brief"; ai?: boolean };

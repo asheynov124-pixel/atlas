@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import https from "node:https";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PORT = 3443, ORIGIN = `https://localhost:${PORT}`;
@@ -25,8 +25,8 @@ const open = (v?: string) => { try { return v && safeStorage.isEncryptionAvailab
 const save = () => writeFile(settingsFile(), JSON.stringify(settings, null, 2));
 
 async function startService(): Promise<string> {
-  await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-  server?.closeAllConnections?.();
+  // The window and Word hold connections open; closing without cutting them would wait on them for as long as they last.
+  await new Promise<void>((r) => { if (!server?.listening) return r(); server.close(() => r()); server.closeAllConnections(); });
   process.env.LS_ADDIN_DIR = join(ROOT, "addin");
   const [{ createHandler }, { providerFromEnv }, { liveSource }, { ensureCerts, trustOnMac }] = await Promise.all([import("../src/server.ts"), import("../src/model.ts"), import("../src/citator.ts"), import("../src/certs.ts")]);
   const tls = await ensureCerts(join(app.getPath("userData"), "certs"));
@@ -91,17 +91,23 @@ let libraryJob: UtilityProcess | undefined, libraryLine = "";
 async function buildLibraryNow() {
   if (libraryJob) { dialog.showMessageBox(win!, { message: "The library is being built.", detail: libraryLine || "Starting…" }); return; }
   const go = await dialog.showMessageBox(win!, { type: "question", buttons: ["Build the Library", "Not Now"], defaultId: 0, cancelId: 1, message: "Build the case-law library on this computer?",
-    detail: "Every New Jersey state and federal decision, the Third Circuit and the U.S. Supreme Court, from Free Law Project's public files. After this, finding authority, the citator and annotated statutes work with no account, no limits and nothing leaving this computer.\n\nIt reads about 63 GB as it downloads and keeps about 7 GB. Expect several hours on a good connection; leave the app open and the computer plugged in. If it stops, choose this again and it picks up where it left off." });
+    detail: "Every New Jersey state and federal decision, the Third Circuit and the U.S. Supreme Court, from Free Law Project's public files. After this, finding authority, the citator and annotated statutes work with no account, no limits and nothing leaving this computer.\n\nIt reads about 63 GB as it downloads and keeps about 7 GB (allow 20 GB free while it works). A library you already have stays in use until the new one is finished. Expect several hours on a good connection; leave the app open and the computer plugged in. If it stops, choose this again and it picks up where it left off." });
   if (go.response !== 0) return;
   const awake = powerSaveBlocker.start("prevent-app-suspension");
-  libraryJob = utilityProcess.fork(join(HERE, "library-job.mjs"), [], { serviceName: "Litigation Suite library", execArgv: ["--max-old-space-size=6000"] });
+  const job = libraryJob = utilityProcess.fork(join(HERE, "library-job.mjs"), [], { serviceName: "Litigation Suite library", execArgv: ["--max-old-space-size=6000"] });
   win?.setProgressBar(2); // indeterminate
-  libraryJob.on("message", async (m: { log?: string; done?: string; error?: string }) => {
+  let reported = false;
+  job.on("message", async (m: { log?: string; done?: string; error?: string }) => {
+    // The helper does not end by itself once it has reported; left running, the menu would say "being built" until the app is restarted.
+    if (m.done || m.error) { reported = true; job.kill(); }
     if (m.log) { libraryLine = m.log; console.log(`LIBRARY ${m.log}`); }
     if (m.done) { await restart(); dialog.showMessageBox(win!, { message: "The case-law library is ready.", detail: `${m.done}\n\nIn Word, the panel's Find me authority now reads it.` }); }
     if (m.error) dialog.showMessageBox(win!, { type: "warning", message: "The library build stopped.", detail: `${m.error}\n\nChoose Library > Build the Case-Law Library again; finished steps are kept.` });
   });
-  libraryJob.on("exit", () => { libraryJob = undefined; powerSaveBlocker.stop(awake); win?.setProgressBar(-1); });
+  job.on("exit", () => {
+    libraryJob = undefined; powerSaveBlocker.stop(awake); win?.setProgressBar(-1);
+    if (!reported && win && !win.isDestroyed()) dialog.showMessageBox(win, { type: "warning", message: "The library build stopped unexpectedly.", detail: `${libraryLine}\n\nChoose Library > Build the Case-Law Library again; finished steps are kept.` });
+  });
 }
 async function libraryStatus() {
   const { libraryMeta, libraryDir } = await import("../src/library.ts");
@@ -110,24 +116,34 @@ async function libraryStatus() {
     detail: libraryJob ? libraryLine || "Starting…" : m ? `${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links, through ${m.snapshot}.\n${libraryDir()}` : "Choose Library > Build the Case-Law Library. Until then, the citator uses CourtListener when a token is saved in Settings, and Find me authority is off." });
 }
 
+/** Saves a draft; if the lawyer edited the last one, that copy is kept and the note says where. */
+async function saveDraft(file: string, bytes: Uint8Array, notes: string[]) {
+  const { writeKeeping } = await import("../src/keep.ts");
+  const kept = await writeKeeping(file, bytes);
+  if (kept) notes.push(`You had edited the last "${basename(file)}". Your version is kept as "${kept}".`);
+}
+
 /** New matter, day one: pick the complaint, get the claim and defense map as a Word document in the matter folder. */
 async function mapComplaint() {
   const pick = await dialog.showOpenDialog(win!, { title: "Choose the complaint", properties: ["openFile"], filters: [{ name: "Complaint", extensions: ["pdf", "docx"] }], defaultPath: settings.matter });
   if (pick.canceled || !pick.filePaths[0]) return;
   try {
-    const [{ readParas }, { mapClaims, claimMapDocx }, { firstSet, firstSetDocx, forumOf }] = await Promise.all([import("../src/toa.ts"), import("../src/claimmap.ts"), import("../src/firstset.ts")]);
-    const paras = await readParas(pick.filePaths[0]);
-    const m = await mapClaims(paras);
+    const [{ readParas, filedStamp }, { mapClaims, claimMapDocx }, { firstSet, firstSetDocx, forumOf }] = await Promise.all([import("../src/toa.ts"), import("../src/claimmap.ts"), import("../src/firstset.ts")]);
+    const notes: string[] = [];
+    const paras = await readParas(pick.filePaths[0], (n) => notes.push(n));
+    // The court's own stamp gives the filing date, and with it the limitation look-back lines. No stamp, no guess.
+    const stamp = await filedStamp(pick.filePaths[0]);
+    const m = await mapClaims(paras, { filed: stamp?.date, filedFrom: stamp?.court });
     const out = join(settings.matter!, "Claim and Defense Map.docx");
-    await writeFile(out, await claimMapDocx(m));
+    await saveDraft(out, await claimMapDocx(m), notes);
     // The same reading drafts the first discovery: questions keyed to the paragraphs, weakest elements first.
     const first = firstSet(m, forumOf(paras));
-    if (first.interrogatories.length) await writeFile(join(settings.matter!, "First Set of Discovery (draft).docx"), await firstSetDocx(first));
+    if (first.interrogatories.length) await saveDraft(join(settings.matter!, "First Set of Discovery (draft).docx"), await firstSetDocx(first), notes);
     const { answerShell, answerDocx } = await import("../src/answer.ts");
     const answer = answerShell(paras, m, forumOf(paras));
-    if (answer.lines.length) await writeFile(join(settings.matter!, "Answer (draft shell).docx"), await answerDocx(answer));
+    if (answer.lines.length) await saveDraft(join(settings.matter!, "Answer (draft shell).docx"), await answerDocx(answer), notes);
     const gaps = m.counts.reduce((n, c) => n + c.elements.filter((e) => !e.alleged.length).length, 0);
-    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.${first.interrogatories.length ? `\n\nAlso drafted: "First Set of Discovery (draft).docx", with ${first.interrogatories.length} interrogatories, ${first.requests.length} document requests and a deposition outline, each keyed to the complaint's paragraphs.` : ""}${answer.lines.length ? `\n\nAnd "Answer (draft shell).docx": a response line for each of the complaint's numbered paragraphs (${answer.counts.decide} need your decision) and ${answer.defenses.length} separate defenses.` : ""}` });
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: `${m.counts.length} count${m.counts.length === 1 ? "" : "s"} mapped.`, detail: `${m.counts.filter((c) => c.claim).length} matched an element map; ${gaps} element${gaps === 1 ? " has" : "s have"} no paragraph behind ${gaps === 1 ? "it" : "them"}.\n\nSaved as "Claim and Defense Map.docx" in the matter folder.${first.interrogatories.length ? `\n\nAlso drafted: "First Set of Discovery (draft).docx", with ${first.interrogatories.length} interrogatories, ${first.requests.length} document requests and a deposition outline, each keyed to the complaint's paragraphs.` : ""}${answer.lines.length ? `\n\nAnd "Answer (draft shell).docx": a response line for each of the complaint's numbered paragraphs (${answer.counts.decide} need your decision) and ${answer.defenses.length} separate defenses.` : ""}\n\n${stamp ? `Limitation periods were measured from ${stamp.date}, the date on the ${stamp.court}. Confirm it.` : "No filing stamp was found, so limitation periods were not measured."}${notes.map((n) => `\n\n${n}`).join("")}` });
     if (r.response === 0) await shell.openPath(out);
   } catch (e) { dialog.showMessageBox(win!, { type: "warning", message: "The complaint could not be mapped.", detail: String((e as Error).message ?? e) }); }
 }
@@ -170,8 +186,9 @@ async function respondingStatement() {
   try {
     const [{ readParas }, { draftResponse }, { indexMatter }] = await Promise.all([import("../src/toa.ts"), import("../src/respond.ts"), import("../src/record.ts")]);
     const out = join(settings.matter!, "Responding Statement (draft shell).docx");
-    await writeFile(out, await draftResponse(await readParas(file), await indexMatter(settings.matter!), "nj-state"));
-    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: "Responding statement drafted.", detail: `Each of the movant's paragraphs is set out with the passage it cites quoted beneath it, and a response line to complete.\n\nSaved as "Responding Statement (draft shell).docx" in the matter folder.` });
+    const notes: string[] = [];
+    await saveDraft(out, await draftResponse(await readParas(file, (n) => notes.push(n)), await indexMatter(settings.matter!), "nj-state"), notes);
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open in Word", "Close"], defaultId: 0, message: "Responding statement drafted.", detail: `Each of the movant's paragraphs is set out with the passage it cites quoted beneath it, and a response line to complete.\n\nSaved as "Responding Statement (draft shell).docx" in the matter folder.${notes.map((n) => `\n\n${n}`).join("")}` });
     if (r.response === 0) await shell.openPath(out);
   } catch (e) { oops("The responding statement could not be drafted.", e); }
 }
@@ -186,9 +203,10 @@ async function discoveryResponses() {
     const [{ readParas }, { checkResponses, deficiencyLetter }] = await Promise.all([import("../src/toa.ts"), import("../src/discovery.ts")]);
     const kind = k.response === 0 ? "rogs" : "rfp", f = checkResponses(await readParas(file), "nj-state", kind);
     const out = join(settings.matter!, "Deficiency Letter (draft).docx");
-    await writeFile(out, await deficiencyLetter(f, "nj-state", kind));
+    const notes: string[] = [];
+    await saveDraft(out, await deficiencyLetter(f, "nj-state", kind), notes);
     const n = f.filter((x) => x.severity !== "info").length;
-    const r = await dialog.showMessageBox(win!, { buttons: ["Open the Letter", "Close"], defaultId: 0, message: `${n} deficienc${n === 1 ? "y" : "ies"} found.`, detail: `${lines(f)}\n\nSaved as "Deficiency Letter (draft).docx" in the matter folder.` });
+    const r = await dialog.showMessageBox(win!, { buttons: ["Open the Letter", "Close"], defaultId: 0, message: `${n} deficienc${n === 1 ? "y" : "ies"} found.`, detail: `${lines(f)}\n\nSaved as "Deficiency Letter (draft).docx" in the matter folder.${notes.map((n) => `\n\n${n}`).join("")}` });
     if (r.response === 0) await shell.openPath(out);
   } catch (e) { oops("The responses could not be screened.", e); }
 }
@@ -290,6 +308,8 @@ else app.whenReady().then(async () => {
       const { checkPrivilegeLog, parseCsv } = await import("../src/discovery.ts");
       const rfp = checkResponses(await readParas(join(settings.matter!, "Plaintiff Responses to Document Requests (practice).docx")), "nj-state", "rfp").filter((x) => x.severity !== "info").length;
       const priv = checkPrivilegeLog(parseCsv(await readFile(join(settings.matter!, "Privilege Log (practice).csv"), "utf8")), {}).filter((x) => x.severity !== "info").length;
+      // Page reading needs a drawing library built for this kind of processor. Read one picture of a page to prove it is in the package.
+      if (process.env.LS_APP_SCAN) { const scan = await readParas(process.env.LS_APP_SCAN); console.log(`SMOKE scan=${scan.some((x) => /Rivera/.test(x.text)) ? "read" : "NOT READ"} arch=${process.arch}`); }
       console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000} rfp=${rfp} privlog=${priv}`);
       app.quit(); }
   } catch (e) { fatal(e); app.quit(); }

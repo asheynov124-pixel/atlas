@@ -1,7 +1,8 @@
 // Deposition preparation, read off the record with no model: every document that names the witness, the foundation
 // to lay for each, the passages to confront the witness with, and the elements of each pleaded claim the witness can
 // speak to. The questions are a skeleton; the lawyer supplies the cross.
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
+import { writeKeeping } from "./keep.ts";
 import { join } from "node:path";
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import { sentences } from "./citator.ts";
@@ -82,12 +83,12 @@ export function witnessPrepDocx(w: WitnessPrep): Promise<Buffer> {
 }
 
 /** Read the complaint when it is in the folder, build the preparation, and save it in the notebook. */
-export async function prepareWitness(matterDir: string, witness: string, record: RecordDoc[], forum: Forum): Promise<WitnessPrep & { file: string; complaint?: string }> {
+export async function prepareWitness(matterDir: string, witness: string, record: RecordDoc[], forum: Forum): Promise<WitnessPrep & { file: string; kept?: string; complaint?: string }> {
   const complaint = (await readdir(matterDir)).find((n) => /complaint/i.test(n) && /\.(?:pdf|docx)$/i.test(n) && !/^~\$/.test(n));
   const map = complaint ? await mapClaims(await readParas(join(matterDir, complaint))).catch(() => undefined) : undefined;
   const w = witnessPrep(witness, record, forum, map);
   const dir = join(matterDir, "Notebook"), file = `Deposition Prep - ${w.witness.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 60)}.docx`;
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, file), await witnessPrepDocx(w));
-  return { ...w, file: join("Notebook", file), complaint };
+  const kept = await writeKeeping(join(dir, file), await witnessPrepDocx(w));
+  return { ...w, file: join("Notebook", file), kept, complaint };
 }

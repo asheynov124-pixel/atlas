@@ -4,6 +4,7 @@
 // complaint or a named authority; an element with no paragraph behind it is a pleading gap, flagged for a
 // R. 4:6-2(e) or Rule 12(b)(6) look.
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
+import { NUMBERS, ORDINALS } from "./counts.ts";
 import { CLAIMS, type Claim, type Element } from "./elements.ts";
 import { ladTimeline, tcaTimeline } from "./strategy.ts";
 import type { Finding } from "./types.ts";
@@ -16,9 +17,7 @@ export interface MappedDefense { element: Element; facts: Allegation[]; ask: str
 export interface MappedCount { count: Count; claim?: Claim; also: Claim[]; why: string; elements: MappedElement[]; defenses: MappedDefense[] }
 export interface ClaimMap { counts: MappedCount[]; common: number; dates: { date: string; para: string; text: string; event?: boolean }[]; timeline: Finding[]; publicEntity: boolean }
 
-const ORD = "FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH";
-const NUM = "ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\\d{1,2}";
-const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORD}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUM})|COUNT(?=\\s*$))\\b[\\s:.–—-]*(.*)$`, "i");
+const HEADING = new RegExp(`^\\s*(?:AS AND FOR (?:A|THE) )?(?:(?:${ORDINALS}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUMBERS})|COUNT(?=\\s*$))\\b[\\s:.–—-]*(.*)$`, "i");
 const CLOSING = /^\s*(?:JURY DEMAND|DEMAND FOR (?:A )?(?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION\b|DEMAND FOR (?:PRESERVATION|PRODUCTION|ANSWERS|INSURANCE|STATEMENT)|NOTICE (?:OF|PURSUANT|TO PRESERVE)|(?:LITIGATION HOLD|PRESERVATION) (?:NOTICE|DEMAND)|RULE 4:5-1)/i;
 const END = /^\s*(?:WHEREFORE|PRAYER FOR RELIEF|JURY DEMAND|DEMAND FOR (?:TRIAL BY )?JURY|DESIGNATION OF TRIAL COUNSEL|CERTIFICATION)\b/i;
 
@@ -149,14 +148,14 @@ const ELEMENT: Record<string, { cue: RegExp; ask: string[] }> = {
   "t7-adverse": { cue: /terminat|fired|discharg|demot|suspend|denied|failed to (?:promote|hire)|reduc|transfer/i, ask: ["The decision: who made it, when, and every stated reason"] },
   "t7-inference": { cue: /similarly situated|replaced|treated (?:less|more|differently)|comment|remark|because of/i, ask: ["Comparators outside the class and how each was treated", "Remarks by the decision-maker, with dates and witnesses"] },
   "fed-reason": { cue: /reason|performance|restructur|pretext|polic/i, ask: ["Each stated reason and the documents made at the time"] },
-  "fed-charge": { cue: /EEOC|charge|right.to.sue|exhaust|\\b(?:19|20)\\d{2}\\b/i, ask: ["The charge, its filing date, and the date the right-to-sue letter was received"] },
+  "fed-charge": { cue: /EEOC|charge|right.to.sue|exhaust|\b(?:19|20)\d{2}\b/i, ask: ["The charge, its filing date, and the date the right-to-sue letter was received"] },
   "t7r-protected": { cue: /complain|report|oppos|charge|EEOC|testif|participat/i, ask: ["Each complaint: to whom, when, in what words, and whether it named discrimination"] },
   "t7r-adverse": { cue: /terminat|fired|discharg|demot|suspend|disciplin|denied|reduc|transfer/i, ask: ["Each act said to be retaliation, with its date and decision-maker"] },
   "t7r-causal": { cue: /because|after|shortly|within (?:days|weeks)|caus|retaliat/i, ask: ["The time between complaint and action, and what the decision-maker knew"] },
   "ada-disabled": { cue: /disab|impair|condition|diagnos|regarded as|record of/i, ask: ["Medical records showing the impairment and the life activity it limits"] },
   "ada-qualified": { cue: /qualif|essential functions|accommodat|perform/i, ask: ["The essential functions, and each accommodation requested and the answer given"] },
   "ada-adverse": { cue: /terminat|fired|discharg|demot|denied|fail(?:ed|ure) to accommodate|because of/i, ask: ["The decision, the decision-maker and the interactive process, step by step"] },
-  "adea-age": { cue: /\\bage\\b|years old|born|over (?:the age of )?(?:40|forty)/i, ask: ["Plaintiff's date of birth"] },
+  "adea-age": { cue: /\bage\b|years old|born|over (?:the age of )?(?:40|forty)/i, ask: ["Plaintiff's date of birth"] },
   "adea-adverse": { cue: /terminat|fired|discharg|demot|denied|laid off|reduc/i, ask: ["The decision, the decision-maker and every stated reason"] },
   "adea-qualified": { cue: /qualif|perform|satisfactor|experience/i, ask: ["Performance reviews and the job description"] },
   "adea-replaced": { cue: /replac|younger|substantially younger|hired/i, ask: ["Who took over the work, and that person's age"] },
@@ -225,13 +224,37 @@ function datesIn(text: string): { date: string; at: number }[] {
 /** The words that mark an element in a pleading or a record, for callers that sort record passages by element. */
 export const elementCue = (id: string): RegExp | undefined => ELEMENT[id]?.cue;
 
-export interface MapOptions { filed?: string; accrual?: string; lead?: (element: Element, claim: Claim) => Promise<MappedElement["lead"] | undefined> }
+const PLACE = "(?:Township|Twp\\.?|Borough|City|Town|Village|County|State)";
+const PUBLIC: RegExp[] = [
+  /\bTort Claims Act\b|N\.?J\.?S\.?A\.?\s*59:\d|\bpublic (?:entity|entities|employees?)\b|\bBoard of Education\b|\bBd\. of Educ\b|\bmunicipal(?:ity| corporation| entity| defendants?)\b|\bbody politic\b|\bpolitical subdivision\b|\b(?:Housing|Parking|Transit|Turnpike|Port|Sewerage|Utilities) Authority\b|\bNew Jersey Transit\b/i,
+  // Named as a party or an employer: "Defendant Township of X", "employed by the City of Y", "(the "Township")".
+  new RegExp(`\\bdefendants?,? (?:the )?${PLACE} of\\b`, "i"),
+  new RegExp(`\\b(?:employed by|employees? of|officers? (?:of|with|for)|on behalf of) (?:defendants?,? )?(?:the )?${PLACE} of\\b`, "i"),
+  new RegExp(`\\(\\s*(?:hereinafter,? )?["“”']?(?:the )?["“”']?${PLACE}["“”']`, "i"),
+];
+/**
+ * Whether the complaint sues a public body, which is what brings in the Tort Claims Act. Nearly every New Jersey
+ * complaint names a city, a county and the State in giving someone's address, so a place name counts only where it is a
+ * party: in the caption, after "defendant", as an employer, or as the subject of its own allegation.
+ */
+export function suesPublicEntity(paras: Para[]): boolean {
+  if (paras.some((p) => PUBLIC.some((re) => re.test(p.text)))) return true;
+  const subject = new RegExp(`^(?:The )?${PLACE} of [A-Z]\\w+`);
+  if (paras.some((p) => p.num && subject.test(p.text.replace(/^\s*\d+\.\s+/, "")))) return true;
+  // The caption runs up to the first numbered paragraph; the defendants come after the "v."
+  const first = paras.findIndex((p) => p.num), caption = paras.slice(0, first < 0 ? 40 : first).map((p) => p.text).join("\n");
+  const defendants = caption.split(/(?:^|\s)v(?:s)?\.?(?=\s|$)/im).slice(1).join(" ")
+    .split(/\bplaintiffs?\b[^\n]{0,240}?\b(?:by way of|complaining of|residing|resides?|says?|alleges?)\b/i)[0];
+  // An address in the opening paragraph ("residing in the City of Newark, County of Essex") is not a party.
+  return new RegExp(`${PLACE} of [A-Z]|police department`, "i").test(defendants.replace(new RegExp(`\\b(?:residing|resides?|located|situated?|doing business)\\b[^.;]*|\\b(?:in|within|of) (?:the )?${PLACE} of\\b`, "gi"), " "));
+}
+
+export interface MapOptions { filed?: string; /** Where `filed` came from, when it was read off the pleading and not given by the lawyer. */ filedFrom?: string; accrual?: string; lead?: (element: Element, claim: Claim) => Promise<MappedElement["lead"] | undefined> }
 
 /** Build the map from the complaint's paragraphs. `lead` (optional) supplies the leading authority for an element from the library. */
 export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<ClaimMap> {
   const { common, counts } = splitCounts(paras);
-  const all = paras.map((p) => p.text).join("\n");
-  const publicEntity = /\b(?:Township|Borough|City|County|State) of\b|Board of Education|public entity|Tort Claims Act|59:\d/i.test(all);
+  const publicEntity = suesPublicEntity(paras);
   const allege = (list: (Para & { index: number })[], cue: RegExp, isCommon: boolean): Allegation[] => list.filter((p) => cue.test(p.text) && !INCORPORATES.test(p.text) && !END.test(p.text)).map((p) => { const t = body(p); return { para: label(p), text: t.length > 320 ? `${t.slice(0, 320)}…` : t, common: isCommon }; });
   const mapped: MappedCount[] = [];
   for (const count of counts) {
@@ -275,10 +298,11 @@ export async function mapClaims(paras: Para[], opts: MapOptions = {}): Promise<C
   if (accrual && has((id) => id === "tca-dangerous-condition" || (publicEntity && id === "negligence"))) timeline.push(...tcaTimeline({ accrual: accrual.date, suitFiled: opts.filed }));
   if (accrual && has((id) => id.startsWith("lad-"))) timeline.push(...ladTimeline(accrual.date, opts.filed));
   if (opts.filed) {
+    if (opts.filedFrom) timeline.push({ para: 0, severity: "info", code: "FILED_ASSUMED", message: `Filing date taken as ${opts.filed}, from the ${opts.filedFrom} on the first page. Confirm it. If this is an amended complaint, the original filing date may control (relation back: R. 4:9-3; Fed. R. Civ. P. 15(c)).` });
     // What the filing date alone settles: anything before the look-back line is outside the limitations period, whatever the accrual date turns out to be.
     const back = (years: number) => { const d = new Date(`${opts.filed}T12:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() - years); return d.toISOString().slice(0, 10); };
     const near = (line: string) => { const t = +new Date(line); const hits = [...new Map(dates.filter((d) => Math.abs(+new Date(d.date) - t) <= 45 * 864e5).map((d) => [`${d.date} ${d.para}`, d])).values()].sort((a, b) => a.date.localeCompare(b.date)); return hits.length ? ` Dates pleaded within 45 days of that line: ${hits.map((d) => `${d.date} (${d.para})`).join(", ")}.` : ""; };
-    const periods: [(id: string) => boolean, string, number, string][] = [[(id) => id === "cepa", "CEPA", 1, "N.J.S.A. 34:19-5"], [(id) => id === "defamation", "Defamation (from each publication)", 1, "N.J.S.A. 2A:14-3"], [(id) => id.startsWith("lad-"), "LAD", 2, "Montells v. Haynes, 133 N.J. 282 (1993)"], [(id) => id === "njcra" || id === "section-1983" || id === "monell" || id === "negligence" || id === "tca-dangerous-condition", "Personal-injury and civil-rights counts", 2, "N.J.S.A. 2A:14-2; N.J.S.A. 59:8-8"], [(id) => id === "breach-of-contract" || id === "cfa" || id === "good-faith" || id === "fraud" || id === "tortious-interference" || id === "unjust-enrichment" || id === "fiduciary-duty", "Contract, fraud and business-tort counts", 6, "N.J.S.A. 2A:14-1"], [(id) => id === "nuisance" || id === "trespass", "Nuisance and trespass to land (two years if the defendant is a public entity, N.J.S.A. 59:8-8)", 6, "N.J.S.A. 2A:14-1; Russo Farms, Inc. v. Vineland Bd. of Educ., 144 N.J. 84 (1996)"]];
+    const periods: [(id: string) => boolean, string, number, string][] = [[(id) => id === "cepa", "CEPA", 1, "N.J.S.A. 34:19-5"], [(id) => id === "defamation", "Defamation (from each publication)", 1, "N.J.S.A. 2A:14-3"], [(id) => id.startsWith("lad-"), "LAD", 2, "Montells v. Haynes, 133 N.J. 282 (1993)"], [(id) => id === "njcra" || id === "section-1983" || id === "monell" || id === "negligence" || id === "tca-dangerous-condition", "Personal-injury and civil-rights counts", 2, "N.J.S.A. 2A:14-2; N.J.S.A. 59:8-8"], [(id) => id === "breach-of-contract" || id === "cfa" || id === "good-faith" || id === "fraud" || id === "tortious-interference" || id === "unjust-enrichment" || id === "fiduciary-duty", "Contract, fraud and business-tort counts", 6, "N.J.S.A. 2A:14-1"], [(id) => id === "nuisance" || id === "trespass", "Nuisance and trespass to land (two years if the defendant is a public entity, N.J.S.A. 59:8-8)", 6, "N.J.S.A. 2A:14-1; Russo Farms, Inc. v. Vineland Bd. of Educ., 144 N.J. 84 (1996)"], [(id) => id.startsWith("fmla-"), "FMLA (three years if the violation was willful)", 2, "29 U.S.C. § 2617(c)(1), (2)"], [(id) => id === "section-1981", "Section 1981 (claims the 1991 Act made possible, such as termination and hostile environment; other § 1981 claims borrow the state period)", 4, "28 U.S.C. § 1658(a); Jones v. R.R. Donnelley & Sons Co., 541 U.S. 369 (2004)"]];
     if (has((id) => id === "prerogative-writs")) { const d = new Date(`${opts.filed}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 45); const line = d.toISOString().slice(0, 10); timeline.push({ para: 0, severity: "warn", code: "LOOKBACK", message: `Prerogative writs: 45 days. Suit was filed ${opts.filed}; if the right to review accrued (for a land-use board, notice of the decision was published) before ${line}, the complaint is late unless the court enlarges the time (R. 4:69-6(a), (b)(3), (c)).${near(line)}` }); }
     for (const [test, name, years, auth] of periods) if (has(test)) timeline.push({ para: 0, severity: "warn", code: "LOOKBACK", message: `${name}: ${years} year${years === 1 ? "" : "s"}. Suit was filed ${opts.filed}; an act before ${back(years)} is outside the period unless tolled or part of a continuing violation (${auth}).${near(back(years))}` });
   }

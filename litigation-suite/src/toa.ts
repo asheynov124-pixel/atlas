@@ -3,7 +3,8 @@ import type { Para } from "./types.ts";
 import { Document, LeaderType, Packer, Paragraph, TabStopType, TextRun } from "docx";
 import { collectAuthorities, tableOfAuthorities, type Authority, type Unit } from "./authorities.ts";
 import { readDocx, withNumbers } from "./docx.ts";
-import { pdfLines } from "./record.ts";
+import { NUMBERS, ORDINALS } from "./counts.ts";
+import { pdfLines, unreadNote, type Unread } from "./record.ts";
 
 /** Read a brief as citable units: pages of a PDF (so the table carries real page numbers) or paragraphs of a Word file. */
 export async function briefUnits(file: string): Promise<{ units: Unit[]; refLabel: "Page" | "Paragraph" }> {
@@ -31,19 +32,21 @@ export const authoritiesOf = async (file: string) => { const { units, refLabel }
  */
 const HEADING_LINE = /^[A-Z][A-Z .,'’&-]{8,}$/;
 /** A complaint's count headings ("COUNT IX", "FIRST COUNT", "(VIOLATION OF THE FAMILY AND MEDICAL LEAVE ACT)") and its demand for judgment. */
-const COUNT_LINE = /^(?:(?:AS AND FOR (?:A|THE) )?(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH|ELEVENTH|TWELFTH|THIRTEENTH|FOURTEENTH|FIFTEENTH) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|FIFTEEN|[IVX]{1,5}|\d{1,2}))\b(?![^.]{0,90}\b(?:of the|alleges?|asserts?|fails?|is|are|was|should|must)\b)[^.]{0,90}$|^COUNT$|^\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\)$/i;
+const COUNT_LINE = new RegExp(`^(?:(?:AS AND FOR (?:A|THE) )?(?:${ORDINALS}) (?:COUNT|CAUSE OF ACTION|CLAIM(?: FOR RELIEF)?)|(?:COUNT|CLAIM) (?:${NUMBERS}))\\b(?![^.]{0,90}\\b(?:of the|alleges?|asserts?|fails?|is|are|was|should|must)\\b)[^.]{0,90}$|^COUNT$|^\\([A-Z][A-Z0-9 .,'’&§:;/-]{6,}\\)$`, "i");
 /** New Jersey's e-filing stamp, printed across every page of a filed pleading: "HNT-L-000214-26 05/06/2026 2:34:31 PM Pg 29 of 65 Trans ID: LCV20261219665". */
 const ECOURTS_STAMP = /\b[A-Z]{3}-[A-Z]{1,3}-\d{6}-\d{2}\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M\s+Pg \d+ of \d+\s+Trans ID:\s*\S+/g;
 const DEMAND_LINE = /^WHEREFORE\b/;
 /** Lines that open a new unit in a brief or in discovery responses: "POINT II", "INTERROGATORY NO. 4", "RESPONSE:", "DOCUMENT REQUEST 18". */
 const MARKER_LINE = /^(?:POINT\s+[IVXLC\d]+\b|(?:(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)(?:\s+TO)?\s+)?(?:DOCUMENT\s+)?(?:INTERROGATORY|REQUEST|DEMAND)(?:\s+FOR\s+[A-Z]+)?\s*(?:NO\.?|NUMBER|#)?\s*\d+\b|(?:RESPONSE|ANSWER|OBJECTIONS?(?: AND RESPONSES?)?)\s*:)/i;
 
-export async function readParas(file: string): Promise<Para[]> {
+export async function readParas(file: string, note: (message: string) => void = (m) => process.stderr.write(`${m}\n`)): Promise<Para[]> {
   if (extname(file).toLowerCase() !== ".pdf") return readDocx(file);
-  const pages = await pdfLines(file);
+  let unread: Unread | undefined;
+  const pages = await pdfLines(file, (u) => { unread = u; });
   // A scanned filing is pictures of pages. Saying so beats reporting that it has no counts, cites or paragraphs.
   if (pages.length && pages.flat().join("").replace(/Case \d:\d{2}-cv-\S+|Document \d+(?:-\d+)?|Filed \d+\/\d+\/\d+|Page \d+ of \d+|PageID:? ?\d+|\s/g, "").length < 40 * pages.length)
-    throw new Error(`${basename(file)} is a scan, and its ${pages.length} pages could not be read here. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
+    throw new Error(`${basename(file)} is a scan, and its ${pages.length} pages could not be read here${unread?.why ? ` (${unread.why})` : ""}. In Acrobat choose Scan & OCR > Recognize Text, save, and run this again.`);
+  if (unread) note(unreadNote(basename(file), unread));
   const lines = pages.flat().map((l) => l.replace(ECOURTS_STAMP, " ").replace(/\s+/g, " ").trim()).filter((t) => t && !/^(?:Case \d:\d{2}-cv-|Page \d+ of \d+|\d{1,3}$)/.test(t)); // drop ECF headers and page numbers
   const numAt = lines.map((t) => +(t.match(/^(\d{1,4})\.\s+\S/)?.[1] ?? NaN));
   const paras: string[] = [];
@@ -70,4 +73,22 @@ export async function readParas(file: string): Promise<Para[]> {
     afterHeading = heading && !numbered;
   });
   return withNumbers(paras.map((text) => ({ text })));
+}
+
+
+export interface FiledStamp { date: string; court: string }
+/**
+ * The filing date the court printed on the pleading. Only a stamp that dates this pleading is used: New Jersey's
+ * e-filing stamp, or a federal stamp on document 1 itself. A complaint attached to a notice of removal ("Document 1-1")
+ * carries the removal's date, which is not the date suit was filed, so that stamp is ignored.
+ */
+export async function filedStamp(file: string): Promise<FiledStamp | undefined> {
+  if (extname(file).toLowerCase() !== ".pdf") return undefined;
+  return stampIn((await pdfLines(file)).slice(0, 2).flat().join("\n"));
+}
+export function stampIn(text: string): FiledStamp | undefined {
+  const nj = text.match(/\b[A-Z]{3}-[A-Z]{1,3}-\d{6}-\d{2}\s+(\d{2})\/(\d{2})\/(\d{4})\s+\d{1,2}:\d{2}/);
+  if (nj) return { date: `${nj[3]}-${nj[1]}-${nj[2]}`, court: "New Jersey e-filing stamp" };
+  const fed = text.match(/Case \d:\d{2}-cv-\S+\s+Document\s+1\s+Filed\s+(\d{2})\/(\d{2})\/(\d{2})\b/);
+  return fed ? { date: `20${fed[3]}-${fed[1]}-${fed[2]}`, court: "federal court's stamp" } : undefined;
 }

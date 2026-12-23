@@ -34,11 +34,37 @@ jobs:
           cache: npm
           cache-dependency-path: litigation-suite/package-lock.json
       - run: npm ci
+      - name: Add the page-reading library for Intel Macs
+        # npm installs only this machine's build of the drawing library. Without the other one, the Intel installer cannot read scanned PDFs.
+        run: |
+          V=$(node -p "require('./package-lock.json').packages['node_modules/pdfjs-dist/node_modules/@napi-rs/canvas'].version")
+          for A in arm64 x64; do
+            D="node_modules/pdfjs-dist/node_modules/@napi-rs/canvas-darwin-$A"
+            [ -d "$D" ] && continue
+            WANT=$(node -p "require('./package-lock.json').packages['$D'].integrity")
+            F=$(npm pack --silent "@napi-rs/canvas-darwin-$A@$V")
+            GOT="sha512-$(openssl dgst -sha512 -binary "$F" | base64 | tr -d '\n')"
+            [ "$WANT" = "$GOT" ] || { echo "checksum mismatch for $F"; exit 1; }
+            mkdir -p "$D" && tar -xzf "$F" -C "$D" --strip-components=1 && rm "$F"
+          done
       - run: npm test
       - name: Build the installer (signed ad hoc; no Apple developer account)
         run: npm run dist:mac
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Check that both installers can read scanned pages
+        run: |
+          npx tsx scripts/make-scan.ts scan.pdf
+          for P in mac-arm64 mac; do
+            APP="release/$P/Litigation Suite.app"
+            A=$([ "$P" = mac ] && echo x64 || echo arm64)
+            find "$APP/Contents/Resources/app/node_modules" -name "skia.darwin-$A.node" | grep .
+            LS_OCR="$PWD/ocr-$P" LS_APP_SCAN="$PWD/scan.pdf" LS_APP_SMOKE=1 "$APP/Contents/MacOS/Litigation Suite" > "scan-$P.log" 2>&1 &
+            for i in $(seq 1 60); do grep -q "SMOKE notebook=" "scan-$P.log" && break; sleep 2; done
+            kill $! 2>/dev/null || true; wait $! || true
+            grep -E "SMOKE|FATAL" "scan-$P.log" || cat "scan-$P.log"
+            grep -q "SMOKE scan=read arch=$A" "scan-$P.log"
+          done
       - name: Check the signature and start the app once
         run: |
           APP="release/mac-arm64/Litigation Suite.app"

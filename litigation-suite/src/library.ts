@@ -3,7 +3,7 @@
 // network. Nothing about a matter is sent anywhere: the build only downloads public files.
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -124,16 +124,45 @@ export async function latestSnapshot(fetchFn: typeof fetch = fetch, today = new 
   throw new Error("Could not find a bulk snapshot at storage.courtlistener.com. Check the network connection.");
 }
 
+/** The snapshot a build should read: the one an unfinished build started with, so its finished steps still count; otherwise the newest. */
+export async function snapshotToBuild(dir = libraryDir(), newest: () => Promise<string> = latestSnapshot): Promise<string> {
+  const pending = await readFile(join(dir, NEXT, "building.json"), "utf8").then((t) => JSON.parse(t) as { snapshot: string }).catch(() => undefined);
+  return pending?.snapshot ?? newest();
+}
+const NEXT = "next";
+const LIBRARY_FILES = ["texts.dat", "spans.json", "clusters.jsonl", "citing.jsonl", "step-courts.json", "search.db"];
+/** Puts a finished build in place of the old library. meta.json goes first and comes back last: a swap cut short leaves no library rather than half of each, and the next build completes it. */
+async function swapIn(dir: string): Promise<LibraryMeta> {
+  const next = join(dir, NEXT);
+  await rm(join(dir, "meta.json"), { force: true });
+  for (const f of LIBRARY_FILES) if (existsSync(join(next, f))) await rename(join(next, f), join(dir, f));
+  await rename(join(next, "meta.json"), join(dir, "meta.json"));
+  await rm(next, { recursive: true, force: true });
+  return (await libraryMeta(dir))!;
+}
+
 interface ClusterRow { id: number; name: string; date: string; court: string; cites: string[]; ops: [number, number][] }
 export interface LibraryMeta { snapshot: string; courts: string[]; built: string; clusters: number; opinions: number; edges: number }
 
 /**
  * Build the library. Each step writes a file and is skipped next time if that file exists, so a dropped connection
- * during the long opinions download costs only that step.
+ * during the long opinions download costs only that step. The work happens in a folder of its own: the library in use
+ * stays whole until the new one is finished, and steps read from one snapshot are never mixed with another's, because
+ * a library that says it runs through December while holding September's decisions would hide an overruling.
  */
 export async function buildLibrary(opts: { dir?: string; snapshot: string; courts?: string[]; open: (file: BulkFile) => AsyncIterable<Buffer | string>; log?: (line: string) => void }): Promise<LibraryMeta> {
-  const dir = opts.dir ?? libraryDir(), courts = new Set(opts.courts ?? LIBRARY_COURTS), log = opts.log ?? (() => {});
+  const home = opts.dir ?? libraryDir(), dir = join(home, NEXT), courts = new Set(opts.courts ?? LIBRARY_COURTS), log = opts.log ?? (() => {});
+  const plan = JSON.stringify({ snapshot: opts.snapshot, courts: [...courts].sort() }), planFile = join(dir, "building.json");
+  if ((await readFile(planFile, "utf8").catch(() => plan)) !== plan) { log("An unfinished build from other files was found; starting fresh."); await rm(dir, { recursive: true, force: true }); }
+  if (existsSync(join(dir, "meta.json"))) return swapIn(home);
+  const have = await libraryMeta(home);
+  if (have && JSON.stringify({ snapshot: have.snapshot, courts: [...have.courts].sort() }) === plan) {
+    log(`The library already holds the ${have.snapshot} files.`);
+    if (!existsSync(join(home, "search.db"))) await indexLibrary(home, log);
+    return have;
+  }
   await mkdir(dir, { recursive: true });
+  await writeFile(planFile, plan);
   const step = async <T>(name: string, make: () => Promise<T>): Promise<T> => {
     const file = join(dir, `step-${name}.json`);
     if (existsSync(file)) return JSON.parse(await readFile(file, "utf8")) as T;
@@ -185,9 +214,9 @@ export async function buildLibrary(opts: { dir?: string; snapshot: string; court
   await new Promise<void>((ok) => cw.end(() => ok()));
   await rename(join(dir, "citing.jsonl.tmp"), join(dir, "citing.jsonl"));
   const meta: LibraryMeta = { snapshot: opts.snapshot, courts: [...courts], built: new Date().toISOString(), clusters: kept.length, opinions: opToCluster.size, edges: edges.reduce((n, e) => n + e[1].length, 0) };
-  await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
   await indexLibrary(dir, log);
-  return meta;
+  await writeFile(join(dir, "meta.json"), JSON.stringify(meta, null, 2));
+  return swapIn(home);
 }
 
 /** Build the topic-search index for a library already on disk. Safe to run again; the old index stays until the new one is whole. */

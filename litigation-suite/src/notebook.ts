@@ -1,7 +1,9 @@
 // The case notebook: one command, or one menu click, that reads the matter folder and writes the working papers a
 // litigator otherwise builds by hand. Everything here is read off the record with a cite; no model is involved.
-// The files go in "Notebook" inside the matter folder and are rebuilt, not appended to, each time.
-import { mkdir, writeFile } from "node:fs/promises";
+// The files go in "Notebook" inside the matter folder and are rebuilt, not appended to, each time. One the lawyer has
+// edited since the last build is kept beside the new one.
+import { mkdir } from "node:fs/promises";
+import { writeKeeping } from "./keep.ts";
 import { join } from "node:path";
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import { digestDeposition, findImpeachment, indexTranscript } from "./depo.ts";
@@ -12,19 +14,26 @@ import { mapClaims } from "./claimmap.ts";
 import { chargeDocx, limineDocx, spotLimineIssues } from "./limine.ts";
 import { readParas } from "./toa.ts";
 import { chronology, chronologyDocx, exhibitListDocx } from "./trial.ts";
+import { unreadNote } from "./record.ts";
 import type { Forum, RecordDoc } from "./types.ts";
 
 const p = (text: string, o: { bold?: boolean; indent?: number; after?: number } = {}) => new Paragraph({ children: [new TextRun({ text, bold: o.bold })], indent: o.indent ? { left: o.indent } : undefined, spacing: { after: o.after ?? 100 } });
 const pack = (children: Paragraph[]) => Packer.toBuffer(new Document({ sections: [{ children }] }));
 const EXPERT = /\bexpert\b|\breport\b|\bIME\b|engineer|\bM\.?D\b|\bP\.?E\b/i;
 
+const putter = (dir: string, files: string[], summary: string[]) => async (name: string, bytes: Buffer) => {
+  const kept = await writeKeeping(join(dir, name), bytes);
+  files.push(name);
+  if (kept) summary.push(`You had edited "${name}". Your version is kept as "${kept}".`);
+};
 export interface Notebook { dir: string; files: string[]; summary: string[] }
 
 export async function buildNotebook(matterDir: string, record: RecordDoc[], forum: Forum, party = "Defendant"): Promise<Notebook> {
   const dir = join(matterDir, "Notebook");
   await mkdir(dir, { recursive: true });
   const files: string[] = [], summary: string[] = [];
-  const put = async (name: string, bytes: Buffer) => { await writeFile(join(dir, name), bytes); files.push(name); };
+  const put = putter(dir, files, summary);
+  for (const d of record) if (d.unread) summary.push(`NOT READ. ${unreadNote(`Ex. ${d.label}`, d.unread)}`);
 
   const events = chronology(record);
   await put("Chronology.docx", await chronologyDocx(events));
@@ -97,6 +106,7 @@ export async function buildAiNotebook(matterDir: string, record: RecordDoc[], fo
   const dir = join(matterDir, "Notebook");
   await mkdir(dir, { recursive: true });
   const files: string[] = [], summary: string[] = [];
+  const put = putter(dir, files, summary);
   const depos = record.filter((d) => d.kind === "transcript"), reports = record.filter(isReport);
   if (depos.length) {
     const body: Paragraph[] = [p(`DEPOSITION DIGESTS AND IMPEACHMENT (read by ${model.name}; every quotation checked against the transcript)`, { bold: true, after: 200 })];
@@ -110,7 +120,7 @@ export async function buildAiNotebook(matterDir: string, record: RecordDoc[], fo
         p(`Testimony that conflicts with a document (${conflicts.length})`, { indent: 240, bold: true }),
         ...conflicts.flatMap((c) => [p(`${c.testimony.cite}: "${c.testimony.quote}"`, { indent: 480 }), p(`against ${c.other.cite}: "${c.other.quote}"`, { indent: 480 }), p(c.why, { indent: 480, after: 160 })]), p("", { after: 160 }));
     }
-    await writeFile(join(dir, "Deposition Digests (AI).docx"), await pack(body)); files.push("Deposition Digests (AI).docx");
+    await put("Deposition Digests (AI).docx", await pack(body));
     summary.push(`Depositions: ${topicsN} topic${topicsN === 1 ? "" : "s"} digested; ${conflictsN} conflict${conflictsN === 1 ? "" : "s"} between testimony and a document.`);
   }
   if (reports.length) {
@@ -124,7 +134,7 @@ export async function buildAiNotebook(matterDir: string, record: RecordDoc[], fo
         ...prem.flatMap((x) => [p(`${x.status.toUpperCase()}  ${x.reportCite}: "${x.assumed}"`, { indent: 240 }), ...(x.recordCite ? [p(`${x.recordCite}: "${x.record}"`, { indent: 480 })] : []), p(x.why, { indent: 480, after: 140 })]),
         p("Deposition topics", { indent: 240, bold: true }), ...expertDepoTopics(screenExpertReport(d.pages, forum), prem).map((t, i) => p(`${i + 1}. ${t}`, { indent: 480 })), p("", { after: 160 }));
     }
-    await writeFile(join(dir, "Expert Premises (AI).docx"), await pack(body)); files.push("Expert Premises (AI).docx");
+    await put("Expert Premises (AI).docx", await pack(body));
     summary.push(`Experts: ${bad} assumption${bad === 1 ? "" : "s"} the record contradicts or does not contain.`);
   }
   if (!files.length) summary.push("No transcripts or expert reports were found in the matter folder.");

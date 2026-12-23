@@ -19,7 +19,7 @@ import { CLAIMS, claimById } from "./elements.ts";
 import { providerFromEnv, type ModelProvider } from "./model.ts";
 import { batesIndex, batesStamp, loadPdf, markTranscript } from "./pdfwork.ts";
 import { indexMatter } from "./record.ts";
-import { buildLibrary, indexLibrary, latestSnapshot, libraryDir, libraryMeta, librarySource, openBulk } from "./library.ts";
+import { buildLibrary, indexLibrary, libraryDir, libraryMeta, librarySource, openBulk, snapshotToBuild } from "./library.ts";
 import { annotateSection, annotationText } from "./annotate.ts";
 import { claimMapDocx, claimMapText, mapClaims } from "./claimmap.ts";
 import { firstSet, firstSetDocx, firstSetText, forumOf } from "./firstset.ts";
@@ -28,7 +28,7 @@ import { citeFor } from "./search.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
-import { authoritiesOf, readParas, toaDocx } from "./toa.ts";
+import { authoritiesOf, filedStamp, readParas, toaDocx } from "./toa.ts";
 import { chronology, chronologyDocx, exhibitListDocx, proofChart, proofChartDocx } from "./trial.ts";
 import type { Finding, Forum } from "./types.ts";
 
@@ -121,6 +121,9 @@ async function main() {
   const claim = () => claimById(v.claim ?? "") ?? fail(`--claim must be one of: ${CLAIMS.map((c) => c.id).join(", ")}`);
   const save = async (buf: Uint8Array) => { await writeFile(v.out ?? fail("-o <file> is required."), buf); console.log(`Wrote ${v.out}`); };
 
+  // The filing date: the one given, or the one the court stamped on the complaint.
+  const filing = async (file: string) => { if (v.filed) return { filed: v.filed }; const s = await filedStamp(file); return { filed: s?.date, filedFrom: s?.court }; };
+
   switch (cmd) {
     case "index": for (const d of await matter()) console.log(`Ex. ${d.label}  ${d.title}  (${d.kind}, pages ${d.pages[0]?.n}-${d.pages.at(-1)?.n})`); break;
     case "claims": for (const c of CLAIMS) { console.log(`\n${c.id}: ${c.name}`); for (const e of [...c.elements, ...c.defenses]) console.log(`  [${e.id}] ${e.text}\n      ${e.authority}${e.checked ? "" : "  (unverified)"}`); } break;
@@ -165,7 +168,7 @@ async function main() {
       if (a === "status") { const m = await libraryMeta(); console.log(m ? `${m.clusters.toLocaleString()} decisions, ${m.edges.toLocaleString()} citing links, through ${m.snapshot}, in ${libraryDir()}` : "No library on this computer yet. Run: library build"); break; }
       if (a === "index") { console.error("Indexing every decision for topic search. On a full library this takes a while and can be run again."); console.log(`${(await indexLibrary(libraryDir(), (l) => console.error(l))).toLocaleString()} decisions indexed.`); break; }
       if (a !== "build") fail("library build | library index | library status");
-      const snapshot = v.snapshot ?? await latestSnapshot();
+      const snapshot = v.snapshot ?? await snapshotToBuild();
       console.error(`Building from Free Law Project's ${snapshot} files into ${libraryDir()}. About 63 GB is downloaded and read as it arrives; only the kept decisions are stored. Expect several hours. It can be stopped and run again: finished steps are kept.`);
       const m = await buildLibrary({ snapshot, open: openBulk(snapshot), log: (l) => console.error(l) });
       console.log(`${m.clusters.toLocaleString()} decisions and ${m.edges.toLocaleString()} citing links kept, through ${m.snapshot}.`);
@@ -264,7 +267,7 @@ async function main() {
     }
     case "tca-timeline": print(tcaTimeline({ accrual: v.accrual ?? fail("--accrual is required."), noticeServed: v.notice, noticeReceived: v.received, suitFiled: v.suit, lateNoticeMotion: v["late-motion"] }), json, () => ""); break;
     case "notebook": { const { buildNotebook } = await import("./notebook.ts"); const nb = await buildNotebook(v.matter ?? fail("--matter is required."), await matter(), forum, v.party ?? "Defendant"); console.log(`Case notebook written to ${nb.dir}\n${nb.summary.map((x) => `- ${x}`).join("\n")}\nFiles: ${nb.files.join(", ")}`); if (v.ai) { const { buildAiNotebook } = await import("./notebook.ts"); const ai = await buildAiNotebook(v.matter!, await matter(), forum, await needModel(), v.side ?? fail("--side is required with --ai, e.g. \"the defendant Township\"."), (l) => console.error(l)); console.log(`${ai.summary.map((x) => `- ${x}`).join("\n")}\nFiles: ${ai.files.join(", ")}`); } break; }
-    case "depo-prep": { const { prepareWitness } = await import("./depoprep.ts"); const w = await prepareWitness(v.matter ?? fail("--matter is required."), v.witness ?? fail("--witness is required: the name of the person to be deposed."), await matter(), forum); console.log(json ? JSON.stringify(w, null, 2) : `${w.exhibits.length} exhibit(s) name ${w.witness}; ${w.said.length} passage(s) from other testimony; ${w.topics.length} element(s) to cover.\nSaved: ${w.file}`); break; }
+    case "depo-prep": { const { prepareWitness } = await import("./depoprep.ts"); const w = await prepareWitness(v.matter ?? fail("--matter is required."), v.witness ?? fail("--witness is required: the name of the person to be deposed."), await matter(), forum); console.log(json ? JSON.stringify(w, null, 2) : `${w.exhibits.length} exhibit(s) name ${w.witness}; ${w.said.length} passage(s) from other testimony; ${w.topics.length} element(s) to cover.\nSaved: ${w.file}${w.kept ? `\nYou had edited the last one; it is kept as "${w.kept}".` : ""}`); break; }
     case "appeal-timeline": print(agencyAppealTimeline({ served: v.served ?? fail("--served is required: the date the agency's decision was served."), filed: v.filed }), json, () => ""); break;
     case "appeal-check": print(checkAppellateBrief(await readParas(a ?? fail())), json, () => ""); break;
     case "lad-timeline": print(ladTimeline(v.accrual ?? fail("--accrual is required."), v.suit), json, () => ""); break;
@@ -273,7 +276,7 @@ async function main() {
       const paras = await readParas(a ?? fail("Give the complaint: map <complaint.pdf|docx>"));
       const lib = v.leading && (await libraryMeta()) ? await librarySource(libraryDir()) : undefined;
       if (v.leading && !lib?.searchable) fail("--leading reads the case-law library on this computer. Run: library build");
-      const m = await mapClaims(paras, { filed: v.filed, accrual: v.accrual, lead: lib && (async (el) => {
+      const m = await mapClaims(paras, { ...await filing(a!), accrual: v.accrual, lead: lib && (async (el) => {
         // The element's own words, searched among published New Jersey decisions; the citator then checks the winner.
         const r = (await lib.find(el.text, { limit: 12, courts: forum === "dnj" ? undefined : ["nj", "njsuperctappdiv"] }).catch(() => undefined))?.results.find((x) => x.published);
         if (!r) return undefined;
@@ -288,14 +291,14 @@ async function main() {
     case "answer": {
       // The answer's frame: a response line per numbered paragraph, the easy ones filled in, and the separate defenses from the claim map.
       const paras = await readParas(a ?? fail("Give the complaint: answer <complaint.pdf|docx>"));
-      const s = answerShell(paras, await mapClaims(paras, { filed: v.filed, accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras), v.party ?? "Defendant");
+      const s = answerShell(paras, await mapClaims(paras, { ...await filing(a!), accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras), v.party ?? "Defendant");
       if (v.out) await save(await answerDocx(s)); else console.log(json ? JSON.stringify(s, null, 2) : answerText(s));
       break;
     }
     case "requests": {
       // The first set of discovery from the complaint: contention interrogatories, document requests and a deposition outline.
       const paras = await readParas(a ?? fail("Give the complaint: requests <complaint.pdf|docx>"));
-      const s = firstSet(await mapClaims(paras, { filed: v.filed, accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras));
+      const s = firstSet(await mapClaims(paras, { ...await filing(a!), accrual: v.accrual }), forum === "dnj" ? "dnj" : forumOf(paras));
       if (v.out) await save(await firstSetDocx(s)); else console.log(json ? JSON.stringify(s, null, 2) : firstSetText(s));
       break;
     }

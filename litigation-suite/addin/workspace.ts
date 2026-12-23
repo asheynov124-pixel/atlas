@@ -1,6 +1,6 @@
 // Companion PDF workspace: browse the record, search it, cite it, and write highlights Acrobat can read.
 export {};
-interface Exhibit { label: string; title: string; kind: string; pages: number }
+interface Exhibit { label: string; title: string; kind: string; pages: number; unread?: string }
 interface Page { label: string; title: string; kind: string; n: number; pages: number[]; lines: Record<string, string> | null; text: string }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -67,8 +67,8 @@ async function prep() {
   if (!witness) return;
   $("prep-out").replaceChildren(el("div", "", "Reading the record…"));
   try {
-    const w = await api<{ witness: string; file: string; own?: string; complaint?: string; exhibits: { label: string; title: string; pages: number[]; passages: { page: number; text: string }[] }[]; said: { cite: string; text: string }[]; topics: { claim: string; element: string; passages: { cite: string; text: string }[] }[] }>(`/api/depo-prep?witness=${encodeURIComponent(witness)}`);
-    const rows: HTMLElement[] = [el("b", "", `Saved in the matter folder as "${w.file}". ${w.exhibits.length} exhibit${w.exhibits.length === 1 ? " names" : "s name"} ${w.witness}; ${w.topics.length} element${w.topics.length === 1 ? "" : "s"} to cover${w.complaint ? "" : " (no complaint in the folder, so no elements)"}.`)];
+    const w = await api<{ witness: string; file: string; own?: string; kept?: string; complaint?: string; exhibits: { label: string; title: string; pages: number[]; passages: { page: number; text: string }[] }[]; said: { cite: string; text: string }[]; topics: { claim: string; element: string; passages: { cite: string; text: string }[] }[] }>(`/api/depo-prep?witness=${encodeURIComponent(witness)}`);
+    const rows: HTMLElement[] = [el("b", "", `Saved in the matter folder as "${w.file}". ${w.exhibits.length} exhibit${w.exhibits.length === 1 ? " names" : "s name"} ${w.witness}; ${w.topics.length} element${w.topics.length === 1 ? "" : "s"} to cover${w.complaint ? "" : " (no complaint in the folder, so no elements)"}.${w.kept ? ` You had edited the last one; it is kept as "${w.kept}".` : ""}`)];
     for (const x of w.exhibits) for (const q of x.passages) { const d = el("div", "hit"); d.append(el("b", "", `Ex. ${x.label} at ${q.page}`), document.createTextNode(q.text)); d.addEventListener("click", () => void open(x.label, q.page)); rows.push(d); }
     for (const s of w.said) { const d = el("div", "hit"); d.append(el("b", "", s.cite), document.createTextNode(s.text)); rows.push(d); }
     $("prep-out").replaceChildren(...rows);
@@ -109,7 +109,7 @@ async function save() {
 
 void (async () => {
   const list = await api<Exhibit[]>("/api/record");
-  $("exhibits").replaceChildren(...list.map((x) => { const b = el("button", "ex", `Ex. ${x.label}  ${x.title}`) as HTMLButtonElement; b.dataset.label = x.label; b.addEventListener("click", () => void open(x.label)); return b; }));
+  $("exhibits").replaceChildren(...list.map((x) => { const b = el("button", "ex", `Ex. ${x.label}  ${x.title}`) as HTMLButtonElement; b.dataset.label = x.label; b.addEventListener("click", () => void open(x.label).then(() => { if (x.unread) $("status").textContent = x.unread; })); if (x.unread) { b.title = x.unread; b.textContent += "  (some pages not read)"; } return b; }));
   $("page").addEventListener("change", () => current && void open(current.label, +$<HTMLSelectElement>("page").value));
   $("astext").addEventListener("change", show);
   $("q").addEventListener("input", search);

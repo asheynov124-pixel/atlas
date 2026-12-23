@@ -2,7 +2,7 @@
 // This turns each photographed page back into lines of text on this computer. Nothing is uploaded, and a page is
 // only ever read once: the result is kept beside the other working files and reused the next time the PDF is opened.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -41,7 +41,7 @@ export async function readScannedPages(bytes: Uint8Array, pdf: unknown, wanted: 
         const { data } = await worker.recognize(surface.canvas.toBuffer("image/png"));
         kept[n] = data.text.split("\n").map(tidy).filter(Boolean);
         surface.canvas.width = 0;
-        if ((i + 1) % 10 === 0 || i + 1 === todo.length) { log(`read ${i + 1} of ${todo.length} scanned pages`); await writeFile(file, JSON.stringify(kept)); }
+        if ((i + 1) % 10 === 0 || i + 1 === todo.length) { log(`read ${i + 1} of ${todo.length} scanned pages`); await writeFile(`${file}.tmp`, JSON.stringify(kept)); await rename(`${file}.tmp`, file); }
       }
     } finally { await worker.terminate(); }
   }
