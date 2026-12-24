@@ -293,6 +293,25 @@ test('thinking is counted however the company reports it, and missing figures ne
   assert.ok(none.inputTokens > 0 && none.outputTokens > 0 && none.costUsd! > 0, JSON.stringify(none));
 });
 
+test('Grok’s thinking comes on top of its reply limit, so a job pauses before a check it can’t pay for', async () => {
+  keys({ xai: 'k' });
+  updateSettings({ pricing: { 'xai:grok-4.7': [2, 6] } });
+  figures = { prompt_tokens: 18_000, completion_tokens: 2000, total_tokens: 58_000 };
+  const ask = (left: number, effort: 'low' | 'high' = 'high') => {
+    const purse = llm.newPurse(5, 5 - left);
+    return llm.withPurse(purse, () => llm.complete({ model: 'xai:grok-4.7', messages: say(), maxTokens: 16_000, effort, exact: 'company' })).then(() => purse.spentUsd);
+  };
+  await assert.rejects(ask(0.16), (e) => llm.isLimit(e));
+  assert.equal(calls.length, 0, 'nothing was sent');
+  assert.ok((await ask(0.4)) <= 5);
+  await ask(0.16, 'low');
+});
+
+test('every AI company offered at the start has a real price, not a guess, for its main model', async () => {
+  const { priceFor } = await import('../src/server/llm/providers.ts');
+  for (const ref of ['openai:gpt-5.2', 'openai:gpt-5.3-codex', 'google:gemini-3.1-pro-preview', 'xai:grok-4.7']) assert.ok(priceFor(...(ref.split(':') as [string, string])), ref);
+});
+
 test('a reply stopped before anything showed is still counted; one never sent is not', async () => {
   keys({ xai: 'k' });
   mood.xai = 'silent';
