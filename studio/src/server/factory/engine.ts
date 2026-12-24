@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cancelRun, startRun, type RunHandle } from '../hub.js';
+import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
 import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, pickRivals, plainError, troubleOf, withPurse } from '../llm/index.js';
 import { assertBudget } from '../llm/budget.js';
 import { getSettings } from '../settings.js';
@@ -471,7 +471,8 @@ const blankOnPhone = (v: Version) => v.probe?.build === v.build && v.probe.repor
 async function awaitPhoneTest(w: Work, side: Side) {
   const v = w.job.sides[side];
   const lastSeen = Math.max(0, ...Object.values(w.job.sides).map((s) => s.probe?.at ?? 0));
-  if (!isSettled(v) || v.probe?.build === v.build || Date.now() - lastSeen > 15 * 60_000) return;
+  const pageOpen = isWatched(w.run.id) || Date.now() - lastSeen < 15 * 60_000;
+  if (!isSettled(v) || v.probe?.build === v.build || !pageOpen) return;
   tell(w, `Testing ${v.builderName}’s version at phone size on your screen.`);
   const enough = new AbortController();
   const arrived = once(phoneTests, `${w.job.id}:${side}`, { signal: enough.signal }).catch(() => {});

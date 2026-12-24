@@ -290,8 +290,12 @@ export default function Builder() {
                   danger
                   onClick={async () => {
                     if (!confirm('Delete this app and its data?')) return;
-                    await api.del(`/projects/${pid}`);
-                    nav('/build');
+                    try {
+                      await api.del(`/projects/${pid}`);
+                      nav('/build');
+                    } catch (e) {
+                      toast((e as Error).message, 'bad');
+                    }
                   }}
                 >
                   Delete app
@@ -622,7 +626,11 @@ function CodePane({ pid, refreshKey, onSaved }: { pid: string; refreshKey: numbe
   }, [pid, sel, refreshKey]);
   const dirty = content !== orig;
   const save = async () => {
-    await api.put(`/projects/${pid}/file`, { path: sel, content });
+    try {
+      await api.put(`/projects/${pid}/file`, { path: sel, content });
+    } catch (e) {
+      return toast((e as Error).message, 'bad');
+    }
     setOrig(content);
     toast('Saved', 'good');
     onSaved();
@@ -783,7 +791,11 @@ function HistoryPane({ pid, onRestored, refreshKey }: { pid: string; onRestored:
               icon={<RotateCcw className="size-3.5" />}
               onClick={async () => {
                 if (!confirm('Restore this checkpoint?')) return;
-                await api.post(`/projects/${pid}/checkpoints/${c.id}/restore`);
+                try {
+                  await api.post(`/projects/${pid}/checkpoints/${c.id}/restore`);
+                } catch (e) {
+                  return toast((e as Error).message, 'bad');
+                }
                 toast('Restored', 'good');
                 load();
                 onRestored();

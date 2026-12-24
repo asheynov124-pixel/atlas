@@ -23,7 +23,7 @@ import {
   touchProject,
   updateProject,
 } from '../builder/projects.js';
-import { activeRunFor, startTurn, type TurnInput } from '../builder/agent.js';
+import { activeRunFor, refuseDuringWorkflow, startTurn, type TurnInput } from '../builder/agent.js';
 import { bundleProject, formatErrors } from '../builder/bundler.js';
 import { renderApp } from '../builder/serve.js';
 import { execIn } from '../agent/tools/shell.js';
@@ -64,6 +64,7 @@ router.patch('/:id', async (c) => {
 });
 
 router.delete('/:id', (c) => {
+  refuseDuringWorkflow(c.req.param('id'));
   deleteProject(c.req.param('id'));
   return c.json({ ok: true });
 });
@@ -104,6 +105,7 @@ router.put('/:id/file', async (c) => {
   const pid = c.req.param('id');
   const { path: rel, content } = await c.req.json();
   if (typeof rel !== 'string' || typeof content !== 'string') throw new HttpError(400, 'path and content required');
+  refuseDuringWorkflow(pid);
   const abs = resolveInside(projectDir(pid), rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, content);
@@ -113,6 +115,7 @@ router.put('/:id/file', async (c) => {
 
 router.delete('/:id/file', (c) => {
   const pid = c.req.param('id');
+  refuseDuringWorkflow(pid);
   const abs = resolveInside(projectDir(pid), c.req.query('path') ?? '');
   if (abs === projectDir(pid)) throw new HttpError(400, 'Refusing to delete the project root');
   fs.rmSync(abs, { force: true, recursive: true });
@@ -133,6 +136,7 @@ router.post('/:id/checkpoints', async (c) => {
   return c.json({ id: createCheckpoint(c.req.param('id'), label || 'Manual checkpoint') });
 });
 router.post('/:id/checkpoints/:cid/restore', (c) => {
+  refuseDuringWorkflow(c.req.param('id'));
   restoreCheckpoint(c.req.param('id'), c.req.param('cid'));
   return c.json({ ok: true });
 });

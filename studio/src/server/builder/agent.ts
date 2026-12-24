@@ -199,6 +199,11 @@ const safeBuilds = new Set<string>(); // projectIds a workflow is working on
 /** True while the Builder or a workflow is changing this app's files. */
 export const isBeingWorkedOn = (pid: string) => activeTurns.has(pid) || safeBuilds.has(pid);
 
+/** Files changed by hand, or an app deleted, in the middle of a workflow's build would leave a mix of both. */
+export function refuseDuringWorkflow(pid: string) {
+  if (safeBuilds.has(pid)) throw new HttpError(409, 'The app factory is changing this app right now. Wait for it to finish, or stop it there.');
+}
+
 export function activeRunFor(pid: string) {
   return activeTurns.get(pid);
 }

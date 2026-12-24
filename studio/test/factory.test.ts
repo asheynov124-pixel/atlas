@@ -34,7 +34,7 @@ const { db, get, run } = await import('../src/server/db.ts');
 const { app } = await import('../src/server/index.ts');
 const { mock, mockCalls } = await import('../src/server/llm/mock.ts');
 const { updateSettings } = await import('../src/server/settings.ts');
-const { cancelRun } = await import('../src/server/hub.ts');
+const { cancelRun, subscribe } = await import('../src/server/hub.ts');
 const { startTurn } = await import('../src/server/builder/agent.ts');
 const { getProject, projectDir, readFiles } = await import('../src/server/builder/projects.ts');
 const { apple, readReviews } = await import('../src/server/factory/apple.ts');
@@ -647,6 +647,46 @@ test('what the phone test finds goes back to be fixed, and an old report never c
   const after = (await send({ side: 'a', build: 2, report: fine() })).job;
   assert.deepEqual([after.sides.a.probe!.build, after.sides.a.probe!.passed], [2, true]);
   assert.equal((await send({ side: 'b', build: 1, report: fine({ blank: true }) })).job.sides.b.bugs[0].text, 'The screen stays blank when it opens on a phone.');
+});
+
+test('with his page open, the very first phone test is waited for, so what it finds is fixed', async () => {
+  let id = '';
+  let leave = () => {};
+  let sent = false;
+  ai.brief = () => {
+    leave = subscribe(saved(id).runId, 0, (ev: any) => {
+      if (sent || !/phone size/.test(ev.message ?? '')) return;
+      sent = true;
+      setTimeout(() => void call('POST', `/${id}/probe`, { side: 'a', build: 1, report: fine({ smallTargets: [{ what: 'Add button', width: 30, height: 20 }] }) }), 20);
+    }, () => {});
+    return { text: JSON.stringify(brief()) };
+  };
+  id = await start();
+  await rest(id);
+  leave();
+  assert.ok(sent, 'it waited for his phone');
+  const fixes = log.filter((c) => c.kind === 'fix');
+  assert.equal(fixes.length, 1);
+  assert.match(fixes[0].said, /Add button/);
+});
+
+test('while a version is being built, its files can’t be changed by hand and it can’t be deleted', async () => {
+  let id = '';
+  let tried: Promise<number[]> | null = null;
+  ai.build = (r) => {
+    if (!tried) {
+      const p = `/api/projects/${saved(id).sides.a.projectId}`;
+      const send = async (method: string, where: string, body?: any) => (await app.request(p + where, { method, headers: H, body: body && JSON.stringify(body) })).status;
+      tried = Promise.all([send('PUT', '/file', { path: 'src/App.tsx', content: 'mine' }), send('DELETE', '/file?path=src/App.tsx'), send('POST', '/checkpoints/none/restore'), send('DELETE', '')]);
+    }
+    return write(GOOD(`build by ${r.model}`));
+  };
+  id = await start();
+  const job = await rest(id);
+  assert.deepEqual(await tried, [409, 409, 409, 409]);
+  assert.deepEqual([job.status, code(job, 'a')], ['ready', GOOD('build by mock:mock-1')]);
+  const saveNow = await app.request(`/api/projects/${job.sides.a.projectId}/file`, { method: 'PUT', headers: H, body: JSON.stringify({ path: 'src/App.tsx', content: 'mine' }) });
+  assert.equal(saveNow.status, 200, 'once it has finished, his own edits work again');
 });
 
 test('hostile phone test reports are cut down or refused', async () => {
