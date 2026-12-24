@@ -12,7 +12,7 @@ const parse = (s: string) => {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** A number typed by hand, with its $ or % beside it. Only a number inside the limits is passed on. */
-export function NumberBox({ value, onChange, rule, label, id, className, invalid }: { value: number | null; onChange: (v: number | null) => void; rule: Pick<FieldRule, 'min' | 'max' | 'unit'>; label?: string; id?: string; className?: string; invalid?: boolean }) {
+export function NumberBox({ value, onChange, rule, label, id, className, invalid, cents }: { value: number | null; onChange: (v: number | null) => void; rule: Pick<FieldRule, 'min' | 'max' | 'unit'>; label?: string; id?: string; className?: string; invalid?: boolean; /** A price that can have cents, so phones show a decimal point. */ cents?: boolean }) {
   // What is being typed, kept as it is until they leave the box.
   const [text, setText] = useState<string | null>(null);
   const dollars = rule.unit.startsWith('$');
@@ -22,7 +22,7 @@ export function NumberBox({ value, onChange, rule, label, id, className, invalid
       <input
         id={id}
         aria-label={label}
-        inputMode={rule.unit === '%' || rule.unit === 'months' ? 'decimal' : 'numeric'}
+        inputMode={cents || rule.unit === '%' || rule.unit === 'months' ? 'decimal' : 'numeric'}
         autoComplete="off"
         value={text ?? (value === null ? '' : show(value))}
         onFocus={(e) => {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Factory, Swords, Trophy, HousePlus, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
+import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Factory, Swords, Trophy, HousePlus, Skull, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
 import { api, dollars, money } from '../lib/api';
 import { useBackupProblem, useShared, useSpendLimit } from '../lib/store';
 import { cx } from './ui';
@@ -11,6 +11,7 @@ const NAV = [
   { to: '/factory?kind=clone', label: 'Clone and beat', icon: Swords, workflow: true },
   { to: '/duel', label: 'Forecast duel', icon: Trophy, workflow: true },
   { to: '/house', label: 'Buy a house or walk away', icon: HousePlus, workflow: true },
+  { to: '/trade', label: 'Kill my trade', icon: Skull, workflow: true },
   { to: '/build', label: 'Build', icon: Hammer },
   { to: '/research', label: 'Research', icon: Telescope },
   { to: '/docs', label: 'Documents', icon: FileText },

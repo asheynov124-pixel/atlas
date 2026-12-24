@@ -20,6 +20,7 @@ import { router as lab } from './routes/lab.js';
 import { router as factory, resumeFactoryJobs } from './routes/factory.js';
 import { router as duel, startDuels } from './routes/duel.js';
 import { router as house, resumeHouseJobs } from './routes/house.js';
+import { router as trade, resumeTradeJobs, startTrades } from './routes/trade.js';
 import { router as appRuntime } from './routes/appRuntime.js';
 import { previewRouter } from './builder/serve.js';
 import { closeAll as closeMcp } from './mcp/manager.js';
@@ -60,6 +61,7 @@ api.route('/lab', lab);
 api.route('/factory', factory);
 api.route('/duel', duel);
 api.route('/house', house);
+api.route('/trade', trade);
 api.route('/app-runtime', appRuntime);
 api.route('/public', publicAgents);
 api.all('*', (c) => c.json({ error: 'not found' }, 404));
@@ -86,6 +88,8 @@ if (isMain || process.env.ATLAS_START === '1') {
   resumeFactoryJobs();
   startDuels();
   resumeHouseJobs();
+  resumeTradeJobs();
+  startTrades();
   const shutdown = async () => {
     console.log('Shutting down…');
     await closeMcp();

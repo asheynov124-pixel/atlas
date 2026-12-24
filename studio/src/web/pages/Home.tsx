@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, ArrowUp, Hammer, Telescope, FileText, Bot, Presentation, Table2, PenTool, Clapperboard, FileType2, Scale, GraduationCap, Newspaper, Code2, Factory, Swords, Trophy, HousePlus } from 'lucide-react';
+import { ArrowRight, ArrowUp, Hammer, Telescope, FileText, Bot, Presentation, Table2, PenTool, Clapperboard, FileType2, Scale, GraduationCap, Newspaper, Code2, Factory, Swords, Trophy, HousePlus, Skull } from 'lucide-react';
 import { api, timeAgo, money } from '../lib/api';
 import { useShared } from '../lib/store';
 import { Badge, Card, cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
 import { jobBadge, raceToShow } from '../components/factory/words';
 import { houseLine, houseToShow } from '../components/house/words';
+import { tradeLine, tradeToShow } from '../components/trade/words';
 import type { ListJobsResponse } from '../../server/factory/types';
 import type { DuelResponse } from '../../server/duel/types';
 import type { ListHousesResponse } from '../../server/house/types';
+import type { ListTradesResponse } from '../../server/trade/types';
 
 type Intent = 'build' | 'research' | 'doc' | 'agent';
 
@@ -41,6 +43,7 @@ const WORKFLOWS = [
   { to: '/factory?kind=clone', label: 'Clone and beat', hint: 'Name an app you like. Get your own version that fixes what its users complain about.', icon: Swords },
   { to: '/duel', label: 'Forecast duel', hint: 'You against ChatGPT, Gemini and Grok on next week’s economic numbers.', icon: Trophy },
   { to: '/house', label: 'Buy a house or walk away', hint: 'Paste a listing for a two-to-four-family. Get a yes or no, the highest price to offer, and the spreadsheet.', icon: HousePlus },
+  { to: '/trade', label: 'Kill my trade', hint: 'Name a stock you want to buy and why. It tries to talk you out of it before any money goes in.', icon: Skull },
 ];
 
 type News = { text: string; to: string };
@@ -51,7 +54,7 @@ function useNews(on: boolean) {
   useEffect(() => {
     if (!on) return;
     const load = async () => {
-      const [races, duel, houses] = await Promise.all([api.get<ListJobsResponse>('/factory').catch(() => null), api.get<DuelResponse>('/duel').catch(() => null), api.get<ListHousesResponse>('/house').catch(() => null)]);
+      const [races, duel, houses, trades] = await Promise.all([api.get<ListJobsResponse>('/factory').catch(() => null), api.get<DuelResponse>('/duel').catch(() => null), api.get<ListHousesResponse>('/house').catch(() => null), api.get<ListTradesResponse>('/trade').catch(() => null)]);
       const race = (kind: 'factory' | 'clone'): News | undefined => {
         const j = raceToShow(races?.jobs ?? [], kind);
         return j && { text: `${jobBadge(j.status, j.finishState).label}: ${j.name ?? j.ask}`, to: `/factory/${j.id}` };
@@ -59,7 +62,8 @@ function useNews(on: boolean) {
       const week = duel?.current;
       const text = week?.status === 'open' ? 'Your turn to answer' : week?.status === 'asking' ? 'The AIs are answering' : !week && duel?.past[0]?.status === 'scored' ? 'Last week’s results are in' : null;
       const house = houseToShow(houses?.houses ?? []);
-      setNews({ '/factory': race('factory'), '/factory?kind=clone': race('clone'), '/duel': text ? { text, to: '/duel' } : undefined, '/house': house && { text: houseLine(house), to: `/house/${house.id}` } });
+      const trade = tradeToShow(trades?.trades ?? []);
+      setNews({ '/factory': race('factory'), '/factory?kind=clone': race('clone'), '/duel': text ? { text, to: '/duel' } : undefined, '/house': house && { text: houseLine(house), to: `/house/${house.id}` }, '/trade': trade && { text: tradeLine(trade), to: `/trade/${trade.id}` } });
     };
     load();
     const back = () => document.visibilityState === 'visible' && load();
@@ -127,7 +131,7 @@ export default function Home() {
       {settings?.workflows?.enabled && (
         <nav aria-label="Workflows" className="mb-10 grid gap-3 md:grid-cols-2">
           {WORKFLOWS.map((w) => (
-            <div key={w.to} className="flex min-w-0 flex-col rounded-2xl border border-line bg-panel transition hover:border-accent/50">
+            <div key={w.to} className="flex min-w-0 flex-col rounded-2xl border border-line bg-panel transition md:last:odd:col-span-2 hover:border-accent/50">
               <Link to={w.to} className="flex min-h-20 flex-1 items-start gap-3 p-4 md:flex-col">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl grad-bg text-white">
                   <w.icon className="size-5" />
