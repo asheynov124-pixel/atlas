@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { letSleep, stayAwake } from './awake.js';
 import { all, get, run as dbRun } from './db.js';
 import { id as newId } from './util.js';
 
@@ -85,6 +86,7 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
   };
   r.emitter.setMaxListeners(100);
   live.set(runId, r);
+  stayAwake(runId);
 
   const queueDelta = (field: 'text' | 'reasoning', delta: string, channel?: string) => {
     if (r.pending.key !== channel && (r.pending.text || r.pending.reasoning)) flush(r);
@@ -96,6 +98,7 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
   };
 
   const end = (status: RunStatus, output?: unknown, usage?: unknown, error?: string) => {
+    letSleep(runId);
     flush(r);
     persist(r, { type: 'end', status, error, cost: r.cost });
     dbRun(
