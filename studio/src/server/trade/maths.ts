@@ -89,11 +89,14 @@ export function pricesOf(bars: Bar[]): Prices {
 
 const STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
 
-/** Up to eight bands with round edges. Zero is always an edge, so losses and gains never share one. */
+/**
+ * Up to eight bands with round edges. Zero is always an edge, so losses and gains never share one.
+ * Each side has its own size: a stock that once went up tenfold would squash every loss into one band.
+ */
 function bandsOf(sorted: number[]): Odds['bands'] {
-  const usual = Math.max(Math.abs(sorted[Math.floor(sorted.length / 50)]), Math.abs(sorted[Math.floor(sorted.length * 0.95)]));
-  const step = STEPS.find((s) => s * 3 >= usual) ?? STEPS.at(-1)!;
-  const edges = [-3, -2, -1, 0, 1, 2, 3].map((k) => k * step).filter((e) => e === 0 || (e > sorted[0] && e <= sorted.at(-1)!));
+  const step = (usual: number) => STEPS.find((s) => s * 3 >= usual) ?? STEPS.at(-1)!;
+  const [down, up] = [step(-sorted[Math.floor(sorted.length / 50)]), step(sorted[Math.floor(sorted.length * 0.95)])];
+  const edges = [-3 * down, -2 * down, -down, 0, up, 2 * up, 3 * up].filter((e) => e === 0 || (e > sorted[0] && e <= sorted.at(-1)!));
   return [null, ...edges].map((from, i) => {
     const to = edges[i] ?? null;
     return { from, to, count: sorted.filter((r) => (from === null || r >= from) && (to === null || r < to)).length };

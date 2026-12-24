@@ -613,6 +613,9 @@ test('account figures compare like with like: three months with three, a year wi
   // A lender or lessor has a total and a smaller part of it on the same dates.
   const row = (tag: string, before: number, now: number) => ({ [tag]: { units: { USD: [fact({ start: '2024-01-01', end: '2024-12-31', val: before, ...ten }), fact({ start: '2025-01-01', end: '2025-12-31', val: now, ...ten })] } } });
   assert.deepEqual(accountsOf({ 'us-gaap': { ...row('RevenueFromContractWithCustomerExcludingAssessedTax', 125e9, 120e9), ...row('Revenues', 176e9, 185e9) } }, '1', TODAY).map((p) => p.text), ['Revenue in the year to Dec 31, 2025: $185 billion, up 5.1% from $176 billion a year earlier.']);
+  assert.deepEqual(accountsOf({ 'us-gaap': row('LongTermDebt', 16.9e6, 4.16e9) }, '1', TODAY).map((p) => p.text), ['Long-term debt in the year to Dec 31, 2025: $4.16 billion, compared with $16.9 million a year earlier.'], 'no “up 24,515%”');
+  const cash = { 'us-gaap': row('NetCashProvidedByUsedInOperatingActivities', -42e9, -148e9) };
+  assert.deepEqual([accountsOf(cash, '1', TODAY).length, accountsOf(cash, '1', TODAY, true).length], [1, 0], 'for a bank it only means it lent more');
   assert.deepEqual(accountsOf({}, '1', TODAY), []);
   assert.deepEqual(accountsOf(facts(), '1', '2029-01-01'), [], 'too old to say anything about now');
   const [p] = accountsOf(facts(), '1000001', TODAY);
@@ -628,11 +631,11 @@ test('names, and pages about somebody else', () => {
   const about = (name: string, text: string, symbol = 'QQQQ') => isAbout(text, { ...s, name, symbol });
   for (const [name, text] of [
     ['Dollar General Corporation', 'The dollar fell against the yen'], ['Target Corporation', 'He raised his price target on Walmart. Target prices rose'], ['Morgan Stanley', 'J.P. Morgan was fined'], ['Delta Air Lines, Inc.', 'Delta Apparel files for bankruptcy'],
-    ['Public Storage', 'They told the public'], ['Union Pacific Corporation', 'The union struck'], ['Johnson & Johnson', 'Boris Johnson resigned'], ['Block, Inc.', 'Block the merger, they said'], ['Apple Inc.', 'An apple a day'], ['Strategy Inc', 'Strategy matters'],
+    ['Public Storage', 'They told the public'], ['Union Pacific Corporation', 'The union struck'], ['Johnson & Johnson', 'Boris Johnson resigned'], ['Block, Inc.', 'Block the merger, they said'], ['Apple Inc.', 'An apple a day'], ['Strategy Inc', 'Strategy matters'], ['The Coca-Cola Company', 'He drank cola'],
   ]) assert.equal(about(name, text), false, name);
   for (const [name, text] of [
     ['Uber Technologies, Inc.', 'Uber lost a court case'], ['Meta Platforms, Inc.', 'Meta was fined'], ['Eli Lilly and Company', 'Eli Lilly shares fell'], ['The Walt Disney Company', 'Disney lost subscribers'], ['Ford Motor Company', 'Ford recalled cars'],
-    ['Target Corporation', 'Shares of Target Corp fell'], ['Block, Inc.', 'Block, Inc. was fined'], ['NVIDIA Corporation', 'Nvidia said'], ['McDonald\'s Corporation', 'McDonald’s said'], ['Palantir Technologies Inc.', 'Palantir won'], ['Costco Wholesale Corporation', 'Costco said'], ['Amazon.com, Inc.', 'Amazon grew'], ['JPMorgan Chase & Co.', 'JPMorgan said'], ['Exxon Mobil Corporation', 'Exxon said'], ['Eli Lilly and Company', 'Lilly’s drug'], ['Rivian Automotive, Inc.', 'Rivian said'], ['Super Micro Computer, Inc.', 'Super Micro fell'], ['Taiwan Semiconductor Manufacturing Company Limited', 'TSMC grew'], ['Berkshire Hathaway Inc. New', 'Berkshire Hathaway sold'], ['Coinbase Global, Inc.', 'Coinbase was fined'], ['Delta Air Lines, Inc.', 'Shares of (DAL.N) fell'],
+    ['Target Corporation', 'Shares of Target Corp fell'], ['Block, Inc.', 'Block, Inc. was fined'], ['NVIDIA Corporation', 'Nvidia said'], ['McDonald\'s Corporation', 'McDonald’s said'], ['Palantir Technologies Inc.', 'Palantir won'], ['Costco Wholesale Corporation', 'Costco said'], ['Amazon.com, Inc.', 'Amazon grew'], ['JPMorgan Chase & Co.', 'JPMorgan said'], ['Exxon Mobil Corporation', 'Exxon said'], ['Eli Lilly and Company', 'Lilly’s drug'], ['Rivian Automotive, Inc.', 'Rivian said'], ['Super Micro Computer, Inc.', 'Super Micro fell'], ['Taiwan Semiconductor Manufacturing Company Limited', 'TSMC grew'], ['Berkshire Hathaway Inc. New', 'Berkshire Hathaway sold'], ['Coinbase Global, Inc.', 'Coinbase was fined'], ['The Coca-Cola Company', 'How Coca Cola Stock did'], ['Delta Air Lines, Inc.', 'Shares of (DAL.N) fell'],
   ]) assert.equal(about(name, text, 'DAL'), true, name);
 });
 

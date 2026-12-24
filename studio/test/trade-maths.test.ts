@@ -52,6 +52,13 @@ test('a stop and a target end a start at the first closing price that reaches th
   assert.deepEqual(oddsOf(days([100, 101, 102]), null, NOW, exit({ stop: 80 }))!.stop, { hitPct: 0, worst: -20 }, 'never sold: its own level');
 });
 
+test('losses and gains each have bands of their own size', () => {
+  // Down 9%, 6%, 3% or up tenfold, over and over.
+  const closes = Array.from({ length: 200 }, (_, i) => [0.91, 0.94, 0.97, 10][i % 4]).reduce((list, g) => [...list, list.at(-1)! * g], [1]);
+  const { bands } = oddsOf(days(closes), null, NOW, exit({ date: '2026-12-21' }))!;
+  assert.deepEqual(bands.filter((b) => b.to !== null && b.to <= 0).map((b) => [b.from, b.to, b.count]), [[null, -5, 100], [-5, 0, 50]]);
+});
+
 test('"one in ten did worse": a hundred known results', () => {
   // Every whole percentage from -50 to 49, out of order.
   const gains = Array.from({ length: 100 }, (_, i) => ((i * 37) % 100) - 50);

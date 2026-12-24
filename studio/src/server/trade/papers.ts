@@ -53,6 +53,8 @@ interface Filing {
 interface Company {
   cik: string;
   name: string;
+  /** A bank or insurer: money moving in and out is its trade, so "cash made by the business" says nothing. */
+  bank: boolean;
   /** Newest first. */
   filings: Filing[];
 }
@@ -73,7 +75,7 @@ async function company(cik: string, symbol: string, signal: AbortSignal): Promis
     if (typeof form !== 'string' || !DAY.test(date) || !/^[\d-]+$/.test(accn)) return [];
     return [{ form, date, items: String(r.items?.[i] ?? '').split(',').map((s) => s.trim()), url: `${folder}/${accn.replaceAll('-', '')}/${typeof doc === 'string' ? encodeURI(doc) : ''}` }];
   });
-  return { cik, name: String(j.name ?? symbol).slice(0, 120), filings: filings.sort((a: Filing, b: Filing) => b.date.localeCompare(a.date)) };
+  return { cik, name: String(j.name ?? symbol).slice(0, 120), bank: /^6[0-4]/.test(String(j.sic)), filings: filings.sort((a: Filing, b: Filing) => b.date.localeCompare(a.date)) };
 }
 
 /** The SEC's own ticker search, then Wikidata's list, each checked against the company's papers. */
@@ -149,10 +151,11 @@ interface Figure {
   /** Companies use different labels for the same thing, and change them. On the same date the first one wins, so a total comes before a part of it. */
   tags: string[];
 }
+const CASH_MADE = 'Cash made by the business';
 const FIGURES: Figure[] = [
   { name: 'Revenue', unit: 'USD', tags: ['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'RevenuesNetOfInterestExpense', 'SalesRevenueNet'] },
   { name: 'Profit', unit: 'USD', tags: ['NetIncomeLoss', 'ProfitLoss'] },
-  { name: 'Cash made by the business', unit: 'USD', tags: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'] },
+  { name: CASH_MADE, unit: 'USD', tags: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'] },
   { name: 'Cash in the bank', unit: 'USD', tags: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'] },
   { name: 'Long-term debt', unit: 'USD', tags: ['LongTermDebt', 'LongTermDebtNoncurrent', 'ConvertibleNotesPayableNoncurrent'] },
   { name: 'Number of shares', unit: 'shares', tags: ['WeightedAverageNumberOfSharesOutstandingBasic', 'WeightedAverageNumberOfShareOutstandingBasicAndDiluted', 'WeightedAverageNumberOfDilutedSharesOutstanding'] },
@@ -185,15 +188,15 @@ function say(f: Figure, now: Row, before: Row | undefined): string {
   // A share count is only compared inside one report, because a split changes how older ones are counted.
   if (!before || (f.unit === 'shares' && before.accn !== now.accn)) return `${start}.`;
   const than = `${show(before.val)} a year earlier`;
-  // A percentage means nothing when one side is a loss or nothing at all.
-  if (before.val <= 0 || now.val < 0) return `${start}, compared with ${than}.`;
+  // A percentage means nothing when one side is a loss or next to nothing.
   const change = (now.val / before.val - 1) * 100;
+  if (before.val <= 0 || now.val < 0 || change > 1000) return `${start}, compared with ${than}.`;
   return Math.abs(change) < 0.05 ? `${start}, the same as ${than}.` : `${start}, ${change < 0 ? 'down' : 'up'} ${pct(change)} from ${than}.`;
 }
 
 /** Every figure as one plain sentence, with a link to the report it is in. All changes are worked out here, never by an AI. */
-export function accountsOf(facts: any, cik: string, today: string): Paper[] {
-  return FIGURES.flatMap((f): Paper[] => {
+export function accountsOf(facts: any, cik: string, today: string, bank = false): Paper[] {
+  return FIGURES.filter((f) => !bank || f.name !== CASH_MADE).flatMap((f): Paper[] => {
     const newest = (rows: Row[]) => rows.reduce<Row | undefined>((a, b) => (!a || b.end > a.end ? b : a), undefined);
     const rows = f.tags.map((t) => rowsOf(facts, t, f.unit)).reduce((a, b) => ((newest(b)?.end ?? '') > (newest(a)?.end ?? '') ? b : a), []);
     const recent = rows.filter((r) => r.end >= addDays(today, -STALE_DAYS));
@@ -220,7 +223,7 @@ export async function lookUpPapers(stock: Stock, signal: AbortSignal, keep: (p: 
   if (stock.kind === 'fund') return { papers: nothing('Funds don’t file company accounts, so there were none to check.'), notes: [] };
   const c = await findCompany(stock.symbol, signal);
   if (c.state !== 'found') return { papers: c, notes: [] };
-  const { cik, name, filings } = c.value;
+  const { cik, name, bank, filings } = c.value;
   const today = etDate(sources.now());
   const recent = filings.filter((f) => f.date >= addDays(today, -STALE_DAYS));
   const latest = REPORTS.flatMap(([form, words]) => {
@@ -242,21 +245,21 @@ export async function lookUpPapers(stock: Stock, signal: AbortSignal, keep: (p: 
   };
   const facts = await look<any>('accounts', 'Its accounts figures couldn’t be looked up.', signal, async () => {
     const text = await getSec(`${sources.secData}/api/xbrl/companyfacts/CIK${cik.padStart(10, '0')}.json`, signal);
-    return text === null ? nothing('The SEC has no list of figures from its accounts.') : found(accountsOf(JSON.parse(text).facts, cik, today));
+    return text === null ? nothing('The SEC has no list of figures from its accounts.') : found(accountsOf(JSON.parse(text).facts, cik, today, bank));
   });
   if (facts.state === 'found') facts.value.forEach(keep);
   else notes.push(facts.why);
 
   const reports: Papers['reports'] = [];
   for (const f of latest) {
-    if (await read(f, `${name}: ${f.words} report (${f.form})`)) reports.push({ form: f.form, date: f.date, url: f.url });
+    if (await read(f, `${stock.name}: ${f.words} report (${f.form})`)) reports.push({ form: f.form, date: f.date, url: f.url });
     else notes.push(`Its last ${f.words} report couldn’t be opened.`);
   }
   const flags = flagsOf(filings, today);
   // The words behind anything serious, so an argument can quote the company and not just a type code.
   for (const flag of flags.filter((f) => f.serious).slice(0, 3)) {
     const f = filings.find((x) => x.url === flag.url)!;
-    await read(f, `${name}: announcement (${f.form})`);
+    await read(f, `${stock.name}: announcement (${f.form})`);
   }
   return { papers: found({ company: name, flags, reports, nextReport: nextReportOf(filings, today) }), notes };
 }

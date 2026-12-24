@@ -150,7 +150,7 @@ const ORDINARY =
 export function isAbout(text: string, stock: Stock): boolean {
   const page = text.replace(/[‘’]/g, "'");
   const has = (name: string, then = '') =>
-    [...page.matchAll(new RegExp(`(?<![A-Za-z0-9])${name.replace(/[^\w\s]/g, '\\$&')}${then}(?![A-Za-z0-9])`, 'gi'))].some(([m]) => [...name.matchAll(/(?<![A-Za-z])[A-Z]/g)].every(({ index }) => /[A-Z]/.test(m[index])));
+    [...page.matchAll(new RegExp(`(?<![A-Za-z0-9])${name.replace(/[^\w\s-]/g, '\\$&').replace(/[- ]/g, '[- ]')}${then}(?![A-Za-z0-9])`, 'gi'))].some(([m]) => [...name.matchAll(/(?<![A-Za-z])[A-Z]/g)].every(({ index }) => /[A-Z]/.test(m[index])));
   const name = shortName(stock.name);
   return [name, everyday(name)].some((n) => !ORDINARY.test(n) && has(n)) || has(name, ',? (?:inc|corp|corporation|company|co|ltd|plc)') || (stock.symbol.length >= 3 && new RegExp(`(?<![A-Za-z0-9])${stock.symbol}(?![A-Za-z0-9])`).test(page));
 }
