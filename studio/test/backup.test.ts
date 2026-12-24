@@ -62,6 +62,12 @@ test('works on a small cloud disk, but never fills it', async (t) => {
   assert.ok(await backUp(1 * GB, 0.88 * GB), '1 GB disk');
   assert.ok(await backUp(0.5 * GB, 0.4 * GB), '500 MB disk');
   await assert.rejects(backUp(1 * GB, 0.05 * GB), /nearly full/);
+  const big = path.join(paths.workspaces, 'app1', 'video.mp4');
+  fs.writeFileSync(big, '');
+  fs.truncateSync(big, 0.5 * GB);
+  await assert.rejects(backUp(1 * GB, 0.4 * GB), /nearly full/, 'project files count too');
+  fs.rmSync(big);
+  assert.ok(await backUp(1 * GB, 0.4 * GB));
   await assert.rejects(backUp(500 * GB, 1.9 * GB), /nearly full/, 'a big disk still keeps 2 GB free');
   assert.ok(await backUp(500 * GB, 3 * GB));
 });

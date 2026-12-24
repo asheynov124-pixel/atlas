@@ -101,13 +101,28 @@ function prune() {
   for (const f of listBackups().slice(keep)) fs.rmSync(path.join(backupDir(), f.name), { force: true });
 }
 
+/** Links count as themselves, the way tar stores them. */
+function folderSize(dir: string): number {
+  let total = 0;
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      total += e.isDirectory() ? folderSize(p) : (fs.lstatSync(p, { throwIfNoEntry: false })?.size ?? 0);
+    }
+  } catch {
+    /* missing, or removed while counting */
+  }
+  return total;
+}
+
 async function createBackup(now: Date): Promise<BackupFile> {
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   clearStaleWork(dir);
   const { bavail, blocks, bsize } = fs.statfsSync(dir);
-  // The database is copied and then compressed, so allow for both.
-  const need = minFree(blocks * bsize) + 2 * Math.max(fs.statSync(paths.db).size, listBackups()[0]?.size ?? 0);
+  // The database is copied and then compressed, so allow for both, plus the files even if they don't compress.
+  const files = FOLDERS.reduce((n, f) => n + folderSize(path.join(config.dataDir, f)), 0);
+  const need = minFree(blocks * bsize) + 2 * fs.statSync(paths.db).size + files;
   if (bavail * bsize < need) throw new Error('The disk is nearly full, so no backup was made. Free up some space, then try again.');
 
   let when = now;
