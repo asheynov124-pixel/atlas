@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import type { AdapterContext, ChatRequest, ModelInfo, Msg, Opened, Part, ProviderAdapter, StreamEvent, StopReason, ToolDef } from './types.js';
 import { LlmError } from './types.js';
+import { openaiError } from './openai-error.js';
 
 /**
  * Chat Completions adapter for every OpenAI-compatible endpoint: Grok (xAI), Gemini (Google's
@@ -243,10 +244,7 @@ export const openaiChatAdapter: ProviderAdapter = {
         yield* runOnce(req, model, ctx, true);
         return;
       }
-      if (err instanceof OpenAI.APIError) {
-        const status = err.status ?? 0;
-        throw new LlmError(`${ctx.providerId}: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500, err.code == null ? undefined : String(err.code));
-      }
+      if (err instanceof OpenAI.APIError) throw openaiError(err, ctx.providerId);
       if (req.signal?.aborted) throw err;
       const msg = (err as Error).message ?? String(err);
       const refused = /ECONNREFUSED|fetch failed/i.test(msg);

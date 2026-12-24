@@ -12,7 +12,7 @@ process.env.ATLAS_AUTH = 'off';
 for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'NOUS_API_KEY', 'OPENROUTER_API_KEY']) delete process.env[k];
 
 /** Pretend companies on this machine. Each answers according to `mood`, and the calls they get are listed. */
-type Mood = 'ok' | 'refused' | 'no_credit' | '404-first' | 'silent';
+type Mood = 'ok' | 'inside' | 'refused' | 'no_credit' | '404-first' | 'silent';
 const mood: Record<string, Mood> = {};
 const calls: { company: string; model: string }[] = [];
 /** What the next replies say they used, instead of the usual 10 in and 5 out. null leaves the figures out. */
@@ -27,7 +27,8 @@ const server = http.createServer((req, res) => {
   req.on('data', (d) => (body += d));
   req.on('end', () => {
     const company = req.url!.split('/')[1];
-    const model = JSON.parse(body || '{}').model;
+    const sent = JSON.parse(body || '{}');
+    const model = sent.model;
     const seen = calls.some((c) => c.company === company);
     calls.push({ company, model });
     const fail = (status: number, error: any) => {
@@ -40,6 +41,11 @@ const server = http.createServer((req, res) => {
     if (m === 'no_credit') return fail(429, { code: 'insufficient_quota', message: 'You exceeded your current quota, please check your plan and billing details.' });
     if (m === '404-first' && !seen) return fail(404, { code: 'model_not_found', message: `The model ${model} does not exist` });
     if (m === 'silent') return res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
+    // OpenAI accepts the call, then refuses inside the reply. It really does insist on this word, and the instructions don't count.
+    const inside = (message: string) => sse(res, [{ type: 'error', error: { type: 'invalid_request_error', code: null, message, param: 'input' }, sequence_number: 2 }]);
+    if (m === 'inside') return inside('Something about sk-secret-1234 is not allowed.');
+    if (company === 'openai' && sent.text?.format?.type === 'json_object' && !/json/i.test(JSON.stringify(sent.input))) return inside("Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'.");
+    if (company === 'openai' && sent.text) return sse(res, [{ type: 'response.completed', response: { status: 'completed', model, output: [{ type: 'message', content: [{ type: 'output_text', text: '{"ok":true}' }] }], usage: { input_tokens: 10, output_tokens: 5 } } }]);
     if (company === 'openai')
       return sse(res, [{ type: 'response.completed', response: { status: 'completed', model, output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi from openai' }] }], usage: { input_tokens: 10, output_tokens: 5 } } }]);
     sse(res, [{ choices: [{ delta: { content: `hi from ${company}` }, finish_reason: 'stop' }] }, { choices: [], usage: figures === undefined ? { prompt_tokens: 10, completion_tokens: 5 } : figures }]);
@@ -190,6 +196,26 @@ test('errors are plain English and never repeat a key', async () => {
   assert.deepEqual([r.ok, r.message], [false, 'Gemini refused your key. Paste a new one in Settings.']);
   const list = await (await app.request('/api/providers')).json();
   assert.equal(list.providers.find((p: any) => p.id === 'google').health, 'refused');
+});
+
+test('ChatGPT accepts a request for JSON', async () => {
+  keys({ openai: 'k' });
+  const { data } = await llm.completeJson({ model: 'openai:gpt-5.2', system: 'Reply with JSON.', messages: say('list the complaints') });
+  assert.deepEqual(data, { ok: true });
+});
+
+test('a refusal sent inside the reply is not mistaken for a lost connection, and its reason is logged without the key', async (t) => {
+  keys({ openai: 'k-very-secret' });
+  mood.openai = 'inside';
+  const log = t.mock.method(console, 'error', () => {});
+  const e = await llm.complete({ model: 'openai:gpt-5.2', messages: say(), exact: 'model' }).catch((x) => x);
+  assert.equal(e.status, 400);
+  assert.equal(calls.length, 1, 'it is not tried again as it is');
+  assert.equal(llm.plainError(e), "ChatGPT couldn't do this. Please try again.");
+  assert.equal(llm.healthOf('openai'), 'untested', 'the key is not blamed');
+  const said = log.mock.calls.map((c) => c.arguments.join(' ')).join('\n');
+  assert.match(said, /openai:gpt-5\.2 failed: 400 .*is not allowed/);
+  assert.doesNotMatch(said, /secret/);
 });
 
 test('Settings says when another AI is standing in, and refuses odd values', async () => {

@@ -205,6 +205,16 @@ test('one rival failing does not stop the other', async () => {
   assert.equal((await call('POST', `/${job.id}/pick`, { side: 'b' })).status, 409);
 });
 
+test('if the first AI can’t study or plan, another company does it and the job goes on', async () => {
+  ai.brief = (r) => (r.model === 'mock:mock-1' ? { error: { status: 400, message: 'not accepted' } } : { text: JSON.stringify(brief()) }) as Reply;
+  const id = await start();
+  const job = await rest(id);
+  assert.equal(job.status, 'ready', job.message);
+  const plans = log.filter((c) => c.kind === 'brief').map((c) => c.model);
+  assert.deepEqual([plans.length, plans[0]], [2, 'mock:mock-1'], 'a refused request is not repeated');
+  assert.notEqual(plans[1], 'mock:mock-1');
+});
+
 test('when both fail it says so, and trying again starts both over', async () => {
   ai.build = () => ({ text: 'I would rather not.' });
   const id = await start();
