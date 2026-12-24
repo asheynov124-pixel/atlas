@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import type { AdapterContext, ChatRequest, ModelInfo, Msg, Opened, Part, ProviderAdapter, StreamEvent, StopReason } from './types.js';
 import { LlmError } from './types.js';
+import { openaiError, statusOf } from './openai-error.js';
 
 /**
  * OpenAI via the Responses API — required for the Codex models and the right surface for
@@ -69,8 +70,9 @@ export const openaiResponsesAdapter: ProviderAdapter = {
     const reasoning = isReasoningModel(model);
     const params: any = {
       model,
-      instructions: (req.system ?? '') + (req.json ? '\n\nRespond with a single JSON object only.' : ''),
-      input: toInput(req.messages),
+      instructions: req.system ?? '',
+      // JSON mode is refused unless the word JSON is in the messages themselves; the instructions don't count.
+      input: req.json ? [...toInput(req.messages), { role: 'user', content: [{ type: 'input_text', text: 'Respond with a single JSON object only.' }] }] : toInput(req.messages),
       stream: true,
       store: false,
       max_output_tokens: req.maxTokens ?? 32000,
@@ -85,6 +87,10 @@ export const openaiResponsesAdapter: ProviderAdapter = {
 
     const itemToCall = new Map<string, string>();
     let final: any = null;
+    const said = (error: any, otherwise: string) => {
+      const status = statusOf(error);
+      return new LlmError(`OpenAI: ${error?.message ?? otherwise}`, ctx.providerId, status, status === 429 || status >= 500, error?.code ?? undefined);
+    };
     try {
       const stream: any = await client(ctx).responses.create(params, { signal: req.signal });
       yield { type: 'open' };
@@ -113,17 +119,14 @@ export const openaiResponsesAdapter: ProviderAdapter = {
             final = ev.response;
             break;
           case 'response.failed':
-            throw new LlmError(`OpenAI: ${ev.response?.error?.message ?? 'response failed'}`, ctx.providerId, 500, true, ev.response?.error?.code);
+            throw said(ev.response?.error, 'response failed');
           case 'error':
-            throw new LlmError(`OpenAI: ${ev.message ?? 'stream error'}`, ctx.providerId, 500, true, ev.code);
+            throw said(ev.error ?? { code: ev.code, message: ev.message }, 'stream error');
         }
       }
     } catch (err) {
       if (err instanceof LlmError) throw err;
-      if (err instanceof OpenAI.APIError) {
-        const status = err.status ?? 0;
-        throw new LlmError(`OpenAI: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500, err.code ?? undefined);
-      }
+      if (err instanceof OpenAI.APIError) throw openaiError(err, ctx.providerId);
       if (req.signal?.aborted) throw err;
       throw new LlmError(`OpenAI stream error: ${(err as Error).message}`, ctx.providerId, 0, true);
     }

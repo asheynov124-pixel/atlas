@@ -19,7 +19,7 @@ export { monthSpend, budgetStatus } from './budget.js';
 export { isLimit, plainError, troubleOf } from './errors.js';
 export { healthOf } from './health.js';
 export { newPurse, withPurse, type Purse } from './purse.js';
-export { chosenModel, resolveModel, resolveVerifier, switchNote } from './switch.js';
+export { chosenModel, otherCompany, resolveModel, resolveVerifier, switchNote } from './switch.js';
 export { aiName, companyOf } from './providers.js';
 
 const ADAPTERS: Record<string, ProviderAdapter> = {
@@ -64,6 +64,12 @@ export function costOf(provider: string, model: string, u: Usage): number | null
 }
 
 const requestChars = (req: ChatRequest) => (req.system?.length ?? 0) + JSON.stringify([req.messages, req.tools ?? []], (k, v) => (k === 'data' || k === 'raw' ? undefined : v)).length;
+
+/** The company's own words go to the server's log only, without the key: screens get plain English (errors.ts). */
+function logFailure(ref: string, e: LlmError, key?: string) {
+  const said = String(e.message).replaceAll(key || '\0', '[key]').replace(/\b(sk|xai|AIza)[\w*-]{6,}/g, '[key]').replace(/\s+/g, ' ').slice(0, 300);
+  console.error(`[ai] ${ref} failed: ${[e.status, e.code, said].filter(Boolean).join(' ')}`);
+}
 
 /** Faster than any of these AIs writes or thinks. */
 const MAX_TOKENS_PER_SECOND = 200;
@@ -136,6 +142,7 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
       if (req.signal?.aborted) throw err;
       const trouble = troubleOf(e);
       noteFailure(pid, e, ctx.apiKey);
+      logFailure(ref, e, ctx.apiKey);
       if (trouble === 'unknown_model') noteUnknownModel(ref);
       if (!yielded && mayChange) {
         const next =

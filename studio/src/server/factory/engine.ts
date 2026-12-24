@@ -2,7 +2,7 @@ import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
-import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, pickRivals, plainError, troubleOf, withPurse } from '../llm/index.js';
+import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, troubleOf, withPurse } from '../llm/index.js';
 import { assertBudget } from '../llm/budget.js';
 import { getSettings } from '../settings.js';
 import { HttpError } from '../util.js';
@@ -75,9 +75,23 @@ async function steady<T>(signal: AbortSignal, garbled: string, fn: () => Promise
     } catch (e) {
       signal.throwIfAborted();
       if (isLimit(e) || ['no_key', 'refused', 'no_credit', 'declined'].includes(troubleOf(e))) throw e;
-      if (i === 3) throw e instanceof LlmError ? e : new HttpError(502, garbled);
+      // A request it won't accept will not be accepted the second time either.
+      if (i === 3 || (e instanceof LlmError && e.status === 400)) throw e instanceof LlmError ? e : new HttpError(502, garbled);
       await pause(timing.retryMs * i, signal);
     }
+  }
+}
+
+/** Studying and planning belong to neither builder, so when one company can't do it, another may. */
+async function anyAi<T>(w: Work, role: 'research' | 'plan', garbled: string, fn: (model: string) => Promise<T>): Promise<T> {
+  const first = resolveModel(role);
+  try {
+    return await steady(w.signal, garbled, () => fn(first));
+  } catch (e) {
+    const next = getSettings().autoSwitch && !isLimit(e) ? otherCompany(first) : null;
+    if (w.signal.aborted || !next) throw e;
+    tell(w, `${aiName(first)} couldn’t do this, so ${aiName(next)} is doing it instead.`);
+    return steady(w.signal, garbled, () => fn(next));
   }
 }
 
@@ -246,7 +260,7 @@ async function study(w: Work) {
     throw new Ask({ kind: 'no_reviews', text: `No reviews of ${name} could be read right now. You can carry on without them, or choose a different app.` });
   }
   tell(w, 'Working out what people complain about most.');
-  const complaints = await steady(signal, 'The AI couldn’t make sense of the reviews. Please try again.', () => findComplaints(reviews, signal));
+  const complaints = await anyAi(w, 'research', 'The AI couldn’t make sense of the reviews. Please try again.', (model) => findComplaints(model, reviews, signal));
   const n = reviews.length;
   job.study = {
     ...job.study,
@@ -269,9 +283,9 @@ async function plan(w: Work) {
   const { job, signal } = w;
   tell(w, 'Writing one plan for both builders.');
   let problem: string | null = null;
-  job.brief = await steady(signal, 'The AI couldn’t write a usable plan. Please try again.', async () => {
+  job.brief = await anyAi(w, 'plan', 'The AI couldn’t write a usable plan. Please try again.', async (model) => {
     try {
-      return await writeBrief(job.ask, job.kind === 'clone' ? job.study : null, problem, signal);
+      return await writeBrief(model, job.ask, job.kind === 'clone' ? job.study : null, problem, signal);
     } catch (e) {
       if (!(e instanceof LlmError)) problem = (e as Error).message.slice(0, 200);
       throw e;
