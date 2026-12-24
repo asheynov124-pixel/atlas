@@ -1,77 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, ArrowUp, Hammer, Telescope, FileText, Bot, Presentation, Table2, PenTool, Clapperboard, FileType2, Scale, GraduationCap, Newspaper, Code2, Factory, Swords, Trophy, HousePlus, Skull } from 'lucide-react';
-import { api, timeAgo, money } from '../lib/api';
+import { ArrowUp, Bot, ChevronsUpDown, FileText, Hammer, Telescope } from 'lucide-react';
+import { api, money } from '../lib/api';
 import { useShared } from '../lib/store';
-import { Badge, Card, cx, toast } from '../components/ui';
+import { cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
-import { jobBadge, raceToShow } from '../components/factory/words';
-import { houseLine, houseToShow } from '../components/house/words';
-import { tradeLine, tradeToShow } from '../components/trade/words';
-import type { ListJobsResponse } from '../../server/factory/types';
-import type { DuelResponse } from '../../server/duel/types';
-import type { ListHousesResponse } from '../../server/house/types';
-import type { ListTradesResponse } from '../../server/trade/types';
+import { useNews } from '../components/home/news';
+import { Waiting } from '../components/home/Waiting';
+import { Workflows } from '../components/home/Workflows';
+import { Recent } from '../components/home/Recent';
 
 type Intent = 'build' | 'research' | 'doc' | 'agent';
 
 const INTENTS: { id: Intent; label: string; icon: any; placeholder: string }[] = [
   { id: 'build', label: 'Build an app', icon: Hammer, placeholder: 'A client-intake portal for a law firm with a conflicts check, document upload and a dashboard…' },
-  { id: 'research', label: 'Deep research', icon: Telescope, placeholder: 'What is the current NJ standard for piercing the corporate veil, and how have Appellate Division panels applied it since 2020?' },
+  { id: 'research', label: 'Deep research', icon: Telescope, placeholder: 'What is the current NJ standard for piercing the corporate veil, and how have courts applied it since 2020?' },
   { id: 'doc', label: 'Make a document', icon: FileText, placeholder: 'A 10-slide deck explaining our litigation budget for Q1, with a chart of spend by matter…' },
-  { id: 'agent', label: 'Create an agent', icon: Bot, placeholder: 'An agent that checks new NJ Appellate Division opinions every morning and summarises anything on spoliation…' },
+  { id: 'agent', label: 'Create an agent', icon: Bot, placeholder: 'An agent that checks new NJ Appellate Division opinions every morning and sums up any on spoliation…' },
 ];
 
 const DOC_TYPES = [
-  { id: 'memo', label: 'Memo / doc', icon: FileType2 },
-  { id: 'slides', label: 'Slides', icon: Presentation },
-  { id: 'sheet', label: 'Spreadsheet', icon: Table2 },
-  { id: 'whiteboard', label: 'Whiteboard', icon: PenTool },
-  { id: 'animation', label: 'Animation', icon: Clapperboard },
+  { id: 'memo', label: 'Memo / doc' },
+  { id: 'slides', label: 'Slides' },
+  { id: 'sheet', label: 'Spreadsheet' },
+  { id: 'whiteboard', label: 'Whiteboard' },
+  { id: 'animation', label: 'Animation' },
 ];
 
 const PACKS = [
-  { id: 'web', label: 'Web', icon: Telescope },
-  { id: 'legal', label: 'Legal', icon: Scale },
-  { id: 'academic', label: 'Academic', icon: GraduationCap },
-  { id: 'news', label: 'News', icon: Newspaper },
-  { id: 'code', label: 'Code', icon: Code2 },
+  { id: 'web', label: 'Web' },
+  { id: 'legal', label: 'Legal' },
+  { id: 'academic', label: 'Academic' },
+  { id: 'news', label: 'News' },
+  { id: 'code', label: 'Code' },
 ];
-
-const WORKFLOWS = [
-  { to: '/factory', label: 'App factory', hint: 'Describe an app. Two AIs each build one, a third checks both, and you pick the winner.', icon: Factory },
-  { to: '/factory?kind=clone', label: 'Clone and beat', hint: 'Name an app you like. Get your own version that fixes what its users complain about.', icon: Swords },
-  { to: '/duel', label: 'Forecast duel', hint: 'You against ChatGPT, Gemini and Grok on next week’s economic numbers.', icon: Trophy },
-  { to: '/house', label: 'Buy a house or walk away', hint: 'Paste a listing for a two-to-four-family. Get a yes or no, the highest price to offer, and the spreadsheet.', icon: HousePlus },
-  { to: '/trade', label: 'Kill my trade', hint: 'Name a stock you want to buy and why. It tries to talk you out of it before any money goes in.', icon: Skull },
-];
-
-type News = { text: string; to: string };
-
-/** What is going on in each workflow, by its address. Looked up on opening and when he comes back, never on a timer. */
-function useNews(on: boolean) {
-  const [news, setNews] = useState<Record<string, News | undefined>>({});
-  useEffect(() => {
-    if (!on) return;
-    const load = async () => {
-      const [races, duel, houses, trades] = await Promise.all([api.get<ListJobsResponse>('/factory').catch(() => null), api.get<DuelResponse>('/duel').catch(() => null), api.get<ListHousesResponse>('/house').catch(() => null), api.get<ListTradesResponse>('/trade').catch(() => null)]);
-      const race = (kind: 'factory' | 'clone'): News | undefined => {
-        const j = raceToShow(races?.jobs ?? [], kind);
-        return j && { text: `${jobBadge(j.status, j.finishState).label}: ${j.name ?? j.ask}`, to: `/factory/${j.id}` };
-      };
-      const week = duel?.current;
-      const text = week?.status === 'open' ? 'Your turn to answer' : week?.status === 'asking' ? 'The AIs are answering' : !week && duel?.past[0]?.status === 'scored' ? 'Last week’s results are in' : null;
-      const house = houseToShow(houses?.houses ?? []);
-      const trade = tradeToShow(trades?.trades ?? []);
-      setNews({ '/factory': race('factory'), '/factory?kind=clone': race('clone'), '/duel': text ? { text, to: '/duel' } : undefined, '/house': house && { text: houseLine(house), to: `/house/${house.id}` }, '/trade': trade && { text: tradeLine(trade), to: `/trade/${trade.id}` } });
-    };
-    load();
-    const back = () => document.visibilityState === 'visible' && load();
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [on]);
-  return news;
-}
 
 export default function Home() {
   const nav = useNavigate();
@@ -84,8 +46,9 @@ export default function Home() {
   const [depth, setDepth] = useState<'quick' | 'deep'>('deep');
   const [busy, setBusy] = useState(false);
   const [recent, setRecent] = useState<any>({});
+  const flows = !!settings?.workflows?.enabled;
+  const news = useNews(flows);
   const ta = useRef<HTMLTextAreaElement>(null);
-  const news = useNews(!!settings?.workflows?.enabled);
 
   useEffect(() => {
     Promise.allSettled([api.get('/projects'), api.get('/research'), api.get('/documents'), api.get('/agents'), api.get('/stats')]).then(([p, r, d, a, s]) =>
@@ -127,35 +90,24 @@ export default function Home() {
 
   const cur = INTENTS.find((i) => i.id === intent)!;
   return (
-    <div className="mx-auto max-w-3xl md:pt-6">
-      <h1 className="text-center text-[1.6rem] font-semibold leading-tight tracking-tight sm:text-3xl md:text-4xl">
-        What should we <span className="grad-text">make</span> today?
-      </h1>
-      <p className="mt-2 text-center text-sm text-mute">Apps, verified research, documents and agents — on any model you choose.</p>
+    <div className="mx-auto max-w-3xl md:pt-4">
+      <h1 className="font-display -mt-3 text-[min(1.75rem,7.2vw)] leading-tight md:mt-0 md:text-4xl">What should we make today?</h1>
+      <p className="mt-1 hidden text-sm text-mute md:block">Apps, verified research, documents and agents, on any model you choose.</p>
 
-      {noKeys && (
-        <Card className="mx-auto mt-6 flex items-center justify-between gap-3 border-accent/30 bg-accent/5 p-3 text-sm">
-          <span>Add at least one model key to get started (Anthropic, OpenAI, xAI, Google, Nous or OpenRouter) — or run Hermes locally with Ollama.</span>
-          <Link to="/settings" className="tap shrink-0 font-medium text-accent">
-            Open Settings →
-          </Link>
-        </Card>
-      )}
-
-      <div className="mt-5 grid grid-cols-2 gap-1.5 md:mt-8 lg:flex lg:flex-wrap lg:justify-center">
-        {INTENTS.map((i) => (
-          <button
-            key={i.id}
-            onClick={() => setIntent(i.id)}
-            className={cx('inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition', intent === i.id ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line text-mute hover:text-ink')}
-          >
-            <i.icon className="size-4" />
-            {i.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-4 rounded-2xl border border-line bg-panel p-3 shadow-[0_20px_60px_-30px_var(--c-accent)] focus-within:border-accent/50">
+      <div className="mt-4 rounded-3xl border border-line bg-panel p-2 focus-within:border-accent md:mt-6">
+        <div role="group" aria-label="What to make" className="grid grid-cols-4 gap-1">
+          {INTENTS.map((i) => (
+            <button
+              key={i.id}
+              onClick={() => setIntent(i.id)}
+              aria-pressed={intent === i.id}
+              className={cx('flex flex-col items-center gap-1.5 rounded-2xl py-2 text-[13px] leading-[1.25] outline-accent transition-colors max-[360px]:text-xs focus-visible:outline-2 sm:text-sm', intent === i.id ? 'bg-ink/10 font-medium text-ink' : 'text-mute hover:text-ink')}
+            >
+              <i.icon className="size-5" strokeWidth={1.75} aria-hidden />
+              <Label text={i.label} />
+            </button>
+          ))}
+        </div>
         <textarea
           ref={ta}
           value={text}
@@ -163,106 +115,73 @@ export default function Home() {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go();
           }}
-          rows={4}
+          rows={3}
+          aria-label={cur.label}
           placeholder={cur.placeholder}
-          className="w-full resize-none bg-transparent px-1 text-[15px] leading-relaxed outline-none placeholder:text-faint"
+          className="mt-2 block max-h-72 min-h-[4.875rem] w-full resize-none field-sizing-content bg-transparent px-2 text-base leading-relaxed outline-none placeholder:text-mute"
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <ModelPicker value={model} onChange={setModel} allowRoles compact />
-          {intent === 'doc' &&
-            DOC_TYPES.map((d) => (
-              <button key={d.id} onClick={() => setDocType(d.id)} className={cx('inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-xs', docType === d.id ? 'border-accent/50 bg-accent/10' : 'border-line text-mute')}>
-                <d.icon className="size-3.5" /> {d.label}
-              </button>
-            ))}
+        {intent === 'doc' && <Pick label="Kind of document" options={DOC_TYPES} value={docType} onChange={setDocType} className="mt-2" />}
+        {intent === 'research' && <Pick label="Where to look" options={PACKS} value={pack} onChange={setPack} className="mt-2" />}
+        <div className="mt-1 flex items-center gap-1">
+          {/* The box sits high on the page, so on wide screens the menu opens downwards. */}
+          <ModelPicker value={model} onChange={setModel} allowRoles compact className="min-w-0 [&>button]:border-transparent [&>button]:bg-transparent [&>button]:text-[13px] [&>button]:text-mute md:[&>div]:top-full md:[&>div]:bottom-auto" />
           {intent === 'research' && (
-            <>
-              {PACKS.map((p) => (
-                <button key={p.id} onClick={() => setPack(p.id)} className={cx('inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-xs', pack === p.id ? 'border-accent/50 bg-accent/10' : 'border-line text-mute')}>
-                  <p.icon className="size-3.5" /> {p.label}
-                </button>
-              ))}
-              <button onClick={() => setDepth(depth === 'deep' ? 'quick' : 'deep')} className="inline-flex h-7 items-center rounded-lg border border-line px-2 text-xs text-mute">
-                {depth === 'deep' ? 'Deep' : 'Quick'}
-              </button>
-            </>
+            <button onClick={() => setDepth(depth === 'deep' ? 'quick' : 'deep')} title="Switch between deep and quick" className="ml-auto inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-2 text-[13px] outline-accent focus-visible:outline-2">
+              {depth === 'deep' ? 'Deep' : 'Quick'} <ChevronsUpDown className="size-3.5 text-mute" aria-hidden />
+            </button>
           )}
           <button
             onClick={go}
             disabled={busy}
-            className="ml-auto grid size-9 place-items-center rounded-xl grad-bg text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
+            className={cx('grid size-11 shrink-0 place-items-center rounded-2xl bg-ink text-bg outline-offset-2 outline-accent transition-opacity hover:opacity-85 focus-visible:outline-2 disabled:opacity-50', intent !== 'research' && 'ml-auto')}
             title="Go (⌘↵)"
+            aria-label="Go"
           >
-            <ArrowUp className="size-4" />
+            <ArrowUp className="size-5" />
           </button>
         </div>
       </div>
 
-      {settings?.workflows?.enabled && (
-        <section className="mt-8 md:mt-10">
-          <h2 id="workflows" className="mb-2 px-1 text-sm font-semibold">
-            Workflows
-          </h2>
-          <nav aria-labelledby="workflows" className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-2">
-            {WORKFLOWS.map((w) => (
-              <div key={w.to} className="flex min-w-0 flex-col bg-panel md:last:odd:col-span-2">
-                <Link to={w.to} className="flex min-h-16 flex-1 items-center gap-3 px-3 py-2.5 transition hover:bg-panel2 md:items-start md:px-4 md:py-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg grad-bg text-white">
-                    <w.icon className="size-[1.125rem]" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-medium leading-snug">{w.label}</span>
-                    <span className="block text-xs text-mute">{w.hint}</span>
-                  </span>
-                </Link>
-                {news[w.to] && (
-                  <Link to={news[w.to]!.to} className="flex -mt-1.5 min-h-11 items-center gap-2 pl-15 pr-4 text-sm md:pl-16 font-medium text-accent transition hover:bg-panel2">
-                    <span className="min-w-0 flex-1 truncate">{news[w.to]!.text}</span>
-                    <ArrowRight className="size-4 shrink-0" />
-                  </Link>
-                )}
-              </div>
-            ))}
-          </nav>
-        </section>
+      {noKeys && (
+        <div className="mt-4 px-2.5 md:px-3 text-sm">
+          Add at least one model key to get started (Anthropic, OpenAI, xAI, Google, Nous or OpenRouter), or run Hermes on your own computer with Ollama.
+          <Link to="/settings" className="flex min-h-11 w-fit items-center font-medium text-accent outline-accent focus-visible:outline-2">
+            Open Settings
+          </Link>
+        </div>
       )}
-
-      <div className="mt-8 md:mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <RecentList title="Apps" to="/build" items={recent.projects} render={(p: any) => [p.name, `/build/${p.id}`, p.updated_at]} />
-        <RecentList title="Research" to="/research" items={recent.research} render={(r: any) => [r.query, `/research/${r.id}`, r.created_at, r.status]} />
-        <RecentList title="Documents" to="/docs" items={recent.docs} render={(d: any) => [d.title, `/docs/${d.id}`, d.updated_at, d.type]} />
-        <RecentList title="Agents" to="/agents" items={recent.agents} render={(a: any) => [a.name, `/agents/${a.id}`, a.updated_at, a.kind]} />
-      </div>
-      {recent.stats && <div className="mt-6 text-center text-xs text-faint">Spent this month: {money(recent.stats.month)}</div>}
+      {flows && <Waiting news={news} />}
+      {flows && <Workflows news={news} />}
+      <Recent recent={recent} />
+      {recent.stats && <p className="mt-6 text-[13px] text-mute">Spent this month: {money(recent.stats.month)}</p>}
     </div>
   );
 }
 
-function RecentList({ title, to, items, render }: { title: string; to: string; items?: any[]; render: (x: any) => [string, string, number, string?] }) {
+/** "Build an app" on one line, or on a phone "Build" over "an app", so all four fit side by side. */
+function Label({ text }: { text: string }) {
+  const [first, ...rest] = text.split(' ');
   return (
-    <Card className="min-w-0 p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <div className="text-sm font-semibold">{title}</div>
-        <Link to={to} className="tap justify-end text-xs text-mute hover:text-ink">
-          All →
-        </Link>
-      </div>
-      {!items?.length ? (
-        <div className="py-3 text-xs text-faint">Nothing yet.</div>
-      ) : (
-        <div className="space-y-0.5">
-          {items.slice(0, 4).map((x, i) => {
-            const [name, href, ts, tag] = render(x);
-            return (
-              <Link key={i} to={href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-panel2 max-md:min-h-11 pointer-coarse:min-h-11">
-                <span className="truncate">{name}</span>
-                {tag && <Badge className="shrink-0">{tag}</Badge>}
-                <span className="ml-auto shrink-0 text-xs text-faint">{ts ? timeAgo(ts) : ''}</span>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-    </Card>
+    <span>
+      <span className="max-sm:block">{first}</span> <span className="whitespace-nowrap max-sm:block">{rest.join(' ')}</span>
+    </span>
+  );
+}
+
+/** A short row of words, one of them chosen. */
+function Pick<T extends string>({ label, options, value, onChange, className }: { label: string; options: readonly { id: T; label: string }[]; value: T; onChange: (v: T) => void; className?: string }) {
+  return (
+    <div role="group" aria-label={label} className={cx('flex flex-wrap max-sm:pl-0.5', className)}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          onClick={() => onChange(o.id)}
+          aria-pressed={value === o.id}
+          className={cx('h-9 rounded-xl px-1.5 text-[13px] outline-accent transition-colors focus-visible:outline-2 sm:px-3', value === o.id ? 'bg-ink/10 font-medium text-ink' : 'text-mute hover:text-ink')}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }

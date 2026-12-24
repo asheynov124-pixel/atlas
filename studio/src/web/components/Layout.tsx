@@ -140,7 +140,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-1.5 md:hidden">
+        <div className={cx('flex h-12 shrink-0 items-center gap-2 border-b px-1.5 md:hidden', loc.pathname === '/' ? 'border-transparent' : 'border-line')}>
           <button onClick={() => setOpen(true)} aria-label="Menu">
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
