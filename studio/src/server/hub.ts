@@ -9,7 +9,7 @@ import { id as newId } from './util.js';
  *
  * Token deltas are coalesced (every ~200ms) before persisting so the event log stays small.
  */
-export type RunKind = 'build' | 'research' | 'agent' | 'eval' | 'doc' | 'experiment' | 'install' | 'factory' | 'forecast';
+export type RunKind = 'build' | 'research' | 'agent' | 'eval' | 'doc' | 'experiment' | 'install' | 'factory' | 'forecast' | 'house';
 export type RunStatus = 'running' | 'done' | 'error' | 'cancelled';
 
 export interface RunEvent {

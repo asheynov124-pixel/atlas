@@ -8,15 +8,24 @@ A self-hosted AI workbench that runs permanently on your own machine. One place 
 - **Build and test agents**, including a *recursive, self-improving AI researcher* that only promotes a new version of itself if it beats the old one in the Lab.
 - **Install skills, MCP servers, plugins and templates from GitHub** in one click, with a plain-English review of what each install will do before anything runs.
 
-### Three workflows
+### Four workflows
 
-Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All three can be switched off in **Settings**.
+Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All four can be switched off in **Settings**.
 
 - **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open.
 - **Clone and beat.** The same race, but the plan comes from what people complain about in an existing app's reviews. The new app has its own name and look.
 - **Forecast duel.** You and three AIs each give a chance for next week's economic numbers before they come out. Code does the scoring, from the published figures. An optional switch starts one every week.
+- **Buy a house or walk away.** Paste a listing for a two-to-four-family house, or add screenshots. It checks official records and the town's rent rules, then code works out the mortgage, the monthly money and a worst case. You get a yes or no, the highest price to offer, and a spreadsheet with live formulas. Built for New Jersey; elsewhere it says what it couldn't look up.
 
-Each race has its own spending limit ($5 unless you change it, $25 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
+Each race has its own spending limit ($5 unless you change it, $25 at most), each house has one too ($1, $5 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
+
+#### How "Buy a house or walk away" decides
+
+- **The AIs never decide.** One reads the listing, and code checks every number against the listing's own words. One from a different company argues against buying. The sums, the highest offer and the answer are code (`src/server/house/maths.ts`), shared by the server, the page and the spreadsheet.
+- **The highest offer** is the lowest of three limits: the monthly money you want left, the cash you have, and what nearby sales support.
+- **"Can't say yet"** is the answer when rents are all guesses, the tax record shows fewer homes than the listing, the house needs major work with no price on it, or neither the tax record nor nearby sales could be looked up. Every other guess or failed look-up is listed under the answer.
+- **Where numbers come from:** New Jersey's tax records, the government's rent figures, flood map, address finder and average mortgage rate, and the town's own page on rents. All are free and need no key. The tax records run about two years behind, so sale dates are always shown, and old sales alone never turn a house into "Walk away".
+- **What leaves the machine:** the address goes to government sites, and the listing to the AI companies. The web search only gets the town. Nothing goes to a seller or agent.
 
 It works with **Claude, GPT/Codex, Grok, Gemini and Hermes**. Any feature can use any model. Builds can also be handed to **Claude Code** or **Codex**, which run inside the project folder.
 
@@ -91,7 +100,8 @@ studio/
     builder/           projects on disk, instant esbuild previews, sandboxed serving, plan/build agent
     research/          search engines, page/PDF reading, passage ranking, verification, case-cite checks
     docs/              document models, AI generators, DOCX/PPTX/XLSX exporters, formula engine
-    factory/, duel/    the three workflows: app factory, clone and beat, forecast duel
+    factory/, duel/, house/
+                       the four workflows: app factory, clone and beat, forecast duel, buy a house
     marketplace/       GitHub / MCP-registry search and install handlers
     agents/, lab/      agent store, runner, scheduler, recursive researcher; eval suites, graders, arena
     mcp/               MCP client manager (stdio + Streamable HTTP)

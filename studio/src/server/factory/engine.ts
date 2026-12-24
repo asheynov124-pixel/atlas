@@ -68,7 +68,7 @@ function pause(ms: number, signal: AbortSignal) {
 }
 
 /** Tries again when a call fails for a reason that may pass: a dropped connection, a busy company, a garbled answer. */
-async function steady<T>(signal: AbortSignal, garbled: string, fn: () => Promise<T>): Promise<T> {
+export async function steady<T>(signal: AbortSignal, garbled: string, fn: () => Promise<T>): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await fn();

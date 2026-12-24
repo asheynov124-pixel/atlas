@@ -420,7 +420,8 @@ export async function sheetToXlsx(content: SheetContent, title: string): Promise
       const nf = excelNumFmt(cell.fmt);
       if (nf) c.numFmt = nf;
       if (cell.bold) c.font = { bold: true };
-      if (cell.align) c.alignment = { horizontal: cell.align };
+      if (cell.align || cell.wrap) c.alignment = { horizontal: cell.align, ...(cell.wrap ? { wrapText: true, vertical: 'top' } : {}) };
+      if (cell.input) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
     }
     for (let i = 1; i <= maxCol; i++) {
       const w = sh.colWidths?.[numToCol(i)];

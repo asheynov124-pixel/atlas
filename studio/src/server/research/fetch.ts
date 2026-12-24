@@ -10,6 +10,10 @@ import { Readability } from '@mozilla/readability';
  */
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) AtlasStudio/0.1 Safari/537.36';
 const MAX_BYTES = 8 * 1024 * 1024;
+/** A page of nothing but tags can need gigabytes to lay out, so past this many the words are taken without laying it out. */
+const MAX_TAGS = 100_000;
+/** The longest one page may take from start to finish, so a site that sends a byte a second can't hold everything up. */
+export const timing = { pageMs: 40_000 };
 
 function isPrivate(ip: string): boolean {
   if (net.isIPv4(ip)) {
@@ -114,7 +118,29 @@ function metaContent(doc: any, names: string[]): string | undefined {
   return undefined;
 }
 
+const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—' };
+/** One pass from start to end, so no page can make it slow. */
+function justWords(html: string): string {
+  const out: string[] = [];
+  for (let at = 0; at < html.length; ) {
+    const open = html.indexOf('<', at);
+    const close = open < 0 ? -1 : html.indexOf('>', open);
+    out.push(html.slice(at, open < 0 ? undefined : open));
+    if (close < 0) break;
+    const tag = html.slice(open + 1, open + 12).match(/^\/?[a-z0-9]+/i)?.[0].toLowerCase() ?? '';
+    out.push(/^\/?(p|div|br|li|tr|h[1-6]|section|article)$/.test(tag) ? '\n' : ' ');
+    const end = /^(script|style|noscript)$/.test(tag) ? html.indexOf(`</${tag}`, close) : close + 1;
+    if (end < 0) break;
+    at = end;
+  }
+  return out.join('').replace(/&(?:#(\d{1,6})|([a-z]{2,6}));/gi, (all, n, name) => (n ? String.fromCodePoint(Math.min(Number(n), 0x10ffff)) : (ENTITIES[name.toLowerCase()] ?? all)));
+}
+const tidy = (text: string) => text.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+
 export function htmlToText(html: string, url: string): Omit<Page, 'url' | 'finalUrl' | 'contentType'> {
+  let tags = 0;
+  for (let at = html.indexOf('<'); at >= 0 && tags <= MAX_TAGS; at = html.indexOf('<', at + 1)) tags++;
+  if (tags > MAX_TAGS) return { title: tidy(justWords(html.match(/<title[^<>]*>([^<]*)/i)?.[1] ?? '')) || url, text: tidy(justWords(html)) };
   const { document } = parseHTML(html);
   const title = document.querySelector('title')?.textContent?.trim() ?? url;
   const published = metaContent(document, ['article:published_time', 'datePublished', 'date', 'dc.date', 'citation_publication_date', 'og:updated_time']);
@@ -135,8 +161,7 @@ export function htmlToText(html: string, url: string): Omit<Page, 'url' | 'final
     d2.querySelectorAll('script,style,noscript,nav,footer,header,svg,form').forEach((n: any) => n.remove());
     text = d2.body?.textContent ?? '';
   }
-  text = text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]{2,}/g, ' ').trim();
-  return { title, text, byline, published, siteName };
+  return { title, text: tidy(text), byline, published, siteName };
 }
 
 async function pdfToText(buf: Buffer): Promise<string> {
@@ -147,7 +172,8 @@ async function pdfToText(buf: Buffer): Promise<string> {
 }
 
 export async function fetchPage(url: string, signal?: AbortSignal): Promise<Page> {
-  const res = await safeFetch(url, { signal, timeoutMs: 25_000 });
+  const limit = AbortSignal.timeout(timing.pageMs);
+  const res = await safeFetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit, timeoutMs: 25_000 });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const ct = res.headers.get('content-type') ?? '';
   const buf = await readCapped(res);
