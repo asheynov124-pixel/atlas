@@ -181,10 +181,14 @@ export const averageRate = (records: Records | null) => (records?.rate.state ===
 /**
  * The labels after a change: anything that is different now, or that they said is right as it is, is
  * "you typed". Loan terms that only followed from moving in or out keep their own label.
+ * `left` says which of the saved homes were left out. Without it, the best match is used.
  */
-export function relabel(job: Pick<HouseJob, 'labels' | 'records'> & { numbers: Numbers }, after: Numbers, confirmed: LabelKey[] = []): Labels {
+export function relabel(job: Pick<HouseJob, 'labels' | 'records'> & { numbers: Numbers }, after: Numbers, confirmed: LabelKey[] = [], left: number[] = []): Labels {
   let start: { numbers: Numbers; labels: Labels } = job;
-  if (after.homes.length === start.numbers.homes.length - 1) {
+  if (left.length && after.homes.length === start.numbers.homes.length - left.length) {
+    // From the last one back, so the others still have their saved places.
+    for (const gone of [...left].sort((a, b) => b - a)) start = leaveOut(start.numbers, start.labels, gone, job.records);
+  } else if (after.homes.length === start.numbers.homes.length - 1) {
     // The home left out is the one whose absence leaves the others looking most like they do now.
     const alike = start.numbers.homes.map((_, i) => job.numbers.homes.toSpliced(i, 1).filter((h, j) => JSON.stringify(h) === JSON.stringify(after.homes[j])).length);
     start = leaveOut(job.numbers, job.labels, alike.lastIndexOf(Math.max(...alike)), job.records);

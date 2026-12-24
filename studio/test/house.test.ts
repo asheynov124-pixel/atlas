@@ -676,6 +676,7 @@ test('a rent rule’s quote has to say the answer itself', () => {
   assert.equal(says('yes', RULE, ['yes', 'Owner-occupied dwellings are not exempt from this chapter.']), 'unknown');
   assert.equal(says('yes', RULE, ['no', 'Owner-occupied dwellings are not exempt from this chapter.']), 'no');
   assert.equal(says('yes', RULE, ['no', SPARED]), 'unknown');
+  for (const q of ['Owner-occupied dwellings must be registered with the board each year.', 'An owner of a dwelling of up to four units may ask the board for a hearing.']) assert.equal(says('yes', RULE, ['no', q]), 'unknown', q);
   assert.equal(says('yes', RULE, ['yes', 'This chapter shall not apply to owner-occupied two-family dwellings.']), 'yes');
 });
 

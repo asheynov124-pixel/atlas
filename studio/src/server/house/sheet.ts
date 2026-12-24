@@ -167,7 +167,7 @@ export function houseSheets(job: SheetJob): SheetData[] {
   const firm = `Sums!C${lim + 3}:C${lim + 4}`;
   const onlySales = knownAbout(job).salesOld ? `AND(${at.salesCap}=${n.salesCap},OR(COUNT(${firm})=0,${at.asking}<=MIN(${firm}),${down(`MIN(${firm})`)}*100>=${at.asking}*${100 - REACH_PCT}))` : 'FALSE';
   // "Can't say yet" rests on facts, not sums, so no formula can lift it.
-  const live = `=IF(ISTEXT(${offer}),"Yes",IF(${at.asking}<=${offer},"Yes, at or below "&TEXT(${offer},"$#,##0"),IF(OR(${offer}*100>=${at.asking}*${100 - REACH_PCT},${onlySales}),"Only if they’ll take "&TEXT(${offer},"$#,##0"),"Walk away")))`;
+  const live = `=IF(ISTEXT(${offer}),"Yes, at or below "&TEXT(${at.asking},"$#,##0"),IF(${at.asking}<=${offer},"Yes, at or below "&TEXT(${offer},"$#,##0"),IF(OR(${offer}*100>=${at.asking}*${100 - REACH_PCT},${onlySales}),"Only if they’ll take "&TEXT(${offer},"$#,##0"),"Walk away")))`;
   A.A2 = { v: verdict.kind === 'cant_say' ? verdict.title : live, bold: true };
   A.A3 = text([verdict.why, ...verdict.cautions.map((c) => c.text)].join(' '), { wrap: true });
   const answer: [string, string, string?][] = [

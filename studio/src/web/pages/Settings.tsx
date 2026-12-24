@@ -391,7 +391,7 @@ export default function Settings() {
           <Search className="size-4 text-accent" /> Research sources
         </h2>
         <p className="mb-4 text-sm text-mute">
-          Research works without keys (DuckDuckGo, Wikipedia, arXiv, Semantic Scholar, PubMed, CourtListener, GitHub), but a paid search API makes it markedly better. Exa and Tavily are the strongest for deep research.
+          Research works without keys (DuckDuckGo, Wikipedia, arXiv, Semantic Scholar, PubMed, CourtListener, GitHub), but a paid search API makes it markedly better. Exa and Tavily are the strongest for deep research. On a cloud machine the free web search is usually turned away, so add one there.
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           {searchKeys.map((k) => (

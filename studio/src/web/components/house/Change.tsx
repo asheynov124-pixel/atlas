@@ -19,7 +19,7 @@ export function showNumber(key: string) {
  * Every number behind the answer. Each change is worked out here on the phone at once, with no AI
  * and no cost, and nothing is saved until they tap Save.
  */
-export function ChangeNumbers({ job, n, labels, answer, dirty, saving, onChange, onSure, onSave, onReset }: { job: HouseJob; n: Numbers; labels: Labels; answer: Answer; dirty: boolean; saving: boolean; onChange: (n: Numbers) => void; onSure: (key: LabelKey) => void; onSave: () => void; onReset: () => void }) {
+export function ChangeNumbers({ job, n, labels, answer, dirty, saving, onChange, onLeaveOut, onSure, onSave, onReset }: { job: HouseJob; n: Numbers; labels: Labels; answer: Answer; dirty: boolean; saving: boolean; onChange: (n: Numbers) => void; onLeaveOut: (n: Numbers, gone: number) => void; onSure: (key: LabelKey) => void; onSave: () => void; onReset: () => void }) {
   const [year, setYear] = useState<CaseName>('bad');
   const { verdict, results } = answer;
   const set = (k: PlainField) => (v: number) => onChange({ ...n, [k]: v });
@@ -95,7 +95,7 @@ export function ChangeNumbers({ job, n, labels, answer, dirty, saving, onChange,
             note={h.includesUtilities && n.utilitiesYouPayPct < 100 && !labels[`rent:${i}`]?.guess ? `The government rent figure is ${usd(h.rent)} with heat and electricity. About ${usd(h.rent - rentReceived(h, n.utilitiesYouPayPct))} comes off because the tenant pays for those. A real lease may be higher or lower.` : undefined}
           >
             {n.homes.length > 2 && onRecord !== null && onRecord < n.homes.length && (
-              <button type="button" onClick={() => onChange(leaveOut(n, labels, i, job.records).numbers)} className="min-h-11 text-sm font-medium text-accent">
+              <button type="button" onClick={() => onLeaveOut(leaveOut(n, labels, i, job.records).numbers, i)} className="min-h-11 text-sm font-medium text-accent">
                 Leave this home out
               </button>
             )}

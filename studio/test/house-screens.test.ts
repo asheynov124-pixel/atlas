@@ -76,6 +76,28 @@ test('leaving a home out: the others keep their labels, and sales are compared w
   assert.equal(after['rent:1']!.source, 'you typed');
 });
 
+test('the homes left out are the ones they tapped, even after other changes or when two look the same', () => {
+  // Two homes alike, but one rent is from the listing and the other is a government figure.
+  const homes = [start.numbers.homes[0], { ...start.numbers.homes[0] }, start.numbers.homes[2]];
+  const twins = { numbers: { ...start.numbers, homes }, labels: start.labels, records };
+  for (const gone of [0, 1]) {
+    const out = leaveOut(twins.numbers, twins.labels, gone, records);
+    assert.deepEqual(relabel(twins, out.numbers, [], [gone]), out.labels);
+  }
+  // Leaving one out and then changing every home that remains.
+  const out = leaveOut(start.numbers, start.labels, 0, records);
+  const edited = { ...out.numbers, homes: out.numbers.homes.map((h) => ({ ...h, utilities: h.utilities + 5 })) };
+  const after = relabel({ ...start, records }, edited, [], [0]);
+  assert.deepEqual([after['rent:0'], after['rent:1']], [start.labels['rent:1'], start.labels['rent:2']]);
+  // Two left out before saving, in either order.
+  const four = { numbers: { ...start.numbers, homes: [...start.numbers.homes, start.numbers.homes[1]] }, labels: { ...start.labels, 'rent:3': { source: 'estimate' as const, guess: true } }, records };
+  const two = { ...four.numbers, homes: four.numbers.homes.slice(2), salesCap: 500_000 };
+  for (const left of [[0, 1], [1, 0]]) {
+    const l = relabel(four, two, [], left);
+    assert.deepEqual([l['rent:0'], l['rent:1'], l['rent:2']], [start.labels['rent:2'], { source: 'estimate', guess: true }, undefined]);
+  }
+});
+
 test('leaving out the home they were going to live in gives the loan terms of somebody who won’t live there', () => {
   const s = startingNumbers(facts, records, { ...DEFAULT_YOU, living: true })!;
   assert.equal(s.numbers.livingIn, 2);

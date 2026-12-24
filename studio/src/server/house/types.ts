@@ -466,6 +466,8 @@ export interface SaveNumbersRequest {
   numbers: Numbers;
   /** Numbers they left as they are and said are right. They become "you typed" as well. */
   confirmed?: LabelKey[];
+  /** Places, in the saved numbers, of homes that were left out. */
+  left?: number[];
   homesConfirmed?: boolean;
 }
 /** POST /:id/sheet returns the .xlsx. With `numbers`, it is made from what is on the screen rather than what is saved. */

@@ -454,17 +454,21 @@ function answer(job: Job, q: Question, body: any) {
 }
 
 /** Numbers sent by the page, checked, with "you typed" put on what changed. */
-function readChange(job: Job, raw: unknown, confirmed: unknown) {
-  if (!job.numbers) throw new HttpError(409, 'The sums aren’t done yet.');
-  const r = readNumbers(raw);
+function readChange(job: Job, body: any) {
+  const { numbers } = job;
+  if (!numbers) throw new HttpError(409, 'The sums aren’t done yet.');
+  const r = readNumbers(body?.numbers);
   if ('problem' in r) throw new HttpError(400, r.problem);
-  return { numbers: r.numbers, labels: relabel({ ...job, numbers: job.numbers }, r.numbers, Array.isArray(confirmed) ? confirmed.filter((k): k is LabelKey => typeof k === 'string' && Object.hasOwn(job.labels, k)) : []) };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? [...new Set(v)] : []);
+  const confirmed = list(body.confirmed).filter((k): k is LabelKey => typeof k === 'string' && Object.hasOwn(job.labels, k));
+  const left = list(body.left).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < numbers.homes.length);
+  return { numbers: r.numbers, labels: relabel({ ...job, numbers }, r.numbers, confirmed, left) };
 }
 
 /** No AI and no cost. */
 export function saveNumbers(id: string, body: any): HouseJob {
   const job = getJob(id);
-  const change = readChange(job, body?.numbers, body?.confirmed);
+  const change = readChange(job, body);
   // Saving the same numbers again doesn't make the reasons not to buy out of date.
   if (Object.keys(change.numbers).some((k) => JSON.stringify((change.numbers as any)[k]) !== JSON.stringify((job.numbers as any)[k]))) job.numbersAt = Date.now();
   Object.assign(job, change);
@@ -476,7 +480,7 @@ export function saveNumbers(id: string, body: any): HouseJob {
 export async function makeSheet(id: string, body: any): Promise<{ name: string; file: Buffer }> {
   const job = getJob(id);
   if (!job.numbers) throw new HttpError(409, 'The sums aren’t done yet.');
-  const file = await houseToXlsx(body?.numbers == null ? job : { ...job, ...readChange(job, body.numbers, body.confirmed) });
+  const file = await houseToXlsx(body?.numbers == null ? job : { ...job, ...readChange(job, body) });
   return { name: `${(job.facts?.address?.value ?? 'House').replace(/[^\w\s-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)}.xlsx`, file };
 }
 
