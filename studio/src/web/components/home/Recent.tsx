@@ -22,7 +22,7 @@ export function Recent({ recent }: { recent: any }) {
   if (!recent.projects) return null; // still loading: say nothing rather than "nothing yet"
   const items: Item[] = [
     ...recent.projects.slice(0, 4).map((p: any) => ({ name: p.name, to: `/build/${p.id}`, at: p.updated_at, what: 'App', icon: Hammer })),
-    ...recent.research.slice(0, 4).map((r: any) => ({ name: r.query, to: `/research/${r.id}`, at: r.created_at, what: 'Research', icon: Telescope, state: STATES[r.status] })),
+    ...[...recent.research].sort((a: any, b: any) => b.updated_at - a.updated_at).slice(0, 4).map((r: any) => ({ name: r.query, to: `/research/${r.id}`, at: r.updated_at, what: 'Research', icon: Telescope, state: STATES[r.status] })),
     ...recent.docs.slice(0, 4).map((d: any) => ({ name: d.title, to: `/docs/${d.id}`, at: d.updated_at, what: DOCS[d.type]?.[0] ?? 'Document', icon: DOCS[d.type]?.[1] ?? FileText })),
     ...recent.agents.slice(0, 4).map((a: any) => ({ name: a.name, to: `/agents/${a.id}`, at: a.updated_at, what: a.kind === 'researcher' ? 'Research agent' : 'Agent', icon: Bot })),
   ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
