@@ -54,6 +54,24 @@ test('a backup holds everything, is private, and leaves no temporary files', asy
   assert.deepEqual(fs.readdirSync(out), [f.name]);
 });
 
+test('works on a small cloud disk, but never fills it', async (t) => {
+  const GB = 1024 ** 3;
+  const disk = { size: 0, free: 0 };
+  t.mock.method(fs, 'statfsSync', () => ({ bsize: 4096, blocks: disk.size / 4096, bavail: disk.free / 4096 }) as any);
+  const backUp = (size: number, free: number) => (Object.assign(disk, { size, free }), b.runBackup());
+  assert.ok(await backUp(1 * GB, 0.88 * GB), '1 GB disk');
+  assert.ok(await backUp(0.5 * GB, 0.4 * GB), '500 MB disk');
+  await assert.rejects(backUp(1 * GB, 0.05 * GB), /nearly full/);
+  const big = path.join(paths.workspaces, 'app1', 'video.mp4');
+  fs.writeFileSync(big, '');
+  fs.truncateSync(big, 0.5 * GB);
+  await assert.rejects(backUp(1 * GB, 0.4 * GB), /nearly full/, 'project files count too');
+  fs.rmSync(big);
+  assert.ok(await backUp(1 * GB, 0.4 * GB));
+  await assert.rejects(backUp(500 * GB, 1.9 * GB), /nearly full/, 'a big disk still keeps 2 GB free');
+  assert.ok(await backUp(500 * GB, 3 * GB));
+});
+
 test('runs once a night, and catches up once after the machine was off', async () => {
   assert.equal(await b.backupTick(at(1, 12)), true, 'first ever');
   assert.equal(await b.backupTick(at(1, 13)), false);
