@@ -377,7 +377,8 @@ async function judge(w: Work) {
         saveJob(job);
       }
     } catch (e) {
-      if (w.signal.aborted || (isLimit(e) && !points().some((p) => p.kept !== null))) throw e;
+      // Its rulings so far are saved, so with a higher limit it goes on with the rest.
+      if (w.signal.aborted || isLimit(e)) throw e;
     }
     if (points().some((p) => p.kept !== null)) {
       job.judge = { by: aiName(model), independent: !arguing.includes(companyOf(model)) };

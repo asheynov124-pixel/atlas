@@ -1,6 +1,6 @@
 import { material } from '../factory/plan.js';
 import { etDate } from '../duel/figures.js';
-import { cut, findWords, hasNewNumber, str, tidy } from '../house/check.js';
+import { cut, findWords, hasNewNumber, placeOf, str, tidy } from '../house/check.js';
 import { niceDate } from '../house/maths.js';
 import { credibility, hostOf } from '../research/credibility.js';
 import { fetchPage } from '../research/fetch.js';
@@ -89,12 +89,12 @@ export const hasNot = (s: string) => /\b(?:not|cannot|never|nor|neither|none|wit
 
 const QUOTE = { shortest: 25, longest: 400, most: 3 };
 
-/** The whole sentence or sentences some words are in, so that nobody sees only the half that suits them. */
-function sentencesAround(words: string, part: string): string {
+/** The whole sentence or sentences some words are in, so that nobody sees only the half that suits them: what comes before the words, and after. */
+function sentencesAround(at: number, words: string, part: string): [string, string] {
   const all = tidy(part);
-  const at = all.indexOf(words);
+  const end = at + words.length;
   const breaks = breaksIn(all);
-  return all.slice(breaks.filter((b) => b <= at).at(-1) ?? 0, breaks.find((b) => b >= at + words.length)).trim();
+  return [all.slice(breaks.filter((b) => b <= at).at(-1) ?? 0, at).trimStart(), all.slice(end, breaks.find((b) => b >= end)).trimEnd()];
 }
 
 /**
@@ -111,11 +111,11 @@ export function realQuotes(raw: unknown, shown: Reading[], alone = false): { quo
     for (const r of [...shown].sort((a, b) => Number(b.id === q?.source) - Number(a.id === q?.source))) {
       const part = r.parts.find((p) => findWords(q?.text, p, QUOTE.shortest));
       if (!part) continue;
-      const words = findWords(q.text, part)!;
-      const whole = sentencesAround(words, part);
-      if (alone && hasNot(whole.replace(words, ' '))) break;
+      const { words, at } = placeOf(q.text, part)!;
+      const [before, after] = sentencesAround(at, words, part);
+      if (alone && hasNot(`${before} ${after}`)) break;
       // A very long sentence is cut, but never the words themselves.
-      const text = whole.indexOf(words) + words.length <= QUOTE.longest ? cut(whole, QUOTE.longest) : `…${cut(words, QUOTE.longest)}`;
+      const text = before.length + words.length <= QUOTE.longest ? cut(before + words + after, QUOTE.longest) : `…${cut(words, QUOTE.longest)}`;
       if (!quotes.some((x) => x.text === text)) quotes.push({ source: r.id, text });
       around.add(`${r.title}. ${r.date ? niceDate(r.date) : ''}\n${part}`);
       break;

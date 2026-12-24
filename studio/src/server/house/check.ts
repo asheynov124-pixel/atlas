@@ -8,7 +8,10 @@ export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.repla
 export const cut = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, s.lastIndexOf(' ', max))}…`);
 
 /** The text's own words for a claimed quote, or null when it doesn't say that. "49,000" is not in "$649,000". */
-export function findWords(quote: unknown, text: string, shortest = 1): string | null {
+export const findWords = (quote: unknown, text: string, shortest = 1): string | null => placeOf(quote, text, shortest)?.words ?? null;
+
+/** The same, with where those words start in the tidied text. They can be there more than once. */
+export function placeOf(quote: unknown, text: string, shortest = 1): { words: string; at: number } | null {
   if (typeof quote !== 'string') return null;
   const q = tidy(quote).replace(/^["'\s]+|["'\s]+$/g, '');
   if (q.length < shortest) return null;
@@ -19,7 +22,7 @@ export function findWords(quote: unknown, text: string, shortest = 1): string | 
     const after = all.slice(at + q.length, at + q.length + 2);
     const cutBefore = /^[a-z0-9]/i.test(q) && (/[a-z0-9]$/i.test(before) || (/^\d/.test(q) && /\d[.,]$/.test(before)));
     const cutAfter = /[a-z0-9]$/i.test(q) && (/^[a-z0-9]/i.test(after) || (/\d$/.test(q) && /^[.,]\d/.test(after)));
-    if (!cutBefore && !cutAfter) return all.slice(at, at + q.length);
+    if (!cutBefore && !cutAfter) return { words: all.slice(at, at + q.length), at };
   }
   return null;
 }

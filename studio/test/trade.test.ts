@@ -395,6 +395,12 @@ test('a quote is shown as its whole sentence, and half of one that says "not" se
   assert.equal(inContext(q, [from('S1', long)]), long);
 });
 
+test('the sentence shown is the one the quote was really found in', () => {
+  // The quote is in the first sentence too, but only as part of $200.
+  const page = 'It never said that the whole company raised $200 million. In the spring the whole company raised $20 and was very glad of it.';
+  assert.deepEqual(realQuotes([{ source: 'S1', text: 'the whole company raised $20' }], [from('S1', page)], true).quotes.map((q) => q.text), ['In the spring the whole company raised $20 and was very glad of it.']);
+});
+
 test('pieces of a long text never start or end inside a word or a number', () => {
   const said = 'The company is not currently able to meet its debts when due. Revenue was $2,649,000 thousand in the year. ';
   for (let n = 0; n < 220; n++) {
@@ -786,6 +792,18 @@ test('the judge’s first rulings are kept when it is cut off while asked about 
   assert.equal(job.status, 'ready', job.message);
   assert.equal(count('judge'), 1);
   assert.doesNotMatch(log.find((l) => l.kind === 'judge')!.said, /Point A1/);
+});
+
+test('a limit reached while judging pauses it, and a higher one judges the rest', async () => {
+  ai.judge = (r) => (count('judge') > 1 ? reply(rulings(r)) : { ...reply({ rulings: rulings(r).rulings.slice(0, 1) }), costUsd: 1 });
+  const id = await start({ limitUsd: 1 });
+  let job = await rest(id);
+  assert.equal(job.status, 'paused', job.message);
+  assert.deepEqual(job.cases.map((c) => c.points[0].kept), [true, null]);
+  job = await carryOn(id, { limitUsd: 5 });
+  assert.equal(job.status, 'ready', job.message);
+  assert.deepEqual(job.cases.map((c) => c.points[0].kept), [true, true]);
+  assert.equal(count('judge'), 2);
 });
 
 test('carried on within a few days it goes on; later it starts over with new prices; after its last day it can’t', async () => {
