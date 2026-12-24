@@ -324,6 +324,7 @@ export default function Wayfold() {
   }, [skillCursor]);
 
   function openChat(id: string) {
+    if (view !== "chat" || id !== activeId) stick.current = true; // open at the latest message
     setView("chat");
     setActiveId(id);
     setSideOpen(false);
@@ -715,6 +716,7 @@ export default function Wayfold() {
             setThinkOpen(false);
           }}
           onScroll={(e) => {
+            if (view !== "chat") return; // Kept scrolls in the same box
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           }}
