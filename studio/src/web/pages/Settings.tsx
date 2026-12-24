@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet } from 'lucide-react';
-import { api, dollars, money } from '../lib/api';
+import { Archive, CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet } from 'lucide-react';
+import { api, dollars, money, timeAgo } from '../lib/api';
 import { loadShared, setSharedSettings, spendChanged, useShared, type ProviderInfo } from '../lib/store';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
@@ -153,6 +153,97 @@ function SpendLimitSetting({ on, usd, patch }: { on: boolean; usd: number; patch
   );
 }
 
+interface BackupStatus {
+  auto: boolean;
+  keep: number;
+  dir: string;
+  last: { at: number; size: number } | null;
+  count: number;
+  totalSize: number;
+  error: { at: number; message: string } | null;
+}
+
+const fileSize = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+
+function BackupSettings({ patch }: { patch: (p: any) => Promise<void> }) {
+  const [b, setB] = useState<BackupStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    api
+      .get('/backups')
+      .then(setB)
+      .catch((e) => toast(e.message, 'bad'));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!b) return null;
+  const save = async (p: any, message: string) => {
+    try {
+      await patch({ backups: p });
+      toast(message, 'good');
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    }
+    load();
+  };
+  const now = async () => {
+    setBusy(true);
+    try {
+      setB(await api.post('/backups'));
+      toast('Backup saved', 'good');
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="space-y-3 p-4">
+      <div className="flex min-h-11 items-center">
+        <Toggle checked={b.auto} onChange={(v) => save({ auto: v }, v ? 'Nightly backups are on' : 'Nightly backups are off')} label="Back up every night at 3 AM" />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 text-sm">
+          {b.last ? `Last backup: ${timeAgo(b.last.at)} (${fileSize(b.last.size)})` : 'No backup yet'}
+          {b.count > 0 && <div className="text-xs text-mute">{b.count === 1 ? '1 backup' : `${b.count} backups`}, {fileSize(b.totalSize)} in total</div>}
+        </div>
+        <Button onClick={now} loading={busy} icon={<Archive className="size-4" />}>
+          Back up now
+        </Button>
+      </div>
+      {b.error && (
+        <p role="alert" className="rounded-lg border border-bad/30 bg-bad/10 p-3 text-sm">
+          The last try didn’t work ({timeAgo(b.error.at)}): {b.error.message}
+        </p>
+      )}
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        Keep
+        <span className="w-44">
+          <Select
+            value={String(b.keep)}
+            onChange={(e) => {
+              const keep = Number(e.target.value);
+              if (keep && !confirm(`Keep only the newest ${keep} backups? From the next backup on, older ones are deleted for good.`)) return;
+              save({ keep }, keep ? `Keeping the newest ${keep} backups` : 'Keeping every backup');
+            }}
+          >
+            <option value="0">every backup</option>
+            {[14, 30, 90].concat(b.keep && ![14, 30, 90].includes(b.keep) ? [b.keep] : []).map((n) => (
+              <option key={n} value={n}>
+                the newest {n}
+              </option>
+            ))}
+          </Select>
+        </span>
+      </label>
+      <p className="break-words text-xs text-mute">
+        Saved in {b.dir} on this computer. Backups include your saved AI keys, so keep them private. They won’t help if this computer is lost or its disk fails, so copy them to another drive now and then.
+      </p>
+    </Card>
+  );
+}
+
 export default function Settings() {
   const shared = useShared();
   const [secrets, setSecrets] = useState<any>({});
@@ -181,9 +272,11 @@ export default function Settings() {
 
   // Opened from the "Change limit" link: bring the Spend section into view once it's drawn.
   const spendRef = useRef<HTMLElement>(null);
+  const backupsRef = useRef<HTMLElement>(null);
   const loc = useLocation();
   useEffect(() => {
     if (s && usage && loc.hash === '#spend') spendRef.current?.scrollIntoView();
+    if (s && usage && loc.hash === '#backups') backupsRef.current?.scrollIntoView();
   }, [!!s, !!usage, loc.key]);
 
   if (!s) return null;
@@ -379,6 +472,13 @@ export default function Settings() {
             </table>
           )}
         </Card>
+      </section>
+
+      <section ref={backupsRef}>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Archive className="size-4 text-accent" /> Backups
+        </h2>
+        <BackupSettings patch={patch} />
       </section>
 
       <section>

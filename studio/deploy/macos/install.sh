@@ -88,5 +88,6 @@ $(bold "Useful commands")
   Restart:  launchctl kickstart -k gui/\$(id -u)/$LABEL
   Stop:     launchctl bootout gui/\$(id -u)/$LABEL
   Update:   ./deploy/macos/update.sh
-  Backup:   ./deploy/macos/backup.sh
+  Backup:   ./deploy/macos/backup.sh   (also runs by itself every night)
+  Restore:  ./deploy/macos/restore.sh <backup file>
 EOF
