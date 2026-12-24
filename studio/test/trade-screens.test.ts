@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STEPS, type Scorecard, type Stock, type TradeJob, type TradeSummary } from '../src/server/trade/types.js';
-import { apart, bandRows, cardNote, cardRows, checkDraft, draftFrom, exitDay, exitWords, gapsIn, inOrder, mostToPutIn, moved, movedUsd, rightWords, shareWords, sinceWords, storyOf, tradeLine, tradeToShow, webLink, type Draft } from '../src/web/components/trade/words.js';
+import { apart, bandRows, cardNote, cardRows, checkDraft, daysOn, draftFrom, exitDay, exitWords, gapsIn, inOrder, marketDay, mostToPutIn, moved, movedUsd, rightWords, shareWords, sinceWords, storyOf, tradeLine, tradeToShow, webLink, type Draft } from '../src/web/components/trade/words.js';
 
 const at = 1;
 const now = new Date(2026, 11, 24, 12);
@@ -94,6 +94,8 @@ test('the form: what is missing, and prices or days that can’t be right', () =
 });
 
 test('the last day: months from today, and never a day that doesn’t exist', () => {
+  // Late at night in California it is already tomorrow for the market, and in Tokyo it isn't yet.
+  assert.deepEqual([daysOn(0, marketDay(Date.parse('2026-12-25T05:30:00Z'))), daysOn(0, marketDay(Date.parse('2026-12-25T04:30:00Z')))], ['2026-12-25', '2026-12-24']);
   assert.equal(exitDay({ hold: '1', date: '' }, now), '2027-01-24');
   assert.equal(exitDay({ hold: '12', date: '' }, now), '2027-12-24');
   assert.equal(exitDay({ hold: '1', date: '' }, new Date(2027, 0, 31)), '2027-02-28');

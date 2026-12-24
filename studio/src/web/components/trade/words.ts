@@ -119,9 +119,14 @@ export interface Draft {
 }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const daysOn = (days: number, now = new Date()) => iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+/** Today by the clock the market and the server go by, US Eastern, wherever they are. */
+export function marketDay(ms = Date.now()): Date {
+  const part = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(ms).map((p) => [p.type, Number(p.value)]));
+  return new Date(part.year, part.month - 1, part.day);
+}
+export const daysOn = (days: number, now = marketDay()) => iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 /** The last day, or '' until one is chosen. Jan 31 plus a month is the end of February. */
-export function exitDay(d: Pick<Draft, 'hold' | 'date'>, now = new Date()): string {
+export function exitDay(d: Pick<Draft, 'hold' | 'date'>, now = marketDay()): string {
   if (!d.hold) return '';
   if (d.hold === 'date') return d.date;
   const month = now.getMonth() + Number(d.hold);
@@ -130,7 +135,7 @@ export function exitDay(d: Pick<Draft, 'hold' | 'date'>, now = new Date()): stri
 }
 
 /** What still has to be filled in, and what can't be right. `close` is null when it couldn't be looked up. */
-export function checkDraft(d: Draft, close: number | null, now = new Date()): { needs: string[]; day: string; stop: string; target: string } {
+export function checkDraft(d: Draft, close: number | null, now = marketDay()): { needs: string[]; day: string; stop: string; target: string } {
   const day = exitDay(d, now);
   const outside = d.hold === 'date' && !!day && (day < daysOn(HOLD_DAYS.min, now) || day > daysOn(HOLD_DAYS.max, now));
   return {
@@ -142,7 +147,7 @@ export function checkDraft(d: Draft, close: number | null, now = new Date()): { 
 }
 
 /** An earlier trade as a filled-in form. An exit day that has passed is left for them to choose again. */
-export function draftFrom(t: Pick<TradeJob, 'stock' | 'amount' | 'reason' | 'exit' | 'limitUsd'>, now = new Date()): Draft {
+export function draftFrom(t: Pick<TradeJob, 'stock' | 'amount' | 'reason' | 'exit' | 'limitUsd'>, now = marketDay()): Draft {
   const ahead = t.exit.date >= daysOn(HOLD_DAYS.min, now);
   return { stock: t.stock, amount: t.amount, reason: t.reason, hold: ahead ? 'date' : null, date: ahead ? t.exit.date : '', stop: t.exit.stop, target: t.exit.target, limitUsd: t.limitUsd };
 }

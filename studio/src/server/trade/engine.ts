@@ -362,8 +362,13 @@ async function judge(w: Work) {
   const arguing = rivals.map((r) => companyOf(r.ref));
   const others = [reader, otherCompany(reader, { want: 'strong', avoid: arguing })].filter((m) => m !== null && !arguing.includes(companyOf(m))) as string[];
   // Someone who also argued only judges when nobody else can, and the page says so.
-  for (const model of [...others, ...rivals.map((r) => r.ref).reverse()]) {
+  const models = [...others, ...rivals.map((r) => r.ref).reverse()];
+  // Whoever ruled on some of them before a pause goes on with the rest.
+  const before = models.findIndex((m) => aiName(m) === job.judge?.by.split(' and ').at(-1));
+  if (before > 0) models.unshift(...models.splice(before, 1));
+  for (const model of models) {
     tell(w, `${aiName(model)} is judging each point.`);
+    let helped = false;
     try {
       // A second try for any point it left out.
       for (let i = 0; i < 2; i++) {
@@ -374,15 +379,19 @@ async function judge(w: Work) {
         const ruled = checkRulings(data, open, library);
         for (const c of job.cases) c.points = c.points.map((p) => ruled.find((r) => r.id === p.id) ?? p);
         job.hidden.suggested ??= checkChangesIt(data, text);
+        if (ruled.some((p) => p.kept !== null)) {
+          const by = aiName(model);
+          const separate = !arguing.includes(companyOf(model));
+          job.judge = job.judge && !job.judge.by.split(' and ').includes(by) ? { by: `${job.judge.by} and ${by}`, independent: job.judge.independent && separate } : job.judge ?? { by, independent: separate };
+          helped = true;
+        }
         saveJob(job);
       }
     } catch (e) {
-      if (w.signal.aborted || (isLimit(e) && !points().some((p) => p.kept !== null))) throw e;
+      // Its rulings so far are saved, so with a higher limit it goes on with the rest.
+      if (w.signal.aborted || isLimit(e)) throw e;
     }
-    if (points().some((p) => p.kept !== null)) {
-      job.judge = { by: aiName(model), independent: !arguing.includes(companyOf(model)) };
-      return;
-    }
+    if (helped || points().every((p) => p.kept !== null)) return;
   }
 }
 
