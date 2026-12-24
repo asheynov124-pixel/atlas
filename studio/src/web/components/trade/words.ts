@@ -1,4 +1,5 @@
 import { niceDate, usd } from '../../../server/house/maths';
+import { judgesOf } from '../../../server/trade/maths';
 import { AMOUNT, HOLD_DAYS, REASON_CHARS, STEPS, type AnswerKind, type CaseName, type Exit, type JobStatus, type Odds, type Point, type Scorecard, type ScoreResult, type Step, type Stock, type TradeJob, type TradeSummary, type Verdict } from '../../../server/trade/types';
 
 type Tone = 'default' | 'good' | 'warn' | 'bad' | 'accent';
@@ -199,11 +200,19 @@ function say(job: TradeJob, step: Step, state: StoryLine['state']): string {
     }
     case 'judge': {
       const points = job.cases.flatMap((c) => c.points);
-      return pick(job.judge ? `${job.judge.by} kept ${points.filter((p) => p.kept).length} of ${count(points.length, 'point')}` : 'Nobody could judge the points', 'Another AI is throwing out points with nothing behind them', 'Another AI throws out points with nothing behind them');
+      return pick(job.judge ? `${and(judgesOf(job.judge).map((x) => x.by))} kept ${points.filter((p) => p.kept).length} of ${count(points.length, 'point')}` : 'Nobody could judge the points', 'Another AI is throwing out points with nothing behind them', 'Another AI throws out points with nothing behind them');
     }
     case 'ready':
       return pick('Finished', 'Getting the answer ready', 'You get the answer');
   }
+}
+
+/** A judge that also argued, said plainly. Null when every ruling is a separate opinion. */
+export function sameJudge(judge: TradeJob['judge']): string | null {
+  const all = judgesOf(judge);
+  const both = all.filter((x) => !x.independent).map((x) => x.by);
+  if (!both.length) return null;
+  return both.length < all.length ? `${and(both)} also argued, so its rulings aren’t a separate opinion.` : `${and(both)} also argued, because no other AI was free. So this isn’t a separate opinion.`;
 }
 
 /** Everything that couldn't be looked up or done. "Looked and found nothing" isn't one of these. */

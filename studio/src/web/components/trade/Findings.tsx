@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, Check, ChevronDown, ExternalLink, X } from 'lucide-react';
 import { niceDate } from '../../../server/house/maths';
+import { judgesOf } from '../../../server/trade/maths';
 import type { Claim, Point, Quote, RivalCase, Source, TradeJob, Verdict } from '../../../server/trade/types';
 import { Badge, Card, cx } from '../ui';
-import { formWords, gapsIn, VERDICT_WORD, webLink, WEIGHT_WORD } from './words';
+import { formWords, gapsIn, sameJudge, VERDICT_WORD, webLink, WEIGHT_WORD } from './words';
 
 const box = 'min-w-0 p-4 [overflow-wrap:anywhere] sm:p-5';
 const Title = ({ children, note }: { children: ReactNode; note?: ReactNode }) => (
@@ -53,8 +54,8 @@ export function CasesCard({ job }: { job: TradeJob }) {
   const ruled = points.filter((p) => p.kept !== null).length;
   return (
     <Card className={box}>
-      <Title note={`${cases.length > 1 ? 'Two rival AIs were' : 'One AI was'} told to argue that this loses money. ${job.judge ? `${job.judge.by} judged ${ruled < points.length ? `${ruled} of the ${points.length} points${judged ? '' : ' so far'}` : 'each point'}.` : judged ? 'Nobody could judge the points, so none of them counted.' : 'Another AI judges each point next.'}`}>The case against</Title>
-      {job.judge && !job.judge.independent && <p className="mt-2 text-sm text-warn">{job.judge.by} also argued, because no other AI was free. So this isn’t a separate opinion.</p>}
+      <Title note={`${cases.length > 1 ? 'Two rival AIs were' : 'One AI was'} told to argue that this loses money. ${job.judge ? `${judgesOf(job.judge).map((x) => x.by).join(' and ')} judged ${ruled < points.length ? `${ruled} of the ${points.length} points${judged ? '' : ' so far'}` : 'each point'}.` : judged ? 'Nobody could judge the points, so none of them counted.' : 'Another AI judges each point next.'}`}>The case against</Title>
+      {sameJudge(job.judge) && <p className="mt-2 text-sm text-warn">{sameJudge(job.judge)}</p>}
       <div className="mt-4 space-y-6">
         {cases.map((c) => (
           <Rival key={c.by} c={c} job={job} />

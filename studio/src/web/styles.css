@@ -226,3 +226,35 @@ body {
     font-size: 16px;
   }
 }
+
+/* Home: the headline face, and the drawings beside each workflow. */
+.font-display {
+  font-family: 'Familjen Grotesk', var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+/*
+ * Every drawing uses the same five colours: four shades of its own hue (--h), and one warm colour
+ * for the answer (the winner, your guess, your top price). Nothing else on Home is warm.
+ */
+.scene {
+  --field: oklch(0.255 0.05 var(--h));
+  --back: oklch(0.34 0.07 var(--h));
+  --mid: oklch(0.51 0.105 var(--h));
+  --pale: oklch(0.87 0.045 var(--h));
+  --hot: #ffb23e;
+}
+.light .scene {
+  --field: oklch(0.91 0.04 var(--h));
+  --back: oklch(0.82 0.065 var(--h));
+  --mid: oklch(0.62 0.12 var(--h));
+  --pale: oklch(0.985 0.01 var(--h));
+  --hot: #f58a07;
+}
+/* The same warm colour, dark enough to read as words. */
+.text-answer {
+  color: #ffb23e;
+}
+.light .text-answer {
+  color: #a34a00;
+}
