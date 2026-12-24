@@ -21,6 +21,7 @@ export type Msg = {
   status?: string; // live: Thinking, Searching the web…
   sources?: { url: string; title: string }[];
   picked?: boolean; // Auto chose this crew member
+  at?: number; // when the reply finished
 };
 
 export type Chat = {
