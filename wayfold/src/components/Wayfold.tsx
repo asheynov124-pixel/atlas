@@ -225,10 +225,13 @@ export default function Wayfold() {
   // Auto-scroll while the reply streams, unless the reader scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || view !== "chat") return;
-    if (!activeId) el.scrollTop = 0; // the home page starts at the top
-    else if (stick.current) el.scrollTop = el.scrollHeight;
+    if (el && view === "chat" && activeId && stick.current) el.scrollTop = el.scrollHeight;
   }, [chats, activeId, view]);
+
+  // The home page starts at the top, then stays where the reader puts it.
+  useEffect(() => {
+    if (scrollRef.current && view === "chat" && !activeId) scrollRef.current.scrollTop = 0;
+  }, [activeId, view]);
 
   useEffect(() => {
     const ta = taRef.current;
