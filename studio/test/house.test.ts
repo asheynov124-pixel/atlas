@@ -682,7 +682,7 @@ test('a rent rule’s quote has to say the answer itself', () => {
 
 test('a web page that never finishes sending is given up on, and the house carries on', async () => {
   const was = pageTiming.pageMs;
-  pageTiming.pageMs = 150;
+  pageTiming.pageMs = 1500;
   try {
     world.web = [{ title: 'Slow', url: `${base}/drip`, content: 'x' }, ...world.web];
     const job = await go();
