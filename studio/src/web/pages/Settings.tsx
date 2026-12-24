@@ -380,7 +380,7 @@ export default function Settings() {
         </h2>
         <Card className="p-4">
           <div className="flex min-h-11 items-center">
-            <Toggle checked={s.workflows.enabled} onChange={(v) => patch({ workflows: { enabled: v } })} label="Show App factory, Clone and beat, and Forecast duel" />
+            <Toggle checked={s.workflows.enabled} onChange={(v) => patch({ workflows: { enabled: v } })} label="Show App factory, Clone and beat, Forecast duel, and Buy a house or walk away" />
           </div>
           <p className="text-xs text-mute">Nothing starts, repeats or spends money until you tap it.</p>
         </Card>

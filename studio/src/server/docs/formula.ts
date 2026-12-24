@@ -27,6 +27,9 @@ export interface CellData {
   fmt?: string;
   bold?: boolean;
   align?: 'left' | 'center' | 'right';
+  /** Shaded in the Excel file as a number to change. */
+  input?: boolean;
+  wrap?: boolean;
 }
 export interface SheetData {
   name: string;
