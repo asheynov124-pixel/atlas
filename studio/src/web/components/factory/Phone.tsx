@@ -4,7 +4,7 @@ import { Trophy, X } from 'lucide-react';
 import { PROBE_SIZE, type FactoryJob, type Side } from '../../../server/factory/types';
 import { Button, cx } from '../ui';
 import { previewUrl } from './probe';
-import { letter } from './words';
+import { isBusy, letter } from './words';
 
 /** The small phones test and show the app but are never used, so it gets no pop-ups or downloads there. */
 const LOOK_ONLY = 'allow-scripts allow-forms';
@@ -76,6 +76,7 @@ export function TryMode({ job, side, onSide, onClose, onPick, canPick }: { job: 
         </button>
       </div>
       <div className="relative min-h-0 flex-1 md:py-4">
+        {!sides.includes(side) && <p className="mx-auto max-w-sm px-6 pt-20 text-center text-sm text-mute">{isBusy(job, side) ? `Version ${letter(side)} is being worked on right now. It opens here again when this round is done.` : `Version ${letter(side)} doesn’t open right now.`}</p>}
         {sides
           .filter((s) => opened.includes(s))
           .map((s) => (

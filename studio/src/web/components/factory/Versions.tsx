@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Minus, Trophy, X } from 'lucide-react';
-import { isCutShort, type CheckResult, type FactoryJob, type Side, type Version } from '../../../server/factory/types';
+import { isCutShort, isFinishing, type CheckResult, type FactoryJob, type Side, type Version } from '../../../server/factory/types';
 import { money } from '../../lib/api';
 import { Badge, Button, Card, cx } from '../ui';
 import { MiniPhone } from './Phone';
@@ -24,7 +24,7 @@ export function VersionCard({ job, side, probe, live, busy, canPick, onTry, onPi
         </Badge>
       </div>
       <MiniPhone src={opens && live ? probe.src : null} frameKey={probe.frameKey} frame={probe.frame} title={`version ${letter(side)}`} onOpen={opens ? onTry : undefined}>
-        <Blueprint moving={moving} text={v.status === 'failed' ? 'This one stopped' : v.opens === false ? 'Doesn’t open yet' : moving ? 'Taking shape' : 'Nothing to show yet'} />
+        <Blueprint moving={moving} text={v.status === 'failed' ? 'This one stopped' : v.opens === false ? 'Doesn’t open yet' : moving ? (isOver(job) ? 'Being worked on' : 'Taking shape') : 'Nothing to show yet'} />
       </MiniPhone>
       {v.direction && <p className="mt-2.5 line-clamp-3 text-xs text-mute [overflow-wrap:anywhere]">{v.direction}</p>}
       <div className="mt-auto space-y-2 pt-3">
@@ -74,6 +74,7 @@ export function VersionReport({ job, side, probe }: { job: FactoryJob; side: Sid
   const moving = isBusy(job, side);
   // What the phone test measured has its own list below.
   const bugs = v.bugs.filter((b) => b.from !== 'phone' || probe.state !== 'done');
+  const finished = job.finish?.side === side;
   const current = v.status === 'finished' && checked;
   return (
     <Card className="min-w-0 p-4">
@@ -87,7 +88,7 @@ export function VersionReport({ job, side, probe }: { job: FactoryJob; side: Sid
           <blockquote className="text-sm leading-relaxed [overflow-wrap:anywhere]">{v.verdict}</blockquote>
           <figcaption className="mt-1 text-xs text-mute">
             Checked by {v.testerName || 'another AI'}, by reading how the app is made. It didn’t use the app.
-            {!v.independentTester && ' It also built the rival version, because no third company was available.'}
+            {!v.independentTester && (finished ? ' It also built the rival version.' : ' It also built the rival version, because no third company was available.')}
           </figcaption>
         </figure>
       )}
@@ -137,7 +138,7 @@ export function VersionReport({ job, side, probe }: { job: FactoryJob; side: Sid
         </details>
       )}
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-mute">
-        <span>{moving && v.status === 'fixing' ? (isOver(job) ? 'Being changed now' : 'Being fixed now') : v.fixRounds ? `Sent back to be fixed ${v.fixRounds === 1 ? 'once' : `${v.fixRounds} times`}` : 'Not sent back for fixes'}</span>
+        <span>{moving && isFinishing(job) ? 'Being finished now' : moving && v.status === 'fixing' ? (isOver(job) ? 'Being changed now' : 'Being fixed now') : v.fixRounds ? `Sent back to be fixed ${v.fixRounds === 1 ? 'once' : `${v.fixRounds} times`}` : 'Not sent back for fixes'}{!moving && finished && ' during the race'}</span>
         <span>Cost {money(v.spentUsd)} (estimate)</span>
       </div>
     </Card>
@@ -147,7 +148,7 @@ export function VersionReport({ job, side, probe }: { job: FactoryJob; side: Sid
 function PhoneTest({ v, moving, state, retry }: { v: Version; moving: boolean; state: ProbeState; retry: () => void }) {
   const r = state === 'done' ? v.probe : null;
   // Whatever was measured before was about files that are being changed right now.
-  const later = moving && v.status !== 'testing';
+  const later = moving && (v.status === 'building' || v.status === 'fixing');
   const problems = r ? problemsIn(r.report) : [];
   return (
     <div className="border-t border-line py-3 text-sm">

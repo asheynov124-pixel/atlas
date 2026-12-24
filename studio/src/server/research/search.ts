@@ -143,7 +143,7 @@ export const ENGINES: Engine[] = [
         body: `q=${encodeURIComponent(q)}`,
       });
       const html = await res.text();
-      if (res.status === 202 || /anomaly-modal|bots use DuckDuckGo/i.test(html)) throw new Error(TURNED_AWAY);
+      if ([202, 403, 429].includes(res.status) || /anomaly-modal|bots use DuckDuckGo/i.test(html)) throw new Error(TURNED_AWAY);
       if (!res.ok) throw new Error(`DuckDuckGo HTTP ${res.status}`);
       const { document } = parseHTML(html);
       const out: SearchResult[] = [];

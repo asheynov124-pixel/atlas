@@ -2,24 +2,27 @@ import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
-import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, troubleOf, withPurse } from '../llm/index.js';
-import { assertBudget } from '../llm/budget.js';
+import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, testProvider, troubleOf, withPurse } from '../llm/index.js';
+import { assertBudget, budgetRemaining } from '../llm/budget.js';
+import { canUse } from '../llm/health.js';
 import { getSettings } from '../settings.js';
 import { HttpError } from '../util.js';
 import { isBeingWorkedOn, safeBuild, type SafeBuildResult } from '../builder/agent.js';
 import { bundleProject, formatErrors } from '../builder/bundler.js';
 import { createCheckpoint, createProjectFromFiles, getProject, projectDir, restoreCheckpoint, touchProject, updateProject } from '../builder/projects.js';
 import { reactTemplate } from '../builder/template.js';
+import { applyCheck, applyPhone, carryOver, checkStory, costFor, countTries, decide, doubt, FIX_RULES, fixRequest, guessFrom, markChanged, newNotes, repairRequest, summarise, toFix, tooLittleFor, tryToBreak, type Checked, type FinishNotes } from './finish.js';
 import { lookupApp, mainName, readReviews, searchApps } from './apple.js';
 import { findComplaints, material, readable, webReviews, writeBrief } from './plan.js';
 import { phoneBugs, readReport } from './probe.js';
-import { reviewVersion } from './review.js';
-import { createJob, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job } from './store.js';
-import { canPick, isCutShort, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type JobKind, type JobSummary, type Question, type Side, type Step, type Version } from './types.js';
+import { line as oneLine, printOf, reviewVersion } from './review.js';
+import { createJob, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
+import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type Finish, type FinishEnd, type JobKind, type JobSummary, type Question, type Side, type Step, type Version } from './types.js';
 
 /**
  * App factory and Clone and beat are one job: (study what people hate) → write a brief → two
- * rivals build it → a third company tests → bugs go back to be fixed → he picks.
+ * rivals build it → a third company tests → bugs go back to be fixed → he picks. "Finish it" then
+ * takes the winner further: fix, check, and round again (see finish.ts).
  *
  * It runs detached from any page, saved after every step. Only one job works at a time, and one
  * version at a time within it, because the machine it lives on is small.
@@ -57,6 +60,18 @@ function tell(w: Work, message?: string) {
   if (message) w.job.message = message;
   saveJob(w.job);
   w.run.emit({ type: 'job', step: w.job.step, message: w.job.message } satisfies FactoryEvent);
+}
+
+/** Waits for something other than an AI, and says so, so the page never shows one at work meanwhile. */
+async function idling(w: Work, what: 'waiting' | 'testing', message: string, wait: () => Promise<unknown>) {
+  const f = isFinishing(w.job) ? w.job.finish! : null;
+  if (f) f.idle = what;
+  tell(w, message);
+  try {
+    await wait();
+  } finally {
+    if (f) f.idle = null;
+  }
 }
 
 function pause(ms: number, signal: AbortSignal) {
@@ -106,8 +121,9 @@ async function inTurn(w: Work, fn: () => Promise<void>) {
   const left = new Promise<void>((r) => (leave = r));
   line = before.then(() => left);
   try {
-    if (inLine++) tell(w, 'Waiting for your other app to finish its turn.');
-    await Promise.race([before, once(w.signal, 'abort').then(() => w.signal.throwIfAborted())]);
+    const wait = () => Promise.race([before, once(w.signal, 'abort').then(() => w.signal.throwIfAborted())]);
+    if (inLine++) await idling(w, 'waiting', 'Waiting for your other app to finish its turn.', wait);
+    else await wait();
     w.signal.throwIfAborted();
     await fn();
   } finally {
@@ -121,6 +137,7 @@ function launch(job: Job, message?: string): RunHandle {
   const w: Work = { job, run, signal: run.signal, payer: null };
   Object.assign(job, { status: 'working', question: null, runId: run.id, pausedBy: null });
   job.hidden.started = false;
+  if (job.finish) job.finish.idle = null;
   tell(w, message);
   const finished = inTurn(w, () => work(w))
     .then(
@@ -140,16 +157,20 @@ async function work(w: Work) {
   const { job } = w;
   job.hidden.started = true;
   saveJob(job);
-  const purse = newPurse(job.limitUsd, job.spentUsd, (spent) => {
-    const cost = spent - job.spentUsd;
-    job.spentUsd = spent;
+  // "Finish it" has its own limit and its own total, so what the race cost stays as it was.
+  const till = isFinishing(job) ? job.finish! : job;
+  const purse = newPurse(till.limitUsd, till.spentUsd, (spent) => {
+    const cost = spent - till.spentUsd;
+    till.spentUsd = spent;
     if (w.payer) job.sides[w.payer].spentUsd += cost;
+    if (till !== job) job.hidden.finishUsd = (job.hidden.finishUsd ?? 0) + cost;
     w.run.addCost(cost);
     saveJob(job);
     w.run.emit({ type: 'spend', spentUsd: spent } satisfies FactoryEvent);
   });
   await withPurse(purse, async () => {
     if (job.hidden.change) return makeChange(w);
+    if (isFinishing(job)) return runFinish(w);
     if (!job.sides.a.builder) await chooseRivals(w);
     for (;;) {
       w.signal.throwIfAborted();
@@ -172,7 +193,11 @@ const RUN: Record<string, (w: Work, side: Side) => Promise<void>> = { study, bri
 async function stopWith(w: Work, e: unknown) {
   const { job, run } = w;
   let failed = false;
-  if (w.signal.aborted) {
+  if (isFinishing(job)) {
+    const end = w.signal.aborted ? 'stopped' : !isLimit(e) ? 'trouble' : troubleOf(e) === 'month_limit' ? 'month' : 'limit';
+    if (end === 'trouble' && !(e instanceof LlmError) && !(e instanceof HttpError)) console.error('[factory]', job.id, e);
+    await endFinish(job, end, end === 'trouble' ? plainError(e) : '');
+  } else if (w.signal.aborted) {
     if (job.hidden.change) await dropChange(job, STOPPED_CHANGE);
     else Object.assign(job, { status: 'stopped', message: STOPPED });
   } else if (e instanceof Ask) Object.assign(job, { status: 'waiting', question: e.question, message: e.question.text });
@@ -344,25 +369,30 @@ function failSide(w: Work, side: Side, why: string) {
 /** He can use the Builder on a version while the job works on the other one, so wait for that to end. */
 async function untilFree(w: Work, side: Side) {
   const v = w.job.sides[side];
+  if (!isBeingWorkedOn(v.projectId!)) return;
   const giveUp = Date.now() + timing.busyMs;
-  for (let told = false; isBeingWorkedOn(v.projectId!); told = true) {
-    if (!told) tell(w, `Waiting for the Builder to finish with version ${side.toUpperCase()}.`);
-    if (Date.now() > giveUp) throw new Busy('The Builder was still working on it, so it was left alone.');
-    await pause(timing.retryMs, w.signal);
-  }
+  await idling(w, 'waiting', `Waiting for the Builder to finish with version ${side.toUpperCase()}.`, async () => {
+    while (isBeingWorkedOn(v.projectId!)) {
+      if (Date.now() > giveUp) throw new Busy('The Builder was still working on it, so it was left alone.');
+      await pause(timing.retryMs, w.signal);
+    }
+  });
 }
 class Busy extends SideFailed {}
 
 /**
- * One round of work by the company that built this version. The build number goes up before any file
+ * One round of work, by the company that built this version unless `by` names another. The build number goes up before any file
  * changes, so a phone test of the old files can never be mistaken for a test of the new ones.
  */
-async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: string, label: string): Promise<SafeBuildResult> {
+async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: string, label: string, by: { model: string; instructions: string; before?: string } = { model: w.job.sides[side].builder, instructions: rules(w.job.brief!, side) }): Promise<SafeBuildResult> {
   const v = w.job.sides[side];
   const message = w.job.message;
   await untilFree(w, side);
-  // Only a version that works is worth going back to.
-  if (status === 'fixing' && v.opens) w.job.hidden.undo[side] ??= remember(v);
+  // Only a version that works is worth going back to. The copy is made here, with nothing in between, so it holds whatever the Builder just did.
+  if (status === 'fixing' && v.opens) w.job.hidden.undo[side] ??= remember(w.job, side, by.before);
+  const code = (w.job.hidden.code ??= {});
+  const read = code[side];
+  delete code[side];
   v.status = status;
   v.build++;
   v.opens = null;
@@ -371,9 +401,9 @@ async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: 
   for (let i = 1; ; i++) {
     const r = await safeBuild({
       projectId: v.projectId!,
-      model: v.builder,
+      model: by.model,
       prompt: i === 1 ? prompt : `Your connection dropped part-way. Look at the files as they are now, then finish this:\n\n${prompt}`,
-      instructions: rules(w.job.brief!, side),
+      instructions: by.instructions,
       label,
       signal: w.signal,
       source: 'factory',
@@ -388,19 +418,23 @@ async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: 
       },
     }).catch(async (e) => {
       // Cut short by a limit or Stop: he can still try what is there if it opens, or else what was there before.
+      if (!isGone(v)) code[side] = printOf(v.projectId!);
       v.opens = !isUntouched(w.job.brief!, v) && (await compiles(v));
       if (!v.opens && (await goBack(w.job, side))) v.status = w.job.hidden.change ? 'finished' : 'testing';
       throw e;
     });
     for (const f of r.files) files.add(f);
     // A key that still works means the trouble was the connection, so it is worth another go.
-    if (r.stop === 'error' && i < 3 && healthOf(providerOf(v.builder)) === 'works') {
+    if (r.stop === 'error' && i < 3 && healthOf(providerOf(by.model)) === 'works') {
       await pause(timing.retryMs * i, w.signal);
       await untilFree(w, side);
       continue;
     }
     v.opens = r.compile.ok;
     v.status = 'testing';
+    // When it changed nothing, the results are still about whatever they were about before.
+    if (files.size) code[side] = printOf(v.projectId!);
+    else if (read) code[side] = read;
     tell(w);
     return { ...r, files: [...files] };
   }
@@ -464,7 +498,10 @@ async function review(w: Work, side: Side) {
     v.independentTester = companyOf(tester) !== companyOf(job.sides[other(side)].builder);
     tell(w, `${v.testerName} is checking ${v.builderName}’s version.`);
     try {
-      const r = await steady(signal, 'The tester’s answer couldn’t be read.', () => reviewVersion(v, job.brief!, tester, signal));
+      const r = await steady(signal, 'The tester’s answer couldn’t be read.', () => {
+        (job.hidden.code ??= {})[side] = printOf(v.projectId!);
+        return reviewVersion(v, job.brief!, tester, signal);
+      });
       v.checks = r.checks;
       v.verdict = r.verdict;
       setBugs(v, 'review', r.bugs);
@@ -487,10 +524,9 @@ async function awaitPhoneTest(w: Work, side: Side) {
   const lastSeen = Math.max(0, ...Object.values(w.job.sides).map((s) => s.probe?.at ?? 0));
   const pageOpen = isWatched(w.run.id) || Date.now() - lastSeen < 15 * 60_000;
   if (!isSettled(v) || v.probe?.build === v.build || !pageOpen) return;
-  tell(w, `Testing ${v.builderName}’s version at phone size on your screen.`);
   const enough = new AbortController();
   const arrived = once(phoneTests, `${w.job.id}:${side}`, { signal: enough.signal }).catch(() => {});
-  await Promise.race([arrived, pause(timing.probeWaitMs, w.signal)]).finally(() => enough.abort());
+  await idling(w, 'testing', `Testing ${v.builderName}’s version at phone size on your screen.`, () => Promise.race([arrived, pause(timing.probeWaitMs, w.signal)])).finally(() => enough.abort());
 }
 
 /** One round of fixes, and a second only if the version still doesn't open. */
@@ -554,7 +590,10 @@ async function fixPrompt(brief: Brief, v: Version) {
 
 // ——— going back when a round of work breaks a version ———
 
-const remember = (v: Version) => ({ checkpointId: createCheckpoint(v.projectId!, 'Before the next changes'), was: { checks: v.checks, bugs: v.bugs, verdict: v.verdict, fixed: v.fixed, error: v.error } });
+function remember(job: Job, side: Side, label = 'Before the next changes'): Undo {
+  const v = job.sides[side];
+  return { checkpointId: createCheckpoint(v.projectId!, label), was: { checks: v.checks, bugs: v.bugs, verdict: v.verdict, fixed: v.fixed, error: v.error }, code: job.hidden.code?.[side] };
+}
 
 /** Puts a version back to how it was before the round under way. False when there is nothing to go back to. */
 async function goBack(job: Job, side: Side): Promise<boolean> {
@@ -564,15 +603,65 @@ async function goBack(job: Job, side: Side): Promise<boolean> {
   v.build++;
   restoreCheckpoint(v.projectId!, undo.checkpointId);
   Object.assign(v, undo.was);
+  // The results are about the files they were about then, which may not be all that was copied.
+  (job.hidden.code ??= {})[side] = undo.code ?? printOf(v.projectId!);
   v.opens = await compiles(v);
   job.hidden.recheck = job.hidden.recheck.filter((s) => s !== side);
   delete job.hidden.undo[side];
   return v.opens;
 }
 
-// ——— ready, pick, change ———
+// ——— changes made in Build ———
 
 const wasChecked = (v: Version) => v.checks.some((c) => c.result !== 'not_checked');
+
+/** Who checked each version in the race, before later checks take their place on the report cards. */
+function keepRaceStory(job: Job) {
+  for (const v of Object.values(job.sides)) if (v.raceTester === undefined) v.raceTester = wasChecked(v) || v.fixRounds ? v.testerName : null;
+}
+
+/** The files aren't the ones that `opens` and the results are about. */
+function isOutOfDate(job: Job, side: Side) {
+  const v = job.sides[side];
+  const known = job.hidden.code?.[side];
+  return !!known && !isGone(v) && printOf(v.projectId!) !== known;
+}
+
+const looking = new Map<string, Promise<boolean>>();
+
+/**
+ * They can change the app in Build, or go back to an older copy there, whenever nothing else is working on it.
+ * Then nothing said about the old files counts any more. True when that had happened.
+ */
+function noticeBuild(job: Job, side: Side): Promise<boolean> {
+  const key = `${job.id}:${side}`;
+  const look = looking.get(key) ?? takeInBuild(job, side).finally(() => looking.delete(key));
+  looking.set(key, look);
+  return look;
+}
+
+async function takeInBuild(job: Job, side: Side) {
+  const v = job.sides[side];
+  // Half-made files say nothing. The next look after the Builder is done sees the result.
+  if (isGone(v) || isBeingWorkedOn(v.projectId!) || !isOutOfDate(job, side)) return false;
+  job.hidden.code![side] = printOf(v.projectId!);
+  if (isOver(job)) keepRaceStory(job);
+  v.build++;
+  v.checks = uncheck(job.brief!, 'Changed in Build since it was last checked.');
+  v.verdict = 'It was changed in Build after this was checked, so the earlier results no longer count.';
+  setBugs(v, 'phone', []);
+  if (isFinishing(job)) {
+    job.finish!.problems = doubt(job.finish!.problems);
+    note(job.finish!, 'The app was changed in Build in the meantime, so what was found before that no longer counts.');
+  } else outdate(job, side, 'The app was changed in Build after this, so these results are from before that. Nobody has checked the app since.');
+  v.opens = await compiles(v);
+  saveJob(job);
+  return true;
+}
+
+// ——— ready, pick, change ———
+
+const isOver = (job: Job) => job.done.includes('ready');
 
 function finish(w: Work) {
   const { job } = w;
@@ -581,6 +670,7 @@ function finish(w: Work) {
   const bad = Object.values(job.sides).filter((v) => v.status === 'failed');
   if (!good.length) throw new HttpError(500, `Neither version worked out. ${bad.map((v) => `${v.builderName}: ${v.error}`).join(' ')}`);
   job.done.push('ready');
+  keepRaceStory(job);
   job.step = null;
   job.interruptions = 0;
   job.status = 'ready';
@@ -591,6 +681,7 @@ function finish(w: Work) {
 
 async function makeChange(w: Work) {
   const { job } = w;
+  keepRaceStory(job);
   const { side, ask, back } = job.hidden.change!;
   const v = job.sides[side];
   w.payer = side;
@@ -605,11 +696,12 @@ async function makeChange(w: Work) {
     v.error = null;
     setBugs(v, 'phone', []);
   }
+  const outdated = r.files.length > 0 && outdate(job, side, 'You asked for a change after this, so these results are from before it. Nobody has checked the app since.');
   v.status = 'finished';
   delete job.hidden.undo[side];
   delete job.hidden.change;
   job.status = back;
-  tell(w, r.files.length ? 'Your change is in. Open the app to see it.' : `${v.builderName} looked, but didn’t change anything. Try saying it another way.`);
+  tell(w, r.files.length ? `Your change is in. Open the app to see it.${outdated ? ' What “Finish it” found is from before it.' : ''}` : `${v.builderName} looked, but didn’t change anything. Try saying it another way.`);
 }
 
 /** Ends a change that didn't happen: the app and the job both go back to how they were. */
@@ -621,6 +713,419 @@ async function dropChange(job: Job, message: string) {
   v.status = 'finished';
   Object.assign(job, { status: back, step: null, interruptions: 0, pausedBy: null, message: isGone(v) ? 'That app was deleted from Build, so there is nothing to change.' : undone ? message : 'That change went wrong and the app may not open. Open it in Build and go back to an earlier version there.' });
   saveJob(job);
+}
+
+// ——— Finish it: fix, check, and round again ———
+
+function note(f: Finish, text: string) {
+  f.log = [...f.log, { at: Date.now(), text }].slice(-40);
+}
+
+const otherRunOn = (job: Job, side: Side) => (job.hidden.otherRun?.finish.side === side ? job.hidden.otherRun : undefined);
+
+/** The last run on this version, whichever version the page is showing. */
+function runOn(job: Job, side: Side): { finish: Finish; notes: FinishNotes } | undefined {
+  if (job.finish?.side === side && job.hidden.finish) return { finish: job.finish, notes: job.hidden.finish };
+  return otherRunOn(job, side);
+}
+
+function beginFinish(job: Job, limitUsd: number) {
+  const side = job.picked!;
+  const v = job.sides[side];
+  const last = runOn(job, side);
+  const old = last?.notes;
+  const unread = !wasChecked(v) || !!last?.finish.stale;
+  const problems = carryOver(last?.finish.problems ?? [], v.bugs, last?.finish.stale);
+  const step = unread || !toFix(problems).length ? 'check' : 'fix';
+  const costs = old?.costs ?? { fix: [], check: [], guess: guessFrom(v) };
+  const need = costFor(step === 'fix' ? 'round' : 'check', costs);
+  if (limitUsd < need) throw new HttpError(400, `The next step on this app could cost about $${need.toFixed(2)} (estimate). Choose a limit of $${Math.min(FINISH.max, Math.ceil(need))} or more.`);
+  if (job.finish && job.finish.side !== side) job.hidden.otherRun = { finish: job.finish, notes: job.hidden.finish! };
+  keepRaceStory(job);
+  job.hidden.finish = newNotes({
+    fixer: v.builder,
+    checker: v.tester,
+    changedBy: unread ? (old?.changedBy ?? []) : [],
+    worked: (old?.worked ?? []).filter((id) => problems.some((p) => p.id === id)),
+    costs: { ...costs, fix: costs.fix.slice(-FINISH.maxRounds), check: costs.check.slice(-FINISH.maxRounds) },
+  });
+  job.finish = {
+    side,
+    step,
+    round: 0,
+    kept: 0,
+    idle: null,
+    fixerName: aiName(v.builder),
+    checkerName: aiName(v.tester),
+    limitUsd,
+    spentUsd: 0,
+    problems,
+    log: [],
+    end: null,
+    summary: '',
+    startedAt: Date.now(),
+    endedAt: null,
+  };
+  job.interruptions = 0;
+}
+
+/** One run of "Finish it", with its notes and the version it works on. */
+interface Finishing extends Work {
+  f: Finish;
+  h: FinishNotes;
+  v: Version;
+}
+
+async function runFinish(work: Work) {
+  const { job } = work;
+  const f = job.finish!;
+  const w: Finishing = { ...work, f, h: job.hidden.finish!, v: job.sides[f.side] };
+  work.payer = f.side;
+  job.step = null;
+  if (!f.round && !w.h.round) await awaitPhoneTest(w, f.side);
+  for (;;) {
+    w.signal.throwIfAborted();
+    if (isGone(w.v)) throw new SideFailed(DELETED);
+    let end = f.step === 'fix' ? await fixRound(w) : await checkRound(w);
+    // How it stands is only worth saying about the app as it is now.
+    if (end && end !== 'limit' && end !== 'month' && inBuild(w)) end = await lookAgain(w);
+    if (end) {
+      await endFinish(job, end);
+      return tell(w);
+    }
+    job.interruptions = 0;
+    tell(w);
+  }
+}
+
+/** Working AIs from companies that didn't make this version and aren't in `avoid`, the ones already in this job first. */
+async function* otherAis(w: Finishing, avoid: string[], want: 'coding' | 'strong') {
+  const seen = [companyOf(w.v.builder), ...avoid];
+  const usual = [w.v.tester, w.job.sides[other(w.f.side)].builder];
+  for (;;) {
+    const ref = usual.find((r) => r && !seen.includes(companyOf(r)) && canUse(providerOf(r))) ?? otherCompany(w.v.builder, { avoid: seen, want });
+    if (!ref) return;
+    seen.push(companyOf(ref));
+    const pid = providerOf(ref);
+    if (healthOf(pid) === 'works' || (await testProvider(pid)).ok) yield ref;
+    w.signal.throwIfAborted();
+  }
+}
+
+/** Whether a company would be left to check what this one changes. */
+async function canBeChecked(w: Finishing, fixer: string) {
+  for await (const _ of otherAis(w, [companyOf(fixer), ...w.h.changedBy], 'strong')) return true;
+  return false;
+}
+
+/** Somebody is changing it in Build, or has since the job last looked. */
+const inBuild = ({ job, f, v }: Finishing) => !isGone(v) && (isBeingWorkedOn(v.projectId!) || isOutOfDate(job, f.side));
+
+/** It was changed in Build while this went on, so it has to be read as it is now before anything is said about it. */
+async function lookAgain(w: Finishing): Promise<FinishEnd | null> {
+  const { job, f, h } = w;
+  await takeIn(w);
+  f.step = 'check';
+  h.second = false;
+  h.excuse = '';
+  return tooLittleFor('check', h.costs, f.limitUsd - f.spentUsd, budgetRemaining());
+}
+
+/** Waits for the Builder, then goes on from what is there, as long as it opens. */
+async function takeIn(w: Finishing) {
+  await untilFree(w, w.f.side);
+  await noticeBuild(w.job, w.f.side);
+  if (!w.v.opens) throw new SideFailed(BROKEN_IN_BUILD);
+}
+
+/**
+ * The company that built it fixes it. Another one takes over, once in a run, when a serious problem has
+ * outlasted two tries or the builder's key doesn't work. Never the checker: somebody else has to be left to check.
+ */
+async function chooseFixer(w: Finishing) {
+  const { f, h, v } = w;
+  const down = !canUse(providerOf(h.fixer));
+  const beaten = h.fixer === v.builder && f.problems.some((p) => p.serious && p.state === 'open' && p.tries >= 2);
+  if (!down && !beaten) return;
+  for await (const ref of otherAis(w, [companyOf(h.fixer), companyOf(h.checker)], 'coding')) {
+    if (!(await canBeChecked(w, ref))) continue;
+    note(f, down ? `${aiName(h.fixer)} can’t work right now, so ${aiName(ref)} is doing the fixing.` : `A serious problem is still there after two tries by ${aiName(h.fixer)}, so ${aiName(ref)} is taking over the fixing.`);
+    h.fixer = ref;
+    f.fixerName = aiName(ref);
+    return;
+  }
+}
+
+const broken = (v: Version) => !v.opens || blankOnPhone(v);
+
+async function fixRound(w: Finishing): Promise<FinishEnd | null> {
+  const { job, f, h, v } = w;
+  // A restart cut this round off part-way, so it starts again from the app as it was.
+  if (h.round && !h.round.made) await undoRound(job);
+  let round = h.round;
+  if (!round) {
+    const short = tooLittleFor('round', h.costs, f.limitUsd - f.spentUsd, budgetRemaining());
+    if (short === 'limit') h.need = costFor('round', h.costs);
+    if (short) return short;
+    await chooseFixer(w);
+    // Fixes nobody can check are never called fixed, so they aren't worth paying for.
+    if (!(await canBeChecked(w, h.fixer))) throw new HttpError(502, 'No other company’s AI works right now, so nobody could check the fixes and none were started. Look at your AI keys in Settings.');
+    // The list is about the app as it was, so it has to be read again before anything is fixed.
+    if (inBuild(w)) return lookAgain(w);
+    const tried = toFix(f.problems).map((p) => p.id);
+    round = h.round = { before: f.problems, tried, made: false, spentUsd: f.spentUsd };
+    tell(w, `${f.fixerName} is fixing ${tried.length === 1 ? 'a problem' : `${tried.length} problems`}.`);
+    const read = printOf(v.projectId!);
+    const r = await fixerWorks(w, fixRequest(f.problems, briefText(job.brief!), h.undone));
+    h.undone = false;
+    // Saving the same thing again isn't a change either.
+    if (v.opens && (!r.files.length || printOf(v.projectId!) === read)) {
+      delete job.hidden.undo[f.side];
+      return wasted(w, round, `${f.fixerName} looked, but didn’t change anything.`, r.text);
+    }
+    changed(job, tried);
+    await awaitPhoneTest(w, f.side);
+  }
+  if (broken(v) && !inBuild(w)) {
+    round.made = false;
+    tell(w, `The fixes ${v.opens ? 'left the screen blank' : 'stopped the app from opening'}, so ${f.fixerName} is repairing that.`);
+    await fixerWorks(w, repairRequest(!!v.opens, v.opens ? v.probe!.report.errors.join('\n') : await compileErrors(v)));
+    changed(job, []);
+    await awaitPhoneTest(w, f.side);
+  }
+  if (inBuild(w)) {
+    // Their own changes are on top of this round now, so undoing it would undo those too.
+    keepRound(job);
+    return lookAgain(w);
+  }
+  if (broken(v)) {
+    const how = v.opens ? 'left the screen blank' : 'stopped the app from opening';
+    await undoRound(job);
+    if (!v.opens) throw new SideFailed(MAY_NOT_OPEN);
+    h.undone = true;
+    return wasted(w, round, `The fixes by ${f.fixerName} ${how}, so that round was undone.`);
+  }
+  keepRound(job);
+  f.step = 'check';
+  return null;
+}
+
+async function fixerWorks(w: Finishing, prompt: string) {
+  const r = await edit(w, w.f.side, 'fixing', prompt, `Finish it, round ${w.f.round + 1}`, { model: w.h.fixer, instructions: FIX_RULES, before: w.f.kept ? `Before round ${w.f.round + 1} of Finish it` : 'Before Finish it' });
+  if (r.error) throw new HttpError(502, r.error);
+  return r;
+}
+
+async function compileErrors(v: Version) {
+  const c = await bundleProject(projectDir(v.projectId!), { noCache: true });
+  return c.ok ? '' : formatErrors(c);
+}
+
+/** The new files are in. Whatever was said about the old ones no longer counts. */
+function changed(job: Job, tried: string[]) {
+  const f = job.finish!;
+  const v = job.sides[f.side];
+  f.problems = markChanged(f.problems, tried);
+  job.hidden.finish!.round!.made = true;
+  v.error = null;
+  v.bugs = [];
+  v.checks = uncheck(job.brief!, 'Changed since it was last checked.');
+  v.verdict = 'It has been worked on since it was last checked, so the earlier results no longer count.';
+  saveJob(job);
+}
+
+/** The app opens with these changes in it, so they stay, checked or not. */
+function keepRound(job: Job) {
+  const f = job.finish!;
+  const h = job.hidden.finish!;
+  const { tried, spentUsd } = h.round!;
+  h.worked = [...new Set([...h.worked, ...tried])];
+  h.changedBy = [...new Set([...h.changedBy, companyOf(h.fixer)])];
+  h.costs.fix.push(f.spentUsd - spentUsd);
+  delete h.costs.cut;
+  h.round = null;
+  delete job.hidden.undo[f.side];
+  f.round++;
+  f.kept++;
+  note(f, `${f.fixerName} worked on ${tried.length === 1 ? '1 problem' : `${tried.length} problems`}.`);
+}
+
+/** Puts the app and the list back to how they were before the round under way. */
+async function undoRound(job: Job) {
+  const f = job.finish!;
+  const h = job.hidden.finish!;
+  const v = job.sides[f.side];
+  const { before } = h.round!;
+  if (job.hidden.undo[f.side]) await goBack(job, f.side);
+  else v.opens ??= await compiles(v);
+  v.status = 'testing';
+  f.problems = before;
+  h.round = null;
+}
+
+/** A round that left the app as it was. It still used up a try, and money. `excuse` is what a fixer that changed nothing said. */
+function wasted({ f, h, v }: Finishing, round: { tried: string[]; spentUsd: number }, why: string, excuse = ''): FinishEnd | null {
+  h.round = null;
+  h.costs.fix.push(f.spentUsd - round.spentUsd);
+  delete h.costs.cut;
+  f.problems = countTries(f.problems, round.tried);
+  f.round++;
+  v.status = 'testing';
+  note(f, why);
+  const next = decide(f.problems, f.round);
+  if (next === 'rounds') return next;
+  // Either it can't fix this or the report is wrong. Somebody else says which, once, before more is spent on it.
+  const byReading = f.problems.some((p) => p.from !== 'phone' && round.tried.includes(p.id));
+  h.excuse = byReading && wasChecked(v) && !h.weighed ? oneLine(excuse, 1000) : '';
+  if (h.excuse) h.weighed = true;
+  f.step = next === 'fix' && !h.excuse ? 'fix' : 'check';
+  // The app is as it was when it was last checked, so only somebody else's look is worth paying for.
+  h.second = !!h.excuse || (next !== 'fix' && wasChecked(v));
+  return null;
+}
+
+async function checkRound(w: Finishing): Promise<FinishEnd | null> {
+  const { job, f, h, v, signal } = w;
+  const { second, excuse } = h;
+  const before = f.spentUsd;
+  const move = (): FinishEnd | null => {
+    const next = decide(f.problems, f.round, h.unread);
+    h.second = false;
+    h.excuse = '';
+    if (next !== 'fix') return next;
+    f.step = 'fix';
+    return null;
+  };
+  const noSecondLook = (why: string) => (note(f, `There was no second look by another AI: ${why}.`), move());
+  if (second && tooLittleFor('check', h.costs, f.limitUsd - f.spentUsd, budgetRemaining())) return noSecondLook('what is left to spend might not cover it');
+
+  if (inBuild(w)) return lookAgain(w);
+  v.status = 'testing';
+  let why = '';
+  let read = '';
+  for await (const ref of otherAis(w, [companyOf(h.fixer), ...h.changedBy, ...(second ? [companyOf(h.checker)] : [])], 'strong')) {
+    f.checkerName = aiName(ref);
+    tell(w, excuse ? `${f.fixerName} changed nothing, so ${f.checkerName} is looking at whether the problems are real.` : second ? `Nothing serious is known, so ${f.checkerName} is taking a second look.` : `${f.checkerName} is trying to break it.`);
+    let check: Checked;
+    try {
+      check = await steady(signal, 'The checker’s answer couldn’t be read.', () => {
+        read = printOf(v.projectId!);
+        return tryToBreak(v, job.brief!, f.problems, ref, signal, f.round, excuse);
+      });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      if (isLimit(e) && second) return noSecondLook('there wasn’t enough left to spend');
+      if (isLimit(e)) throw e;
+      why = plainError(e);
+      continue;
+    }
+    if (isGone(v)) throw new SideFailed(DELETED);
+    h.costs.check.push(f.spentUsd - before);
+    // What it read isn't what is there any more.
+    if (isBeingWorkedOn(v.projectId!) || printOf(v.projectId!) !== read) return lookAgain(w);
+    const was = f.problems;
+    // With the fixer's reasons in hand it may overrule the first checker. A plain second look may not.
+    const { problems, dropped } = applyCheck(was, check, h.worked, second && !excuse);
+    f.problems = problems;
+    h.checker = ref;
+    h.unread = !!check.partly;
+    Object.assign(v, { tester: ref, testerName: f.checkerName, independentTester: companyOf(ref) !== companyOf(job.sides[other(f.side)].builder), checks: check.checks, verdict: check.verdict } satisfies Partial<Version>);
+    setBugs(v, 'review', problems.filter((p) => p.from !== 'phone' && (p.state === 'open' || p.state === 'stuck')).map(({ text, serious }) => ({ text, from: 'review', serious })));
+    note(f, checkStory(f.checkerName, second, was, problems, dropped));
+    if (second || ['fix', 'rounds'].includes(decide(problems, f.round))) return move();
+    h.second = true;
+    return null;
+  }
+  if (second) return noSecondLook('none was free that hadn’t already worked on it or checked it');
+  throw new HttpError(502, `No other AI could check it${f.kept ? ', so nothing is claimed about the last changes' : ''}. ${why}`.trim());
+}
+
+const MAY_NOT_OPEN = 'The last round went wrong and the app may not open. Open it in Build and go back to an earlier version there, such as “Before Finish it”.';
+const BROKEN_IN_BUILD = 'The app was changed in Build while this was running, and it doesn’t open any more. Repair it there or go back to an earlier version, then start again.';
+
+const endings = new Map<string, Promise<void>>();
+
+/** However a run ends, the app opens and the job goes back to the picked winner. It ends once, even when Stop arrives while it is ending. */
+function endFinish(job: Job, end: FinishEnd, why = ''): Promise<void> {
+  const ending = endings.get(job.id) ?? windDown(job, end, why).finally(() => endings.delete(job.id));
+  endings.set(job.id, ending);
+  return ending;
+}
+
+/** Finished rounds are kept, and a half-made one is undone. */
+async function windDown(job: Job, end: FinishEnd, why: string) {
+  const f = job.finish!;
+  const h = job.hidden.finish!;
+  const v = job.sides[f.side];
+  let theirs = false;
+  try {
+    if (h.round && !isGone(v)) {
+      if (h.round.made && !broken(v)) keepRound(job);
+      else if (isBeingWorkedOn(v.projectId!) || isOutOfDate(job, f.side)) {
+        // They are changing it in Build, so putting files back would undo their work too.
+        changed(job, h.round.made ? [] : h.round.tried);
+        keepRound(job);
+      } else {
+        // A round needs more than this one had, so the next run doesn't try the same again on too little.
+        if (end === 'limit') h.costs.cut = f.limitUsd - h.round.spentUsd;
+        await undoRound(job);
+        note(f, 'The round under way was cut off, so it was undone.');
+      }
+    }
+    // While the Builder is at it, whether the app opens is for the next look to say.
+    theirs = await noticeBuild(job, f.side);
+  } catch (e) {
+    console.error('[factory] could not undo a round', job.id, e);
+    v.opens = false;
+  }
+  if (isGone(v)) v.opens = false;
+  if (!v.opens) [end, why] = ['trouble', isGone(v) ? DELETED : theirs || why === BROKEN_IN_BUILD ? BROKEN_IN_BUILD : MAY_NOT_OPEN];
+  h.round = null;
+  h.why = why;
+  delete job.hidden.undo[f.side];
+  v.status = 'finished';
+  Object.assign(f, { step: null, idle: null, end, summary: summarise(f, end, h), endedAt: Date.now() } satisfies Partial<Finish>);
+  Object.assign(job, { status: 'picked', step: null, question: null, interruptions: 0, pausedBy: null, message: f.summary });
+  saveJob(job);
+}
+
+/** Works a phone test of the current build into the run it belongs to, even when that run is over. */
+function phoneTestInFinish(job: Job, side: Side) {
+  const last = runOn(job, side);
+  if (!last) return;
+  const { finish: f, notes: h } = last;
+  const v = job.sides[side];
+  const was = new Map(f.problems.map((p) => [p.id, p.state]));
+  f.problems = applyPhone(f.problems, v.probe!.report, [...h.worked, ...(h.round?.made ? h.round.tried : [])]);
+  const now = (state: string) => f.problems.filter((p) => p.from === 'phone' && p.state === state && was.get(p.id) !== state).length;
+  const [fixed, found] = [now('fixed'), now('open') + now('stuck')];
+  if (fixed || found) note(f, `Tested at iPhone size: ${[fixed && `${fixed} fixed`, found && `${found} not right yet`].filter(Boolean).join(', ')}.`);
+  // After a change, how the run ended is history. The list above still says what the phone test sees now.
+  if (!f.end || f.stale) return;
+
+  const next = decide(f.problems, 0, h.unread);
+  if (f.late || f.end === 'clean' || f.end === 'try_it' || f.end === 'stuck') {
+    f.late = next === 'fix';
+    if (next === 'fix') {
+      const n = toFix(f.problems).filter((p) => p.serious).length;
+      f.end = 'trouble';
+      h.why = `The phone test has found ${n === 1 ? 'a serious problem' : `${n} serious problems`} since the last check.`;
+    } else if (next !== 'clean' || wasChecked(v)) f.end = next;
+  }
+  const summary = summarise(f, f.end, h);
+  if (job.message === f.summary) job.message = summary;
+  f.summary = summary;
+}
+
+/** The app was changed on purpose after "Finish it", so what that run found is out of date. False when there was no such run. */
+function outdate(job: Job, side: Side, summary: string): boolean {
+  const f = runOn(job, side)?.finish;
+  if (!f?.end) return false;
+  f.stale = true;
+  f.problems = markChanged(f.problems, []);
+  if (job.message === f.summary) job.message = summary;
+  f.summary = summary;
+  return true;
 }
 
 // ——— what the endpoints call ———
@@ -640,8 +1145,8 @@ function assertMonth() {
   }
 }
 
-function readLimit(v: unknown): number {
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < LIMIT_USD.min || v > LIMIT_USD.max) throw new HttpError(400, `Choose a spending limit from $${LIMIT_USD.min} to $${LIMIT_USD.max}.`);
+function readLimit(v: unknown, { min, max }: { min: number; max: number } = LIMIT_USD): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new HttpError(400, `Choose a spending limit from $${min} to $${max}.`);
   return Math.round(v * 100) / 100;
 }
 
@@ -657,11 +1162,20 @@ function readAsk(v: unknown, max: number, empty: string): string {
   return ask;
 }
 
-export function summaries(): JobSummary[] {
-  return listJobs().map((j) => ({ id: j.id, kind: j.kind, ask: j.ask, status: j.status, message: j.message, spentUsd: j.spentUsd, limitUsd: j.limitUsd, createdAt: j.createdAt, updatedAt: j.updatedAt, name: j.brief?.name ?? null }));
+function finishState(j: Job): JobSummary['finishState'] {
+  if (isFinishing(j)) return 'working';
+  return j.finish && j.finish.side === j.picked && !j.finish.stale && !isOutOfDate(j, j.finish.side) ? j.finish.end : null;
 }
 
-export const readJob = (id: string) => view(getJob(id));
+export function summaries(): JobSummary[] {
+  return listJobs().map((j) => ({ id: j.id, kind: j.kind, ask: j.ask, status: j.status, message: j.message, spentUsd: j.spentUsd, limitUsd: j.limitUsd, createdAt: j.createdAt, updatedAt: j.updatedAt, name: j.brief?.name ?? null, finishState: finishState(j), finishUsd: j.hidden.finishUsd ?? 0 }));
+}
+
+export async function readJob(id: string): Promise<FactoryJob> {
+  const job = getJob(id);
+  if (FINISHED.includes(job.status)) for (const side of ['a', 'b'] as const) await noticeBuild(job, side);
+  return view(getJob(id));
+}
 
 export function startJob(body: any): string {
   assertOn();
@@ -683,6 +1197,7 @@ export async function stopJob(id: string): Promise<FactoryJob> {
     cancelRun(live.run.id);
     await Promise.race([live.finished, new Promise((r) => setTimeout(r, 8000).unref())]);
   } else if (job.hidden.change) await dropChange(job, STOPPED_CHANGE);
+  else if (isFinishing(job)) await endFinish(job, 'stopped');
   else if (['working', 'waiting', 'paused'].includes(job.status)) {
     Object.assign(job, { status: 'stopped', question: null, message: STOPPED });
     saveJob(job);
@@ -706,7 +1221,7 @@ export async function continueJob(id: string, body: any): Promise<FactoryJob> {
     // Both rivals start over, perhaps with different companies.
     job.sides = newSides();
     job.done = job.done.filter((s) => !sideOf(s));
-    Object.assign(job.hidden, { recheck: [], undo: {} });
+    Object.assign(job.hidden, { recheck: [], undo: {}, code: {} });
   }
   job.interruptions = 0;
   launch(job, 'Carrying on.');
@@ -740,14 +1255,27 @@ export async function pickWinner(id: string, body: any): Promise<FactoryJob> {
   if (working.has(id) || !(early || FINISHED.includes(job.status))) throw new HttpError(409, 'Wait until this one has finished or stopped, then pick.');
   const v = job.sides[side];
   if (job.picked === side) return view(job);
+  if (!early) {
+    await noticeBuild(job, side);
+    getJob(id);
+    if (working.has(id)) throw new HttpError(409, 'It has just started working again. Wait for it, then pick.');
+  }
   if (!canPick(job, side) || isGone(v)) throw new HttpError(409, 'That version isn’t there to pick. Choose the other one.');
   if (early) await settleEarly(job);
   if (!v.opens) throw new HttpError(409, 'That version doesn’t open any more. Tap Carry on to have it fixed.');
   touchProject(v.projectId!);
   // It is his app now, so it may use AI like any other, unless he has set his own number.
   if (getProject(v.projectId!).settings.aiPerHour === 0) updateProject(v.projectId!, { settings: { aiPerHour: undefined } });
+  // What "Finish it" found on this one before comes back with it.
+  const run = otherRunOn(job, side);
+  if (run) {
+    job.hidden.otherRun = { finish: job.finish!, notes: job.hidden.finish! };
+    Object.assign(job, { finish: run.finish });
+    job.hidden.finish = run.notes;
+  }
   Object.assign(job, { status: 'picked', picked: side, message: `You picked ${v.builderName}’s version${early ? ' as it is, before all the checks and fixes were done' : ''}. The other one is kept in Build.` });
   if (early) Object.assign(job, { done: [...job.done, 'ready'], step: null, question: null, interruptions: 0, pausedBy: null });
+  if (early) keepRaceStory(job);
   saveJob(job);
   return view(job);
 }
@@ -769,14 +1297,22 @@ async function dropFixes(job: Job, side: Side) {
   if (v.status === 'fixing' && job.hidden.undo[side] && !isBeingWorkedOn(v.projectId!)) await goBack(job, side);
 }
 
-export function changeVersion(id: string, body: any): FactoryJob {
+export async function changeVersion(id: string, body: any): Promise<FactoryJob> {
   assertOn();
   const job = getJob(id);
   const side = readSide(body?.side);
   const ask = readAsk(body?.ask, 4000, 'Say what you want changed.');
-  if (!FINISHED.includes(job.status)) throw new HttpError(409, 'Wait until this one is finished, then ask for changes.');
   const v = job.sides[side];
-  if (v.status !== 'finished' || !v.opens || isGone(v)) throw new HttpError(409, 'That version isn’t there to change.');
+  const check = () => {
+    if (!FINISHED.includes(job.status)) throw new HttpError(409, 'Wait until this one is finished, then ask for changes.');
+    if (v.status !== 'finished' || isGone(v)) throw new HttpError(409, 'That version isn’t there to change.');
+  };
+  check();
+  await noticeBuild(job, side);
+  // Removed, or started on something else, while that took its moment.
+  getJob(id);
+  check();
+  if (!v.opens) throw new HttpError(409, NOT_OPEN);
   assertMonth();
   job.hidden.change = { side, ask, back: job.status as 'ready' | 'picked' };
   job.interruptions = 0;
@@ -784,16 +1320,50 @@ export function changeVersion(id: string, body: any): FactoryJob {
   return view(job);
 }
 
+/** Starts "Finish it" on the winner, or keeps going with what the last run left, on a fresh limit. */
+export async function finishJob(id: string, body: any): Promise<FactoryJob> {
+  assertOn();
+  const job = getJob(id);
+  const limitUsd = body?.limitUsd == null ? FINISH.default : readLimit(body.limitUsd, FINISH);
+  const check = () => {
+    if (working.has(id) || job.status === 'working') throw new HttpError(409, 'It is already working. Wait for it to finish, or stop it first.');
+    if (!job.picked) throw new HttpError(409, 'Pick a winner first, then finish it.');
+    if (isGone(job.sides[job.picked])) throw new HttpError(409, 'That app was deleted from Build, so there is nothing to finish.');
+    if (job.status !== 'picked') throw new HttpError(409, 'Carry on with your last change first, or drop it.');
+    if (isBeingWorkedOn(job.sides[job.picked].projectId!)) throw new HttpError(409, 'The Builder is working on this app right now. Wait for it to finish, then try again.');
+  };
+  check();
+  assertMonth();
+  // They may have changed it in Build since, so look rather than rely on what was true then.
+  const side = job.picked!;
+  await noticeBuild(job, side);
+  if (!isGone(job.sides[side])) (job.hidden.code ??= {})[side] ??= printOf(job.sides[side].projectId!);
+  const opens = await compiles(job.sides[side]);
+  // It may have been removed, or started from another tab, in that moment.
+  getJob(id);
+  check();
+  job.sides[side].opens = opens;
+  saveJob(job);
+  if (!canFinish(job)) throw new HttpError(409, NOT_OPEN);
+  beginFinish(job, limitUsd);
+  launch(job, 'Getting started on finishing your app.');
+  return view(job);
+}
+
+const NOT_OPEN = 'That app doesn’t open right now. Open it in Build and go back to an earlier version there first.';
+
 /** A phone test from his browser. It only counts for exactly the files that were tested. */
-export function savePhoneTest(id: string, body: any): FactoryJob {
+export async function savePhoneTest(id: string, body: any): Promise<FactoryJob> {
   const job = getJob(id);
   const side = readSide(body?.side);
   const v = job.sides[side];
   const report = readReport(body?.report);
-  if (body.build !== v.build || !isSettled(v)) throw new HttpError(409, 'This version has changed since that test. The new one needs its own.');
+  if (FINISHED.includes(job.status)) await noticeBuild(job, side);
+  if (body.build !== v.build || !isSettled(v) || isBeingWorkedOn(v.projectId!) || isOutOfDate(job, side)) throw new HttpError(409, 'This version has changed since that test. The new one needs its own.');
   const bugs = phoneBugs(report);
   v.probe = { build: v.build, at: Date.now(), passed: !bugs.length, report };
   setBugs(v, 'phone', bugs);
+  phoneTestInFinish(job, side);
   saveJob(job);
   const live = working.get(id);
   live?.run.emit({ type: 'job', step: job.step, message: job.message } satisfies FactoryEvent);
@@ -819,7 +1389,8 @@ export function resumeFactoryJobs() {
     if (getSettings().workflows.enabled && job.interruptions < MAX_INTERRUPTIONS) launch(job, 'Carrying on after a restart.');
     else {
       const why = job.interruptions >= MAX_INTERRUPTIONS ? `This was cut off ${job.interruptions} times at the same step, so it has stopped.` : 'Workflows are switched off in Settings, so this has stopped.';
-      if (job.hidden.change) void dropChange(job, `${why} Your app is as it was before that change.`);
+      if (isFinishing(job)) void endFinish(job, 'trouble', why);
+      else if (job.hidden.change) void dropChange(job, `${why} Your app is as it was before that change.`);
       else {
         Object.assign(job, { status: 'stopped', message: `${why} Everything finished so far is kept.` });
         saveJob(job);

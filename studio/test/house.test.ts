@@ -734,6 +734,27 @@ test('a search or pages that fail are "couldn’t look", never "no rules"', asyn
   assert.match((await go()).rules!.couldnt!, /none of them could be opened/);
 });
 
+test('when the free web search turns this computer away, it says so and names the fix', async () => {
+  const { ENGINES, search } = await import('../src/server/research/search.ts');
+  const { townPages } = await import('../src/server/house/rules.ts');
+  const { updateSettings, getSettings } = await import('../src/server/settings.ts');
+  const was = { fetch: globalThis.fetch, research: getSettings().research };
+  assert.ok(ENGINES.some((e) => e.id === 'duckduckgo'));
+  updateSettings({ research: { ...was.research, searchProviders: ['duckduckgo'] } });
+  try {
+    for (const [status, html] of [[202, 'Unfortunately, bots use DuckDuckGo too.'], [403, 'If this persists, please email us.'], [429, '']] as const) {
+      globalThis.fetch = async () => new Response(html, { status });
+      await assert.rejects(search('x'), /turned this computer away/);
+      assert.match((await townPages('Newark', 'NJ', AbortSignal.timeout(5000))).couldnt!, /open Settings, then Research sources/, String(status));
+    }
+    globalThis.fetch = async () => new Response('', { status: 500 });
+    assert.match((await townPages('Newark', 'NJ', AbortSignal.timeout(5000))).couldnt!, /search didn’t answer/);
+  } finally {
+    globalThis.fetch = was.fetch;
+    updateSettings({ research: was.research });
+  }
+});
+
 // ——— stop, limits and restarts ———
 
 test('the spending limit pauses it, keeps what is done, and a higher one carries on from there', async () => {

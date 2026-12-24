@@ -53,6 +53,8 @@ export interface FactoryJob {
   brief: Brief | null;
   sides: Record<Side, Version>;
   picked: Side | null;
+  /** "Finish it" on the winner: under way, or the last one. Null until he starts it. Older saved jobs have none. */
+  finish?: Finish | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -126,6 +128,8 @@ export interface Version {
   /** Names to show, such as "ChatGPT" and "Gemini". */
   builderName: string;
   testerName: string;
+  /** Who checked it in the race, or null when nobody could. Kept apart, because "Finish it" brings in other checkers. Older saved jobs have none. */
+  raceTester?: string | null;
   /** False when only two companies work, so the other builder did the testing. */
   independentTester: boolean;
   /** The design direction it was given, in a few words. */
@@ -170,6 +174,77 @@ export interface Bug {
   serious: boolean;
 }
 
+// ——— Finish it: the winner is fixed and tried again until nothing serious is left ———
+
+/** `max` is per run. Every tap on "Finish it" or "Keep going" is a new run with its own limit. */
+export const FINISH = { default: 5, min: 1, max: 25, maxRounds: 8, maxTries: 3 } as const;
+
+/**
+ * One problem, followed from when it was found to when it was seen to be gone.
+ * - open: found, and not fixed yet.
+ * - changed: worked on since it was last checked, so nothing is claimed about it.
+ * - fixed: an AI that didn't make the change read the new code and says it is gone, or the phone test no longer finds it.
+ * - unsure: worked on, but it can't be settled without trying it on a real phone. Never counts as fixed.
+ * - stuck: still there after `maxTries` tries.
+ */
+export interface Problem {
+  id: string;
+  text: string;
+  from: Bug['from'];
+  serious: boolean;
+  state: 'open' | 'changed' | 'fixed' | 'unsure' | 'stuck';
+  /** Rounds of fixes that tried it. */
+  tries: number;
+  /** One plain sentence from the last check about this one: why it counts as fixed, or what is still wrong. */
+  note: string;
+}
+
+/**
+ * Why it stopped. 'clean' is the only one that means no serious problem is known: the last check, by an AI that made
+ * none of the fixes, found none, and nothing serious is open, changed, unsure or stuck.
+ * 'try_it': nothing serious is known to be left, but some serious ones are `unsure` and need his thumb, or are
+ * phone-size ones still waiting for the phone test, or part of the app was too long for the checker to read.
+ * 'trouble': an AI couldn't go on, or the phone test found something serious after the run had ended.
+ */
+export type FinishEnd = 'clean' | 'try_it' | 'limit' | 'month' | 'stuck' | 'rounds' | 'stopped' | 'trouble';
+
+export interface Finish {
+  side: Side;
+  /** 'check' reads the app, 'fix' changes it. Null when it is over. The job itself is 'working' meanwhile. */
+  step: 'check' | 'fix' | null;
+  /** Rounds of fixes finished in this run, and how many of them changed the app and were kept. */
+  round: number;
+  kept: number;
+  /** Set while neither AI is at work: it waits for its turn or for the Builder, or the phone test is running. */
+  idle: 'waiting' | 'testing' | null;
+  /** Who is fixing and who is trying to break it now, by name. Never the same company. */
+  fixerName: string;
+  checkerName: string;
+  limitUsd: number;
+  /** Estimate, for this run only. It is also in the version's own total, but not in the race's. */
+  spentUsd: number;
+  problems: Problem[];
+  /** What happened, oldest first: one plain sentence per check or round. At most 40. */
+  log: { at: number; text: string }[];
+  end: FinishEnd | null;
+  /** One or two plain sentences saying how it ended. Empty while it works. */
+  summary: string;
+  /** The phone test found something serious after the run had ended. `end` is then 'trouble'. */
+  late?: boolean;
+  /** The app was changed after the run ended, by asking for a change or in Build, so all of this is from before that. */
+  stale?: boolean;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+/** Whether "Finish it" can be started now: only on a picked version that opens, while nothing else is going on. */
+export function canFinish(job: FactoryJob): boolean {
+  const v = job.picked && job.sides[job.picked];
+  return job.status === 'picked' && !!v && v.status === 'finished' && v.opens === true && !!v.projectId;
+}
+/** "Finish it" is what the job is doing right now. */
+export const isFinishing = (job: FactoryJob) => job.status === 'working' && !!job.finish && job.finish.step !== null;
+
 // ——— the phone-size test, run in his own browser ———
 
 export const PROBE_SIZE = { width: 390, height: 844 } as const;
@@ -200,6 +275,8 @@ export interface ProbeReport {
   /** How many main buttons were pressed, and which raised errors. */
   pressed: number;
   pressErrors: { what: string; error: string }[];
+  /** The buttons that were pressed, by name. Older reports have none. */
+  presses?: string[];
 }
 
 export interface ProbeResult {
@@ -215,12 +292,18 @@ export type FactoryEvent =
   | { type: 'job'; step: Step | null; message: string }
   /** A small sign of life while a version is being worked on, e.g. "4 files written so far". */
   | { type: 'detail'; side: Side; message: string }
-  /** Estimate. */
+  /** Estimate. While "Finish it" is on, this is what that run has spent, not the race. */
   | { type: 'spend'; spentUsd: number };
 
 // ——— endpoints, all under /api/factory ———
 
-export type JobSummary = Pick<FactoryJob, 'id' | 'kind' | 'ask' | 'status' | 'message' | 'spentUsd' | 'limitUsd' | 'createdAt' | 'updatedAt'> & { name: string | null };
+export type JobSummary = Pick<FactoryJob, 'id' | 'kind' | 'ask' | 'status' | 'message' | 'spentUsd' | 'limitUsd' | 'createdAt' | 'updatedAt'> & {
+  name: string | null;
+  /** "Finish it" on the picked version, for the lists and Home. Null when it never ran on it, or the version changed after that run. */
+  finishState?: 'working' | FinishEnd | null;
+  /** Estimate. What every "Finish it" run cost together, which is not in `spentUsd`. */
+  finishUsd?: number;
+};
 
 /** GET / */
 export interface ListJobsResponse {
@@ -249,6 +332,10 @@ export interface PickRequest {
 export interface ChangeRequest {
   side: Side;
   ask: string;
+}
+/** POST /:id/finish. A limit that the next step alone would probably use up is refused with a 400 that names a fitting one. Stop is the usual POST /:id/stop, which keeps every finished round. */
+export interface FinishRequest {
+  limitUsd?: number;
 }
 /** POST /:id/probe. Refused with 409 when `build` is no longer the current one. */
 export interface ProbeRequest {

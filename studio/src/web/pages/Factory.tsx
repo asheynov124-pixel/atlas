@@ -5,7 +5,7 @@ import { LIMIT_USD, type JobKind, type JobSummary, type ListJobsResponse, type S
 import { api, money, timeAgo } from '../lib/api';
 import { useShared } from '../lib/store';
 import { Badge, Button, EmptyState, PageHeader, Select, Spinner, toast } from '../components/ui';
-import { JOB_STATUS } from '../components/factory/words';
+import { jobBadge } from '../components/factory/words';
 
 const COPY = {
   factory: {
@@ -14,7 +14,7 @@ const COPY = {
     label: 'What should the app do?',
     placeholder: 'One sentence is enough',
     examples: ['A habit tracker that shows my streaks on a calendar', 'Split a restaurant bill between friends, with the tip', 'A packing list for trips, sorted by bag'],
-    steps: ['Your sentence becomes one clear plan with a checklist.', 'Two AIs from different companies each build their own version.', 'Another AI checks both by reading how they are made. While your race page is open, each one also gets a real test at iPhone size there.', 'The problems go back to be fixed.', 'You try both here and pick the winner.'],
+    steps: ['Your sentence becomes one clear plan with a checklist.', 'Two AIs from different companies each build their own version.', 'Another AI checks both by reading how they are made. While your race page is open, each one also gets a real test at iPhone size there.', 'The problems go back to be fixed.', 'You try both here and pick the winner.', 'Tap “Finish it” on the winner, and one AI fixes what is left while another tries to break it.'],
     empty: 'Apps you start here will be listed below.',
   },
   clone: {
@@ -23,7 +23,7 @@ const COPY = {
     label: 'Which app do you want to beat?',
     placeholder: 'The app’s name',
     examples: ['MyFitnessPal', 'Todoist', 'Splitwise'],
-    steps: ['It reads the app’s reviews and finds what people complain about.', 'It plans a new app, with its own name and look, that fixes those things.', 'Two AIs from different companies each build it. Another AI checks both by reading how they are made, and the problems go back to be fixed.', 'While your race page is open, each one also gets a real test at iPhone size there.', 'You try both here and pick the winner.'],
+    steps: ['It reads the app’s reviews and finds what people complain about.', 'It plans a new app, with its own name and look, that fixes those things.', 'Two AIs from different companies each build it. Another AI checks both by reading how they are made, and the problems go back to be fixed.', 'While your race page is open, each one also gets a real test at iPhone size there.', 'You try both here and pick the winner.', 'Tap “Finish it” on the winner, and one AI fixes what is left while another tries to break it.'],
     empty: 'Apps you set out to beat will be listed below.',
   },
 } as const;
@@ -98,8 +98,8 @@ function FactoryHome({ kind }: { kind: JobKind }) {
                   <span className="block truncate font-medium">{j.name ?? j.ask}</span>
                   {j.name && <span className="block truncate text-xs text-mute">{j.ask}</span>}
                   <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mute">
-                    <Badge tone={JOB_STATUS[j.status].tone}>{JOB_STATUS[j.status].label}</Badge>
-                    {timeAgo(j.updatedAt)} · {money(j.spentUsd)} (estimate)
+                    <Badge tone={jobBadge(j.status, j.finishState).tone}>{jobBadge(j.status, j.finishState).label}</Badge>
+                    {timeAgo(j.updatedAt)} · {money(j.spentUsd + (j.finishUsd ?? 0))} (estimate)
                   </span>
                 </span>
                 <ArrowRight className="size-4 shrink-0 text-mute" />

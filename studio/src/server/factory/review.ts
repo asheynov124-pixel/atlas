@@ -1,14 +1,15 @@
 import { completeJson } from '../llm/index.js';
 import { userText } from '../llm/types.js';
-import { readFiles } from '../builder/projects.js';
+import { fileTree, readFiles } from '../builder/projects.js';
+import { hash } from '../util.js';
 import { material } from './plan.js';
 import { phoneBugs } from './probe.js';
 import type { Brief, Bug, CheckResult, Version } from './types.js';
 
 const MAX_CODE_CHARS = 150_000;
 
-/** The app's own code, without the starter files every project shares. */
-function codeOf(projectId: string): { code: string; left: string[] } {
+/** The app's own code, without the starter files every project shares. What doesn't fit is named in `left`, and only its start is included. */
+export function codeOf(projectId: string): { code: string; left: string[] } {
   const files = Object.entries(readFiles(projectId))
     .filter(([f]) => (/^(src|public)\//.test(f) || f === 'index.html') && f !== 'src/lib/atlas.ts' && !f.endsWith('.svg'))
     .sort(([a], [b]) => Number(b === 'src/App.tsx') - Number(a === 'src/App.tsx') || a.localeCompare(b));
@@ -18,10 +19,20 @@ function codeOf(projectId: string): { code: string; left: string[] } {
     if (code.length + text.length > MAX_CODE_CHARS) left.push(f);
     else code += `--- ${f} ---\n${text}\n\n`;
   }
+  for (const f of left) {
+    const room = MAX_CODE_CHARS - code.length;
+    if (room > 1000) code += `--- ${f} (only the start) ---\n${files.find(([name]) => name === f)![1].slice(0, room)}\n\n`;
+  }
+  // Files too big to open at all.
+  const known = new Set(files.map(([f]) => f));
+  for (const { path: f, size } of fileTree(projectId)) if (/^src\/.*\.([jt]sx?|css|json)$/.test(f) && !known.has(f) && f !== 'src/lib/atlas.ts' && size > 0) left.push(f);
   return { code, left };
 }
 
-const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+/** One short code for everything in the app's files, so a change made in Build can't go unnoticed. */
+export const printOf = (projectId: string) => hash(JSON.stringify([fileTree(projectId), readFiles(projectId)]));
+
+export const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 export interface Review {
   checks: CheckResult[];
@@ -65,7 +76,7 @@ Reply with JSON: {"checks":[{"id":"c1","result":"passed|failed|not_checked","not
           material('checklist', brief.checklist.map((c) => `${c.id}: ${c.text}`).join('\n')),
           'It was put together without errors by a real check.',
           measured ? `It was also opened at phone size and ${measured.pressed} buttons were pressed. ${material('phone_test', phoneBugs(measured).map((b) => `- ${b.text}`).join('\n') || 'No problems found.')}` : 'It has not been opened on a phone yet.',
-          left.length ? `Too long to include, so items that depend on these are "not_checked": ${left.join(', ')}` : '',
+          left.length ? `Too long to include in full, so items that depend on these are "not_checked": ${left.join(', ')}` : '',
           material('code', code),
         ]
           .filter(Boolean)
