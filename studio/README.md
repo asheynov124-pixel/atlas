@@ -8,16 +8,17 @@ A self-hosted AI workbench that runs permanently on your own machine. One place 
 - **Build and test agents**, including a *recursive, self-improving AI researcher* that only promotes a new version of itself if it beats the old one in the Lab.
 - **Install skills, MCP servers, plugins and templates from GitHub** in one click, with a plain-English review of what each install will do before anything runs.
 
-### Four workflows
+### Five workflows
 
-Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All four can be switched off in **Settings**.
+Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All five can be switched off in **Settings**.
 
 - **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open. Tap **Finish it** on the one you picked, and one AI fixes what is left while an AI from another company tries to break it, until no serious problems are known or it reaches its limit. You get a list of what was fixed and what wasn't. If you change the app in Build afterwards, it says those results are out of date.
 - **Clone and beat.** The same race, but the plan comes from what people complain about in an existing app's reviews. The new app has its own name and look.
 - **Forecast duel.** You and three AIs each give a chance for next week's economic numbers before they come out. Code does the scoring, from the published figures. An optional switch starts one every week.
 - **Buy a house or walk away.** Paste a listing for a two-to-four-family house, or add screenshots. It checks official records and the town's rent rules, then code works out the mortgage, the monthly money and a worst case. You get a yes or no, the highest price to offer, and a spreadsheet with live formulas. Built for New Jersey; elsewhere it says what it couldn't look up.
+- **Kill my trade.** Name a stock you want to buy, how much, why you like it and when you'd get out. It checks each reason against company papers and news, has two rival AIs argue that it loses money, and works out what you could lose from how far that stock has really fallen before. You get one answer: killed, survived or can't tell. Weeks later it shows what the stock really did. It never places a trade.
 
-Each race has its own spending limit ($5 unless you change it, $25 at most), and so does each run of Finish it. Each house has one too ($1, $5 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
+Each race has its own spending limit ($5 unless you change it, $25 at most), and so does each run of Finish it. Each house has one too ($1, $5 at most), as does each trade ($2, $10 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
 
 #### How "Buy a house or walk away" decides
 
@@ -26,6 +27,18 @@ Each race has its own spending limit ($5 unless you change it, $25 at most), and
 - **"Can't say yet"** is the answer when rents are all guesses, the tax record shows fewer homes than the listing, the house needs major work with no price on it, or neither the tax record nor nearby sales could be looked up. Every other guess or failed look-up is listed under the answer.
 - **Where numbers come from:** New Jersey's tax records, the government's rent figures, flood map, address finder and average mortgage rate, and the town's own page on rents. All are free and need no key. The tax records run about two years behind, so sale dates are always shown, and old sales alone never turn a house into "Walk away".
 - **What leaves the machine:** the address goes to government sites, and the listing to the AI companies. The web search only gets the town. Nothing goes to a seller or agent.
+
+#### How "Kill my trade" decides
+
+- **The AIs never decide.** They split up your reasons, read sources and argue. The sums, the answer and the score are code. Every quote is checked by code against the page it came from, and a point with no source behind it is dropped.
+- **"Killed"** means a reason the trade rests on is false, or a point against it is enough alone and has a solid source behind it. A weak source, such as a forum, a paid press release or a page with no date, never kills a trade by itself. Neither do the sums. News over a year old isn't used.
+- **"Can't tell"** is the answer when no important reason could be shown to be true, neither rival could argue, nobody could judge, or there are no past prices. Guesses about the future and opinions always count as "can't tell".
+- **"Survived" doesn't mean buy.** It means this check found nothing that kills it.
+- **What you could lose** comes from every past day someone could have bought that stock and got out the way you plan to. One start in ten did worse than the bad case, one in fifty did worse than the very bad case, and the worst case is the worst there was.
+- **Where facts come from:** the company's filings and accounts at the SEC, daily prices from Yahoo, and news searches. US-listed stocks and funds only. Funds don't file company accounts, so less can be checked.
+- **What leaves the machine:** your reasons go to the AI companies, so leave out how much you'd put in. The amount box is never sent. Searches use the company's name.
+- **Keeping score** starts at the first closing price after the answer, so it gets no credit for a fall that had already happened. A check left paused for more than three days starts over with new prices, and one whose last day has passed can't be carried on.
+- It's a check on your thinking, not financial advice.
 
 It works with **Claude, GPT/Codex, Grok, Gemini and Hermes**. Any feature can use any model. Builds can also be handed to **Claude Code** or **Codex**, which run inside the project folder.
 
@@ -100,8 +113,8 @@ studio/
     builder/           projects on disk, instant esbuild previews, sandboxed serving, plan/build agent
     research/          search engines, page/PDF reading, passage ranking, verification, case-cite checks
     docs/              document models, AI generators, DOCX/PPTX/XLSX exporters, formula engine
-    factory/, duel/, house/
-                       the four workflows: app factory, clone and beat, forecast duel, buy a house
+    factory/, duel/, house/, trade/
+                       the five workflows: app factory, clone and beat, forecast duel, buy a house, kill my trade
     marketplace/       GitHub / MCP-registry search and install handlers
     agents/, lab/      agent store, runner, scheduler, recursive researcher; eval suites, graders, arena
     mcp/               MCP client manager (stdio + Streamable HTTP)

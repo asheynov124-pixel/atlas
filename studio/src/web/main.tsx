@@ -23,6 +23,8 @@ const FactoryJob = lazy(() => import('./pages/FactoryJob'));
 const Duel = lazy(() => import('./pages/Duel'));
 const House = lazy(() => import('./pages/House'));
 const HouseJob = lazy(() => import('./pages/HouseJob'));
+const Trade = lazy(() => import('./pages/Trade'));
+const TradeJob = lazy(() => import('./pages/TradeJob'));
 
 function Loading() {
   return (
@@ -81,6 +83,8 @@ function App() {
         <Route path="/duel" element={page(<Duel />)} />
         <Route path="/house" element={page(<House />)} />
         <Route path="/house/:id" element={page(<HouseJob />)} />
+        <Route path="/trade" element={page(<Trade />)} />
+        <Route path="/trade/:id" element={page(<TradeJob />)} />
         <Route path="/settings" element={page(<Settings />)} />
         <Route path="*" element={page(<div className="text-mute">Not found.</div>)} />
       </Routes>

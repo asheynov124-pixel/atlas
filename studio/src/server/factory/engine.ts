@@ -884,14 +884,18 @@ async function fixRound(w: Finishing): Promise<FinishEnd | null> {
       return wasted(w, round, `${f.fixerName} looked, but didn’t change anything.`, r.text);
     }
     changed(job, tried);
-    await awaitPhoneTest(w, f.side);
   }
+  // Also after a restart: the changes were in, but the phone test of them may not have been.
+  await awaitPhoneTest(w, f.side);
+  // A Builder that leaves the files alone is no reason to keep a round that broke the app.
+  await untilFree(w, f.side);
   if (broken(v) && !inBuild(w)) {
     round.made = false;
     tell(w, `The fixes ${v.opens ? 'left the screen blank' : 'stopped the app from opening'}, so ${f.fixerName} is repairing that.`);
     await fixerWorks(w, repairRequest(!!v.opens, v.opens ? v.probe!.report.errors.join('\n') : await compileErrors(v)));
     changed(job, []);
     await awaitPhoneTest(w, f.side);
+    await untilFree(w, f.side);
   }
   if (inBuild(w)) {
     // Their own changes are on top of this round now, so undoing it would undo those too.

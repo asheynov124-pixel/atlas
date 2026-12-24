@@ -475,6 +475,53 @@ test('a round that leaves the screen blank on the phone test is repaired or undo
 
 // ——— everything around it ———
 
+test('a round that breaks the app is undone even when the Builder was open on it and changed nothing', async () => {
+  const { id, before, race } = await winner();
+  ai.fix = ai.repair = () => write(BROKEN);
+  ai.build = () => ({ text: 'Nothing needs changing.' });
+  const r = await call('POST', `/${id}/finish`);
+  let turns = 0;
+  const leave = subscribe(r.job.runId!, 0, () => {
+    const { opens, status } = saved(id).sides.a;
+    if (opens === false && status === 'testing' && !turns++) startTurn(race.sides.a.projectId!, { prompt: 'Does it look right?', mode: 'build' } as any);
+  }, () => {});
+  const job = await rest(id);
+  leave();
+  assert.ok(turns);
+  assert.deepEqual([job.finish!.end, code(job), job.sides.a.opens, job.finish!.kept], ['stuck', before, true, 0], job.finish!.summary);
+});
+
+test('after a restart, a round whose phone test never arrived is still tested before it is kept', async () => {
+  const { id, race } = await winner();
+  const send = (build: number, over = {}) => call('POST', `/${id}/probe`, { side: 'a', build, report: fine(over) });
+  await send(race.sides.a.build);
+  const file = path.join(projectDir(race.sides.a.projectId!), 'src/App.tsx');
+  let snapshot: any;
+  let files = '';
+  const first = await call('POST', `/${id}/finish`);
+  const leave = subscribe(first.job.runId!, 0, (ev: any) => {
+    if (snapshot || !/phone size/.test(ev.message ?? '')) return;
+    [snapshot, files] = [saved(id), fs.readFileSync(file, 'utf8')];
+    cancelRun(snapshot.runId);
+  }, () => {});
+  await rest(id);
+  leave();
+  assert.equal(snapshot.hidden.finish.round.made, true);
+
+  fs.writeFileSync(file, files);
+  edit(id, (j) => Object.assign(j, snapshot));
+  log.length = 0;
+  resumeFactoryJobs();
+  let told = 0;
+  const again = subscribe((await call('GET', `/${id}`)).job.runId!, 0, (ev: any) => {
+    if (/phone size/.test(ev.message ?? '')) setTimeout(() => void send(saved(id).sides.a.build, { blank: !told++ }), 5);
+  }, () => {});
+  const job = await rest(id);
+  again();
+  assert.equal(log.find((c) => c.kind !== 'done')?.kind, 'repair', story(job));
+  assert.equal(job.finish!.end, 'clean');
+});
+
 test('it is refused, in plain words, when it can’t run', async () => {
   const { id } = await winner();
   for (const limitUsd of [0, 0.5, 26, '5', -1]) assert.equal((await call('POST', `/${id}/finish`, { limitUsd })).status, 400, String(limitUsd));
