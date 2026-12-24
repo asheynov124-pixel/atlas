@@ -121,6 +121,7 @@ export async function bundleProject(dir: string, opts: { env?: Record<string, st
     return result;
   }
 
+  const realDir = fs.realpathSync(dir);
   const externals = new Set<string>();
   const atlasPlugin: esbuild.Plugin = {
     name: 'atlas-preview',
@@ -159,9 +160,20 @@ export async function bundleProject(dir: string, opts: { env?: Record<string, st
         externals.add(args.path);
         return { path: args.path, external: true };
       });
+      // An app may only pull in its own files, never something else on this machine.
+      build.onLoad({ filter: /.*/, namespace: 'file' }, (args) => {
+        const rel = path.relative(realDir, fs.realpathSync(args.path));
+        if (!rel.startsWith('..') && !path.isAbsolute(rel)) return undefined;
+        return { errors: [{ text: 'This file imports something outside the project folder, which is not allowed.' }] };
+      });
       build.onLoad({ filter: /.*/, namespace: 'atlas-empty' }, () => ({ contents: '', loader: 'css' }));
     },
   };
+
+  // Only the settings that change how code is read. Left to find tsconfig.json by itself, esbuild follows
+  // "extends" to any file on this machine and quotes it in its errors.
+  const { jsx, jsxImportSource, jsxFactory, jsxFragmentFactory, experimentalDecorators, useDefineForClassFields } = tsconfig?.compilerOptions ?? {};
+  const compilerOptions = JSON.parse(JSON.stringify({ jsx, jsxImportSource, jsxFactory, jsxFragmentFactory, experimentalDecorators, useDefineForClassFields }));
 
   const envObj: Record<string, string | boolean> = { MODE: 'development', DEV: true, PROD: false, BASE_URL: '/' };
   for (const [k, v] of Object.entries(opts.env ?? {})) envObj[k] = v;
@@ -177,7 +189,9 @@ export async function bundleProject(dir: string, opts: { env?: Record<string, st
       target: 'es2022',
       jsx: 'automatic',
       jsxImportSource: 'react',
-      sourcemap: 'inline',
+      // With source maps on, a sourceMappingURL comment can name any file on this machine and have it copied into the page.
+      sourcemap: false,
+      tsconfigRaw: { compilerOptions },
       logLevel: 'silent',
       metafile: false,
       loader: {

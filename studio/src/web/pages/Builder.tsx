@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUp,
@@ -39,7 +39,7 @@ import {
 import { api, download, money, timeAgo } from '../lib/api';
 import { useRun, type RunEvent } from '../lib/useRun';
 import { useShared } from '../lib/store';
-import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, cx, toast } from '../components/ui';
+import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, Toggle, cx, toast } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { Timeline } from '../components/Timeline';
 import { ModelPicker } from '../components/ModelPicker';
@@ -63,7 +63,8 @@ export default function Builder() {
   const [data, setData] = useState<{ project: any; messages: Msg[]; activeRunId: string | null; publicUrl: string | null } | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [tab, setTab] = useState<'preview' | 'code' | 'data' | 'history' | 'settings'>('preview');
-  const [mobileView, setMobileView] = useState<'chat' | 'work'>('chat');
+  const [params] = useSearchParams();
+  const [mobileView, setMobileView] = useState<'chat' | 'work'>(params.get('view') === 'app' ? 'work' : 'chat');
   const [previewKey, setPreviewKey] = useState(0);
   const [device, setDevice] = useState<keyof typeof DEVICES>('desktop');
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -800,9 +801,9 @@ function HistoryPane({ pid, onRestored, refreshKey }: { pid: string; onRestored:
 
 // ——— Settings ———
 function SettingsPane({ project, onSaved }: { project: any; onSaved: () => void }) {
-  const [s, setS] = useState({ aiPerHour: project.settings.aiPerHour ?? 60, turnBudgetUsd: project.settings.turnBudgetUsd ?? 5, appModel: project.settings.appModel ?? 'fast', description: project.description ?? '' });
+  const [s, setS] = useState({ aiPerHour: project.settings.aiPerHour ?? 60, turnBudgetUsd: project.settings.turnBudgetUsd ?? 5, appModel: project.settings.appModel ?? 'fast', description: project.description ?? '', allowShell: project.settings.allowShell });
   const save = async () => {
-    await api.patch(`/projects/${project.id}`, { description: s.description, settings: { aiPerHour: Number(s.aiPerHour), turnBudgetUsd: Number(s.turnBudgetUsd), appModel: s.appModel } });
+    await api.patch(`/projects/${project.id}`, { description: s.description, settings: { aiPerHour: Number(s.aiPerHour), turnBudgetUsd: Number(s.turnBudgetUsd), appModel: s.appModel, allowShell: s.allowShell } });
     toast('Saved', 'good');
     onSaved();
   };
@@ -820,6 +821,13 @@ function SettingsPane({ project, onSaved }: { project: any; onSaved: () => void 
       <Field label="AI calls per hour allowed from the app" hint="Protects your keys when the app is published publicly.">
         <Input type="number" value={s.aiPerHour} onChange={(e) => setS({ ...s, aiPerHour: e.target.value as any })} />
       </Field>
+      {/* Only apps made by the app factory start with this off. */}
+      {project.settings.allowShell !== undefined && (
+        <div>
+          <Toggle checked={!!s.allowShell} onChange={(v) => setS({ ...s, allowShell: v })} label="AI may run commands for this app" />
+          <p className="mt-1 text-xs text-mute">Off, because the app factory made this app, and its notes can include text from the web. Commands could reach your saved keys.</p>
+        </div>
+      )}
       <Button variant="primary" onClick={save}>
         Save settings
       </Button>

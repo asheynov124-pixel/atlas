@@ -17,6 +17,8 @@ import { router as documents } from './routes/documents.js';
 import { router as marketplace } from './routes/marketplace.js';
 import { router as agents, publicRouter as publicAgents, startScheduler } from './routes/agents.js';
 import { router as lab } from './routes/lab.js';
+import { router as factory, resumeFactoryJobs } from './routes/factory.js';
+import { router as duel, startDuels } from './routes/duel.js';
 import { router as appRuntime } from './routes/appRuntime.js';
 import { previewRouter } from './builder/serve.js';
 import { closeAll as closeMcp } from './mcp/manager.js';
@@ -54,6 +56,8 @@ api.route('/documents', documents);
 api.route('/marketplace', marketplace);
 api.route('/agents', agents);
 api.route('/lab', lab);
+api.route('/factory', factory);
+api.route('/duel', duel);
 api.route('/app-runtime', appRuntime);
 api.route('/public', publicAgents);
 api.all('*', (c) => c.json({ error: 'not found' }, 404));
@@ -77,6 +81,8 @@ if (isMain || process.env.ATLAS_START === '1') {
   });
   startScheduler();
   startBackups();
+  resumeFactoryJobs();
+  startDuels();
   const shutdown = async () => {
     console.log('Shutting down…');
     await closeMcp();

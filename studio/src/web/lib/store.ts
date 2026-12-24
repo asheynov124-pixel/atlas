@@ -12,10 +12,12 @@ export interface ProviderInfo {
   keyUrl?: string;
   baseURL?: string;
   configured: boolean;
+  /** What real calls have shown about the saved key. */
+  health: 'works' | 'refused' | 'no_credit' | 'untested' | 'missing';
   models: { id: string; label?: string; tags?: string[]; context?: number }[];
 }
 
-type Cache = { providers?: ProviderInfo[]; engines?: Record<string, { available: boolean; reason?: string }>; settings?: any };
+type Cache = { providers?: ProviderInfo[]; engines?: Record<string, { available: boolean; reason?: string }>; settings?: any; /** Role → why another AI is doing that job for now. */ standIns?: Record<string, string> };
 const cache: Cache = {};
 const subs = new Set<() => void>();
 let loading: Promise<void> | null = null;
@@ -26,6 +28,7 @@ export async function loadShared(force = false) {
     const [p, s] = await Promise.all([api.get('/providers'), api.get('/settings')]);
     cache.providers = p.providers;
     cache.engines = p.engines;
+    cache.standIns = p.standIns;
     cache.settings = s;
     subs.forEach((f) => f());
   })();
@@ -65,6 +68,8 @@ export interface SpendLimit {
   spent: number;
   state: 'off' | 'ok' | 'near' | 'paused';
   resetsAt: number;
+  /** The same day in words. */
+  resetsOn: string;
 }
 
 /** True when nightly backups are on but have stopped working. Checked when the page changes. */

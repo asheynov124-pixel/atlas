@@ -41,6 +41,10 @@ export interface Settings {
   /** Pause all AI work once this month's estimated spend reaches `monthlyBudgetUsd`. */
   monthlyBudgetOn: boolean;
   monthlyBudgetUsd: number;
+  /** When a company's key is refused or out of credit, let another working company do the work. */
+  autoSwitch: boolean;
+  /** App factory, Clone and beat, and Forecast duel. */
+  workflows: { enabled: boolean };
   /** Nightly backups. `keep` is how many to keep; 0 keeps every one, so nothing is deleted unless the owner asks. */
   backups: { auto: boolean; keep: number };
   setupComplete: boolean;
@@ -67,6 +71,8 @@ export const DEFAULT_SETTINGS: Settings = {
   agents: { allowShell: false, allowCodeExec: true, defaultBudgetUsd: 2 },
   monthlyBudgetOn: true,
   monthlyBudgetUsd: 50,
+  autoSwitch: true,
+  workflows: { enabled: true },
   backups: { auto: true, keep: 0 },
   setupComplete: false,
 };

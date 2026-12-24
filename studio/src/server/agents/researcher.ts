@@ -1,6 +1,6 @@
 import { newBudget, type Budget } from '../agent/loop.js';
 import { addMemory, searchMemory } from '../agent/tools/memory.js';
-import { complete, completeJson, resolveModel } from '../llm/index.js';
+import { complete, completeJson, resolveVerifier } from '../llm/index.js';
 import { getSettings } from '../settings.js';
 import type { RunHandle } from '../hub.js';
 import { extractJson, mapLimit, truncate } from '../util.js';
@@ -249,7 +249,7 @@ export async function runResearchProgram(o: { agent: AgentRow; config: AgentConf
     let score = 0;
     try {
       const { data, usage } = await completeJson<{ score: number; reason: string; gaps: string[] }>({
-        model: resolveModel(verifier),
+        model: resolveVerifier(mainModel, verifier),
         system: 'You are an exacting research reviewer. Score the current state of the research against the rubric. Be skeptical of findings without sources. Reply as JSON.',
         messages: [
           {

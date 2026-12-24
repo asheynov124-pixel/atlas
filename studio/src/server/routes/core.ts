@@ -12,7 +12,7 @@ import {
 } from '../auth.js';
 import { getSettings, updateSettings, type Settings } from '../settings.js';
 import { secretStatus, setSecret } from '../secrets.js';
-import { budgetStatus, monthSpend, providerStatus, refreshModels, testProvider } from '../llm/index.js';
+import { budgetStatus, chosenModel, monthSpend, providerStatus, refreshModels, resolveModel, switchNote, testProvider } from '../llm/index.js';
 import { all, get } from '../db.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { cancelRun, getRun, listRuns } from '../hub.js';
@@ -84,6 +84,8 @@ core.patch('/settings', async (c) => {
     if ('auto' in b && typeof b.auto !== 'boolean') return c.json({ error: 'Nightly backups are either on or off.' }, 400);
     if ('keep' in b && !(Number.isInteger(b.keep) && (b.keep === 0 || (b.keep >= 7 && b.keep <= 365)))) return c.json({ error: 'Keep every backup, or between 7 and 365.' }, 400);
   }
+  if ('autoSwitch' in patch && typeof patch.autoSwitch !== 'boolean') return c.json({ error: 'Automatic switching is either on or off.' }, 400);
+  if ('workflows' in patch && typeof patch.workflows?.enabled !== 'boolean') return c.json({ error: 'Workflows are either on or off.' }, 400);
   return c.json(updateSettings(patch));
 });
 
@@ -108,7 +110,12 @@ core.put('/secrets/:name', async (c) => {
 });
 
 // ——— models ———
-core.get('/providers', async (c) => c.json({ providers: providerStatus(), engines: await engineAvailability() }));
+core.get('/providers', async (c) => {
+  // For each role in Settings, a sentence when another AI is standing in for the chosen one.
+  const roles = Object.keys(getSettings().models);
+  const standIns = Object.fromEntries(roles.flatMap((r) => { const note = switchNote(chosenModel(r), resolveModel(r)); return note ? [[r, note]] : []; }));
+  return c.json({ providers: providerStatus(), engines: await engineAvailability(), standIns });
+});
 core.post('/providers/:id/test', async (c) => c.json(await testProvider(c.req.param('id'))));
 core.post('/providers/:id/refresh', async (c) => {
   try {

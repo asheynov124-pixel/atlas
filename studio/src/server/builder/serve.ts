@@ -7,6 +7,8 @@ import { config } from '../config.js';
 import { resolveInside } from '../util.js';
 import { bundleProject, formatErrors, TAILWIND_BROWSER, type BundleResult } from './bundler.js';
 import { projectDir } from './projects.js';
+import { probeScript, PROBE_CSP } from '../factory/probe.js';
+import { isCurrentBuild } from '../factory/store.js';
 
 /**
  * Serves previews (/preview/:projectId/) and published apps (/apps/:slug/).
@@ -69,13 +71,15 @@ function errorPage(r: BundleResult, report: boolean) {
 <script>${report ? `try{parent.postMessage({type:'atlas-preview',kind:'build',message:${JSON.stringify(msg.slice(0, 4000))}},'*')}catch(e){}` : ''}</script></body></html>`;
 }
 
-export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string }) {
+/** `probe` adds the app factory's phone test: the app then runs on pretend data, with no pass to its real storage. */
+export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string; probe?: number }) {
   const dir = projectDir(projectId);
   if (!fs.existsSync(dir)) return null;
   const r = await bundleProject(dir, { env: { VITE_ATLAS_APP: projectId } });
   if (!r.ok) return errorPage(r, opts.report);
 
-  const ls = get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', projectId, '__localStorage');
+  const probing = opts.probe !== undefined;
+  const ls = probing ? undefined : get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', projectId, '__localStorage');
   let snapshot: Record<string, string> = {};
   try {
     snapshot = ls ? JSON.parse(ls.value) ?? {} : {};
@@ -92,7 +96,8 @@ export async function renderApp(projectId: string, opts: { report: boolean; runt
 
   const head = [
     `<base href="${opts.basePath}">`,
-    bootScript({ base: opts.runtimeBase, token: runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
+    probing ? probeScript(projectId, opts.probe!) : '',
+    bootScript({ base: opts.runtimeBase, token: probing ? '' : runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
     `<script type="importmap">${JSON.stringify(r.importMap).replace(/</g, '\\u003c')}</script>`,
     ...r.cssLinks.map((l) => `<link rel="stylesheet" href="${esc(l)}">`),
     r.tailwind ? `<script src="${TAILWIND_BROWSER}"></script>` : '',
@@ -104,8 +109,8 @@ export async function renderApp(projectId: string, opts: { report: boolean; runt
   return html;
 }
 
-function sandboxed(c: Context, html: string) {
-  c.header('Content-Security-Policy', SANDBOX_CSP);
+function sandboxed(c: Context, html: string, csp = SANDBOX_CSP) {
+  c.header('Content-Security-Policy', csp);
   c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   return c.html(html);
@@ -159,7 +164,15 @@ previewRouter.get('/preview/:pid/*', async (c) => {
   const pid = c.req.param('pid');
   const rest = c.req.path.slice(`/preview/${pid}/`.length);
   if (rest && rest !== 'index.html') return staticFile(c, pid, decodeURIComponent(rest));
-  const html = await renderApp(pid, { report: true, runtimeBase: `/api/app-runtime/${pid}`, basePath: `/preview/${pid}/` });
+  const base = { runtimeBase: `/api/app-runtime/${pid}`, basePath: `/preview/${pid}/` };
+  const probe = c.req.query('probe');
+  if (probe !== undefined) {
+    // Never test files that are being changed, or label a test with a build it didn't see.
+    // The address the app sees keeps its ?probe=, or a "#" link would load the ordinary page in its place.
+    const page = isCurrentBuild(pid, Number(probe)) && (await renderApp(pid, { ...base, basePath: `${base.basePath}?probe=${Number(probe)}`, report: false, probe: Number(probe) }));
+    return page ? sandboxed(c, page, PROBE_CSP) : c.text('This version has changed since. Go back to its page to test the new one.', 409);
+  }
+  const html = await renderApp(pid, { ...base, report: true });
   return html ? sandboxed(c, html) : c.text('Project not found', 404);
 });
 previewRouter.get('/preview/:pid', (c) => c.redirect(`/preview/${c.req.param('pid')}/`));

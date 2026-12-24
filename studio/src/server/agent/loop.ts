@@ -1,4 +1,4 @@
-import { stream as llmStream, type Effort, type Msg, type Part, type ToolDef, type Usage, LlmError } from '../llm/index.js';
+import { stream as llmStream, type Effort, type Msg, type Part, type ToolDef, type Usage, LlmError, chosenModel, isLimit, switchNote } from '../llm/index.js';
 import { truncate } from '../util.js';
 
 /**
@@ -70,6 +70,8 @@ export interface AgentOptions {
   depth?: number;
   env?: Record<string, any>;
   source?: string;
+  /** See ChatRequest.exact. */
+  exact?: 'company' | 'model';
   /** Label applied to every event (used to separate sub-agent streams in the UI). */
   channel?: string;
 }
@@ -83,6 +85,8 @@ export interface AgentResult {
   usage: { inputTokens: number; outputTokens: number; costUsd: number };
   stop: 'end' | 'budget' | 'steps' | 'refusal' | 'cancelled' | 'error';
   error?: string;
+  /** The original error behind `error`, so callers can tell a spending limit from a failure. */
+  cause?: unknown;
 }
 
 /** Lightweight JSON-schema check: required keys and primitive types at the top level. */
@@ -146,7 +150,8 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     env: opts.env ?? {},
   };
 
-  const done = (stop: AgentResult['stop'], error?: string): AgentResult => ({ messages, text: finalText, steps, usage, stop, error });
+  const done = (stop: AgentResult['stop'], error?: string, cause?: unknown): AgentResult => ({ messages, text: finalText, steps, usage, stop, error, cause });
+  let toldAboutSwitch = false;
 
   for (;;) {
     if (opts.signal.aborted) return done('cancelled');
@@ -176,6 +181,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
         effort: opts.effort,
         signal: opts.signal,
         source: opts.source,
+        exact: opts.exact,
       })) {
         if (ev.type === 'text') emit({ type: 'text', delta: ev.delta });
         else if (ev.type === 'reasoning') emit({ type: 'reasoning', delta: ev.delta });
@@ -189,13 +195,18 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
           usage.costUsd += cost;
           budget.spentUsd += cost;
           emit({ type: 'usage', usage: ev.usage, model: ev.model });
+          const note = !toldAboutSwitch && ev.ref ? switchNote(chosenModel(opts.model), ev.ref) : null;
+          if (note) {
+            toldAboutSwitch = true;
+            emit({ type: 'notice', message: note });
+          }
         }
       }
     } catch (err) {
       if (opts.signal.aborted) return done('cancelled');
       const msg = err instanceof LlmError ? err.message : (err as Error).message;
-      emit({ type: 'notice', message: `Model error: ${msg}` });
-      return done('error', msg);
+      emit({ type: 'notice', message: isLimit(err) ? msg : `Model error: ${msg}` });
+      return done('error', msg, err);
     }
     if (!assistant) return done('error', 'No response from model');
     messages.push(assistant);

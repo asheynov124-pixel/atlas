@@ -70,7 +70,7 @@ router.delete('/:id', (c) => {
 
 router.post('/:id/duplicate', (c) => {
   const p = getProject(c.req.param('id'));
-  const copy = createProjectFromFiles(`${p.name} (copy)`, readFiles(p.id), { description: p.description ?? undefined, template: p.template ?? undefined });
+  const copy = createProjectFromFiles(`${p.name} (copy)`, readFiles(p.id), { description: p.description ?? undefined, template: p.template ?? undefined, settings: { allowShell: p.settings.allowShell, aiPerHour: p.settings.aiPerHour } });
   return c.json({ id: copy.id });
 });
 

@@ -2,17 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, run as dbRun } from '../db.js';
 import { startRun, type RunHandle } from '../hub.js';
-import { runAgent, newBudget, type AgentEvent, type Tool } from '../agent/loop.js';
+import { runAgent, newBudget, type AgentEvent, type AgentOptions, type AgentResult, type Tool } from '../agent/loop.js';
 import { fsTools, walk } from '../agent/tools/fs.js';
 import { shellTool } from '../agent/tools/shell.js';
 import { webTools } from '../agent/tools/web.js';
 import { skillTools, skillsPrompt } from '../agent/skills.js';
 import { runClaudeCode, runCodex } from '../agent/engines/external.js';
 import { getSettings } from '../settings.js';
-import { resolveModel, type Msg, type Part } from '../llm/index.js';
-import { id, truncate } from '../util.js';
-import { bundleProject, formatErrors } from './bundler.js';
-import { createCheckpoint, getProject, projectDir, touchProject, updateProject } from './projects.js';
+import { chosenModel, isLimit, plainError, resolveModel, switchNote, type Msg, type Part } from '../llm/index.js';
+import { currentPurse } from '../llm/purse.js';
+import { HttpError, id, truncate } from '../util.js';
+import { bundleProject, formatErrors, type BundleResult } from './bundler.js';
+import { createCheckpoint, getProject, projectDir, touchProject, updateProject, type Project } from './projects.js';
 
 export type BuildMode = 'plan' | 'build';
 export type Engine = 'atlas' | 'claude-code' | 'codex';
@@ -57,6 +58,9 @@ Build something a top product designer would ship, not a template:
 - Responsive from 360px phones to wide desktops. Accessible: semantic HTML, labels, focus states, sufficient contrast, keyboard support.
 - Micro-interactions where they help (hover, transitions), never gratuitous.
 - Avoid the generic "AI app" look (purple gradients everywhere, emoji headings, centered-everything).`;
+
+/** Apps made by the app factory carry notes and text that came from strangers, so commands are off for each until he allows them. */
+const mayRunCommands = (project: Project) => getSettings().builder.allowShell && project.settings.allowShell !== false;
 
 function buildSystem(projectName: string, hasShell: boolean) {
   return `You are Atlas, a senior product engineer and designer. You build and edit the web app "${projectName}" by working directly on its files with tools. The user sees a live preview that refreshes after every change.
@@ -190,6 +194,10 @@ function updateMessageMeta(mid: string, patch: Record<string, any>) {
 }
 
 const activeTurns = new Map<string, string>(); // projectId → runId
+const safeBuilds = new Set<string>(); // projectIds a workflow is working on
+
+/** True while the Builder or a workflow is changing this app's files. */
+export const isBeingWorkedOn = (pid: string) => activeTurns.has(pid) || safeBuilds.has(pid);
 
 export function activeRunFor(pid: string) {
   return activeTurns.get(pid);
@@ -199,18 +207,23 @@ export function activeRunFor(pid: string) {
 export function startTurn(pid: string, input: TurnInput): { runId: string; userMessageId: string } {
   const project = getProject(pid);
   if (activeTurns.has(pid)) throw new Error('A turn is already running for this project. Wait for it or stop it.');
+  if (safeBuilds.has(pid)) throw new Error('The app factory is still working on this app. Wait for it to finish, or stop it there.');
   const settings = getSettings();
-  const engine: Engine = input.engine ?? (project.settings.engine as Engine) ?? settings.builder.engine;
+  const locked = project.settings.allowShell === false;
+  if (locked && input.engine && input.engine !== 'atlas') throw new Error('Claude Code and Codex can run commands, which are off for this app. Turn on "AI may run commands for this app" in its Settings tab first.');
+  const engine: Engine = locked ? 'atlas' : (input.engine ?? (project.settings.engine as Engine) ?? settings.builder.engine);
   const role = input.mode === 'plan' ? 'plan' : 'build';
-  const model = resolveModel(input.model ?? project.settings.model, role);
+  // Claude Code and Codex always use their own company, so only Atlas's own builder can switch.
+  const chosen = chosenModel(input.model ?? project.settings.model, role);
+  const model = engine === 'atlas' ? resolveModel(chosen === getSettings().models[role] ? role : chosen) : chosen;
   const userMessageId = saveMessage(pid, 'user', input.fixError ? `Fix this error:\n${input.fixError}` : input.prompt, { images: input.images?.length ?? 0, model, engine, planMessageId: input.planMessageId }, input.mode);
   const run = startRun('build', { refId: pid, title: input.prompt.slice(0, 120), input: { mode: input.mode, model, engine } });
   activeTurns.set(pid, run.id);
-  void executeTurn(pid, input, run, { model, engine, userMessageId }).finally(() => activeTurns.delete(pid));
+  void executeTurn(pid, input, run, { model, engine, userMessageId, note: switchNote(chosen, model) }).finally(() => activeTurns.delete(pid));
   return { runId: run.id, userMessageId };
 }
 
-async function executeTurn(pid: string, input: TurnInput, run: RunHandle, ctx: { model: string; engine: Engine; userMessageId: string }) {
+async function executeTurn(pid: string, input: TurnInput, run: RunHandle, ctx: { model: string; engine: Engine; userMessageId: string; note: string | null }) {
   const project = getProject(pid);
   const root = projectDir(pid);
   const settings = getSettings();
@@ -235,6 +248,7 @@ async function executeTurn(pid: string, input: TurnInput, run: RunHandle, ctx: {
 
   try {
     run.emit({ type: 'turn_start', mode: input.mode, model: ctx.model, engine: ctx.engine });
+    if (ctx.note) run.emit({ type: 'notice', message: ctx.note });
     let finalText = '';
     const onWrite = (rel: string, kind: 'write' | 'delete') => {
       changed.add(rel);
@@ -274,27 +288,16 @@ async function executeTurn(pid: string, input: TurnInput, run: RunHandle, ctx: {
       if (isPlan) tools.push(proposePlanTool((p) => ((plan = p), run.emit({ type: 'plan', plan: p }))));
       else {
         tools.push(checkPreviewTool(root));
-        if (settings.builder.allowShell) tools.push(shellTool(root));
+        if (mayRunCommands(project)) tools.push(shellTool(root));
         if (plan) tools.push(planProgressTool(() => plan, (p) => (planMsgId && updateMessageMeta(planMsgId, { plan: p }), run.emit({ type: 'plan_update', plan: p, messageId: planMsgId }))));
       }
       const userParts: Part[] = [{ type: 'text', text: `${projectSnapshot(root)}\n\n<request>\n${request}\n</request>` }];
       for (const img of input.images ?? []) userParts.push({ type: 'image', mediaType: img.mediaType, data: img.data });
-      const system = `${isPlan ? planSystem(project.name) : buildSystem(project.name, settings.builder.allowShell)}\n\n${skillsPrompt()}`;
+      const system = `${isPlan ? planSystem(project.name) : buildSystem(project.name, mayRunCommands(project))}\n\n${skillsPrompt()}`;
       const budget = newBudget(Number(project.settings.turnBudgetUsd ?? 5), isPlan ? 25 : 80);
-      let messages: Msg[] = [...historyMessages(pid), { role: 'user', parts: userParts }];
-      let res = await runAgent({ model: ctx.model, system, messages, tools, budget, signal: run.signal, onEvent: forward, effort: isPlan ? 'high' : 'high', maxTokens: 64000, source: 'builder' });
+      const messages: Msg[] = [...historyMessages(pid), { role: 'user', parts: userParts }];
+      const res = await runAndHeal(root, isPlan ? new Set() : changed, { model: ctx.model, system, messages, tools, budget, signal: run.signal, onEvent: forward, effort: 'high', maxTokens: 64000, source: 'builder' });
       finalText = res.text;
-
-      // Self-heal: if the app doesn't compile after the turn, send the errors back (twice at most).
-      for (let attempt = 0; !isPlan && changed.size && attempt < 2 && !run.signal.aborted && res.stop === 'end'; attempt++) {
-        const check = await bundleProject(root, { noCache: true });
-        if (check.ok && !check.missingDeps.length) break;
-        const problem = check.ok ? `These packages are imported but missing from package.json: ${check.missingDeps.join(', ')}. Add them to dependencies.` : `The app no longer compiles:\n${formatErrors(check)}`;
-        run.emit({ type: 'notice', message: check.ok ? 'Adding missing packages…' : 'Build failed — fixing automatically…' });
-        messages = [...res.messages, { role: 'user', parts: [{ type: 'text', text: `${problem}\nFix it now, then call check_preview.` }] }];
-        res = await runAgent({ model: ctx.model, system, messages, tools, budget, signal: run.signal, onEvent: forward, effort: 'high', maxTokens: 64000, source: 'builder' });
-        if (res.text) finalText = res.text;
-      }
       if (res.stop === 'error') throw new Error(res.error ?? 'Model error');
       if (res.stop === 'budget') finalText += `\n\n_Stopped at this turn's budget ($${budget.maxUsd}). Say "continue" to keep going._`;
     }
@@ -325,6 +328,107 @@ async function executeTurn(pid: string, input: TurnInput, run: RunHandle, ctx: {
   } catch (e) {
     saveMessage(pid, 'assistant', `Something went wrong: ${(e as Error).message}`, { runId: run.id, error: true, cost: run.cost }, input.mode);
     run.fail(e);
+  }
+}
+
+/** One agent turn, then up to two more if the app it changed doesn't compile. */
+async function runAndHeal(root: string, changed: Set<string>, opts: AgentOptions): Promise<AgentResult> {
+  let res = await runAgent(opts);
+  let text = res.text;
+  for (let attempt = 0; changed.size && attempt < 2 && !opts.signal.aborted && res.stop === 'end'; attempt++) {
+    const check = await bundleProject(root, { noCache: true });
+    if (check.ok && !check.missingDeps.length) break;
+    const problem = check.ok ? `These packages are imported but missing from package.json: ${check.missingDeps.join(', ')}. Add them to dependencies.` : `The app no longer compiles:\n${formatErrors(check)}`;
+    opts.onEvent?.({ type: 'notice', message: check.ok ? 'Adding missing packages…' : 'Build failed — fixing automatically…' });
+    res = await runAgent({ ...opts, messages: [...res.messages, { role: 'user', parts: [{ type: 'text', text: `${problem}\nFix it now, then call check_preview.` }] }] });
+    text = res.text || text;
+  }
+  return { ...res, text };
+}
+
+export interface SafeBuildInput {
+  projectId: string;
+  /** "provider:model". Stays with that company: if its key is refused the build fails rather than switching. */
+  model: string;
+  /** What to build or change. */
+  prompt: string;
+  /** Extra standing instructions, added after the builder's own (design direction, house rules…). */
+  instructions?: string;
+  signal: AbortSignal;
+  onEvent?: (ev: AgentEvent) => void;
+  /** Short plain wording for the Builder's chat history. Defaults to the prompt. */
+  label?: string;
+  maxSteps?: number;
+  source?: string;
+}
+
+export interface SafeBuildResult {
+  /** Files were changed and the app compiles. */
+  ok: boolean;
+  /** The builder's own summary of what it did. */
+  text: string;
+  compile: Pick<BundleResult, 'ok' | 'missingDeps' | 'warnings'> & { errors: string };
+  files: string[];
+  costUsd: number;
+  stop: AgentResult['stop'];
+  /** Plain-English reason when the AI couldn't finish. */
+  error?: string;
+}
+
+/**
+ * A build for workflows that run unattended. The AI can only read and write files in this one
+ * project and check that it compiles: no commands, web, skills or connected servers, because
+ * its instructions may contain text from the web.
+ *
+ * Throws when a spending limit is reached or `signal` is aborted (work so far is kept). Any
+ * other trouble comes back in the result, so one builder failing never stops the job.
+ */
+export async function safeBuild(o: SafeBuildInput): Promise<SafeBuildResult> {
+  const project = getProject(o.projectId);
+  if (isBeingWorkedOn(project.id)) throw new HttpError(409, 'Something is already working on this app. Wait for it to finish, or stop it first.');
+  safeBuilds.add(project.id);
+  try {
+    const root = projectDir(project.id);
+    const changed = new Set<string>();
+    const messages: Msg[] = [...historyMessages(project.id), { role: 'user', parts: [{ type: 'text', text: `${projectSnapshot(root)}\n\n<request>\n${o.prompt}\n</request>` }] }];
+    const label = o.label ?? o.prompt;
+    saveMessage(project.id, 'user', label, { model: o.model, engine: 'atlas' }, 'build');
+    let costUsd = 0;
+    const res = await runAndHeal(root, changed, {
+      model: o.model,
+      exact: 'company',
+      system: `${buildSystem(project.name, false)}${o.instructions ? `\n\n${o.instructions}` : ''}`,
+      messages,
+      tools: [...fsTools(root, { onWrite: (rel) => changed.add(rel) }), checkPreviewTool(root)],
+      // Dollars are capped by the job's purse (llm/purse.ts); without one, the Builder's usual $5 a turn applies.
+      budget: newBudget(currentPurse() ? 0 : 5, o.maxSteps ?? 60),
+      signal: o.signal,
+      onEvent: (ev) => {
+        if (ev.type === 'usage') costUsd += ev.usage.costUsd ?? 0;
+        o.onEvent?.(ev);
+      },
+      effort: 'high',
+      maxTokens: 64000,
+      source: o.source ?? 'builder',
+    });
+    const compile = await bundleProject(root, { noCache: true });
+    const checkpointId = changed.size && getSettings().builder.autoCheckpoint ? createCheckpoint(project.id, label.slice(0, 80)) : undefined;
+    const error = res.stop === 'error' ? plainError(res.cause) : res.stop === 'refusal' ? 'The AI declined this request.' : undefined;
+    saveMessage(project.id, 'assistant', res.text || error || 'Done.', { files: [...changed], cost: costUsd, model: o.model, engine: 'atlas', checkpointId, buildOk: compile.ok, error: error ? true : undefined }, 'build');
+    touchProject(project.id);
+    if (isLimit(res.cause)) throw res.cause;
+    o.signal.throwIfAborted();
+    return {
+      ok: !error && changed.size > 0 && compile.ok,
+      text: res.text,
+      compile: { ok: compile.ok, errors: formatErrors(compile), missingDeps: compile.missingDeps, warnings: compile.warnings },
+      files: [...changed],
+      costUsd,
+      stop: res.stop,
+      error,
+    };
+  } finally {
+    safeBuilds.delete(project.id);
   }
 }
 

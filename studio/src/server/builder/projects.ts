@@ -60,7 +60,7 @@ export function updateProject(pid: string, patch: Partial<Pick<Project, 'name' |
 }
 
 /** Create a project from an explicit file map (used by templates, GitHub imports, exports). */
-export function createProjectFromFiles(name: string, files: Record<string, string | Buffer>, opts: { description?: string; template?: string; source?: string } = {}): Project {
+export function createProjectFromFiles(name: string, files: Record<string, string | Buffer>, opts: { description?: string; template?: string; source?: string; settings?: Record<string, any> } = {}): Project {
   const pid = id('prj_');
   const dir = projectDir(pid);
   fs.mkdirSync(dir, { recursive: true });
@@ -82,7 +82,7 @@ export function createProjectFromFiles(name: string, files: Record<string, strin
     name.slice(0, 120) || 'Untitled app',
     opts.description ?? null,
     opts.template ?? 'react',
-    JSON.stringify(opts.source ? { source: opts.source } : {}),
+    JSON.stringify({ ...(opts.source ? { source: opts.source } : {}), ...opts.settings }),
     now,
     now,
   );

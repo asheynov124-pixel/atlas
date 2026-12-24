@@ -25,6 +25,8 @@ export interface ExecuteOptions {
   /** Extra system text appended after the agent's own prompt (researcher playbooks, eval hints). */
   appendSystem?: string;
   source?: string;
+  /** See ChatRequest.exact. */
+  exact?: 'company' | 'model';
   depth?: number;
   channel?: string;
   /** Skip automatic episodic-memory notes (evals shouldn't pollute memory). */
@@ -87,6 +89,7 @@ export async function executeAgent(o: ExecuteOptions): Promise<ExecuteResult> {
     channel: o.channel,
     env: { agentId: o.agentId },
     source: o.source ?? `agent:${o.agentId}`,
+    exact: o.exact,
   });
   if (config.memory && !o.noMemoryWrite && r.text.trim() && r.stop === 'end') {
     // Lightweight episodic note so the agent knows what it has already answered.

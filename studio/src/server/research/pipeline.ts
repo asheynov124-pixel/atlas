@@ -1,4 +1,4 @@
-import { complete, completeJson, resolveModel, stream as llmStream, type Usage } from '../llm/index.js';
+import { chosenModel, companyOf, complete, completeJson, resolveModel, resolveVerifier, stream as llmStream, type Usage } from '../llm/index.js';
 import { getSettings } from '../settings.js';
 import { mapLimit, truncate } from '../util.js';
 import { search, SOURCE_PACKS, canonicalUrl, type SearchResult } from './search.js';
@@ -100,8 +100,10 @@ export async function runResearch(input: ResearchInput, hooks: ResearchHooks = {
   const t0 = Date.now();
   const s = getSettings();
   const deep = input.mode === 'deep';
-  const writer = resolveModel(input.model, 'research');
-  let verifier = resolveModel(input.verifierModel, 'verifier');
+  const chosenWriter = chosenModel(input.model, 'research');
+  const chosenVerifier = chosenModel(input.verifierModel, 'verifier');
+  let writer = resolveModel(chosenWriter);
+  let verifier = resolveVerifier(chosenWriter, chosenVerifier);
   const packHint = SOURCE_PACKS[input.pack]?.hint ?? '';
   let cost = 0;
   const addCost = (u: Usage) => {
@@ -336,7 +338,10 @@ Plain English. Short sentences. No filler, no throat-clearing, no "In conclusion
   const doVerify = input.verify ?? s.research.verifyClaims;
   if (doVerify && claims.length && !signal?.aborted) {
     // A verifier from the same family as the writer is a weaker check; say so.
-    if (verifier.split(':')[0] === writer.split(':')[0]) hooks.event?.({ type: 'notice', message: 'Tip: set the Verifier to a different model family than the Research model for an independent check.' });
+    // Look again: a key may have been refused while the report was being written.
+    writer = resolveModel(chosenWriter);
+    verifier = resolveVerifier(chosenWriter, chosenVerifier);
+    if (companyOf(verifier) === companyOf(writer)) hooks.event?.({ type: 'notice', message: 'Tip: set the Verifier to a different model family than the Research model for an independent check.' });
     stage('verify', `Verifying ${claims.length} claims with ${verifier.split(':')[1]}`);
     try {
       await verifyClaims(claims, evidenceById, texts, verifier, signal, addCost, (c) => hooks.event?.({ type: 'claim', claim: c }));

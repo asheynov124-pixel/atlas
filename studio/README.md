@@ -8,6 +8,16 @@ A self-hosted AI workbench that runs permanently on your own machine. One place 
 - **Build and test agents**, including a *recursive, self-improving AI researcher* that only promotes a new version of itself if it beats the old one in the Lab.
 - **Install skills, MCP servers, plugins and templates from GitHub** in one click, with a plain-English review of what each install will do before anything runs.
 
+### Three workflows
+
+Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All three can be switched off in **Settings**.
+
+- **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open.
+- **Clone and beat.** The same race, but the plan comes from what people complain about in an existing app's reviews. The new app has its own name and look.
+- **Forecast duel.** You and three AIs each give a chance for next week's economic numbers before they come out. Code does the scoring, from the published figures. An optional switch starts one every week.
+
+Each race has its own spending limit ($5 unless you change it, $25 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
+
 It works with **Claude, GPT/Codex, Grok, Gemini and Hermes**. Any feature can use any model. Builds can also be handed to **Claude Code** or **Codex**, which run inside the project folder.
 
 ---
@@ -81,6 +91,7 @@ studio/
     builder/           projects on disk, instant esbuild previews, sandboxed serving, plan/build agent
     research/          search engines, page/PDF reading, passage ranking, verification, case-cite checks
     docs/              document models, AI generators, DOCX/PPTX/XLSX exporters, formula engine
+    factory/, duel/    the three workflows: app factory, clone and beat, forecast duel
     marketplace/       GitHub / MCP-registry search and install handlers
     agents/, lab/      agent store, runner, scheduler, recursive researcher; eval suites, graders, arena
     mcp/               MCP client manager (stdio + Streamable HTTP)
@@ -94,13 +105,15 @@ studio/
 
 **Model roles.** Settings maps roles to models: default, build, plan, fast, research, verifier, documents. Make the *verifier* a different model family from the *research* model. An independent checker catches far more errors than a model grading its own homework.
 
+**When a key stops working.** Atlas remembers whether each company's key works, was refused or is out of credit, and Settings shows it. If the chosen company can't be used, another working one does the job until the key is fixed; saved choices don't change. Turn this off under **Settings → Default models**.
+
 ### Security model
 
 - Passcode (scrypt) and a signed `HttpOnly`, `SameSite=Strict` session cookie. Login attempts are rate limited.
 - Every state-changing API call needs an `x-atlas: 1` header. Browsers can't send that cross-site without a CORS preflight that Atlas never grants, which blocks CSRF.
 - API keys are encrypted with AES-256-GCM. The key file sits next to the database with mode 0600. The UI only ever sees the last four characters.
 - **Generated and imported apps are untrusted code.** They're served with `Content-Security-Policy: sandbox`, which gives them an opaque origin even when opened in their own tab, so they can never use your session. Each app reaches only its own data, through a per-app token.
-- Agent file tools are confined to their workspace, and symlink escapes are blocked. On macOS, shell commands run under a Seatbelt profile that blocks writes outside the workspace. Every child process has its API keys stripped from the environment.
+- Agent file tools are confined to their workspace, and symlink escapes are blocked. App previews can't import files from outside their own project. Apps from the workflows can't use AI until you pick them, and the Builder can't run commands for them unless you allow it in that app's Settings tab. On macOS, shell commands run under a Seatbelt profile that blocks writes outside the workspace. Every child process has its API keys stripped from the environment.
 - URL fetching refuses private, loopback and link-local addresses at every redirect hop (SSRF), so a prompt-injected agent can't probe your home network.
 - Budgets: a monthly spending limit ($50 and on by default; change it or turn it off in **Settings → Spend**) that pauses model calls, Claude Code, Codex and schedules when reached, per-turn and per-run dollar caps, step limits, and recursion depth limits for sub-agents.
 - Marketplace installs show the files, commands, required keys and risk before anything is written. Skills and MCP servers can be disabled or removed at any time.
