@@ -108,7 +108,11 @@ export default function BuildList() {
                       onClick={async (e) => {
                         e.stopPropagation();
                         if (!confirm(`Delete “${p.name}”? Its files and data are removed.`)) return;
-                        await api.del(`/projects/${p.id}`);
+                        try {
+                          await api.del(`/projects/${p.id}`);
+                        } catch (err) {
+                          return toast((err as Error).message, 'bad');
+                        }
                         load();
                       }}
                     >

@@ -1,0 +1,82 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { budgetRemaining, monthLimit } from './budget.js';
+import { LlmError } from './types.js';
+
+/**
+ * A spending cap for one job. Everything started inside `withPurse` pays from it: each AI call,
+ * including every step of an agent loop and calls made side by side, sets aside the most it
+ * could cost before it starts and hands back what it didn't use.
+ *
+ * Unlike the agent loop's own budget, 0 here means "nothing left", never "no limit".
+ *
+ * Every call, in a job or not, sets money aside from what is left of the month in the same way.
+ */
+export interface Purse {
+  limitUsd: number;
+  spentUsd: number;
+  reservedUsd: number;
+  /** Called after each paid call so the job can save its running total. */
+  onSpend?: (spentUsd: number) => void;
+}
+
+const store = new AsyncLocalStorage<Purse>();
+
+/** Shorter replies than this aren't worth paying for, so the job pauses instead. */
+const MIN_OUTPUT_TOKENS = 1000;
+
+export function newPurse(limitUsd: number, spentUsd = 0, onSpend?: (spentUsd: number) => void): Purse {
+  if (!(Number.isFinite(limitUsd) && limitUsd >= 0 && Number.isFinite(spentUsd) && spentUsd >= 0)) throw new Error('A job needs a spending limit in dollars.');
+  return { limitUsd, spentUsd, reservedUsd: 0, onSpend };
+}
+
+export function withPurse<T>(purse: Purse, fn: () => Promise<T>): Promise<T> {
+  return store.run(purse, fn);
+}
+
+export const currentPurse = () => store.getStore();
+
+export interface Hold {
+  /** The reply length the money left can cover, at most what was asked for. */
+  maxTokens: number;
+  settle(costUsd: number): void;
+}
+
+/** Set aside for the month by every call under way. */
+let monthReserved = 0;
+
+/** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. */
+export function reserve(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number): Hold {
+  const input = (inputTokens * price[0]) / 1e6;
+  /** The reply length this much money covers, or 0 when it is too short to be worth paying for. */
+  const affords = (left: number) => {
+    const tokens = left <= 0 || input > left ? 0 : price[1] > 0 ? Math.min(maxTokens, Math.floor(((left - input) * 1e6) / price[1])) : maxTokens;
+    return tokens < Math.min(MIN_OUTPUT_TOKENS, maxTokens) ? 0 : tokens;
+  };
+  const job = purse ? affords(purse.limitUsd - purse.spentUsd - purse.reservedUsd) : maxTokens;
+  if (purse && !job) {
+    const usd = Number.isInteger(purse.limitUsd) ? String(purse.limitUsd) : purse.limitUsd.toFixed(2);
+    throw new LlmError(`This job has reached its $${usd} spending limit. Raise the limit to carry on.`, 'atlas', 402, false, 'job_limit');
+  }
+  const free = !price[0] && !price[1];
+  const month = free ? maxTokens : affords((budgetRemaining() ?? Infinity) - monthReserved);
+  if (!month) throw monthLimit(false);
+  const granted = Math.min(job, month);
+  const held = input + (granted * price[1]) / 1e6;
+  if (purse) purse.reservedUsd += held;
+  monthReserved += held;
+  let open = true;
+  return {
+    maxTokens: granted,
+    settle(costUsd) {
+      if (!open) return;
+      open = false;
+      monthReserved = Math.max(0, monthReserved - held);
+      if (!purse) return;
+      purse.reservedUsd = Math.max(0, purse.reservedUsd - held);
+      if (costUsd > 0) {
+        purse.spentUsd += costUsd;
+        purse.onSpend?.(purse.spentUsd);
+      }
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import type { AdapterContext, ChatRequest, ModelInfo, Msg, Part, ProviderAdapter, StreamEvent, StopReason, ToolDef } from './types.js';
+import type { AdapterContext, ChatRequest, ModelInfo, Msg, Opened, Part, ProviderAdapter, StreamEvent, StopReason, ToolDef } from './types.js';
 import { LlmError } from './types.js';
 
 /**
@@ -25,10 +25,28 @@ function client(ctx: AdapterContext) {
       baseURL: ctx.baseURL,
       maxRetries: 3,
       defaultHeaders: ctx.headers,
+      fetch: unwrapErrors,
     });
     clients.set(k, c);
   }
   return c;
+}
+
+/** Google wraps its errors in a one-item list, which the SDK reports as "no body". Take the item out. */
+async function unwrapErrors(url: any, init?: any): Promise<Response> {
+  const res = await fetch(url, init);
+  if (res.ok) return res;
+  const text = await res.text();
+  let body = text;
+  try {
+    const j = JSON.parse(text);
+    if (Array.isArray(j) && j[0]?.error) body = JSON.stringify(j[0]);
+  } catch {
+    /* not JSON: pass it on as it came */
+  }
+  const headers = new Headers(res.headers);
+  for (const h of ['content-length', 'content-encoding']) headers.delete(h);
+  return new Response(body, { status: res.status, statusText: res.statusText, headers });
 }
 
 const STD_TC_KEYS = new Set(['id', 'type', 'function', 'index']);
@@ -116,7 +134,7 @@ function isToolsUnsupported(err: unknown) {
   return err.status === 400 && /tool|function/i.test(err.message);
 }
 
-async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, inlineTools: boolean): AsyncGenerator<StreamEvent> {
+async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, inlineTools: boolean): AsyncGenerator<StreamEvent | Opened> {
   const params: any = {
     model,
     messages: toMessages(req, inlineTools),
@@ -131,6 +149,7 @@ async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, in
     if (req.effort) params.reasoning_effort = req.effort === 'low' ? 'low' : 'high';
   }
   const stream: any = await client(ctx).chat.completions.create(params, { signal: req.signal });
+  yield { type: 'open' };
 
   let text = '';
   let finish: string | null = null;
@@ -206,9 +225,11 @@ async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, in
     model,
     usage: {
       inputTokens: usage?.prompt_tokens ?? 0,
-      outputTokens: usage?.completion_tokens ?? 0,
+      // Grok and Gemini bill thinking as output but can leave it out of completion_tokens; the total always has it.
+      outputTokens: Math.max(usage?.completion_tokens ?? 0, (usage?.total_tokens ?? 0) - (usage?.prompt_tokens ?? 0)),
       cacheReadTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
       costUsd: typeof usage?.cost === 'number' ? usage.cost : null, // OpenRouter reports cost
+      missing: !usage,
     },
   };
 }
@@ -224,7 +245,7 @@ export const openaiChatAdapter: ProviderAdapter = {
       }
       if (err instanceof OpenAI.APIError) {
         const status = err.status ?? 0;
-        throw new LlmError(`${ctx.providerId}: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500);
+        throw new LlmError(`${ctx.providerId}: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500, err.code == null ? undefined : String(err.code));
       }
       if (req.signal?.aborted) throw err;
       const msg = (err as Error).message ?? String(err);

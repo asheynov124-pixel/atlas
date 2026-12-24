@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUp,
@@ -39,7 +39,7 @@ import {
 import { api, download, money, timeAgo } from '../lib/api';
 import { useRun, type RunEvent } from '../lib/useRun';
 import { useShared } from '../lib/store';
-import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, cx, toast } from '../components/ui';
+import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, Toggle, cx, toast } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { Timeline } from '../components/Timeline';
 import { ModelPicker } from '../components/ModelPicker';
@@ -63,7 +63,8 @@ export default function Builder() {
   const [data, setData] = useState<{ project: any; messages: Msg[]; activeRunId: string | null; publicUrl: string | null } | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [tab, setTab] = useState<'preview' | 'code' | 'data' | 'history' | 'settings'>('preview');
-  const [mobileView, setMobileView] = useState<'chat' | 'work'>('chat');
+  const [params] = useSearchParams();
+  const [mobileView, setMobileView] = useState<'chat' | 'work'>(params.get('view') === 'app' ? 'work' : 'chat');
   const [previewKey, setPreviewKey] = useState(0);
   const [device, setDevice] = useState<keyof typeof DEVICES>('desktop');
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -289,8 +290,12 @@ export default function Builder() {
                   danger
                   onClick={async () => {
                     if (!confirm('Delete this app and its data?')) return;
-                    await api.del(`/projects/${pid}`);
-                    nav('/build');
+                    try {
+                      await api.del(`/projects/${pid}`);
+                      nav('/build');
+                    } catch (e) {
+                      toast((e as Error).message, 'bad');
+                    }
                   }}
                 >
                   Delete app
@@ -621,7 +626,11 @@ function CodePane({ pid, refreshKey, onSaved }: { pid: string; refreshKey: numbe
   }, [pid, sel, refreshKey]);
   const dirty = content !== orig;
   const save = async () => {
-    await api.put(`/projects/${pid}/file`, { path: sel, content });
+    try {
+      await api.put(`/projects/${pid}/file`, { path: sel, content });
+    } catch (e) {
+      return toast((e as Error).message, 'bad');
+    }
     setOrig(content);
     toast('Saved', 'good');
     onSaved();
@@ -782,7 +791,11 @@ function HistoryPane({ pid, onRestored, refreshKey }: { pid: string; onRestored:
               icon={<RotateCcw className="size-3.5" />}
               onClick={async () => {
                 if (!confirm('Restore this checkpoint?')) return;
-                await api.post(`/projects/${pid}/checkpoints/${c.id}/restore`);
+                try {
+                  await api.post(`/projects/${pid}/checkpoints/${c.id}/restore`);
+                } catch (e) {
+                  return toast((e as Error).message, 'bad');
+                }
                 toast('Restored', 'good');
                 load();
                 onRestored();
@@ -800,9 +813,9 @@ function HistoryPane({ pid, onRestored, refreshKey }: { pid: string; onRestored:
 
 // ——— Settings ———
 function SettingsPane({ project, onSaved }: { project: any; onSaved: () => void }) {
-  const [s, setS] = useState({ aiPerHour: project.settings.aiPerHour ?? 60, turnBudgetUsd: project.settings.turnBudgetUsd ?? 5, appModel: project.settings.appModel ?? 'fast', description: project.description ?? '' });
+  const [s, setS] = useState({ aiPerHour: project.settings.aiPerHour ?? 60, turnBudgetUsd: project.settings.turnBudgetUsd ?? 5, appModel: project.settings.appModel ?? 'fast', description: project.description ?? '', allowShell: project.settings.allowShell });
   const save = async () => {
-    await api.patch(`/projects/${project.id}`, { description: s.description, settings: { aiPerHour: Number(s.aiPerHour), turnBudgetUsd: Number(s.turnBudgetUsd), appModel: s.appModel } });
+    await api.patch(`/projects/${project.id}`, { description: s.description, settings: { aiPerHour: Number(s.aiPerHour), turnBudgetUsd: Number(s.turnBudgetUsd), appModel: s.appModel, allowShell: s.allowShell } });
     toast('Saved', 'good');
     onSaved();
   };
@@ -820,6 +833,13 @@ function SettingsPane({ project, onSaved }: { project: any; onSaved: () => void 
       <Field label="AI calls per hour allowed from the app" hint="Protects your keys when the app is published publicly.">
         <Input type="number" value={s.aiPerHour} onChange={(e) => setS({ ...s, aiPerHour: e.target.value as any })} />
       </Field>
+      {/* Only apps made by the app factory start with this off. */}
+      {project.settings.allowShell !== undefined && (
+        <div>
+          <Toggle checked={!!s.allowShell} onChange={(v) => setS({ ...s, allowShell: v })} label="AI may run commands for this app" />
+          <p className="mt-1 text-xs text-mute">Off, because the app factory made this app, and its notes can include text from the web. Commands could reach your saved keys.</p>
+        </div>
+      )}
       <Button variant="primary" onClick={save}>
         Save settings
       </Button>

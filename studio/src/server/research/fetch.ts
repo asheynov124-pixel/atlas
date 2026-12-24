@@ -25,9 +25,12 @@ function isPrivate(ip: string): boolean {
       a >= 224
     );
   }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return isPrivate(v.slice(7));
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+  // One spelling for every address, then look inside the two kinds that carry an IPv4 address.
+  const v = new URL(`http://[${ip.replace(/%.*/, '')}]`).hostname.slice(1, -1);
+  const v4 = v.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)?.slice(1).map((h) => parseInt(h, 16));
+  if (v4) return isPrivate(v4.flatMap((n) => [n >> 8, n & 255]).join('.'));
+  // Public IPv6 addresses all start with 2 or 3; 2002: is an old way of wrapping an IPv4 one.
+  return !/^[23][0-9a-f]{3}:/.test(v) || v.startsWith('2002:');
 }
 
 export async function assertPublicUrl(raw: string): Promise<URL> {

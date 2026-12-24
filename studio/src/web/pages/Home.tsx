@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowUp, Hammer, Telescope, FileText, Bot, Presentation, Table2, PenTool, Clapperboard, FileType2, Scale, GraduationCap, Newspaper, Code2 } from 'lucide-react';
+import { ArrowRight, ArrowUp, Hammer, Telescope, FileText, Bot, Presentation, Table2, PenTool, Clapperboard, FileType2, Scale, GraduationCap, Newspaper, Code2, Factory, Swords, Trophy } from 'lucide-react';
 import { api, timeAgo, money } from '../lib/api';
 import { useShared } from '../lib/store';
 import { Badge, Card, cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
+import { JOB_STATUS, raceToShow } from '../components/factory/words';
+import type { ListJobsResponse } from '../../server/factory/types';
+import type { DuelResponse } from '../../server/duel/types';
 
 type Intent = 'build' | 'research' | 'doc' | 'agent';
 
@@ -31,9 +34,40 @@ const PACKS = [
   { id: 'code', label: 'Code', icon: Code2 },
 ];
 
+const WORKFLOWS = [
+  { to: '/factory', label: 'App factory', hint: 'Describe an app. Two AIs each build one, a third checks both, and you pick the winner.', icon: Factory },
+  { to: '/factory?kind=clone', label: 'Clone and beat', hint: 'Name an app you like. Get your own version that fixes what its users complain about.', icon: Swords },
+  { to: '/duel', label: 'Forecast duel', hint: 'You against ChatGPT, Gemini and Grok on next week’s economic numbers.', icon: Trophy },
+];
+
+type News = { text: string; to: string };
+
+/** What is going on in each workflow, by its address. Looked up on opening and when he comes back, never on a timer. */
+function useNews(on: boolean) {
+  const [news, setNews] = useState<Record<string, News | undefined>>({});
+  useEffect(() => {
+    if (!on) return;
+    const load = async () => {
+      const [races, duel] = await Promise.all([api.get<ListJobsResponse>('/factory').catch(() => null), api.get<DuelResponse>('/duel').catch(() => null)]);
+      const race = (kind: 'factory' | 'clone'): News | undefined => {
+        const j = raceToShow(races?.jobs ?? [], kind);
+        return j && { text: `${JOB_STATUS[j.status].label}: ${j.name ?? j.ask}`, to: `/factory/${j.id}` };
+      };
+      const week = duel?.current;
+      const text = week?.status === 'open' ? 'Your turn to answer' : week?.status === 'asking' ? 'The AIs are answering' : !week && duel?.past[0]?.status === 'scored' ? 'Last week’s results are in' : null;
+      setNews({ '/factory': race('factory'), '/factory?kind=clone': race('clone'), '/duel': text ? { text, to: '/duel' } : undefined });
+    };
+    load();
+    const back = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [on]);
+  return news;
+}
+
 export default function Home() {
   const nav = useNavigate();
-  const { providers } = useShared();
+  const { providers, settings } = useShared();
   const [intent, setIntent] = useState<Intent>('build');
   const [text, setText] = useState('');
   const [model, setModel] = useState('default');
@@ -43,6 +77,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [recent, setRecent] = useState<any>({});
   const ta = useRef<HTMLTextAreaElement>(null);
+  const news = useNews(!!settings?.workflows?.enabled);
 
   useEffect(() => {
     Promise.allSettled([api.get('/projects'), api.get('/research'), api.get('/documents'), api.get('/agents'), api.get('/stats')]).then(([p, r, d, a, s]) =>
@@ -84,7 +119,30 @@ export default function Home() {
 
   const cur = INTENTS.find((i) => i.id === intent)!;
   return (
-    <div className="mx-auto max-w-3xl pt-6 md:pt-14">
+    <div className="mx-auto max-w-3xl pt-2 md:pt-6">
+      {settings?.workflows?.enabled && (
+        <nav aria-label="Workflows" className="mb-10 grid gap-3 md:grid-cols-3">
+          {WORKFLOWS.map((w) => (
+            <div key={w.to} className="flex flex-col rounded-2xl border border-line bg-panel transition hover:border-accent/50">
+              <Link to={w.to} className="flex min-h-20 flex-1 items-start gap-3 p-4 md:flex-col">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl grad-bg text-white">
+                  <w.icon className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{w.label}</span>
+                  <span className="mt-0.5 block text-xs text-mute">{w.hint}</span>
+                </span>
+              </Link>
+              {news[w.to] && (
+                <Link to={news[w.to]!.to} className="flex min-h-11 items-center gap-2 border-t border-line px-4 text-sm font-medium text-accent">
+                  <span className="min-w-0 flex-1 truncate">{news[w.to]!.text}</span>
+                  <ArrowRight className="size-4 shrink-0" />
+                </Link>
+              )}
+            </div>
+          ))}
+        </nav>
+      )}
       <h1 className="text-center text-3xl font-semibold tracking-tight md:text-4xl">
         What should we <span className="grad-text">make</span> today?
       </h1>

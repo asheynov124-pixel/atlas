@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import type { AdapterContext, ChatRequest, ModelInfo, Msg, Part, ProviderAdapter, StreamEvent, StopReason } from './types.js';
+import type { AdapterContext, ChatRequest, ModelInfo, Msg, Opened, Part, ProviderAdapter, StreamEvent, StopReason } from './types.js';
 import { LlmError } from './types.js';
 
 /**
@@ -64,8 +64,8 @@ function effortFor(e?: string) {
 }
 
 export const openaiResponsesAdapter: ProviderAdapter = {
-  async *stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent> {
-    if (!ctx.apiKey) throw new LlmError('Add an OpenAI API key in Settings.', ctx.providerId, 401);
+  async *stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent | Opened> {
+    if (!ctx.apiKey) throw new LlmError('Add an OpenAI API key in Settings.', ctx.providerId, 401, false, 'no_key');
     const reasoning = isReasoningModel(model);
     const params: any = {
       model,
@@ -87,6 +87,7 @@ export const openaiResponsesAdapter: ProviderAdapter = {
     let final: any = null;
     try {
       const stream: any = await client(ctx).responses.create(params, { signal: req.signal });
+      yield { type: 'open' };
       for await (const ev of stream) {
         switch (ev.type) {
           case 'response.output_text.delta':
@@ -112,16 +113,16 @@ export const openaiResponsesAdapter: ProviderAdapter = {
             final = ev.response;
             break;
           case 'response.failed':
-            throw new LlmError(`OpenAI: ${ev.response?.error?.message ?? 'response failed'}`, ctx.providerId, 500, true);
+            throw new LlmError(`OpenAI: ${ev.response?.error?.message ?? 'response failed'}`, ctx.providerId, 500, true, ev.response?.error?.code);
           case 'error':
-            throw new LlmError(`OpenAI: ${ev.message ?? 'stream error'}`, ctx.providerId, 500, true);
+            throw new LlmError(`OpenAI: ${ev.message ?? 'stream error'}`, ctx.providerId, 500, true, ev.code);
         }
       }
     } catch (err) {
       if (err instanceof LlmError) throw err;
       if (err instanceof OpenAI.APIError) {
         const status = err.status ?? 0;
-        throw new LlmError(`OpenAI: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500);
+        throw new LlmError(`OpenAI: ${err.message}`, ctx.providerId, status, status === 429 || status >= 500, err.code ?? undefined);
       }
       if (req.signal?.aborted) throw err;
       throw new LlmError(`OpenAI stream error: ${(err as Error).message}`, ctx.providerId, 0, true);
@@ -163,6 +164,7 @@ export const openaiResponsesAdapter: ProviderAdapter = {
         outputTokens: u.output_tokens ?? 0,
         cacheReadTokens: u.input_tokens_details?.cached_tokens ?? 0,
         costUsd: null,
+        missing: !final.usage,
       },
     };
   },

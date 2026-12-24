@@ -119,6 +119,7 @@ router.post('/:pid/ai', async (c) => {
   const perHour = Number(p.settings.aiPerHour ?? 60);
   const now = Date.now();
   const recent = (aiCalls.get(pid) ?? []).filter((t) => now - t < 3600_000);
+  if (perHour <= 0) return c.json({ error: 'AI is switched off for this app. An app from the factory gets it once you pick it, or you can set it in the app’s Settings tab in Builder.' }, 429);
   if (recent.length >= perHour) return c.json({ error: `AI limit reached (${perHour}/hour for this app)` }, 429);
   recent.push(now);
   aiCalls.set(pid, recent);

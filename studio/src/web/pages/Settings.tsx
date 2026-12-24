@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Archive, CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet } from 'lucide-react';
+import { AlertTriangle, Archive, CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet, Workflow } from 'lucide-react';
 import { api, dollars, money, timeAgo } from '../lib/api';
 import { loadShared, setSharedSettings, spendChanged, useShared, type ProviderInfo } from '../lib/store';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, toast } from '../components/ui';
@@ -37,6 +37,24 @@ function KeyField({ name, status, onSaved, placeholder }: { name: string; status
   );
 }
 
+const HEALTH = {
+  works: { tone: 'good', icon: CheckCircle2, text: 'Works' },
+  refused: { tone: 'bad', icon: AlertTriangle, text: 'Key refused' },
+  no_credit: { tone: 'warn', icon: AlertTriangle, text: 'No credit' },
+  untested: { tone: 'default', icon: CircleDashed, text: 'Saved, not tested' },
+  missing: { tone: 'default', icon: CircleDashed, text: 'Not set up' },
+} as const;
+
+function HealthBadge({ p }: { p: ProviderInfo }) {
+  if (!p.keyName) return <Badge tone="accent">local</Badge>;
+  const h = HEALTH[p.configured ? p.health : 'missing'];
+  return (
+    <Badge tone={h.tone}>
+      <h.icon className="size-3" /> {h.text}
+    </Badge>
+  );
+}
+
 function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; reload: () => void }) {
   const [testing, setTesting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -44,7 +62,10 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
     setTesting(true);
     try {
       const r = await api.post(`/providers/${p.id}/test`);
-      toast(r.ok ? `${p.label}: ${r.model} replied “${r.message}”` : `${p.label}: ${r.message}`, r.ok ? 'good' : 'bad');
+      toast(r.ok ? `${p.label}: ${r.model} replied “${r.message}”` : r.message, r.ok ? 'good' : 'bad');
+      reload();
+    } catch (e) {
+      toast((e as Error).message, 'bad');
     } finally {
       setTesting(false);
     }
@@ -65,20 +86,10 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-semibold">{p.family}</span>
             <span className="text-xs text-faint">{p.label}</span>
-            {!p.keyName ? (
-              <Badge tone="accent">local</Badge>
-            ) : p.configured ? (
-              <Badge tone="good">
-                <CheckCircle2 className="size-3" /> ready
-              </Badge>
-            ) : (
-              <Badge>
-                <CircleDashed className="size-3" /> not set up
-              </Badge>
-            )}
+            <HealthBadge p={p} />
           </div>
           <p className="mt-1 text-xs text-mute">{p.blurb}</p>
         </div>
@@ -350,10 +361,28 @@ export default function Settings() {
               ['docs', 'Documents', 'Slides, sheets, memos, whiteboards'],
             ] as const
           ).map(([k, label, hint]) => (
-            <Field key={k} label={label} hint={hint}>
+            <Field key={k} label={label} hint={shared.standIns?.[k] ? <span className="text-warn">{shared.standIns[k]}</span> : hint}>
               <ModelPicker value={s.models[k]} onChange={(v) => patch({ models: { [k]: v } })} />
             </Field>
           ))}
+          <div className="border-t border-line pt-3 md:col-span-2">
+            <div className="flex min-h-11 items-center">
+              <Toggle checked={s.autoSwitch} onChange={(v) => patch({ autoSwitch: v })} label="If a company refuses your key, let another one do the work" />
+            </div>
+            <p className="text-xs text-mute">Your choices above stay as they are and are used again as soon as the key works.</p>
+          </div>
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-1 flex items-center gap-2 font-semibold">
+          <Workflow className="size-4 text-accent" /> Workflows
+        </h2>
+        <Card className="p-4">
+          <div className="flex min-h-11 items-center">
+            <Toggle checked={s.workflows.enabled} onChange={(v) => patch({ workflows: { enabled: v } })} label="Show App factory, Clone and beat, and Forecast duel" />
+          </div>
+          <p className="text-xs text-mute">Nothing starts, repeats or spends money until you tap it.</p>
         </Card>
       </section>
 

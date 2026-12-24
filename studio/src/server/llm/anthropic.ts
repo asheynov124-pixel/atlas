@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { AdapterContext, ChatRequest, ModelInfo, Msg, Part, ProviderAdapter, StreamEvent, StopReason } from './types.js';
+import type { AdapterContext, ChatRequest, ModelInfo, Msg, Opened, Part, ProviderAdapter, StreamEvent, StopReason } from './types.js';
 import { LlmError } from './types.js';
 
 type BMsgParam = Anthropic.Beta.BetaMessageParam;
@@ -82,8 +82,8 @@ function mapStop(s: string | null | undefined): StopReason {
 }
 
 export const anthropicAdapter: ProviderAdapter = {
-  async *stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent> {
-    if (!ctx.apiKey) throw new LlmError('Add an Anthropic API key in Settings.', 'anthropic', 401);
+  async *stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent | Opened> {
+    if (!ctx.apiKey) throw new LlmError('Add an Anthropic API key in Settings.', 'anthropic', 401, false, 'no_key');
     const modern = isModern(model);
     const fallback = supportsFallback(model);
     const tools: Anthropic.Beta.BetaToolUnion[] | undefined = req.tools?.length
@@ -118,7 +118,8 @@ export const anthropicAdapter: ProviderAdapter = {
     const idxToId = new Map<number, string>();
     try {
       for await (const ev of stream) {
-        if (ev.type === 'content_block_start') {
+        if (ev.type === 'message_start') yield { type: 'open' };
+        else if (ev.type === 'content_block_start') {
           if (ev.content_block.type === 'tool_use') {
             idxToId.set(ev.index, ev.content_block.id);
             yield { type: 'tool_call_start', id: ev.content_block.id, name: ev.content_block.name };
@@ -163,7 +164,7 @@ export const anthropicAdapter: ProviderAdapter = {
       if (err instanceof Anthropic.APIError) {
         const status = err.status ?? 0;
         const retryable = status === 429 || status >= 500 || status === 0;
-        throw new LlmError(`Anthropic: ${err.message}`, 'anthropic', status, retryable);
+        throw new LlmError(`Anthropic: ${err.message}`, 'anthropic', status, retryable, err.type ?? undefined);
       }
       if (req.signal?.aborted) throw err;
       // Unparseable eager tool input or a dropped connection: safe to re-issue the turn.

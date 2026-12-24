@@ -223,6 +223,7 @@ export async function runCase(agentId: string, config: AgentConfig, c: EvalCase,
       appendSystem: opts.appendSystem,
       source: 'lab',
       noMemoryWrite: true,
+      exact: agentId === 'lab-model' ? 'model' : undefined,
     });
     const g = await grade(c, r.output, { judgeModel: opts.judgeModel, signal: opts.signal });
     trace?.emit({ type: 'grade', score: g.score, reason: g.reason });
@@ -362,7 +363,7 @@ export function startArena(prompt: string, models: string[], system?: string) {
         const channel = `slot-${i}`;
         const t0 = Date.now();
         try {
-          for await (const ev of llmStream({ model: m, system, messages: [{ role: 'user', parts: [{ type: 'text', text: prompt }] }], signal: run.signal, source: 'lab:arena', maxTokens: 16000 })) {
+          for await (const ev of llmStream({ model: m, system, messages: [{ role: 'user', parts: [{ type: 'text', text: prompt }] }], signal: run.signal, source: 'lab:arena', maxTokens: 16000, exact: 'model' })) {
             if (ev.type === 'text') run.text(ev.delta, channel);
             else if (ev.type === 'done') {
               run.addCost(ev.usage.costUsd ?? 0);

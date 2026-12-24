@@ -64,6 +64,11 @@ export interface ChatRequest {
   signal?: AbortSignal;
   /** Free-form label recorded in the usage log (builder, research, agent:<id>, …). */
   source?: string;
+  /**
+   * Limits what may step in when the chosen AI can't answer. 'company': only another model from
+   * the same company (rivals, forecasts, key tests). 'model': nothing at all (side-by-side comparisons).
+   */
+  exact?: 'company' | 'model';
 }
 
 export interface Usage {
@@ -72,6 +77,8 @@ export interface Usage {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd: number | null;
+  /** The company sent no figures, so stream() works out a cautious estimate instead. */
+  missing?: boolean;
 }
 
 export type StopReason = 'end' | 'tool_use' | 'max_tokens' | 'refusal' | 'error';
@@ -81,7 +88,7 @@ export type StreamEvent =
   | { type: 'reasoning'; delta: string }
   | { type: 'tool_call_start'; id: string; name: string }
   | { type: 'tool_call_delta'; id: string; delta: string }
-  | { type: 'done'; message: Msg; stop: StopReason; usage: Usage; model: string; refusal?: string };
+  | { type: 'done'; message: Msg; stop: StopReason; usage: Usage; model: string; refusal?: string; /** "provider:model" that really answered. */ ref?: string };
 
 export interface ModelInfo {
   id: string; // bare model id
@@ -90,8 +97,13 @@ export interface ModelInfo {
   tags?: string[]; // 'coding', 'reasoning', 'fast', 'vision', 'open-weights', 'uncensored'…
 }
 
+/** The company has taken the request, so it bills from here on whatever happens next. Never leaves llm/index.ts. */
+export interface Opened {
+  type: 'open';
+}
+
 export interface ProviderAdapter {
-  stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent>;
+  stream(req: ChatRequest, model: string, ctx: AdapterContext): AsyncGenerator<StreamEvent | Opened>;
   listModels?(ctx: AdapterContext): Promise<ModelInfo[]>;
 }
 
@@ -108,6 +120,8 @@ export class LlmError extends Error {
     public provider: string,
     public status?: number,
     public retryable = false,
+    /** The provider's own error code, or one of Atlas's: no_key, month_limit, job_limit. */
+    public code?: string,
   ) {
     super(message);
   }

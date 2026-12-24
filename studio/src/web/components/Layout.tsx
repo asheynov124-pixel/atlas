@@ -1,12 +1,15 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
+import { Home, Hammer, Telescope, FileText, Bot, FlaskConical, Store, Factory, Swords, Trophy, Settings, Menu, X, Sun, Moon, LogOut } from 'lucide-react';
 import { api, dollars, money } from '../lib/api';
-import { useBackupProblem, useSpendLimit } from '../lib/store';
+import { useBackupProblem, useShared, useSpendLimit } from '../lib/store';
 import { cx } from './ui';
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/factory', label: 'App factory', icon: Factory, workflow: true },
+  { to: '/factory?kind=clone', label: 'Clone and beat', icon: Swords, workflow: true },
+  { to: '/duel', label: 'Forecast duel', icon: Trophy, workflow: true },
   { to: '/build', label: 'Build', icon: Hammer },
   { to: '/research', label: 'Research', icon: Telescope },
   { to: '/docs', label: 'Documents', icon: FileText },
@@ -58,6 +61,10 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
   useEffect(() => setOpen(false), [loc.pathname]);
   const limit = useSpendLimit(loc.pathname);
   const backupProblem = useBackupProblem(loc.pathname);
+  const { settings } = useShared();
+  const links = NAV.filter((n) => !n.workflow || settings?.workflows?.enabled);
+  // Two entries share /factory, so tell them apart by the rest of the address.
+  const clone = loc.pathname === '/factory' && loc.search === '?kind=clone';
 
   const nav = (
     <nav className="flex h-full flex-col gap-1 overflow-y-auto p-3 *:shrink-0">
@@ -68,13 +75,13 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
           <div className="text-[12px] text-faint">build · research · agents</div>
         </div>
       </div>
-      {NAV.map((n) => (
+      {links.map((n) => (
         <NavLink
           key={n.to}
           to={n.to}
           end={n.end}
           className={({ isActive }) =>
-            cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition max-md:min-h-11 pointer-coarse:min-h-11', isActive ? 'bg-panel2 font-medium text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')
+            cx('flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition max-md:min-h-11 pointer-coarse:min-h-11', (n.to.startsWith('/factory') ? isActive && n.to.includes('?') === clone : isActive) ? 'bg-panel2 font-medium text-ink' : 'text-mute hover:bg-panel2/60 hover:text-ink')
           }
         >
           <n.icon className="size-4" />
@@ -142,7 +149,7 @@ export function Layout({ children, full }: { children: ReactNode; full?: boolean
           <div role="status" className={cx('flex items-center gap-3 border-b border-line px-4 text-sm', limit.state === 'paused' ? 'bg-bad/10' : 'bg-warn/10')}>
             <span className="min-w-0 flex-1 py-2">
               {limit.state === 'paused'
-                ? `AI work is paused: you've reached your ${dollars(limit.usd)} monthly limit. It starts again on ${new Date(limit.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.`
+                ? `AI work is paused: you've reached your ${dollars(limit.usd)} monthly limit. It starts again on ${limit.resetsOn}.`
                 : `You've used ${money(limit.spent)} of your ${dollars(limit.usd)} monthly limit.`}
             </span>
             <Link to="/settings#spend" className="inline-flex min-h-11 shrink-0 items-center font-medium text-accent">

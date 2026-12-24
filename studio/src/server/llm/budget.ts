@@ -14,6 +14,8 @@ export interface BudgetStatus {
   state: 'off' | 'ok' | 'near' | 'paused';
   /** When the count starts again (first of next month, local time). */
   resetsAt: number;
+  /** The same day in words, so every screen shows one date whatever time zone the phone is in. */
+  resetsOn: string;
 }
 
 export function monthSpend(): number {
@@ -27,21 +29,29 @@ export function budgetStatus(): BudgetStatus {
   // Round to a hundredth of a cent so float sums like 49.99 + 0.01 land on the limit.
   const spent = Math.round(monthSpend() * 1e4) / 1e4;
   const now = new Date();
+  const resets = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   return {
     on,
     usd,
     spent,
     state: !on ? 'off' : spent >= usd ? 'paused' : spent >= usd * 0.8 ? 'near' : 'ok',
-    resetsAt: new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime(),
+    resetsAt: resets.getTime(),
+    resetsOn: resets.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }),
   };
 }
 
 export function assertBudget() {
-  const b = budgetStatus();
-  if (b.state !== 'paused') return;
-  const day = new Date(b.resetsAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-  const usd = Number.isInteger(b.usd) ? String(b.usd) : b.usd.toFixed(2);
-  throw new LlmError(`Monthly spending limit of $${usd} reached. AI work is paused until ${day}, or until you raise the limit in Settings.`, 'atlas', 402);
+  if (budgetStatus().state === 'paused') throw monthLimit();
+}
+
+/** `reached` is false when a little is left, but not enough for the next piece of work. */
+export function monthLimit(reached = true) {
+  const { usd, resetsOn } = budgetStatus();
+  const limit = `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
+  return new LlmError(
+    `${reached ? `Monthly spending limit of ${limit} reached.` : `Too little is left of your ${limit} monthly spending limit for the next step.`} AI work is paused until ${resetsOn}, or until you raise the limit in Settings.`,
+    'atlas', 402, false, 'month_limit',
+  );
 }
 
 /** Dollars left this month, or undefined when the limit is off. */

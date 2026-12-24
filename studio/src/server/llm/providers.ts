@@ -125,14 +125,15 @@ export const PRESETS: ProviderPreset[] = [
   },
 ];
 
-const MOCK: ProviderPreset = {
-  id: 'mock',
-  label: 'Mock',
-  family: 'Offline test model',
+/** Three pretend companies, so work that needs rivals can be tried offline. They share one script queue. */
+const MOCKS: ProviderPreset[] = ['', '2', '3'].map((n) => ({
+  id: `mock${n}`,
+  label: `Mock${n && ` ${n}`}`,
+  family: `Offline test model${n && ` ${n}`}`,
   kind: 'mock',
   blurb: 'Deterministic scripted model for tests and offline demos.',
-  models: [{ id: 'mock-1', label: 'Mock model' }],
-};
+  models: [{ id: 'mock-1', label: `Mock model${n && ` ${n}`}` }],
+}));
 
 export function allProviders(): ProviderPreset[] {
   const s = getSettings();
@@ -146,7 +147,7 @@ export function allProviders(): ProviderPreset[] {
     blurb: 'Custom OpenAI-compatible endpoint.',
     models: c.models.map((m) => ({ id: m })),
   }));
-  const list = [...PRESETS, ...custom, ...(config.devMock ? [MOCK] : [])];
+  const list = [...PRESETS, ...custom, ...(config.devMock ? MOCKS : [])];
   // Live model lists (from Refresh) override the defaults but keep curated labels.
   return list.map((p) => {
     const live = s.modelLists[p.id];
@@ -165,6 +166,22 @@ export function parseModelRef(ref: string): { provider: string; model: string } 
   const i = ref.indexOf(':');
   if (i <= 0) throw new Error(`Model must look like "provider:model", got "${ref}"`);
   return { provider: ref.slice(0, i), model: ref.slice(i + 1) };
+}
+
+const AI_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'ChatGPT', xai: 'Grok', google: 'Gemini', nous: 'Hermes' };
+
+/** The name the owner knows an AI by. Takes a provider id or a "provider:model" ref. */
+export function aiName(refOrProvider: string): string {
+  const pid = refOrProvider.split(':')[0];
+  return AI_NAMES[pid] ?? getProvider(pid)?.label ?? 'That AI';
+}
+
+/** Who made the model, so "different companies" holds even through a reseller such as OpenRouter. */
+export function companyOf(ref: string): string {
+  const { provider, model } = parseModelRef(ref);
+  if (provider !== 'openrouter') return provider;
+  const maker = model.split('/')[0];
+  return ({ 'x-ai': 'xai', nousresearch: 'nous' } as Record<string, string>)[maker] ?? maker;
 }
 
 /** USD per 1M tokens [input, output]. Unknown models report tokens without cost. */
@@ -187,9 +204,9 @@ const PRICES: [RegExp, number, number][] = [
 ];
 
 export function priceFor(provider: string, model: string): [number, number] | null {
-  if (provider === 'ollama' || provider === 'mock') return [0, 0];
-  const override = (getSettings() as any).pricing?.[`${provider}:${model}`];
-  if (Array.isArray(override)) return override as [number, number];
+  const override = getSettings().pricing?.[`${provider}:${model}`];
+  if (Array.isArray(override)) return override;
+  if (provider === 'ollama' || getProvider(provider)?.kind === 'mock') return [0, 0];
   for (const [re, i, o] of PRICES) if (re.test(model)) return [i, o];
   return null;
 }

@@ -1,5 +1,5 @@
-import type { ChatRequest, Part, ProviderAdapter, StreamEvent } from './types.js';
-import { textOf } from './types.js';
+import type { ChatRequest, Opened, Part, ProviderAdapter, StreamEvent } from './types.js';
+import { LlmError, textOf } from './types.js';
 
 /**
  * Deterministic model for tests. Push scripted replies; each reply can be a function of the
@@ -10,6 +10,12 @@ export interface MockReply {
   reasoning?: string;
   toolCalls?: { name: string; input: any }[];
   stop?: 'end' | 'max_tokens' | 'refusal';
+  /** What the call "cost", in dollars. Free by default. */
+  costUsd?: number;
+  /** Fail instead of replying, the way a real company would. */
+  error?: { status: number; message?: string; code?: string };
+  /** Reply only once this settles. */
+  wait?: Promise<void>;
 }
 type Script = MockReply | ((req: ChatRequest) => MockReply);
 
@@ -35,10 +41,13 @@ export const mock = {
 
 let n = 0;
 export const mockAdapter: ProviderAdapter = {
-  async *stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
+  async *stream(req: ChatRequest, _model, ctx): AsyncGenerator<StreamEvent | Opened> {
     mockCalls.push(req);
     const s = queue.shift();
     const r = typeof s === 'function' ? s(req) : (s ?? mock.fallback(req));
+    await r.wait;
+    if (r.error) throw new LlmError(r.error.message ?? 'mock failure', ctx.providerId, r.error.status, false, r.error.code);
+    yield { type: 'open' };
     const parts: Part[] = [];
     if (r.reasoning) {
       yield { type: 'reasoning', delta: r.reasoning };
@@ -60,7 +69,7 @@ export const mockAdapter: ProviderAdapter = {
       message: { role: 'assistant', parts },
       stop: r.toolCalls?.length ? 'tool_use' : (r.stop ?? 'end'),
       model: 'mock-1',
-      usage: { inputTokens: Math.round(inputTokens), outputTokens: Math.round((r.text?.length ?? 0) / 4), costUsd: 0 },
+      usage: { inputTokens: Math.round(inputTokens), outputTokens: Math.round((r.text?.length ?? 0) / 4), costUsd: r.costUsd ?? 0 },
     };
   },
   async listModels() {

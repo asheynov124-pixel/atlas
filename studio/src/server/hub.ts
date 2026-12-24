@@ -9,7 +9,7 @@ import { id as newId } from './util.js';
  *
  * Token deltas are coalesced (every ~200ms) before persisting so the event log stays small.
  */
-export type RunKind = 'build' | 'research' | 'agent' | 'eval' | 'doc' | 'experiment' | 'install';
+export type RunKind = 'build' | 'research' | 'agent' | 'eval' | 'doc' | 'experiment' | 'install' | 'factory' | 'forecast';
 export type RunStatus = 'running' | 'done' | 'error' | 'cancelled';
 
 export interface RunEvent {
@@ -168,6 +168,9 @@ export function isLive(runId: string) {
   const r = live.get(runId);
   return !!r && get<any>('SELECT status FROM runs WHERE id = ?', runId)?.status === 'running';
 }
+
+/** True while somebody has this run's page open and is following it. */
+export const isWatched = (runId: string) => (live.get(runId)?.emitter.listenerCount('event') ?? 0) > 0;
 
 /**
  * Subscribe from `fromSeq`. Calls `onEvent` for stored events, then live ones.
