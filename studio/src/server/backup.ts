@@ -23,8 +23,8 @@ const NAME = /^atlas-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)\.tar\.gz$/;
 const WORK_PREFIX = '.atlas-backup-work-';
 const RETRY_MS = 3600_000;
 const OVERDUE_MS = 2 * 864e5;
-/** Leave at least this much disk free, so backups can never fill the machine. */
-const MIN_FREE = 2 * 1024 ** 3;
+/** Leave a tenth of the disk free, but never ask for more than 2 GB, so backups can't fill the machine. */
+const minFree = (diskSize: number) => Math.min(2 * 1024 ** 3, diskSize / 10);
 
 export function backupDir(): string {
   if (process.env.ATLAS_BACKUP_DIR) return path.resolve(process.env.ATLAS_BACKUP_DIR);
@@ -105,9 +105,9 @@ async function createBackup(now: Date): Promise<BackupFile> {
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   clearStaleWork(dir);
-  const { bavail, bsize } = fs.statfsSync(dir);
+  const { bavail, blocks, bsize } = fs.statfsSync(dir);
   // The database is copied and then compressed, so allow for both.
-  const need = MIN_FREE + 2 * Math.max(fs.statSync(paths.db).size, listBackups()[0]?.size ?? 0);
+  const need = minFree(blocks * bsize) + 2 * Math.max(fs.statSync(paths.db).size, listBackups()[0]?.size ?? 0);
   if (bavail * bsize < need) throw new Error('The disk is nearly full, so no backup was made. Free up some space, then try again.');
 
   let when = now;
