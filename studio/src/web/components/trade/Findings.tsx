@@ -49,9 +49,11 @@ export function CasesCard({ job }: { job: TradeJob }) {
   const cases = job.cases.filter((c) => !c.couldnt);
   if (!cases.length) return null;
   const judged = job.done.includes('judge');
+  const points = cases.flatMap((c) => c.points);
+  const ruled = points.filter((p) => p.kept !== null).length;
   return (
     <Card className={box}>
-      <Title note={`${cases.length > 1 ? 'Two rival AIs were' : 'One AI was'} told to argue that this loses money. ${job.judge ? `${job.judge.by} judged each point.` : judged ? 'Nobody could judge the points, so none of them counted.' : 'Another AI judges each point next.'}`}>The case against</Title>
+      <Title note={`${cases.length > 1 ? 'Two rival AIs were' : 'One AI was'} told to argue that this loses money. ${job.judge ? `${job.judge.by} judged ${ruled < points.length ? `${ruled} of the ${points.length} points${judged ? '' : ' so far'}` : 'each point'}.` : judged ? 'Nobody could judge the points, so none of them counted.' : 'Another AI judges each point next.'}`}>The case against</Title>
       {job.judge && !job.judge.independent && <p className="mt-2 text-sm text-warn">{job.judge.by} also argued, because no other AI was free. So this isn’t a separate opinion.</p>}
       <div className="mt-4 space-y-6">
         {cases.map((c) => (

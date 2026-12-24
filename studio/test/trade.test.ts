@@ -806,6 +806,36 @@ test('a limit reached while judging pauses it, and a higher one judges the rest'
   assert.equal(count('judge'), 2);
 });
 
+test('whoever was judging before a pause judges the rest', async () => {
+  // The usual judge can't, so a rival does, and reaches the limit after one point.
+  const asked: string[] = [];
+  const one = (r: Req) => (asked.push(r.model), r.model.startsWith('mock:') ? FAIL : { ...reply({ rulings: rulings(r).rulings.slice(0, 1) }), costUsd: 1 });
+  ai.judge = one;
+  const id = await start({ limitUsd: 1 });
+  let job = await rest(id);
+  assert.equal(job.status, 'paused', job.message);
+  const by = job.judge!.by;
+  const last = asked.at(-1);
+  asked.length = 0;
+  ai.judge = (r) => (asked.push(r.model), reply(rulings(r)));
+  job = await carryOn(id, { limitUsd: 5 });
+  assert.equal(job.status, 'ready', job.message);
+  assert.deepEqual([asked, job.judge!.by], [[last], by]);
+  assert.deepEqual(job.cases.map((c) => c.points[0].kept), [true, true]);
+
+  // When it can't any more, somebody else does, and both are named.
+  ai.judge = one;
+  const next = await start({ limitUsd: 1 });
+  assert.equal((await rest(next)).status, 'paused');
+  // The first says nothing of use, and the next needs asking twice.
+  const more: string[] = [];
+  ai.judge = (r) => (more.push(r.model), r.model === last ? reply({ rulings: [] }) : reply(more.at(-2) === r.model ? rulings(r) : { rulings: [], changesIt: '' }));
+  job = await carryOn(next, { limitUsd: 5 });
+  assert.deepEqual(job.cases.map((c) => c.points[0].kept), [true, true]);
+  assert.match(job.judge!.by, new RegExp(`^${by} and (?!.* and )`));
+  assert.deepEqual(more.slice(0, 2), [last, last]);
+});
+
 test('carried on within a few days it goes on; later it starts over with new prices; after its last day it can’t', async () => {
   world.price = () => 100;
   const paused = async () => {
