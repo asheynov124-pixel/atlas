@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, ArrowDown, Check, X } from 'lucide-react';
-import { knownAbout, REASONS, usd } from '../../../server/house/maths';
+import { holdsBackOffer, knownAbout, REASONS, usd } from '../../../server/house/maths';
 import type { Answer, Caution, HouseJob, LabelKey, LimitReason, Numbers, VerdictKind } from '../../../server/house/types';
 import { cx } from '../ui';
 import { sourceOf } from './words';
@@ -35,7 +35,13 @@ export function VerdictCard({ answer: { verdict, results }, job, n, onShow, chil
       </div>
       <p className="mt-4 leading-relaxed">{verdict.why}</p>
       {verdict.cautions.length > 0 && <Cautions cautions={verdict.cautions} onShow={onShow} />}
-      {n.asking > 0 && (
+      {n.asking > 0 && holdsBackOffer(verdict.kind, offer, n.asking) && (
+        <div className="mt-5 border-t border-line pt-5">
+          <div className="text-3xl font-bold leading-none tracking-tight">No top price yet</div>
+          <p className="mt-3">They’re asking {usd(n.asking)}. Settle what’s above before you offer anything.</p>
+        </div>
+      )}
+      {n.asking > 0 && !holdsBackOffer(verdict.kind, offer, n.asking) && (
         <div className="mt-5 border-t border-line pt-5">
           <div className="text-sm text-mute">{unsure ? 'Highest price to offer, if these numbers are right' : over > 0 ? 'Never pay more than' : 'Highest price to offer'}</div>
           <div className={cx('mt-1.5 font-bold leading-none tracking-tight', unsure ? 'text-3xl' : 'text-5xl sm:text-6xl', !offer && 'text-3xl sm:text-3xl')}>{offer === null ? 'No limit found' : offer ? usd(offer) : 'No price works'}</div>

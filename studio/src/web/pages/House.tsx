@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, HousePlus } from 'lucide-react';
-import { FIELDS, usd } from '../../server/house/maths';
+import { FIELDS, holdsBackOffer, usd } from '../../server/house/maths';
 import { LIMIT_USD, YOUR_FIELDS, type HouseSummary, type ListHousesResponse, type Picture, type StartHouseResponse, type YourField, type YourNumbers } from '../../server/house/types';
 import { api, dollars, money, timeAgo } from '../lib/api';
 import { useShared } from '../lib/store';
@@ -210,7 +210,7 @@ function Compare({ houses }: { houses: HouseSummary[] }) {
               {a ? (
                 <span className="mt-3 grid grid-cols-3 gap-3 border-t border-line pt-3 text-xs text-mute">
                   <Figure name="Asking" value={usd(a.asking)} />
-                  <Figure name="Highest offer" value={a.highestOffer === null ? 'No limit found' : a.highestOffer ? usd(a.highestOffer) : 'None works'} strong={a.kind !== 'cant_say'} />
+                  <Figure name="Highest offer" value={holdsBackOffer(a.kind, a.highestOffer, a.asking) ? 'Not yet' : a.highestOffer === null ? 'No limit found' : a.highestOffer ? usd(a.highestOffer) : 'None works'} strong={a.kind !== 'cant_say'} />
                   <Figure name="Left each month" value={usd(a.monthly)} bad={a.monthly < 0} more={a.monthlyLiving === null ? undefined : `${usd(a.monthlyLiving)} living there`} />
                   {a.kind === 'cant_say' && <span className="col-span-3 text-sm">Only true if the numbers behind it are right.</span>}
                 </span>

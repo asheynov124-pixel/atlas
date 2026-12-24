@@ -1,6 +1,6 @@
 import { sheetToXlsx } from '../docs/export.js';
 import { numToCol, type CellData, type SheetData } from '../docs/formula.js';
-import { answerOf, averageRate, CASE_FIELDS, CASE_LABELS, CASES, FIELDS, HALF_CENT, knownAbout, loanTerms, nearbySales, niceDate, NO_INSURANCE_AT_PCT, OFFER_STEP, REACH_PCT, TOP_PRICE, type FieldRule } from './maths.js';
+import { answerOf, averageRate, CASE_FIELDS, CASE_LABELS, CASES, FIELDS, HALF_CENT, holdsBackOffer, knownAbout, loanTerms, nearbySales, niceDate, NO_INSURANCE_AT_PCT, OFFER_STEP, REACH_PCT, TOP_PRICE, type FieldRule } from './maths.js';
 import type { CaseNumbers, HouseJob, Label, LabelKey, PlainField } from './types.js';
 
 /**
@@ -23,7 +23,7 @@ const head = (s: string): CellData => ({ v: s, bold: true });
 /** The sheets as plain cells, so tests can recalculate them. */
 export function houseSheets(job: SheetJob): SheetData[] {
   const n = job.numbers!;
-  const { verdict } = answerOf(job)!;
+  const { verdict, results } = answerOf(job)!;
   const where = (label: Label | undefined) => ({ source: text(label?.source ?? 'estimate'), note: text(label?.note ?? '', { wrap: true }) });
 
   // ——— Numbers: everything that can be changed ———
@@ -172,7 +172,7 @@ export function houseSheets(job: SheetJob): SheetData[] {
   A.A3 = text([verdict.why, ...verdict.cautions.map((c) => c.text)].join(' '), { wrap: true });
   const answer: [string, string, string?][] = [
     ['Asking price', at.asking],
-    ['Highest offer', offer],
+    [holdsBackOffer(verdict.kind, results.highestOffer, n.asking) ? 'Highest offer, only if these numbers are right' : 'Highest offer', offer],
     ['Price used in the sums below', at.price],
     ['Left over a month, every home rented', `Sums!B${top + 13}`],
     ['In a bad year', `Sums!C${top + 13}`],

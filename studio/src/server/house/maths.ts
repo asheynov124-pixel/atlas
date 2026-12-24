@@ -323,6 +323,8 @@ export interface Known {
   notAHouse: string | null;
   /** The listing describes a house nobody could move into without a lot of work first. */
   wrecked: boolean;
+  /** Words in the listing that may mean work, but aren't on either list. */
+  unclear: string | null;
   /** The month most of the nearby sales run up to, and whether that is over a year ago. */
   salesUpTo: string | null;
   salesOld: boolean;
@@ -332,13 +334,23 @@ const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1)
 
 // Judgement: words for a house that needs so much work that $0 for it would make the answer worthless.
 const WRECKED = /(?<!\b(?:no|never|without) )\b((fire|smoke|flood|water|storm|structural)[- ]damaged?|burnt|burned|uninhabitable|unliv(e)?able|not (habitable|liv(e)?able)|condemned|shell|boarded|gut (job|rehab)|(total|full|complete) gut(?!\w)(?![- ]renovat(ed|ion (done|complete)))|contractor[’'s]* special|tear[- ]?down|knock[- ]?down|cash (only|buyers?|offers? only)|((needs?|needing|requires?|requiring|must be|has to be) [^.;]{0,30}(gut\w*|renovat\w+|rehab\w*|rebuil\w+)))\b|\bno (working )?(kitchens?|heat|plumbing|bathrooms?)\b(?! included)/i;
+const FALLING = /(?<!\b(?:no|never|without) )\b(collaps\w+|cav(ed|ing)[- ]in|falling down|(black|toxic|severe|extensive) mold|mold throughout|stripped|(no|missing|open) (roof|stairs|windows|walls|electric\w*)|(roof|stairs|windows|kitchens?|heat|plumbing) (is |are )?(missing|gone)|unsafe (structure|to enter)|do not enter|structural (problems?|issues?|failure))\b/i;
 /** Judgement: words for a house that needs some work. */
-const WORN = /\bas[- ]is\b|\b(needs?|needing|requires?|requiring)\b(?! (nothing|no)\b)|\btlc\b|\bhandyman|\bfixer|\binvestor[’'s]* special|\bdeferred maintenance/i;
+const WORN = /(?<!\b(?:no|never|without) )\b(mold|asbestos|lead paint|termites?|leak(s|ing|y)?|rot(ted|ten|ting)?|crack(s|ed|ing)?|sagging|water in (the )?basement|foundation (issues?|problems?|repairs?)|knob[- ]and[- ]tube|(buried|underground) oil tank|violations?|bring your (architect|contractor|tools|vision|imagination)|sweat equity)\b|\bas[- ]is\b|\b(needs?|needing|requires?|requiring)\b(?! (nothing|no)\b)|\btlc\b|\bhandyman|\bfixer|\binvestor[’'s]* special|\bdeferred maintenance/i;
+
+/** Judgement: words that are clearly good news, or about tenants, parking and the like rather than the building. */
+const FINE = /\b(new(er|ly)?|renovat\w+|updat\w+|upgrad\w+|remodel\w+|restored|fresh(ly)?|finished|excellent|good|great|well[- ](kept|maintained)|move[- ]in|turn[- ]?key|sound|solid|hardwood|needs? nothing|no \w+( \w+)?|tenants?|tenanted|leases?|month[- ]to[- ]month|occupied|vacant|empty|section 8|legal|permits?|certificate|parking|driveway|garage|yard|laundry|separate (meters|utilities)|metered|near|close to|walk to)\b/i;
+
+/** What the listing says that is neither known to mean work nor clearly fine, so nobody is told "yes" without seeing it. */
+export function unclear(facts: Pick<ListingFacts, 'condition'> | null): string | null {
+  const odd = (facts?.condition ?? []).map((c) => c.value).filter((s) => !WRECKED.test(s) && !FALLING.test(s) && !WORN.test(s) && !FINE.test(s));
+  return odd.length ? list(odd.slice(0, 2).map((s) => `“${s}”`)) : null;
+}
 
 /** What the listing itself says about work the house needs, in its own words. */
 export function workNeeded(facts: Pick<ListingFacts, 'condition'> | null): { words: string; wrecked: boolean } | null {
   const said = (facts?.condition ?? []).map((c) => c.value);
-  const bad = said.filter((s) => WRECKED.test(s));
+  const bad = said.filter((s) => WRECKED.test(s) || FALLING.test(s));
   const all = [...bad, ...said.filter((s) => !bad.includes(s) && WORN.test(s))];
   return all.length ? { words: list(all.slice(0, 2).map((s) => `“${s}”`)), wrecked: bad.length > 0 } : null;
 }
@@ -422,6 +434,7 @@ export function judge(n: Numbers, labels: Labels, known: Partial<Known> = {}): V
       ? [{ text: known.tax === 'found' ? 'The tax record doesn’t say how many homes are legal here, so check with the town.' : `${known.tax === 'nothing' ? 'No tax record matched this house' : 'The tax record couldn’t be looked up'}, so the number of legal homes isn’t checked. Ask the town.` }]
       : []),
     ...(labels.repairsFirst?.guess ? [{ text: labels.repairsFirst.note!, field: 'repairsFirst' as const }] : []),
+    ...(known.unclear && !labels.repairsFirst?.guess && n.repairsFirst === 0 ? [{ text: `The listing says ${known.unclear}. If that means work, nothing is counted for it yet.`, field: 'repairsFirst' as const }] : []),
     ...guessCautions,
     ...(n.salesCap === null && !known.outside ? [{ text: known.sales === 'couldnt' ? 'Nearby sales couldn’t be looked up, so the price isn’t checked against them.' : 'There weren’t enough nearby sales to check the price against.', field: 'salesCap' as const }] : []),
     ...(labels.floodInsurance?.guess ? [{ text: labels.floodInsurance.note!, field: 'floodInsurance' as const }] : []),
@@ -447,6 +460,9 @@ export function judge(n: Numbers, labels: Labels, known: Partial<Known> = {}): V
   return say('yes', `Yes, at or below ${usd(offer ?? n.asking)}`, [`At the asking price of ${usd(n.asking)}, ${leaves(at)}`, months(at)], cautions);
 }
 
+/** While the answer is "Can't say yet", a top price above asking would only invite a high bid on numbers nobody trusts. */
+export const holdsBackOffer = (kind: Verdict['kind'], offer: number | null, asking: number) => kind === 'cant_say' && (offer === null || offer > asking);
+
 type AnswerJob = Pick<HouseJob, 'numbers' | 'labels' | 'records' | 'homesConfirmed' | 'mismatches' | 'facts'>;
 
 export function knownAbout({ numbers, labels, records: r, homesConfirmed, mismatches, facts }: AnswerJob, now = Date.now()): Partial<Known> {
@@ -460,6 +476,7 @@ export function knownAbout({ numbers, labels, records: r, homesConfirmed, mismat
     outside: r?.place.state === 'found' && r.place.value.state !== 'NJ',
     notAHouse: mismatches.find((m) => m.about === 'kind')?.text ?? null,
     wrecked: !!workNeeded(facts)?.wrecked,
+    unclear: unclear(facts),
     salesUpTo: upTo && niceMonth(upTo),
     salesOld: !!upTo && now - Date.parse(upTo) > 365 * 86_400_000,
   };
@@ -669,7 +686,7 @@ export function startingNumbers(facts: ListingFacts, records: Records | null, yo
   for (const k of ['years', 'mortgageInsurancePct', 'insurance', 'waterSewer', 'commonUtilities', 'repairs', 'managerPct', 'buyingCostsPct', 'cushionMonths', 'case:expected', 'case:bad', 'case:worst'] as const) labels[k] = { source: 'estimate' };
 
   const work = workNeeded(facts);
-  labels.repairsFirst = work ? { source: 'estimate', note: `The listing says ${work.words}, and nothing is counted for that work yet.`, guess: true } : { source: 'estimate', note: 'Nothing is counted, because the listing doesn’t mention any work.' };
+  labels.repairsFirst = work ? { source: 'estimate', note: `The listing says ${work.words}, and nothing is counted for that work yet.`, guess: true } : { source: 'estimate', note: unclear(facts) ? 'Nothing is counted for work.' : 'Nothing is counted, because the listing doesn’t mention any work.' };
 
   // They would take an empty home, or else the one that gives up the least rent.
   const empty = facts.units.findIndex((u) => u.vacant);

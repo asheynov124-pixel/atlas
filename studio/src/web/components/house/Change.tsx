@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { averageRate, CASE_FIELDS, CASE_LABELS, CASES, failing, FIELDS, HOME_FIELDS, leaveOut, moveIn, rentReceived, usd } from '../../../server/house/maths';
+import { averageRate, CASE_FIELDS, CASE_LABELS, CASES, failing, FIELDS, holdsBackOffer, HOME_FIELDS, leaveOut, moveIn, rentReceived, usd } from '../../../server/house/maths';
 import type { Answer, CaseName, CaseNumbers, HouseJob, LabelKey, Labels, Numbers, PlainField } from '../../../server/house/types';
 import { Button, Card, cx } from '../ui';
 import { Choice, NumberRow } from './Inputs';
@@ -47,7 +47,7 @@ export function ChangeNumbers({ job, n, labels, answer, dirty, saving, onChange,
           <div className="min-w-0 flex-1 text-sm leading-snug">
             <div className="font-semibold">{verdict.title}</div>
             <div className="text-mute">
-              {!!offer && (verdict.kind === 'walk' || verdict.kind === 'cant_say') && <span className="block">Highest offer {usd(offer)}</span>}
+              {!!offer && (verdict.kind === 'walk' || verdict.kind === 'cant_say') && !holdsBackOffer(verdict.kind, offer, n.asking) && <span className="block">Highest offer {usd(offer)}</span>}
               At {usd(n.price)}: <span className={cx('tabular-nums', Math.round(left) < 0 ? 'text-bad' : 'text-ink')}>{leftWords(left)}</span> a month
             </div>
           </div>

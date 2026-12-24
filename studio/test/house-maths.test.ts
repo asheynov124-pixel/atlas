@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { createWorkbook, type SheetData } from '../src/server/docs/formula.js';
 import {
-  answerOf, CASES, cashAt, failing, FIELDS, governmentRent, highestPassing, judge, loanTerms, monthAt, mortgagePayment, moveIn, nearbySales, OFFER_STEP, readNumbers, relabel, startingNumbers, TOP_PRICE, usd, workNeeded, workOut,
+  answerOf, CASES, cashAt, failing, FIELDS, governmentRent, highestPassing, holdsBackOffer, judge, loanTerms, monthAt, mortgagePayment, moveIn, nearbySales, OFFER_STEP, readNumbers, relabel, startingNumbers, TOP_PRICE, usd, workNeeded, workOut,
 } from '../src/server/house/maths.js';
 import { findMismatches } from '../src/server/house/records.js';
 import { houseSheets, houseToXlsx, type SheetJob } from '../src/server/house/sheet.js';
@@ -395,6 +395,9 @@ test('a wrecked house gets no yes until the work has a price, and some work is a
   assert.equal(wreck.verdict.kind, 'cant_say');
   assert.match(wreck.verdict.why, /“Fire damaged, needs full gut renovation” and “No kitchens or heat”, and nothing is counted/);
   assert.deepEqual(wreck.verdict.missing, ['what the work would cost']);
+  assert.ok(wreck.results.highestOffer! > wreck.numbers.asking);
+  assert.ok(holdsBackOffer('cant_say', wreck.results.highestOffer, wreck.numbers.asking), 'no top price above asking until it is settled');
+  assert.ok(!holdsBackOffer('yes', 600_000, 500_000) && !holdsBackOffer('cant_say', 400_000, 500_000));
   const priced = { ...wreck.numbers, repairsFirst: 20_000 };
   const typed = answerOf({ ...wreck, numbers: priced, labels: relabel(wreck, priced) })!.verdict;
   assert.equal(typed.kind, 'yes');
@@ -407,7 +410,13 @@ test('a wrecked house gets no yes until the work has a price, and some work is a
   const wrecked = (s: string) => workNeeded({ condition: [said(s)] })?.wrecked ?? null;
   for (const s of ['Gut job', 'Cash only', 'vacant shell', 'needs total rehab', 'Uninhabitable', 'Smoke damage on 2nd floor', 'contractor’s special', 'must be gutted']) assert.equal(wrecked(s), true, s);
   for (const s of ['as-is', 'needs a new roof', 'Handyman delight', 'needs TLC']) assert.equal(wrecked(s), false, s);
-  for (const s of ['Gut renovated in 2021', 'total gut renovation completed 2022', 'No fire damage', 'New roof', 'needs nothing', 'Fully renovated']) assert.equal(wrecked(s), null, s);
+  for (const s of ['Gut renovated in 2021', 'total gut renovation completed 2022', 'No fire damage', 'New roof', 'needs nothing', 'Fully renovated', 'No structural problems', 'No leaks']) assert.equal(wrecked(s), null, s);
+  for (const s of ['Severe mold throughout', 'roof collapsed', 'Roof is missing', 'Stripped to the studs', 'structural issues']) assert.equal(wrecked(s), true, s);
+  for (const s of ['Mold in the basement', 'termites', 'Foundation problems', 'Bring your architect']) assert.equal(wrecked(s), false, s);
+
+  // Words on no list are repeated to them, never passed over in silence.
+  assert.match(cautions(decide({ facts: { condition: [said('Floors slope toward the rear')] } })), /says “Floors slope toward the rear”\. If that means work, nothing is counted/);
+  assert.deepEqual(decide({ facts: { condition: [said('Tenants are month to month'), said('New roof in 2021')] } }).verdict.cautions, []);
 });
 
 test('guessed rents, homes nobody counted and a failed flood map are all said with the answer', () => {
