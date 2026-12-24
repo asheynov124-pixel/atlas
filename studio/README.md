@@ -12,12 +12,12 @@ A self-hosted AI workbench that runs permanently on your own machine. One place 
 
 Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All four can be switched off in **Settings**.
 
-- **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open.
+- **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open. Tap **Finish it** on the one you picked, and one AI fixes what is left while an AI from another company tries to break it, until no serious problems are known or it reaches its limit. You get a list of what was fixed and what wasn't. If you change the app in Build afterwards, it says those results are out of date.
 - **Clone and beat.** The same race, but the plan comes from what people complain about in an existing app's reviews. The new app has its own name and look.
 - **Forecast duel.** You and three AIs each give a chance for next week's economic numbers before they come out. Code does the scoring, from the published figures. An optional switch starts one every week.
 - **Buy a house or walk away.** Paste a listing for a two-to-four-family house, or add screenshots. It checks official records and the town's rent rules, then code works out the mortgage, the monthly money and a worst case. You get a yes or no, the highest price to offer, and a spreadsheet with live formulas. Built for New Jersey; elsewhere it says what it couldn't look up.
 
-Each race has its own spending limit ($5 unless you change it, $25 at most), each house has one too ($1, $5 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
+Each race has its own spending limit ($5 unless you change it, $25 at most), and so does each run of Finish it. Each house has one too ($1, $5 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
 
 #### How "Buy a house or walk away" decides
 

@@ -5,7 +5,7 @@ import { api, timeAgo, money } from '../lib/api';
 import { useShared } from '../lib/store';
 import { Badge, Card, cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
-import { JOB_STATUS, raceToShow } from '../components/factory/words';
+import { jobBadge, raceToShow } from '../components/factory/words';
 import { houseLine, houseToShow } from '../components/house/words';
 import type { ListJobsResponse } from '../../server/factory/types';
 import type { DuelResponse } from '../../server/duel/types';
@@ -54,7 +54,7 @@ function useNews(on: boolean) {
       const [races, duel, houses] = await Promise.all([api.get<ListJobsResponse>('/factory').catch(() => null), api.get<DuelResponse>('/duel').catch(() => null), api.get<ListHousesResponse>('/house').catch(() => null)]);
       const race = (kind: 'factory' | 'clone'): News | undefined => {
         const j = raceToShow(races?.jobs ?? [], kind);
-        return j && { text: `${JOB_STATUS[j.status].label}: ${j.name ?? j.ask}`, to: `/factory/${j.id}` };
+        return j && { text: `${jobBadge(j.status, j.finishState).label}: ${j.name ?? j.ask}`, to: `/factory/${j.id}` };
       };
       const week = duel?.current;
       const text = week?.status === 'open' ? 'Your turn to answer' : week?.status === 'asking' ? 'The AIs are answering' : !week && duel?.past[0]?.status === 'scored' ? 'Last week’s results are in' : null;

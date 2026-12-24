@@ -23,6 +23,7 @@ export function cleanReport(raw: unknown): ProbeReport | null {
     smallText: list(r.smallText, (x) => ({ what: text(obj(x).what), px: num(obj(x).px) })),
     pressed: num(r.pressed),
     pressErrors: list(r.pressErrors, (x) => ({ what: text(obj(x).what), error: text(obj(x).error) })),
+    ...(Array.isArray(r.presses) && { presses: list(r.presses, text) }),
   };
 }
 
@@ -79,7 +80,11 @@ export function useProbe(job: FactoryJob, side: Side, mounted: boolean, onJob: (
           if (!gone) setEnded({ build, sent: true });
           cb.current(r.job);
         })
-        .catch(() => !gone && setEnded({ build, sent: false }));
+        .catch(() => {
+          if (!gone) setEnded({ build, sent: false });
+          // Refused because the app has changed since: with the new build in hand, the test runs again by itself.
+          api.get<JobResponse>(`/factory/${job.id}`).then((r) => cb.current(r.job), () => {});
+        });
     };
     window.addEventListener('message', h);
     return () => {

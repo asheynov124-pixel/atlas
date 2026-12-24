@@ -1,6 +1,6 @@
-import type { FactoryJob, JobKind, JobStatus, JobSummary, Side, Step, Study, Version } from '../../../server/factory/types';
+import { isFinishing, type FactoryJob, type JobKind, type JobStatus, type JobSummary, type Side, type Step, type Study } from '../../../server/factory/types';
 
-type Tone = 'default' | 'good' | 'warn' | 'bad' | 'accent';
+export type Tone = 'default' | 'good' | 'warn' | 'bad' | 'accent';
 
 export const JOB_STATUS: Record<JobStatus, { label: string; tone: Tone }> = {
   working: { label: 'Working', tone: 'accent' },
@@ -12,10 +12,24 @@ export const JOB_STATUS: Record<JobStatus, { label: string; tone: Tone }> = {
   picked: { label: 'Winner picked', tone: 'good' },
 };
 
-/** The race of this kind he would most want to know about, or undefined when none is under way or waiting for him. */
+/** The badge for a job, which says more than "Winner picked" once "Finish it" has been used on the winner. */
+export function jobBadge(status: JobStatus, finish: JobSummary['finishState']): { label: string; tone: Tone } {
+  if (status === 'working' && finish === 'working') return { label: 'Being finished', tone: 'accent' };
+  if (status !== 'picked' || !finish || finish === 'working') return JOB_STATUS[status];
+  if (finish === 'clean') return { label: 'Finished', tone: 'good' };
+  return finish === 'try_it' ? { label: 'Yours to try', tone: 'warn' } : { label: 'Not finished yet', tone: 'warn' };
+}
+
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * The race of this kind they would most want to know about, or undefined when none is under way or waiting for them.
+ * How "Finish it" went is news for a day, since they were told they could close the page.
+ */
 export function raceToShow(jobs: JobSummary[], kind: JobKind): JobSummary | undefined {
-  const order: JobStatus[] = ['waiting', 'paused', 'ready', 'working'];
-  return jobs.filter((j) => j.kind === kind && order.includes(j.status)).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.updatedAt - a.updatedAt)[0];
+  const order: JobStatus[] = ['waiting', 'paused', 'ready', 'working', 'picked'];
+  const isNews = (j: JobSummary) => j.status !== 'picked' || (!!j.finishState && Date.now() - j.updatedAt < DAY);
+  return jobs.filter((j) => j.kind === kind && order.includes(j.status) && isNews(j)).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.updatedAt - a.updatedAt)[0];
 }
 
 /** What was read, counted: "200 reviews", or "6 web pages" when Apple's reviews couldn't be. */
@@ -31,14 +45,16 @@ export const other = (side: Side): Side => (side === 'a' ? 'b' : 'a');
 export function isBusy(job: FactoryJob, side: Side): boolean {
   const { status } = job.sides[side];
   if (job.status !== 'working') return false;
+  if (isFinishing(job)) return job.finish!.side === side;
   return status === 'building' || status === 'fixing' || (status === 'testing' && (job.step === `test:${side}` || job.step === `fix:${side}`));
 }
 
 /** What this version is doing, in words. */
 export function versionStatus(job: FactoryJob, side: Side): string {
   const { status } = job.sides[side];
+  if (isFinishing(job) && job.finish!.side === side) return 'Being finished';
   if (status === 'failed') return 'Didn’t work out';
-  if (status === 'finished') return 'Finished';
+  if (status === 'finished') return 'Ready';
   if (status === 'waiting') return 'Waiting its turn';
   if (status === 'testing' && !isBusy(job, side)) return job.done.includes(`test:${side}`) ? 'Checked' : 'Built';
   if (job.status !== 'working') return 'Unfinished';
@@ -74,14 +90,16 @@ function say(job: FactoryJob, step: Step, side: Side | null, state: StoryLine['s
   const v = job.sides[side!];
   const name = `version ${letter(side!)}`;
   const builder = v.builderName || (side === 'a' ? 'One AI' : 'A rival AI');
-  const tester = v.testerName || 'Another AI';
+  // Checks made after the race belong to "Finish it", not to this story.
+  const tester = v.raceTester || v.testerName || 'Another AI';
+  const checked = v.raceTester === undefined ? v.checks.some((c) => c.result !== 'not_checked') || v.fixRounds > 0 : v.raceTester !== null;
   if (state === 'skipped') return `${step.startsWith('build') ? 'Building' : step.startsWith('test') ? 'Checking' : 'Fixing'} ${name}`;
   // A version that failed never got any further than this step.
   const lost = state === 'done' && v.status === 'failed';
   if (lost && step.startsWith('build') && !job.done.includes(`test:${side!}`)) return `${builder} couldn’t build ${name}`;
   if (lost && step.startsWith('fix')) return `${builder} couldn’t get ${name} working`;
   if (step.startsWith('build')) return pick(`${builder} built ${name}`, `${builder} is building ${name}`, `${builder} builds ${name}`);
-  if (step.startsWith('test')) return pick(v.checks.some((c) => c.result !== 'not_checked') || v.fixRounds ? `${tester} checked ${name}` : `Nobody could check ${name}`, `${tester} is checking ${name}`, `${tester} checks ${name}`);
+  if (step.startsWith('test')) return pick(checked ? `${tester} checked ${name}` : `Nobody could check ${name}`, `${tester} is checking ${name}`, `${tester} checks ${name}`);
   if (state === 'done' && !v.fixRounds) return `No fixes made to ${name}`;
   if (state === 'done' && !v.fixed) return `${builder} tried to fix ${name}, but the fixes weren’t used`;
   return pick(`${builder} made fixes to ${name}`, `${builder} is fixing the bugs in ${name}`, `${builder} fixes any bugs in ${name}`);

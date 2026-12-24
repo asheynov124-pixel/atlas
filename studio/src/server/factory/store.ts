@@ -1,6 +1,7 @@
 import { all, db, get, run } from '../db.js';
 import { HttpError, id } from '../util.js';
-import type { AppMatch, FactoryJob, JobKind, Side, Version } from './types.js';
+import type { FinishNotes } from './finish.js';
+import type { AppMatch, FactoryJob, Finish, JobKind, Side, Version } from './types.js';
 
 /** What the job remembers for itself and never sends to the page. */
 export interface Job extends FactoryJob {
@@ -16,12 +17,21 @@ export interface Job extends FactoryJob {
     undo: Partial<Record<Side, Undo>>;
     /** "Ask for changes" under way, and where the job goes back to afterwards. */
     change?: { side: Side; ask: string; back: 'ready' | 'picked' };
+    /** What "Finish it" keeps track of, for the run in `finish`. */
+    finish?: FinishNotes;
+    /** The last run on the version that `finish` isn't about, so going back and forth forgets nothing. */
+    otherRun?: { finish: Finish; notes: FinishNotes };
+    /** What every run of "Finish it" cost together. */
+    finishUsd?: number;
+    /** Which files each version's `opens` and results are about (see `printOf`). None while the job itself is changing them. */
+    code?: Partial<Record<Side, string>>;
   };
 }
 
 export interface Undo {
   checkpointId: string;
   was: Pick<Version, 'checks' | 'bugs' | 'verdict' | 'fixed' | 'error'>;
+  code?: string;
 }
 
 // One shared copy of each job, so a phone test arriving mid-step and the step itself never overwrite each other.

@@ -14,10 +14,12 @@ import { PROBE_LIMITS, PROBE_MESSAGE, PROBE_SIZE, type Bug, type ProbeReport } f
  * The page that serves it also switches off pop-ups, dialogs and downloads (PROBE_CSP).
  */
 export const PROBE_CSP = 'sandbox allow-scripts allow-forms';
+export const MAX_PRESSES = 10;
+export const WENT_BLANK = 'The screen went blank.';
 
 const SCRIPT = String.raw`function (cfg) {
-  var t0 = Date.now(), DEADLINE = 38000, MAX_PRESSES = 10;
-  var out = { blank: false, errors: [], tooWide: [], smallTargets: [], smallText: [], pressed: 0, pressErrors: [] };
+  var t0 = Date.now(), DEADLINE = 38000, MAX_PRESSES = cfg.presses;
+  var out = { blank: false, errors: [], tooWide: [], smallTargets: [], smallText: [], pressed: 0, pressErrors: [], presses: [] };
   var seen = {}, pressing = null, sent = false, loaded = false, ticked = t0, frozen = false;
   // A locked phone stops the clock here. Most of the test then never happened, so nothing is reported.
   function tick() { if (Date.now() - ticked > 5000) frozen = true; ticked = Date.now(); }
@@ -198,9 +200,10 @@ const SCRIPT = String.raw`function (cfg) {
       pressing = name(el);
       done['b' + pressing] = 1;
       out.pressed++;
+      out.presses.push(pressing);
       try { el.click(); } catch (e) { caught(e && e.message); }
       await settle(350, 1500);
-      if (isBlank()) { caught('The screen went blank.'); break; }
+      if (isBlank()) { caught(cfg.wentBlank); break; }
       measure();
     }
     pressing = null;
@@ -212,7 +215,7 @@ const SCRIPT = String.raw`function (cfg) {
 }`;
 
 export function probeScript(projectId: string, build: number): string {
-  const cfg = { type: PROBE_MESSAGE, build, base: `/api/app-runtime/${projectId}`, width: PROBE_SIZE.width, items: PROBE_LIMITS.items, chars: PROBE_LIMITS.textChars };
+  const cfg = { type: PROBE_MESSAGE, build, base: `/api/app-runtime/${projectId}`, width: PROBE_SIZE.width, items: PROBE_LIMITS.items, chars: PROBE_LIMITS.textChars, presses: MAX_PRESSES, wentBlank: WENT_BLANK };
   return `<script>(${SCRIPT})(${JSON.stringify(cfg).replace(/</g, '\\u003c')})</script>`;
 }
 
@@ -247,6 +250,7 @@ export function readReport(raw: any): ProbeReport {
     smallText: rows(raw.smallText, (x) => ({ what: text(x.what), px: num(x.px) })),
     pressed: Math.round(num(raw.pressed)),
     pressErrors: rows(raw.pressErrors, (x) => ({ what: text(x.what), error: text(x.error) })),
+    ...(raw.presses !== undefined && { presses: rows(raw.presses, text) }),
   };
 }
 

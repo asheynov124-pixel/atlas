@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Hammer, Play, Square, Trash2 } from 'lucide-react';
-import { canPick, isCutShort, LIMIT_USD, type ContinueJobRequest, type FactoryEvent, type FactoryJob as Job, type JobResponse, type Side } from '../../server/factory/types';
+import { ArrowLeft, ChevronDown, ExternalLink, Hammer, Play, Square, Trash2 } from 'lucide-react';
+import { canFinish, canPick, isCutShort, isFinishing, LIMIT_USD, type ContinueJobRequest, type FactoryEvent, type FactoryJob as Job, type JobResponse, type Side } from '../../server/factory/types';
 import { api, ApiError, dollars, money, timeAgo } from '../lib/api';
 import { useSpendLimit } from '../lib/store';
 import { useRun, type RunEvent } from '../lib/useRun';
 import { Badge, Button, Card, cx, EmptyState, Modal, Select, Spinner, Textarea, toast } from '../components/ui';
+import { FinishOutcome, FinishProgress, FinishReport, StartFinish, usePublicLink } from '../components/factory/Finish';
+import { finishLeads, finishState, lastFinish } from '../components/factory/finishing';
 import { TryMode } from '../components/factory/Phone';
 import { useProbe } from '../components/factory/probe';
 import { Story } from '../components/factory/Story';
 import { AppChooser, StudyPanel } from '../components/factory/Study';
 import { VersionCard, VersionReport } from '../components/factory/Versions';
-import { isOver, JOB_STATUS, letter, other } from '../components/factory/words';
+import { isOver, jobBadge, letter, other } from '../components/factory/words';
 
 export default function FactoryJob() {
   const { id } = useParams();
@@ -69,7 +71,8 @@ export default function FactoryJob() {
 function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; take: (j: Job) => void }) {
   const nav = useNavigate();
   const [latest, setLatest] = useState<string | null>(null);
-  const [spent, setSpent] = useState(0);
+  // Each run counts its own money, so what one run said never shows under the next.
+  const [spent, setSpent] = useState<{ runId: string | null; usd: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [trying, setTrying] = useState<Side | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -86,7 +89,7 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
   const run = useRun(working ? job.runId : null, (ev: RunEvent) => {
     const e = ev as FactoryEvent | { type: 'end' };
     if (e.type === 'detail') setLatest(e.message);
-    else if (e.type === 'spend') setSpent(e.spentUsd);
+    else if (e.type === 'spend') setSpent({ runId: job.runId, usd: e.spentUsd });
     else if (e.type === 'job' || e.type === 'end') {
       setLatest(null);
       refresh();
@@ -119,6 +122,9 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
     // What to do with the winner is at the top, and he may have picked from further down.
     now.current?.scrollIntoView({ block: 'center' });
   };
+  const finish = async (limitUsd: number) => {
+    if (await act('finish', 'finish', { limitUsd })) now.current?.scrollIntoView({ block: 'center' });
+  };
   const remove = async () => {
     setBusy('remove');
     try {
@@ -135,7 +141,12 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
   const probes = { a: useProbe(job, 'a', live, take), b: useProbe(job, 'b', live, take) };
   const over = isOver(job);
   const started = (s: Side) => job.sides[s].status !== 'waiting' && job.sides[s].status !== 'building';
-  const status = JOB_STATUS[job.status];
+  const status = jobBadge(job.status, finishState(job));
+  const finishing = isFinishing(job);
+  const publicUrl = usePublicLink(job.picked && job.sides[job.picked].projectId);
+  const liveSpent = working && spent?.runId === job.runId ? spent!.usd : 0;
+  // How the last run ended says it better than the same sentence twice.
+  const told = !working && lastFinish(job)?.summary === job.message;
   // The story leads while it is unfolding, and steps back once there is something to try.
   const story = (
     <Section title={over ? 'How it was made' : 'The story so far'} open={!over}>
@@ -158,8 +169,8 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
         <div ref={now} className="flex items-start gap-3">
           <div className="min-w-0 flex-1" role="status">
             <Badge tone={status.tone}>{status.label}</Badge>
-            <p className="mt-2 [overflow-wrap:anywhere]">{job.question?.text ?? job.message}</p>
-            {working && <p className="mt-1 text-xs text-mute">{!over && `Started ${timeAgo(job.createdAt)}. `}You can close this page. It keeps going.</p>}
+            {!told && <p className="mt-2 [overflow-wrap:anywhere]">{job.question?.text ?? job.message}</p>}
+            {working && !finishing && <p className="mt-1 text-xs text-mute">{!over && `Started ${timeAgo(job.createdAt)}. `}You can close this page. It keeps going.</p>}
           </div>
           {working && (
             <Button size="lg" variant="outline" loading={busy === 'stop'} icon={<Square className="size-3.5" />} onClick={() => act('stop', 'stop')}>
@@ -167,15 +178,20 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
             </Button>
           )}
         </div>
+        {finishing && <FinishProgress job={job} latest={latest} published={!!publicUrl} />}
         <NextMove job={job} busy={!!busy} onContinue={carryOn} />
         {job.status === 'paused' && over && (
           <Button size="lg" className="mt-3 w-full sm:w-auto" loading={busy === 'stop'} onClick={() => act('stop', 'stop')}>
             Forget this change
           </Button>
         )}
-        {job.status === 'picked' && job.picked && <Winner job={job} side={job.picked} busy={busy === 'change'} onOpen={() => setTrying(job.picked)} onChange={(ask) => act('change', 'change', { side: job.picked, ask })} />}
-        <Spend job={job} spent={Math.max(spent, job.spentUsd)} />
+        {job.status === 'picked' && job.picked && (
+          <Winner job={job} side={job.picked} busy={busy} publicUrl={publicUrl} onOpen={() => setTrying(job.picked)} onFinish={finish} onChange={(ask) => act('change', 'change', { side: job.picked, ask })} />
+        )}
+        {finishing ? <Spend spent={Math.max(liveSpent, job.finish!.spentUsd)} limit={job.finish!.limitUsd} /> : <Spend spent={Math.max(liveSpent, job.spentUsd)} limit={job.limitUsd} race={!!job.finish} paused={job.status === 'paused'} />}
       </Card>
+
+      <FinishReport job={job} />
 
       {job.brief && (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
@@ -308,20 +324,47 @@ function Move({ job, busy, onContinue }: { job: Job; busy: boolean; onContinue: 
   );
 }
 
-function Winner({ job, side, busy, onOpen, onChange }: { job: Job; side: Side; busy: boolean; onOpen: () => void; onChange: (ask: string) => Promise<boolean> }) {
+interface WinnerProps {
+  job: Job;
+  side: Side;
+  busy: string | null;
+  publicUrl: string | null;
+  onOpen: () => void;
+  onFinish: (limitUsd: number) => void;
+  onChange: (ask: string) => Promise<boolean>;
+}
+
+function Winner({ job, side, busy, publicUrl, onOpen, onFinish, onChange }: WinnerProps) {
   const [ask, setAsk] = useState('');
   const v = job.sides[side];
+  // While there is something to fix that comes first, and once there isn't, using the app does.
+  const leads = canFinish(job) && finishLeads(job, side);
+  const start = canFinish(job) && <StartFinish job={job} side={side} leads={leads} busy={busy === 'finish'} published={!!publicUrl} onStart={onFinish} />;
   return (
     <div className="mt-4 space-y-4">
+      <FinishOutcome job={job} />
+      {leads && start}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button variant="primary" size="lg" icon={<Play className="size-4" />} onClick={onOpen}>
-          Open your app
-        </Button>
+        {v.opens && (
+          <Button variant={leads ? 'outline' : 'primary'} size="lg" icon={<Play className="size-4" />} onClick={onOpen}>
+            Open your app
+          </Button>
+        )}
         <Link to={`/build/${v.projectId}?view=app`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-5 text-[15px] font-medium hover:border-faint">
           <Hammer className="size-4" /> Open in Builder
         </Link>
       </div>
-      <p className="text-sm text-mute">To put it on your iPhone, open it in Builder and tap the globe at the top to publish it. Then open its link in Safari and add it to your Home Screen. Anyone with the link can open it.</p>
+      {publicUrl ? (
+        <div className="text-sm text-mute">
+          <p>It is published. To put it on your iPhone, open its public link in Safari and add it to your Home Screen. Anyone with the link can open it, and sees changes as they are made.</p>
+          <a href={publicUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-accent">
+            Open its public link <ExternalLink className="size-4" />
+          </a>
+        </div>
+      ) : (
+        <p className="text-sm text-mute">To put it on your iPhone, open it in Builder and tap the globe at the top to publish it. Then open its link in Safari and add it to your Home Screen. Anyone with the link can open it.</p>
+      )}
+      {!leads && start}
       <form
         className="space-y-2"
         onSubmit={async (e) => {
@@ -333,26 +376,32 @@ function Winner({ job, side, busy, onOpen, onChange }: { job: Job; side: Side; b
           Ask for changes
           <Textarea className="mt-1.5 font-normal" rows={2} maxLength={2000} value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Make the buttons bigger and add a dark look" />
         </label>
-        <Button type="submit" size="lg" loading={busy} disabled={!ask.trim()} className="w-full sm:w-auto">
+        <Button type="submit" size="lg" loading={busy === 'change'} disabled={!ask.trim()} className="w-full sm:w-auto">
           Send to {v.builderName || 'the builder'}
         </Button>
       </form>
-      {job.sides[other(side)].projectId && <p className="text-xs text-mute">Version {letter(other(side))} is kept too. You can find it in Build.</p>}
+      {job.sides[other(side)].projectId && (
+        <p className="text-xs text-mute">
+          Version {letter(other(side))} is kept too. You can find it in Build.
+          {job.finish && job.finish.side !== side && ` “Finish it” was used on version ${letter(job.finish.side)}, so none of those fixes are in this one.`}
+        </p>
+      )}
     </div>
   );
 }
 
-function Spend({ job, spent }: { job: Job; spent: number }) {
+/** `race` once "Finish it" has its own spending, so the two are never mistaken for each other. */
+function Spend({ spent, limit, race, paused }: { spent: number; limit: number; race?: boolean; paused?: boolean }) {
   return (
     <div className="mt-4">
       <div className="flex justify-between gap-3 text-xs text-mute">
         <span>
-          Spent <span className="font-medium text-ink">{money(spent)}</span> (estimate)
+          {race ? 'The race spent' : 'Spent'} <span className="font-medium text-ink">{money(spent)}</span> (estimate)
         </span>
-        <span>Stops at {dollars(job.limitUsd)}</span>
+        <span>{race ? `Its limit was ${dollars(limit)}` : `Stops at ${dollars(limit)}`}</span>
       </div>
       <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
-        <div className={cx('h-full rounded-full', job.status === 'paused' ? 'bg-warn' : 'bg-accent')} style={{ width: `${Math.min(100, (spent / job.limitUsd) * 100)}%` }} />
+        <div className={cx('h-full rounded-full', paused ? 'bg-warn' : 'bg-accent')} style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
       </div>
     </div>
   );
