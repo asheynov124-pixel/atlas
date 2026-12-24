@@ -127,31 +127,8 @@ export default function Home() {
 
   const cur = INTENTS.find((i) => i.id === intent)!;
   return (
-    <div className="mx-auto max-w-3xl pt-2 md:pt-6">
-      {settings?.workflows?.enabled && (
-        <nav aria-label="Workflows" className="mb-10 grid gap-3 md:grid-cols-2">
-          {WORKFLOWS.map((w) => (
-            <div key={w.to} className="flex min-w-0 flex-col rounded-2xl border border-line bg-panel transition md:last:odd:col-span-2 hover:border-accent/50">
-              <Link to={w.to} className="flex min-h-20 flex-1 items-start gap-3 p-4 md:flex-col">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl grad-bg text-white">
-                  <w.icon className="size-5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block font-semibold">{w.label}</span>
-                  <span className="mt-0.5 block text-xs text-mute">{w.hint}</span>
-                </span>
-              </Link>
-              {news[w.to] && (
-                <Link to={news[w.to]!.to} className="flex min-h-11 items-center gap-2 border-t border-line px-4 text-sm font-medium text-accent">
-                  <span className="min-w-0 flex-1 truncate">{news[w.to]!.text}</span>
-                  <ArrowRight className="size-4 shrink-0" />
-                </Link>
-              )}
-            </div>
-          ))}
-        </nav>
-      )}
-      <h1 className="text-center text-3xl font-semibold tracking-tight md:text-4xl">
+    <div className="mx-auto max-w-3xl md:pt-6">
+      <h1 className="text-center text-[1.6rem] font-semibold leading-tight tracking-tight sm:text-3xl md:text-4xl">
         What should we <span className="grad-text">make</span> today?
       </h1>
       <p className="mt-2 text-center text-sm text-mute">Apps, verified research, documents and agents — on any model you choose.</p>
@@ -165,12 +142,12 @@ export default function Home() {
         </Card>
       )}
 
-      <div className="mt-8 flex flex-wrap justify-center gap-1.5">
+      <div className="mt-5 grid grid-cols-2 gap-1.5 md:mt-8 lg:flex lg:flex-wrap lg:justify-center">
         {INTENTS.map((i) => (
           <button
             key={i.id}
             onClick={() => setIntent(i.id)}
-            className={cx('inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition', intent === i.id ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line text-mute hover:text-ink')}
+            className={cx('inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition', intent === i.id ? 'border-accent/50 bg-accent/10 text-ink' : 'border-line text-mute hover:text-ink')}
           >
             <i.icon className="size-4" />
             {i.label}
@@ -221,7 +198,36 @@ export default function Home() {
         </div>
       </div>
 
-      <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2">
+      {settings?.workflows?.enabled && (
+        <section className="mt-8 md:mt-10">
+          <h2 id="workflows" className="mb-2 px-1 text-sm font-semibold">
+            Workflows
+          </h2>
+          <nav aria-labelledby="workflows" className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-2">
+            {WORKFLOWS.map((w) => (
+              <div key={w.to} className="flex min-w-0 flex-col bg-panel md:last:odd:col-span-2">
+                <Link to={w.to} className="flex min-h-16 flex-1 items-center gap-3 px-3 py-2.5 transition hover:bg-panel2 md:items-start md:px-4 md:py-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg grad-bg text-white">
+                    <w.icon className="size-[1.125rem]" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-medium leading-snug">{w.label}</span>
+                    <span className="block text-xs text-mute">{w.hint}</span>
+                  </span>
+                </Link>
+                {news[w.to] && (
+                  <Link to={news[w.to]!.to} className="flex -mt-1.5 min-h-11 items-center gap-2 pl-15 pr-4 text-sm md:pl-16 font-medium text-accent transition hover:bg-panel2">
+                    <span className="min-w-0 flex-1 truncate">{news[w.to]!.text}</span>
+                    <ArrowRight className="size-4 shrink-0" />
+                  </Link>
+                )}
+              </div>
+            ))}
+          </nav>
+        </section>
+      )}
+
+      <div className="mt-8 md:mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
         <RecentList title="Apps" to="/build" items={recent.projects} render={(p: any) => [p.name, `/build/${p.id}`, p.updated_at]} />
         <RecentList title="Research" to="/research" items={recent.research} render={(r: any) => [r.query, `/research/${r.id}`, r.created_at, r.status]} />
         <RecentList title="Documents" to="/docs" items={recent.docs} render={(d: any) => [d.title, `/docs/${d.id}`, d.updated_at, d.type]} />

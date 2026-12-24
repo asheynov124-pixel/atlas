@@ -103,6 +103,12 @@ export type JobStatus =
   | 'failed'
   | 'ready';
 
+/** Who judged, e.g. "ChatGPT". `independent` is false when it also argued, because too few companies have a working key. */
+export interface Judge {
+  by: string;
+  independent: boolean;
+}
+
 export interface TradeJob {
   id: string;
   stock: Stock;
@@ -133,8 +139,8 @@ export interface TradeJob {
   claims: Claim[];
   odds: Odds | null;
   cases: RivalCase[];
-  /** Who judged, e.g. "ChatGPT". `independent` is false when it also argued, because too few companies have a working key. */
-  judge: { by: string; independent: boolean } | null;
+  /** Who judged. `also` is whoever ruled on the rest when the first couldn't go on after a pause. */
+  judge: (Judge & { also?: Judge[] }) | null;
   /** Null until 'ready'. Worked out by code. */
   answer: Answer | null;
   /** Null until 'ready', or when there are no prices to follow. */

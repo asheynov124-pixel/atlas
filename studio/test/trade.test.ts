@@ -832,7 +832,8 @@ test('whoever was judging before a pause judges the rest', async () => {
   ai.judge = (r) => (more.push(r.model), r.model === last ? reply({ rulings: [] }) : reply(more.at(-2) === r.model ? rulings(r) : { rulings: [], changesIt: '' }));
   job = await carryOn(next, { limitUsd: 5 });
   assert.deepEqual(job.cases.map((c) => c.points[0].kept), [true, true]);
-  assert.match(job.judge!.by, new RegExp(`^${by} and (?!.* and )`));
+  assert.deepEqual([job.judge!.by, job.judge!.also?.length], [by, 1], 'once each, even though it was asked twice');
+  assert.notEqual(job.judge!.also![0].by, by);
   assert.deepEqual(more.slice(0, 2), [last, last]);
 });
 

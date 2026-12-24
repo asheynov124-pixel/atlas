@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STEPS, type Scorecard, type Stock, type TradeJob, type TradeSummary } from '../src/server/trade/types.js';
-import { apart, bandRows, cardNote, cardRows, checkDraft, daysOn, draftFrom, exitDay, exitWords, gapsIn, inOrder, marketDay, mostToPutIn, moved, movedUsd, rightWords, shareWords, sinceWords, storyOf, tradeLine, tradeToShow, webLink, type Draft } from '../src/web/components/trade/words.js';
+import { apart, bandRows, cardNote, cardRows, checkDraft, daysOn, draftFrom, exitDay, exitWords, gapsIn, inOrder, marketDay, mostToPutIn, moved, movedUsd, rightWords, sameJudge, shareWords, sinceWords, storyOf, tradeLine, tradeToShow, webLink, type Draft } from '../src/web/components/trade/words.js';
 
 const at = 1;
 const now = new Date(2026, 11, 24, 12);
@@ -133,6 +133,14 @@ test('what it did since: too soon, so far, and over', () => {
   assert.match(rightWords('survived', false), /^Wrong to let it survive/);
   assert.match(rightWords('cant_tell', null), /^Nothing to mark/);
   assert.match(rightWords('killed', null), /market never opened/);
+});
+
+test('only a judge that also argued is said to have', () => {
+  assert.equal(sameJudge(null), null);
+  assert.equal(sameJudge({ by: 'ChatGPT', independent: true }), null);
+  assert.match(sameJudge({ by: 'Grok', independent: false })!, /^Grok also argued, because no other AI was free/);
+  // A name of their own choosing may have "and" in it.
+  assert.equal(sameJudge({ by: 'Mine and yours', independent: true, also: [{ by: 'Grok', independent: false }] }), 'Grok also argued, so its rulings aren’t a separate opinion.');
 });
 
 test('the scorecard: hidden until a trade is over, and says a handful proves little', () => {

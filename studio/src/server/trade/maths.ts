@@ -1,5 +1,5 @@
 import { niceDate, usd } from '../house/maths.js';
-import { FRESH_DAYS, type Answer, type CaseName, type Exit, type Odds, type Point, type Prices, type Score, type Scorecard, type ScoreResult, type TradeJob, type TradeSummary } from './types.js';
+import { FRESH_DAYS, type Answer, type CaseName, type Exit, type Judge, type Odds, type Point, type Prices, type Score, type Scorecard, type ScoreResult, type TradeJob, type TradeSummary } from './types.js';
 
 /**
  * Every sum behind "Kill my trade", the answer and the score. Pure code with no AI in it, so the
@@ -236,6 +236,9 @@ export function answerOf(j: AnswerInput): Answer {
   return { ...answer, changesIt, lookAgain, cautions: cautionsOf(j, answer.kind, breaking.filter((p) => !strong(p))) };
 }
 
+/** Everyone who ruled on a point, in the order they did. */
+export const judgesOf = (judge: TradeJob['judge']): Judge[] => (judge ? [judge, ...(judge.also ?? [])] : []);
+
 function cautionsOf({ odds: o, exit, prices, ...j }: AnswerInput, kind: Answer['kind'], weakBreaks: Point[]): string[] {
   const start = prices?.state === 'found' ? prices.value.close : null;
   const stopPct = exit.stop !== null && start ? (exit.stop / start - 1) * 100 : null;
@@ -251,7 +254,7 @@ function cautionsOf({ odds: o, exit, prices, ...j }: AnswerInput, kind: Answer['
     ...j.notes,
     ...j.cases.map((c) => c.couldnt),
     j.cases.length === 1 && 'Only one AI argued against it, because no other company has a working key.',
-    j.judge && !j.judge.independent && `${j.judge.by} both argued and judged, because too few AI companies have a working key.`,
+    ...judgesOf(j.judge).filter((x) => !x.independent).map((x) => `${x.by} both argued and judged, because too few AI companies ${judgesOf(j.judge).length > 1 ? 'could do it' : 'have a working key'}.`),
     unjudged > 0 && `${unjudged === 1 ? 'One point' : `${unjudged} points`} against it couldn’t be judged.`,
   ].filter((s) => typeof s === 'string');
 }

@@ -10,7 +10,7 @@ import { ARGUE_SYSTEM, argueRequest, checkChangesIt, checkPoints, checkRulings, 
 import { CHECK_SYSTEM, checkClaims, checkRequest, checkVerdicts, inPaperWords, leaveUnchecked, SPLIT_SYSTEM, splitRequest, withoutAmount } from './claims.js';
 import { bestPieces, neutralSearches, readHeadlines, readNews, safeSearch, type Reading, type Unnumbered } from './evidence.js';
 import { couldnt, found, history, nothing, quote, sources } from './market.js';
-import { addDays, answerOf, cantCarryOn, daysBetween, isStale, newScore, oddsOf, oddsWords, pricesOf, priceWords, scorecardOf } from './maths.js';
+import { addDays, answerOf, cantCarryOn, daysBetween, isStale, judgesOf, newScore, oddsOf, oddsWords, pricesOf, priceWords, scorecardOf } from './maths.js';
 import { lookUpPapers } from './papers.js';
 import { createJob, deleteEvents, deleteFiles, deleteJob, forgetJobs, getJob, listJobs, readFile, saveFile, saveJob, UNREAD, type Job, type Rival } from './store.js';
 import { AMOUNT, HOLD_DAYS, LIMIT_USD, MARKET, MAX_INTERRUPTIONS, REASON_CHARS, STEPS, type Exit, type ListTradesResponse, type Point, type Step, type TradeEvent, type TradeJob, type TradeSummary } from './types.js';
@@ -364,7 +364,7 @@ async function judge(w: Work) {
   // Someone who also argued only judges when nobody else can, and the page says so.
   const models = [...others, ...rivals.map((r) => r.ref).reverse()];
   // Whoever ruled on some of them before a pause goes on with the rest.
-  const before = models.findIndex((m) => aiName(m) === job.judge?.by.split(' and ').at(-1));
+  const before = models.findIndex((m) => aiName(m) === judgesOf(job.judge).at(-1)?.by);
   if (before > 0) models.unshift(...models.splice(before, 1));
   for (const model of models) {
     tell(w, `${aiName(model)} is judging each point.`);
@@ -380,9 +380,9 @@ async function judge(w: Work) {
         for (const c of job.cases) c.points = c.points.map((p) => ruled.find((r) => r.id === p.id) ?? p);
         job.hidden.suggested ??= checkChangesIt(data, text);
         if (ruled.some((p) => p.kept !== null)) {
-          const by = aiName(model);
-          const separate = !arguing.includes(companyOf(model));
-          job.judge = job.judge && !job.judge.by.split(' and ').includes(by) ? { by: `${job.judge.by} and ${by}`, independent: job.judge.independent && separate } : job.judge ?? { by, independent: separate };
+          const me = { by: aiName(model), independent: !arguing.includes(companyOf(model)) };
+          if (!job.judge) job.judge = me;
+          else if (!judgesOf(job.judge).some((x) => x.by === me.by)) job.judge.also = [...(job.judge.also ?? []), me];
           helped = true;
         }
         saveJob(job);
