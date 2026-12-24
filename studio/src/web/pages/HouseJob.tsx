@@ -73,6 +73,8 @@ interface Draft {
   numbers: Numbers;
   /** Ones they left alone and said are right. */
   confirmed: LabelKey[];
+  /** The saved homes they left out, by their saved place. */
+  left?: number[];
   /** Which saved numbers it was made from. */
   from: number | null;
 }
@@ -146,13 +148,15 @@ function HouseView({ job, load, take }: { job: Job; load: () => Promise<void>; t
   };
 
   const n = draft?.numbers ?? job.numbers;
-  const labels = useMemo(() => (draft && job.numbers ? relabel({ ...job, numbers: job.numbers }, draft.numbers, draft.confirmed) : job.labels), [job, draft]);
+  const labels = useMemo(() => (draft && job.numbers ? relabel({ ...job, numbers: job.numbers }, draft.numbers, draft.confirmed, draft.left) : job.labels), [job, draft]);
   const answer = useMemo(() => answerOf({ ...job, numbers: n, labels }), [job, n, labels]);
   const dirty = !!draft && (draft.confirmed.length > 0 || JSON.stringify(draft.numbers) !== JSON.stringify(job.numbers));
-  const change = (numbers: Numbers, sure?: LabelKey) => {
+  const change = (numbers: Numbers, sure?: LabelKey, gone?: number) => {
     // Leaving a home out renumbers the others, so what they said about "home 2" no longer points at it.
     const kept = (draft?.confirmed ?? []).filter((k) => numbers.homes.length === n!.homes.length || !k.startsWith('rent:'));
-    setDraft({ numbers, confirmed: [...kept, ...(sure ? [sure] : [])], from: job.numbersAt });
+    const left = draft?.left ?? [];
+    const still = job.numbers!.homes.map((_, i) => i).filter((i) => !left.includes(i));
+    setDraft({ numbers, confirmed: [...kept, ...(sure ? [sure] : [])], left: gone === undefined ? left : [...left, still[gone]], from: job.numbersAt });
   };
   const serious = job.mismatches.filter((m) => m.serious).length;
   const over = isOver(job);
@@ -225,7 +229,7 @@ function HouseView({ job, load, take }: { job: Job; load: () => Promise<void>; t
             )}
             {dirty && <p className="mt-4 text-sm font-medium">This uses numbers you’ve changed and not saved yet.</p>}
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-              <Button variant="primary" size="lg" loading={busy === 'sheet'} icon={<Download className="size-4" />} onClick={() => attempt('sheet', () => download(`/house/${job.id}/sheet`, 'House numbers.xlsx', 'POST', dirty ? { numbers: n, confirmed: draft.confirmed } : {}))}>
+              <Button variant="primary" size="lg" loading={busy === 'sheet'} icon={<Download className="size-4" />} onClick={() => attempt('sheet', () => download(`/house/${job.id}/sheet`, 'House numbers.xlsx', 'POST', dirty ? { numbers: n, confirmed: draft.confirmed, left: draft.left } : {}))}>
                 Download the spreadsheet
               </Button>
               <Button size="lg" icon={<SlidersHorizontal className="size-4" />} onClick={() => goTo('change')}>
@@ -248,7 +252,7 @@ function HouseView({ job, load, take }: { job: Job; load: () => Promise<void>; t
             <MonthCard n={n} labels={labels} results={answer.results} />
             <CashCard n={n} labels={labels} results={answer.results} />
           </div>
-          <ChangeNumbers job={job} n={n} labels={labels} answer={answer} dirty={dirty} saving={busy === 'save'} onChange={(to) => change(to)} onSure={(key) => change(n, key)} onReset={() => setDraft(null)} onSave={async () => (await save('save', { numbers: n, confirmed: draft?.confirmed })) && (setDraft(null), toast('Saved.', 'good'))} />
+          <ChangeNumbers job={job} n={n} labels={labels} answer={answer} dirty={dirty} saving={busy === 'save'} onChange={(to) => change(to)} onLeaveOut={(to, gone) => change(to, undefined, gone)} onSure={(key) => change(n, key)} onReset={() => setDraft(null)} onSave={async () => (await save('save', { numbers: n, confirmed: draft?.confirmed, left: draft?.left })) && (setDraft(null), toast('Saved.', 'good'))} />
         </>
       )}
 

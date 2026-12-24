@@ -1,6 +1,6 @@
 import { material } from '../factory/plan.js';
 import { fetchPage } from '../research/fetch.js';
-import { search } from '../research/search.js';
+import { search, TURNED_AWAY } from '../research/search.js';
 import { bareTown, mentionsTown } from './address.js';
 import { cut, findWords } from './check.js';
 import type { RentRules } from './types.js';
@@ -53,9 +53,14 @@ function partsAboutRent(text: string): string {
 /** Finds and reads up to three pages, one at a time because some are very big. `couldnt` when it was the looking that failed. */
 export async function townPages(town: string, state: string, signal: AbortSignal): Promise<{ pages: TownPage[]; couldnt: string | null }> {
   const query = `${town} ${state === 'NJ' ? 'New Jersey' : state} rent control ordinance maximum rent increase owner-occupied exemption`;
-  const results = await search(query, 'web', { max: 8, signal }).catch(() => []);
+  let turnedAway = false;
+  const results = await search(query, 'web', { max: 8, signal }).catch((e) => {
+    turnedAway = String(e?.message).includes(TURNED_AWAY);
+    return [];
+  });
   signal.throwIfAborted();
   // An empty reply is what a search engine sends when it turns the request away, so it isn't "no rules".
+  if (turnedAway) return { pages: [], couldnt: 'The free web search doesn’t answer this computer, so the town’s rent rules couldn’t be looked up. A search key fixes that: open Settings, then Research sources.' };
   if (!results.length) return { pages: [], couldnt: 'The web search didn’t answer, so the town’s rent rules couldn’t be looked up.' };
   const order = results.map((r) => ({ ...r, official: isOfficial(r.url, town) })).sort((a, b) => Number(b.official) - Number(a.official));
   const pages: TownPage[] = [];
@@ -114,7 +119,7 @@ export function checkRules(raw: any, town: string, pages: TownPage[]): RentRules
   };
   const limited = read(raw?.limited, /rent/i, { yes: (q) => !NO_LIMIT.test(q) || A_LIMIT.test(q), no: (q) => NO_LIMIT.test(q) && !A_LIMIT.test(q) });
   if (limited === 'unknown') return noRules(town, null);
-  const ownerExempt = limited === 'yes' ? read(raw?.ownerExempt, /owner|exempt|dwelling|famil|unit/i, { yes: (q) => EXEMPT.test(q) && !NOT_EXEMPT.test(q), no: (q) => NOT_EXEMPT.test(q) || !EXEMPT.test(q) }) : 'unknown';
+  const ownerExempt = limited === 'yes' ? read(raw?.ownerExempt, /owner|exempt|dwelling|famil|unit/i, { yes: (q) => EXEMPT.test(q) && !NOT_EXEMPT.test(q), no: (q) => NOT_EXEMPT.test(q) }) : 'unknown';
   const others = quotes.some((q) => !q.official) ? ' Not all of this comes from the town’s own site.' : '';
   return {
     town,

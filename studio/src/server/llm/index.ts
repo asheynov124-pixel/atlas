@@ -75,6 +75,12 @@ function logFailure(ref: string, e: LlmError, key?: string) {
 const MAX_TOKENS_PER_SECOND = 200;
 
 /**
+ * Grok's reply limit leaves its thinking out, so that has to be set aside as well. One check in a real
+ * race was allowed 16,000 tokens and used 40,477, which took the race past its limit.
+ */
+const extraThinking = (providerId: string, req: ChatRequest) => (providerId !== 'xai' ? 0 : req.effort === 'low' ? 16_000 : 48_000);
+
+/**
  * What a reply probably used when the company never said: it was cut off, or came without figures.
  * AIs bill for thinking they don't show, so time spent counts as well as the letters that arrived.
  */
@@ -109,7 +115,7 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const adapter = ADAPTERS[provider.kind];
     const ctx = ctxFor(provider);
     assertBudget();
-    const hold = reserve(purse, listPrice(pid, model), requestTokens(req), req.maxTokens ?? (provider.kind === 'openai-chat' ? 16000 : 32000));
+    const hold = reserve(purse, listPrice(pid, model), requestTokens(req), req.maxTokens ?? (provider.kind === 'openai-chat' ? 16000 : 32000), extraThinking(pid, req));
 
     const startedAt = Date.now();
     let opened = false;
@@ -124,7 +130,7 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
           continue;
         }
         if (ev.type === 'done') {
-          if (ev.usage.missing) ev.usage = estimateUsage(req, outChars, startedAt, hold.maxTokens);
+          if (ev.usage.missing) ev.usage = estimateUsage(req, outChars, startedAt, hold.maxTokens + extraThinking(pid, req));
           const cost = costOf(pid, model, ev.usage);
           ev.usage.costUsd = cost;
           ev.ref = ref;
@@ -169,7 +175,7 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
     } finally {
       // Stopped or dropped part-way: the company still bills it, even if nothing had been shown yet.
       if ((opened || yielded || req.signal?.aborted) && !recorded) {
-        const usage = estimateUsage(req, outChars, startedAt, hold.maxTokens);
+        const usage = estimateUsage(req, outChars, startedAt, hold.maxTokens + extraThinking(pid, req));
         const cost = costOf(pid, model, usage);
         hold.settle(cost ?? 0);
         recordUsage({ provider: pid, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cost, source: req.source });

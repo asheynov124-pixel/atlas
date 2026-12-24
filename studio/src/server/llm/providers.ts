@@ -199,6 +199,7 @@ const PRICES: [RegExp, number, number][] = [
   [/^gpt-5/, 1.25, 10],
   [/^gemini-.*pro/, 2, 12],
   [/^gemini-.*flash/, 0.3, 2.5],
+  [/^grok-4\.7/, 2, 6],
   [/hermes-4-405b/i, 1, 3],
   [/hermes-4-70b/i, 0.13, 0.4],
 ];

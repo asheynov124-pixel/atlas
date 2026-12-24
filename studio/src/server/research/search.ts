@@ -40,6 +40,9 @@ async function json(url: string, init: RequestInit & { signal?: AbortSignal } = 
 
 const UA = { 'user-agent': 'AtlasStudio/0.1 (research)' };
 
+/** The free search often asks cloud machines to prove they are a person. That is its answer, so it isn't worked around. */
+export const TURNED_AWAY = 'the free web search turned this computer away; a search key in Settings fixes that';
+
 export const ENGINES: Engine[] = [
   {
     id: 'tavily',
@@ -140,6 +143,8 @@ export const ENGINES: Engine[] = [
         body: `q=${encodeURIComponent(q)}`,
       });
       const html = await res.text();
+      if (res.status === 202 || /anomaly-modal|bots use DuckDuckGo/i.test(html)) throw new Error(TURNED_AWAY);
+      if (!res.ok) throw new Error(`DuckDuckGo HTTP ${res.status}`);
       const { document } = parseHTML(html);
       const out: SearchResult[] = [];
       document.querySelectorAll('.result').forEach((el: any) => {

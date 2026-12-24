@@ -44,9 +44,9 @@ export interface Hold {
 /** Set aside for the month by every call under way. */
 let monthReserved = 0;
 
-/** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. */
-export function reserve(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number): Hold {
-  const input = (inputTokens * price[0]) / 1e6;
+/** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. `thinkingTokens` is for companies that bill thinking on top of the reply length. */
+export function reserve(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0): Hold {
+  const input = (inputTokens * price[0] + thinkingTokens * price[1]) / 1e6;
   /** The reply length this much money covers, or 0 when it is too short to be worth paying for. */
   const affords = (left: number) => {
     const tokens = left <= 0 || input > left ? 0 : price[1] > 0 ? Math.min(maxTokens, Math.floor(((left - input) * 1e6) / price[1])) : maxTokens;

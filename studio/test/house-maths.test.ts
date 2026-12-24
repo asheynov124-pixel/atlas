@@ -587,6 +587,12 @@ test('the spreadsheet’s formulas agree with the page to the cent, for all sort
   }
 });
 
+test('with nothing limiting the price, the spreadsheet’s answer is worded like the page’s', () => {
+  const n = hand({ downPct: 0, minDownPct: 0, buyingCostsPct: 0, cushionMonths: 0, salesCap: null, wantMonthly: 0, ratePct: 0, mortgageInsurancePct: 0, homes: hand().homes.map((h) => ({ ...h, rent: 50_000 })) });
+  assert.equal(workOut(n).highestOffer, null);
+  assert.equal(createWorkbook(houseSheets(sheetJob(n))).value('Answer', 'A2'), judge(n, known).title);
+});
+
 test('changing a shaded number in the spreadsheet gives the same answer as changing it on the page', () => {
   for (let i = 0; i < 60; i++) {
     const [was, is] = [random(), random()];
