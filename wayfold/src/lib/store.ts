@@ -21,6 +21,7 @@ export type Msg = {
   status?: string; // live: Thinking, Searching the web…
   sources?: { url: string; title: string }[];
   picked?: boolean; // Auto chose this crew member
+  at?: number; // when the reply finished
 };
 
 export type Chat = {
@@ -71,6 +72,11 @@ export function saveChats(chats: Chat[]) {
   } catch {
     // storage full: keep running in memory
   }
+}
+
+/** When a conversation began. A fork has its own date, so look across its whole family. */
+export function startedAt(chat: Chat, chats: Chat[]): number {
+  return Math.min(chat.createdAt, ...chats.filter((c) => c.rootId === chat.rootId).map((c) => c.createdAt));
 }
 
 function today(): string {

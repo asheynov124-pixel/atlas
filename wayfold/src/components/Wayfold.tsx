@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { AGENTS, COUNCIL, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import {
   TANK_USD,
@@ -14,9 +12,11 @@ import {
   toApiMessages,
   uid,
   type Chat,
-  type Msg,
-} from "@/lib/store";
+  type Msg, startedAt as chatStart } from "@/lib/store";
+import { applyCheck, loadKept, runCheck, saveKept, type Kept } from "@/lib/kept";
 import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
+import { BOOKMARK, KeptView, type CheckNote, type Checking } from "./KeptView";
+import { Markdown, Sources } from "./Markdown";
 
 type SkillInfo = { id: string; name: string; blurb: string; group: string; pinned: boolean };
 const GROUP_ORDER = ["Think & plan", "Write & voice", "Build apps", "Create & media", "Litigation"];
@@ -105,31 +105,12 @@ function lastLine(t: string): string {
   return l.length > 140 ? "…" + l.slice(-140) : l;
 }
 
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
 function greeting(): string {
   const h = new Date().getHours();
   if (h < 5) return "Up late, Adelin?";
   if (h < 12) return "Good morning, Adelin";
   if (h < 18) return "Good afternoon, Adelin";
   return "Good evening, Adelin";
-}
-
-function Markdown({ text }: { text: string }) {
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{ a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}
-    >
-      {text}
-    </ReactMarkdown>
-  );
 }
 
 export default function Wayfold() {
@@ -155,6 +136,12 @@ export default function Wayfold() {
   const [skillQuery, setSkillQuery] = useState("");
   const [skillCursor, setSkillCursor] = useState(0);
   const skillSearchRef = useRef<HTMLInputElement>(null);
+  const [view, setView] = useState<"chat" | "kept">("chat");
+  const [kept, setKept] = useState<Kept[]>([]);
+  const [checking, setChecking] = useState<Checking>(null);
+  const [checkNotes, setCheckNotes] = useState<Record<string, CheckNote>>({});
+  const [keptFull, setKeptFull] = useState(false);
+  const checkAbort = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -188,6 +175,7 @@ export default function Wayfold() {
 
   useEffect(() => {
     setChats(loadChats());
+    setKept(loadKept());
     setSpent(loadSpent());
     setLoaded(true);
   }, []);
@@ -195,6 +183,15 @@ export default function Wayfold() {
   useEffect(() => {
     if (loaded) saveChats(chats);
   }, [chats, loaded]);
+
+  useEffect(() => {
+    if (loaded) setKeptFull(!saveKept(kept));
+  }, [kept, loaded]);
+
+  // Once the device is full, try again whenever chats change: deleting one may have made room.
+  useEffect(() => {
+    if (keptFull && saveKept(kept)) setKeptFull(false);
+  }, [chats]);
 
   const active = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
   const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
@@ -228,8 +225,13 @@ export default function Wayfold() {
   // Auto-scroll while the reply streams, unless the reader scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chats, activeId]);
+    if (el && view === "chat" && activeId && stick.current) el.scrollTop = el.scrollHeight;
+  }, [chats, activeId, view]);
+
+  // The home page starts at the top, then stays where the reader puts it.
+  useEffect(() => {
+    if (scrollRef.current && view === "chat" && !activeId) scrollRef.current.scrollTop = 0;
+  }, [activeId, view]);
 
   useEffect(() => {
     const ta = taRef.current;
@@ -326,7 +328,68 @@ export default function Wayfold() {
     document.getElementById(`sk-${skillCursor}`)?.scrollIntoView({ block: "nearest" });
   }, [skillCursor]);
 
+  function openChat(id: string) {
+    if (view !== "chat" || id !== activeId) stick.current = true; // open at the latest message
+    setView("chat");
+    setActiveId(id);
+    setSideOpen(false);
+  }
+
+  function openKept() {
+    setView("kept");
+    setSideOpen(false);
+    setPortalOpen(false);
+    setSkillsOpen(false);
+    setThinkOpen(false);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }
+
+  /** Save a Research answer so it can be checked again later. */
+  function keep(chat: Chat, index: number) {
+    const m = chat.messages[index];
+    const questions = chat.messages.slice(0, index).filter((x) => x.role === "user");
+    const asked = questions.pop();
+    if (!asked || kept.some((k) => k.msgId === m.id)) return;
+    const now = Date.now();
+    // Answers from before this feature have no time of their own, so look back to the start of the chat.
+    const answeredAt = m.at ?? chatStart(chat, chats);
+    const earlier = questions.slice(-5).map((x) => x.content.slice(0, 1_000));
+    setKept((list) => [
+      { id: uid(), msgId: m.id, chatId: chat.id, question: asked.content, earlier, answer: m.content, sources: m.sources ?? [], answeredAt, keptAt: now, updates: [] },
+      ...list,
+    ]);
+  }
+
+  async function checkKept(k: Kept) {
+    if (checking) return;
+    const ctrl = new AbortController();
+    checkAbort.current = ctrl;
+    const startedAt = Date.now();
+    setChecking({ id: k.id, status: "Starting" });
+    setCheckNotes(({ [k.id]: _old, ...rest }) => rest);
+    const r = await runCheck(k, (status) => setChecking({ id: k.id, status }), ctrl.signal);
+    charge(r.cost);
+    if (r.ok) {
+      setKept((list) => list.map((x) => (x.id === k.id ? applyCheck(x, r, startedAt) : x)));
+      if (r.verdict !== "changed") {
+        const text = r.verdict === "none" ? "I didn't find anything new." : "Only minor news. It's under Details.";
+        setCheckNotes((n) => ({ ...n, [k.id]: { text } }));
+      }
+    } else if (r.error) {
+      const text = r.error;
+      setCheckNotes((n) => ({ ...n, [k.id]: { text, bad: true } }));
+    }
+    setChecking(null);
+    checkAbort.current = null;
+  }
+
+  function removeKept(id: string) {
+    if (!confirm("Stop following this question? Its updates will be deleted.")) return;
+    setKept((list) => list.filter((k) => k.id !== id));
+  }
+
   function newChat(withAgent?: AgentId) {
+    setView("chat");
     setActiveId(null);
     setNewAgent(withAgent ?? "auto");
     if (withAgent) setNewModel(AGENTS[withAgent].model);
@@ -391,7 +454,7 @@ export default function Wayfold() {
       },
       ctrl.signal,
     );
-    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: r.note, error: r.error, thinking: r.thinking, sources: r.sources }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: r.note, error: r.error, thinking: r.thinking, sources: r.sources, at: Date.now() }));
     charge(r.cost);
     setBusy(false);
     abortRef.current = null;
@@ -451,6 +514,7 @@ export default function Wayfold() {
     const family = chats.filter((c) => c.rootId === from.rootId);
     const dim = Math.max(...family.map((c) => c.dim)) + 1;
     const now = Date.now();
+    const began = chatStart(from, chats);
     const chat: Chat = {
       ...from,
       id: uid(),
@@ -458,7 +522,7 @@ export default function Wayfold() {
       forkedFrom: from.dim === 1 ? from.title : `${from.title} (dimension ${from.dim})`,
       createdAt: now,
       updatedAt: now,
-      messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false })),
+      messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
     };
     warp(() => {
       setChats((list) => [chat, ...list]);
@@ -530,14 +594,13 @@ export default function Wayfold() {
   function ChatRow({ c }: { c: Chat }) {
     return (
       <div
-        className={`chatrow${c.id === activeId ? " on" : ""}`}
+        className={`chatrow${view === "chat" && c.id === activeId ? " on" : ""}`}
         role="button"
         tabIndex={0}
         onClick={() => {
-          setActiveId(c.id);
-          setSideOpen(false);
+          openChat(c.id);
         }}
-        onKeyDown={(e) => e.key === "Enter" && setActiveId(c.id)}
+        onKeyDown={(e) => e.key === "Enter" && openChat(c.id)}
       >
         <span className="t">{c.title}</span>
         {c.dim > 1 && <span className="dimtag">D{c.dim}</span>}
@@ -570,6 +633,11 @@ export default function Wayfold() {
             <Icon d={I.plus} size={14} />
           </span>
           New chat
+        </button>
+        <button className={`px-nv kept-nav${view === "kept" ? " on" : ""}`} onClick={openKept}>
+          <Icon d={BOOKMARK} size={20} />
+          <span style={{ flex: 1 }}>Kept</span>
+          {kept.length > 0 && <span className="crew-role">{kept.length}</span>}
         </button>
         <div className="side-scroll">
           <div className="side-sec">
@@ -626,7 +694,7 @@ export default function Wayfold() {
             <i style={{ width: `${fluidPct}%`, background: fuelColor }} />
           </div>
           <div className="fuel-note">
-            {fluidPct === 0 ? "Tank empty. " : fluidPct < 20 ? "Running low. " : ""}Refills in {hoursToMidnight()}
+            {fluidPct === 0 ? "Tank empty. " : fluidPct < 20 ? "Running low. " : ""}Refills in {loaded ? hoursToMidnight() : "…"}
           </div>
         </div>
       </aside>
@@ -636,8 +704,8 @@ export default function Wayfold() {
           <button className="px-ib menu-btn" aria-label="Open menu" onClick={() => setSideOpen(true)}>
             <Icon d={I.menu} size={20} />
           </button>
-          <span className="title">{active ? active.title : ""}</span>
-          {active && (
+          <span className="title">{view === "kept" ? "Kept" : active ? active.title : ""}</span>
+          {(active || view === "kept") && (
             <button className="px-ib" aria-label="New chat" onClick={() => newChat()}>
               <Icon d={I.plus} />
             </button>
@@ -653,14 +721,28 @@ export default function Wayfold() {
             setThinkOpen(false);
           }}
           onScroll={(e) => {
+            if (view !== "chat") return; // Kept scrolls in the same box
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           }}
         >
-          {!active ? (
+          {view === "kept" ? (
+            <KeptView
+              kept={kept}
+              checking={checking}
+              notes={checkNotes}
+              chatIds={new Set(chats.map((c) => c.id))}
+              storageFull={keptFull}
+              onCheck={(k) => void checkKept(k)}
+              onStop={() => checkAbort.current?.abort()}
+              onEdit={(id, question) => setKept((list) => list.map((k) => (k.id === id ? { ...k, question } : k)))}
+              onRemove={removeKept}
+              onOpenChat={openChat}
+            />
+          ) : !active ? (
             <div className="empty">
               <Blip size={58} />
-              <h1 className="px-display">{greeting()}</h1>
+              <h1 className="px-display">{loaded ? greeting() : "Hello, Adelin"}</h1>
               <p className="px-lead">
                 {agent ? (
                   <>
@@ -809,27 +891,27 @@ export default function Wayfold() {
                       )
                     )}
                     {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
-                    {m.sources && m.sources.length > 0 && (
-                      <div className="sources">
-                        <span className="px-label">Sources</span>
-                        {m.sources.map((src, k) => (
-                          <a key={src.url} href={src.url} target="_blank" rel="noreferrer">
-                            <b>{k + 1}</b>
-                            <span>{src.title}</span>
-                            <em>{hostOf(src.url)}</em>
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                    {m.sources && <Sources list={m.sources} />}
                     {m.note && <div className="note">{m.note}</div>}
                     {!m.streaming && !m.error && (
                       <div className="acts">
                         <button className="px-ib" title="Copy" onClick={() => copy(m.id, m.content)}>
                           <Icon d={copied === m.id ? I.check : I.copy} />
                         </button>
+                        {m.sources && m.sources.length > 0 && m.content && (
+                          <button className="keep-btn" onClick={() => (kept.some((k) => k.msgId === m.id) ? openKept() : keep(active, i))}>
+                            <Icon d={BOOKMARK} size={16} />
+                            {kept.some((k) => k.msgId === m.id) ? "Kept · View" : "Keep"}
+                          </button>
+                        )}
                         <button className="px-ib" title="Fork from here into a new dimension" onClick={() => fork(active, i)} disabled={busy}>
                           <Icon d={I.fork} />
                         </button>
+                      </div>
+                    )}
+                    {keptFull && kept.some((k) => k.msgId === m.id) && (
+                      <div className="err" role="status">
+                        This device&apos;s storage for Wayfold is full, so this may not stay kept after you close the app. Delete some old chats to make room.
                       </div>
                     )}
                   </div>
@@ -839,6 +921,7 @@ export default function Wayfold() {
           )}
         </div>
 
+        {view === "chat" && (
         <div className="composer-wrap">
           <div className="composer-inner">
             {portalOpen && (
@@ -1019,6 +1102,7 @@ export default function Wayfold() {
             <div className="fine">Wayfold can make mistakes in any dimension. Powered by Claude.</div>
           </div>
         </div>
+        )}
 
         {warping && (
           <div className="warp">

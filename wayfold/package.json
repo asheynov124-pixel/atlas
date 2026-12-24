@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
     "sync-skills": "node scripts/sync-skills.mjs"
   },
   "dependencies": {
@@ -27,6 +28,6 @@
     "typescript": "6.0.3"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   }
 }

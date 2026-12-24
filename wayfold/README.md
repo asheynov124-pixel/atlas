@@ -31,10 +31,17 @@ WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- ~/.claude/plugins/synced/<id
 
 Pick one with the Skills button or by typing `/` in the message box. It stays on for that chat until you turn it off.
 
+## Kept questions
+
+Tap Keep under a Research answer to follow that question. In Kept (the sidebar), "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs portal fluid. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
+
 ## What's where
 
 - `src/lib/crew.ts`: the seven agents, their prompts, models and prices
 - `src/app/api/chat/route.ts`: streams a reply from Claude through AI Gateway and reports its cost
+- `src/app/api/check/route.ts`: checks one kept question for changes
+- `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
+- `src/components/KeptView.tsx`: the Kept list
 - `src/components/Wayfold.tsx`: the whole app UI (sidebar, chat, Portal, fluid meter)
 - `src/proxy.ts`, `src/app/api/login`: the passcode lock
 
