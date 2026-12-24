@@ -12,8 +12,7 @@ import {
   toApiMessages,
   uid,
   type Chat,
-  type Msg,
-} from "@/lib/store";
+  type Msg, startedAt as chatStart } from "@/lib/store";
 import { applyCheck, loadKept, runCheck, saveKept, type Kept } from "@/lib/kept";
 import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
 import { BOOKMARK, KeptView, type CheckNote, type Checking } from "./KeptView";
@@ -189,6 +188,11 @@ export default function Wayfold() {
     if (loaded) setKeptFull(!saveKept(kept));
   }, [kept, loaded]);
 
+  // Once the device is full, try again whenever chats change: deleting one may have made room.
+  useEffect(() => {
+    if (keptFull && saveKept(kept)) setKeptFull(false);
+  }, [chats]);
+
   const active = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
   const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
   const model: ModelKey = active ? active.model : newModel;
@@ -337,13 +341,15 @@ export default function Wayfold() {
   /** Save a Research answer so it can be checked again later. */
   function keep(chat: Chat, index: number) {
     const m = chat.messages[index];
-    const asked = chat.messages.slice(0, index).findLast((x) => x.role === "user");
+    const questions = chat.messages.slice(0, index).filter((x) => x.role === "user");
+    const asked = questions.pop();
     if (!asked || kept.some((k) => k.msgId === m.id)) return;
     const now = Date.now();
     // Answers from before this feature have no time of their own, so look back to the start of the chat.
-    const answeredAt = m.at ?? chat.createdAt;
+    const answeredAt = m.at ?? chatStart(chat, chats);
+    const earlier = questions.slice(-5).map((x) => x.content.slice(0, 1_000));
     setKept((list) => [
-      { id: uid(), msgId: m.id, chatId: chat.id, question: asked.content, answer: m.content, sources: m.sources ?? [], answeredAt, keptAt: now, updates: [] },
+      { id: uid(), msgId: m.id, chatId: chat.id, question: asked.content, earlier, answer: m.content, sources: m.sources ?? [], answeredAt, keptAt: now, updates: [] },
       ...list,
     ]);
   }
@@ -502,6 +508,7 @@ export default function Wayfold() {
     const family = chats.filter((c) => c.rootId === from.rootId);
     const dim = Math.max(...family.map((c) => c.dim)) + 1;
     const now = Date.now();
+    const began = chatStart(from, chats);
     const chat: Chat = {
       ...from,
       id: uid(),
@@ -509,7 +516,7 @@ export default function Wayfold() {
       forkedFrom: from.dim === 1 ? from.title : `${from.title} (dimension ${from.dim})`,
       createdAt: now,
       updatedAt: now,
-      messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false })),
+      messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
     };
     warp(() => {
       setChats((list) => [chat, ...list]);
@@ -893,6 +900,11 @@ export default function Wayfold() {
                         <button className="px-ib" title="Fork from here into a new dimension" onClick={() => fork(active, i)} disabled={busy}>
                           <Icon d={I.fork} />
                         </button>
+                      </div>
+                    )}
+                    {keptFull && kept.some((k) => k.msgId === m.id) && (
+                      <div className="err" role="status">
+                        This device&apos;s storage for Wayfold is full, so this may not stay kept after you close the app. Delete some old chats to make room.
                       </div>
                     )}
                   </div>

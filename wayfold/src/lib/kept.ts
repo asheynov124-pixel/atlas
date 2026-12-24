@@ -12,6 +12,7 @@ export type Kept = {
   msgId: string; // the answer it was kept from
   chatId: string;
   question: string;
+  earlier?: string[]; // what was asked before it in the same chat, so a follow-up still makes sense
   answer: string;
   sources: Source[];
   answeredAt: number; // checks look for news after this date until the first check
@@ -66,6 +67,7 @@ export async function runCheck(k: Kept, onStatus: (s: string) => void, signal: A
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         question: k.question,
+        earlier: k.earlier ?? [],
         answer: k.answer,
         updates: [...k.updates].reverse().map((u) => `${new Date(u.at).toDateString()}: ${u.body}`),
         since: k.checkedAt ?? k.answeredAt,

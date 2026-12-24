@@ -74,6 +74,11 @@ export function saveChats(chats: Chat[]) {
   }
 }
 
+/** When a conversation began. A fork has its own date, so look across its whole family. */
+export function startedAt(chat: Chat, chats: Chat[]): number {
+  return Math.min(chat.createdAt, ...chats.filter((c) => c.rootId === chat.rootId).map((c) => c.createdAt));
+}
+
 function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;

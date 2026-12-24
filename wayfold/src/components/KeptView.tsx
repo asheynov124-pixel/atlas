@@ -83,6 +83,7 @@ function Card({
           </div>
         </form>
       )}
+      {k.earlier && k.earlier.length > 0 && <div className="kept-when kept-earlier">Asked after: “{k.earlier[k.earlier.length - 1]}”</div>}
       <div className="kept-when">
         Kept {when(k.keptAt)} · {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}
       </div>
