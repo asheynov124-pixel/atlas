@@ -120,7 +120,7 @@ function letGo(s, t, shelve) {
   if (shelve && s.shelf.open && freePlace(s) < 0) shelve = false;
   if (!s.shelf.open) shelve = false;
   const j = judge(s, p, t, { shelve });
-  if (j.verdict === 'cracked') { crack(s); return ok({ verdict: 'cracked' }); }
+  if (j.verdict === 'cracked') { crack(s, false); return ok({ verdict: 'cracked' }); }
   s.pour = null; s.lastTouch = s.t;
   s.readyFrom = t; s.readyAt = t + TUNE.slideMs;
   if (shelve) {
@@ -152,9 +152,9 @@ export function serveHeld(s, t = s.t) {
   nextCustomer(s); startPour(s, t);
   return j;
 }
-function crack(s) {
+function crack(s, held = true) {      // held: the thumb is still down (an onCrack rule may then hang a new s.pour in the air)
   const p = s.pour, ringN = Math.max(1, Math.floor(p.crackAt));
-  const e = { pos: p.crackAt, ringN, ware: p.ware, value: 0, share: TUNE.crackShare, free: false, smash: !!p.smash };
+  const e = { pos: p.crackAt, ringN, ware: p.ware, value: 0, share: TUNE.crackShare, free: false, smash: !!p.smash, held };
   e.value = quote(s, { src: 'thumb', ware: p.ware, ringN: p.smash ? ringN : Math.min(ringN, s.rings), verdict: 'greedy', over: 0, line: s.cust.line }).total;
   s.pour = null; s.lastTouch = s.t; s.readyFrom = s.t; s.readyAt = s.t + TUNE.sweepMs; s.streak = 0;
   if (s.meta.first && s.stats.crack === 0) e.free = true;      // the first one is a joke, not a wound
