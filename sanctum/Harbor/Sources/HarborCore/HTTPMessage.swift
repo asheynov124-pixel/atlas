@@ -118,6 +118,8 @@ public enum HTTPParseError: Error, Equatable, Sendable {
 
 public enum HTTPRequestParser {
     public static let maxHeaderBytes = 16 * 1024
+    /// Empty lines allowed before a request line, in bytes. They count towards no other limit.
+    static let maxLeadingBlankBytes = 16
 
     /// Parses one request head from the front of `buffer`.
     /// - Returns: the head and the number of bytes it used (including the blank line), or nil when
@@ -127,6 +129,7 @@ public enum HTTPRequestParser {
         var start = 0
         while start + 1 < buffer.count, buffer[start] == 13, buffer[start + 1] == 10 { start += 2 }
         if start < buffer.count, buffer[start] == 10 { start += 1 }
+        guard start <= maxLeadingBlankBytes else { throw HTTPParseError.headerTooLarge }
 
         let searchLimit = min(buffer.count, start + maxHeaderBytes)
         var end = -1

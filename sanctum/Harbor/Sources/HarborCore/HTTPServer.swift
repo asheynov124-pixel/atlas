@@ -2,7 +2,8 @@ import Foundation
 import Network
 
 /// A small HTTP/1.1 server on Network.framework: request line + headers (16 KB max), bodies by
-/// Content-Length (PUT bodies are streamed to disk), optional keep-alive, 30-second idle timeout.
+/// Content-Length (PUT bodies are streamed to disk), optional keep-alive, 30-second idle timeout, and
+/// 30 seconds for each whole request head.
 ///
 /// It listens only on the local addresses it is given (Harbor passes its Tailscale addresses), one
 /// listener per address, and drops any connection whose remote address `peerPolicy` doesn't allow.
@@ -24,12 +25,17 @@ public final class HTTPServer: @unchecked Sendable {
     public let bindAddresses: [String]
     public let peerPolicy: PeerPolicy
     public var maxConnections = 64
+    /// Well above what one phone uses (4 per client, a few clients, plus some left over from a network
+    /// change), and well below `maxConnections`, so one device can't shut the others out.
+    public var maxConnectionsPerPeer = 24
     private let handler: HTTPRequestHandling
     private let queue = DispatchQueue(label: "app.sanctum.harbor.listener")
     private var listeners: [NWListener] = []
     private var readyCount = 0
     private var reportedOutcome = false
     private var connections: [ObjectIdentifier: HTTPConnection] = [:]
+    private var outsiderLog = LogLimiter(interval: 60)
+    private var busyLog = LogLimiter(interval: 60)
 
     public init(port: UInt16, bindAddresses: [String], peerPolicy: PeerPolicy, handler: HTTPRequestHandling) {
         self.port = port
@@ -128,13 +134,23 @@ public final class HTTPServer: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard !listeners.isEmpty, connections.count < maxConnections else {
+        guard !listeners.isEmpty else {
             connection.cancel()
             return
         }
         // Second check after binding: never talk to an address outside the tailnet (or LAN with --allow-lan).
         guard let remote = Self.remoteAddress(connection.endpoint), peerPolicy.allows(bytes: remote.bytes) else {
-            HarborLog.info("Refused a connection from outside the tailnet")
+            if outsiderLog.allows(now: HTTPConnection.uptime()) {
+                HarborLog.info("Refused a connection from outside the tailnet")
+            }
+            connection.cancel()
+            return
+        }
+        guard ConnectionLimits.allows(peer: remote.text, openPeers: connections.values.map { $0.peer },
+                                      total: maxConnections, perPeer: maxConnectionsPerPeer) else {
+            if busyLog.allows(now: HTTPConnection.uptime()) {
+                HarborLog.info("Refused a connection: too many are open already")
+            }
             connection.cancel()
             return
         }
@@ -151,7 +167,6 @@ public final class HTTPServer: @unchecked Sendable {
 final class HTTPConnection: @unchecked Sendable {
     private enum State { case awaitingHead, processing, receivingBody, sending, closed }
 
-    static let idleTimeout: Double = 30
     static let readSize = 1 << 20
     static let fileChunk = 1 << 20
 
@@ -159,14 +174,14 @@ final class HTTPConnection: @unchecked Sendable {
     private let handler: HTTPRequestHandling
     private let onClose: (HTTPConnection) -> Void
     private let queue = DispatchQueue(label: "app.sanctum.harbor.connection")
-    private let peer: String
+    let peer: String
 
     private var state: State = .awaitingHead
     private var buffer: [UInt8] = []
     private var peerFinished = false
     private var draining = false
     private var timer: DispatchSourceTimer?
-    private var lastActivity = DispatchTime.now()
+    private var clock = ConnectionClock(now: HTTPConnection.uptime())
 
     // The request in flight.
     private var head: HTTPRequestHead?
@@ -219,7 +234,7 @@ final class HTTPConnection: @unchecked Sendable {
                 return
             }
             if let data, !data.isEmpty {
-                self.lastActivity = .now()
+                self.clock.received(awaitingHead: self.state == .awaitingHead, now: HTTPConnection.uptime())
                 self.ingest(data)
             }
             if isComplete { self.peerFinished = true }
@@ -279,6 +294,7 @@ final class HTTPConnection: @unchecked Sendable {
             buffer.removeFirst(result.consumed)
             begin(result.head)
         } catch let error as HTTPParseError {
+            clock.headFinished()
             template = "-"
             startedAt = .now()
             head = nil
@@ -291,6 +307,7 @@ final class HTTPConnection: @unchecked Sendable {
 
     private func begin(_ parsed: HTTPRequestHead) {
         state = .processing
+        clock.headFinished()
         head = parsed
         template = "-"
         startedAt = .now()
@@ -429,7 +446,7 @@ final class HTTPConnection: @unchecked Sendable {
                 self.close()
                 return
             }
-            self.lastActivity = .now()
+            self.clock.sent(now: HTTPConnection.uptime())
             next()
         })
     }
@@ -440,7 +457,7 @@ final class HTTPConnection: @unchecked Sendable {
         head = nil
         if keepAlive && !draining && !peerFinished {
             state = .awaitingHead
-            lastActivity = .now()
+            clock.awaitNextHead(hasBytes: !buffer.isEmpty, now: HTTPConnection.uptime())
             advance()
         } else {
             close()
@@ -459,8 +476,11 @@ final class HTTPConnection: @unchecked Sendable {
 
     private func checkIdle() {
         guard state != .processing, state != .closed else { return }
-        let idle = Double(DispatchTime.now().uptimeNanoseconds - lastActivity.uptimeNanoseconds) / 1e9
-        if idle > HTTPConnection.idleTimeout { close() }
+        if clock.isExpired(now: HTTPConnection.uptime()) { close() }
+    }
+
+    static func uptime() -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds) / 1e9
     }
 
     private func close() {
