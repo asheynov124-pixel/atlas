@@ -73,6 +73,15 @@ Against a shove with any two cards, ace-king offsuit wins about 65% of the time,
 here. Jacks win about 77%: call. Nines, at 72.1%, are a coin flip on the decision itself. (Those
 equities come from a two-million-deal simulation per hand, checked against published tables.)
 
+Three things to get right when you enter a spot, in the app or on the command line:
+
+- **List every player left in the tournament**, at every table, up to 14. Listing only your own
+  table hides the bubble and sets the bar too low. For a stack you do not know, use the average.
+- **Say what you already have in the pot** (`--posted`): your blind, or your raise before the shove.
+  Your own stack is what you have behind it; the shover's stack is everything they shoved. Dead
+  money (`--dead`) is the rest: chips from players who folded, and all antes.
+- **Write amounts without thousands commas:** 400000, not 400,000.
+
 Two more spots worth opening in the app, because they break intuition from opposite ends:
 
 - **Satellite, 5 left, 4 seats.** Every seat pays the same, so chips beyond "enough" are worth
