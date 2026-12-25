@@ -7,7 +7,7 @@
 import * as E from '../engine.ts'
 import * as S from '../solo.ts'
 import { N } from '../map.ts'
-import { career, HABITS, STYLES, type Habit, type Style } from '../autoplay.ts'
+import { career, choices, HABITS, STYLES, type Habit, type Style } from '../autoplay.ts'
 
 export interface Run { seed: number; era: number[]; finale: number; fires: number[]; takes: number[]; falls: number; behind: number; share: number; life: number; waste: number; plots: number; rivals: string[]; news: string[] }
 export const DAYS = 86400
@@ -41,15 +41,18 @@ const mid = (a: number[]) => { const b = a.map(x => x || 99).sort((x, y) => x - 
 export const median = (n: string, rs: Run[]) => `${n.padEnd(10)} ** | ${[0, 1, 2].map(i => d(mid(rs.map(r => r.era[i])))).join(' ')} ${d(mid(rs.map(r => r.finale)))} | median of ${rs.length}; he leads ${(rs.reduce((a, r) => a + r.share, 0) / rs.length * 100).toFixed(0)}%, longest ${Math.max(...rs.map(r => r.behind)).toFixed(1)}d; reached ${rs.filter(r => r.finale).length}/${rs.length}`
 const HEAD = 'who       seed |  era2  era3  era4 final | (days since first launch)'
 
-export interface First { buys: number; gaps: number[]; news: { t: number; what: string }[]; drought: number }
+export interface First { buys: number; gaps: number[]; idle: number[]; news: { t: number; what: string }[]; drought: number }
 /** The first hour, seen by a careful newcomer who does not leave. */
 export function first(seed: number, seconds = 3600): First {
-  const f: First = { buys: 0, gaps: [0, 0, 0], news: [{ t: 0, what: 'start' }], drought: 0 }
-  let run = 0
+  const f: First = { buys: 0, gaps: [0, 0, 0], idle: [0, 0, 0], news: [{ t: 0, what: 'start' }], drought: 0 }
+  let run = 0, able = 0
   const seen = new Set<string>()
   const add = (t: number, what: string) => { if (!seen.has(what)) { seen.add(what); f.news.push({ t, what }) } }
   career(seed, { id: 'x', name: '', on: () => true }, STYLES.mixed, seconds, P => {
     const g = P.g, s = g.s, t = s.t
+    // is there anything at all worth buying with the money at hand?
+    if (choices(g, STYLES.mixed, 0.001).some(c => c.cost <= s.cash[0])) able = t
+    else { const z = t < 180 ? 0 : t < 600 ? 1 : 2; f.idle[z] = Math.max(f.idle[z], t - able) }
     for (let k = 1; k < 9; k++) if (S.unlocked(g, k)) add(t, E.TYPES[k])
     if (S.runners(g) > run) { const run0 = run; run = S.runners(g); for (let i = run0 + 1; i <= run; i++) add(t, 'runner ' + i) }
     let m = 0; for (let p = 0; p < N; p++) if (s.own[p] === 0) { m = Math.max(m, s.lv[p]); if (s.trb[p] >= 10) add(t, 'first trouble') }
@@ -144,7 +147,7 @@ async function main(): Promise<void> {
     for (const st of Object.values(STYLES)) { if (only && !only.split(',').includes(st.id)) continue; const rs = []; for (let i = 1; i <= seeds; i++) { const r = run(i, h, st, days, true); rs.push(r); console.log(row(st.id, r)) } console.log(median(st.id, rs)) }
   } else if (cmd === 'first') {
     const seeds = +a[0] || 5
-    for (let i = 1; i <= seeds; i++) { const f = first(i); console.log(`seed ${i}: ${f.buys} things done in 30 s; longest wait 0-3 min ${f.gaps[0]} s, to 10 min ${f.gaps[1]} s, first hour ${f.gaps[2]} s; longest without news ${f.drought} s`); console.log('   ' + f.news.map(n => `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, '0')} ${n.what}`).join(', ')) }
+    for (let i = 1; i <= seeds; i++) { const f = first(i); console.log(`seed ${i}: ${f.buys} things done in 30 s; longest wait 0-3 min ${f.gaps[0]} s, to 10 min ${f.gaps[1]} s, first hour ${f.gaps[2]} s; nothing worth buying in reach for at most ${f.idle.join("/")} s; longest without news ${f.drought} s`); console.log('   ' + f.news.map(n => `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, '0')} ${n.what}`).join(', ')) }
   } else if (cmd === 'layout') {
     const seeds = +a[0] || 5, all: Layout[] = []
     for (let i = 1; i <= seeds; i++) all.push(...layout(i))

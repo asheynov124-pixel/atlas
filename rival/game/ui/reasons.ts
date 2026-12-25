@@ -68,7 +68,7 @@ export function why(g: Game, p: number, k = g.s.ty[p], L = Math.max(1, g.s.lv[p]
   f.sort((a, b) => b.weight - a.weight)
   const g1 = f.find(x => x.good), b1 = f.find(x => !x.good), say: string[] = []
   const good = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|Homes) ?/.test(x.text) && !/^Homes/.test(x.text) ? ' helps.' : ' help.') : x.text + '.')
-  const bad = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|An) /.test(x.text) ? ' gets in the way.' : ' get in the way.') : x.text + '.')
+  const bad = (x: Factor): string => { if (!/next door$/.test(x.text)) return x.text + '.'; const one = /^(A|An) /.test(x.text); if (x.text === door(same, k)) return (same === 1 ? 'Another ' + ONE[k] : cap(word(same)) + ' more ' + MANY[k]) + ' next door split' + (same === 1 && k !== 1 ? 's' : '') + ' the trade.'; return x.text + (one ? ' keeps people away.' : ' keep people away.') }
   if (b1 && b1.weight >= 0.6 && (!g1 || b1.weight > g1.weight)) { say.push(bad(b1)); if (g1) say.push(good(g1)) } else { if (g1) say.push(good(g1)); if (b1) say.push(bad(b1)) }
   if (!say.length) say.push(k === 1 || k === 3 ? USE[k] : USE[k])
   return { line: say.join(' '), factors: f }
@@ -97,14 +97,14 @@ export function takeRules(g: Game, p: number, rival: string): Rule[] {
   let mine = 0, his = 0
   for (let n = m.adjI[p]; n < m.adjI[p + 1]; n++) { const o = s.own[m.adj[n]]; if (o === 0) mine++; else if (o === 1) his++ }
   const home = m.dis[p] === m.dis[HOME[1]]
-  if (home) return [{ ok: false, text: 'This is his home district. Nothing here is ever for sale.' }]
+  if (home) return [{ ok: false, text: 'This is home ground. Nothing here is ever for sale.' }]
   if (s.t < s.takeoverFrom) r.push({ ok: false, text: 'The banks start lending for this in ' + span(s.takeoverFrom - s.t) + '.' })
-  r.push({ ok: mine > his, text: mine > his ? 'You own ' + word(mine) + ' of the places next door, ' + rival + ' ' + word(his) + '.' : 'You need more places next door than he has. You own ' + word(mine) + ', he owns ' + word(his) + '.' })
+  r.push({ ok: mine > his, text: mine > his ? 'You own ' + word(mine) + ' of the places next door, ' + rival + ' ' + word(his) + '.' : 'You need more places next door than ' + rival + '. You own ' + word(mine) + ' against ' + word(his) + '.' })
   const alone = s.t - s.vis[p]
-  r.push(s.trb[p] >= 10 ? { ok: true, text: 'There is trouble here, and he has not dealt with it.' } : alone >= E.DAY ? { ok: true, text: 'Nobody has come for the till in over a day.' } : { ok: false, text: 'It is well kept. Wait for trouble, or for a day without a visit.' })
+  r.push(s.trb[p] >= 10 ? { ok: true, text: 'There is trouble here, and nobody has dealt with it.' } : alone >= E.DAY ? { ok: true, text: 'Nobody has come for the till in over a day.' } : { ok: false, text: 'It is well kept. Wait for trouble, or for a day without a visit.' })
   const cool = s.cool - (s.t - s.lastTake[0])
   if (cool > 0) r.push({ ok: false, text: 'The banks lend again in ' + span(cool) + '.' })
-  if (s.bid[0]) r.push({ ok: false, text: s.bid[0]!.p === p ? 'Your offer is on his desk until the day ends.' : 'You already have an offer open elsewhere.' })
+  if (s.bid[0]) r.push({ ok: false, text: s.bid[0]!.p === p ? 'Your offer is on the desk until the day ends.' : 'You already have an offer open elsewhere.' })
   return r
 }
 /** The core's short reasons, as something a person would say. */

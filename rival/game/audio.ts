@@ -731,7 +731,7 @@ export class CityAudio {
     } catch { /* no sound is better than no game */ }
   }
   set(m: Mood): void { this.mood = { ...m }; this.band?.set(this.mood) }
-  sfx(name: string, o?: SfxOpts): void { if (this.wantSfx && this.band && this.ctx!.state === 'running') this.band.sfx(name, o) }
+  sfx(name: string, o?: SfxOpts): void { if (this.wantSfx && !this.held && this.band && (this.ctx!.state === 'running' || Date.now() - this.woke < 400)) this.band.sfx(name, o) }
   music(on: boolean): void { this.wantMusic = on; this.levels(on ? 1 : 0.25) }
   effects(on: boolean): void { this.wantSfx = on; this.levels(0.05) }
   volume(v: number): void { this.vol = clamp(v); this.levels(0.05) }
@@ -744,7 +744,8 @@ export class CityAudio {
     b.playing = this.wantMusic
   }
   private hidden(): boolean { return typeof document !== 'undefined' && document.hidden }
-  private wake(): void { if (this.held || !this.ctx || this.hidden()) return; if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); this.loop() }
+  private woke = 0 // the very first tap may ask for a sound before the context has started
+  private wake(): void { if (this.held || !this.ctx || this.hidden()) return; if (this.ctx.state !== 'running') { this.woke = Date.now(); this.ctx.resume().catch(() => {}) } this.loop() }
   private wire(): void {
     if (this.wired || typeof document === 'undefined') return
     this.wired = true

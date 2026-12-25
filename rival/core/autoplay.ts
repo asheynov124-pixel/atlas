@@ -71,7 +71,7 @@ export function choices(g: S.Game, st: Style, patience: number): Choice[] {
       continue
     }
     if (S.canBuy(g, p) || (s.own[p] < 0 && s.cnt[0] >= st.most)) continue
-    const land = s.own[p] < 0 ? E.landCost(s, 0, p) : 0
+    const land = s.own[p] < 0 && p !== (g as any).lot ? E.landCost(s, 0, p) : 0
     if (land > cash + inc * patience) continue
     const { out: o, ext } = E.estimate(s, 0, p)
     let by = 1; if (st.press !== 1) for (let n = s.map.adjI[p]; n < s.map.adjI[p + 1]; n++) if (s.own[s.map.adj[n]] === 1) by = st.press

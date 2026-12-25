@@ -19,7 +19,7 @@ export const GATES = [1e10, 4e13, 1.5e15, 6e16]
 export const FOLK = [0, 1, 3, 6, 10]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
 export const CHARTERS = ['None', 'Guild City', 'Carnival', 'Deep Tills']
-export const FIRST_GUEST = 390, OLD_MAN = 255, FIRST_QUESTION = 550, GUEST_PAYS = 60 // seconds; seconds; seconds; seconds of income
+export const FIRST_GUEST = 380, OLD_MAN = 255, FREE_LOT = 440, FIRST_QUESTION = 550, GUEST_PAYS = 60 // four times in seconds; seconds of income
 export const FIRST_CONTACT = 300, TAKEOVERS = 1800
 /** hand: how much his places earn next to yours. might: the size, next to yours, that the bank will lend him up to.
  *  stay: game days his lease runs; before that he cannot be driven out, after it the bank wants its money back. */
@@ -49,6 +49,7 @@ export interface Game {
   seen: number; eye: number // when you last gave an order, and whether your people still feel your eye on them
   debt: number; grip: number // what the bank has lent this rival, and the share of his tills it now takes back
   guest: number; nextGuest: number // place where an important customer waits (-1 none); earliest time of the next
+  lot: number // empty plot City Hall gives you for nothing (-1 none, -2 taken or gone): only the building costs money
   dog: number; walked: number[] // runner the stray follows (-1 none); when each of your routes was last redrawn
   vault: number; vaultWas: number // plot of the vault under the Dig (-1 none yet); 0 undecided 1 open to the public 2 emptied
   heirloom: number // your first kiosk: 0 nothing yet 1 somebody has noticed it 2 a landmark for visitors 3 you rebuilt it too soon
@@ -67,12 +68,18 @@ export function createGame(seed: number): Game {
     v: SAVE_VERSION, s, era: 1, eraStart: 0, life: 0, lifeTime: 0, legacy: [], mogul: 0, phase: 0, arrive: FIRST_CONTACT, rivalSince: 0,
     hold: 0, hisHold: 0, grudge: 0, beaten: 0, lead: [0, 0], mem: [], say: [], event: null, nextEvent: 3, dayEarn: 0, toll: 0, lamp: -1, crossings: 0, tunnel: 0,
     defector: 0, tenant: 0, letters: 0, takesAt: 0, firesAt: 0, champion: 0, flags: {}, peak: 0, cardUse: [], bot: '',
-    floors: [[0, 0], [0, 0]], seen: 0, eye: 1, sale: -1, saleUntil: 0, debt: 0, grip: 0, guest: -1, nextGuest: FIRST_GUEST, dog: -1, walked: [], vault: -1, vaultWas: 0, heirloom: 0, flood: 0,
+    floors: [[0, 0], [0, 0]], seen: 0, eye: 1, sale: -1, saleUntil: 0, debt: 0, grip: 0, guest: -1, nextGuest: FIRST_GUEST, lot: -1, dog: -1, walked: [], vault: -1, vaultWas: 0, heirloom: 0, flood: 0,
   }
 }
 export const dayOf = (g: Game): number => Math.floor(g.s.t / DAY)
 export const legacyMult = (g: Game): number => g.legacy.reduce((a, b) => a * b, 1)
 function say(g: Game, key: string, a = -1, b = -1, who = g.mogul): void { g.say.push({ t: g.s.t, who, key, a, b }); if (g.say.length > 60) g.say.shift() }
+/** A line that could come up all the time: at most once in so many game days, unless it is about something else (same) than last time. */
+function sayNow(g: Game, key: string, a: number, days: number, same = -1): void {
+  const at = 'at ' + key, was = 'was ' + key
+  if (g.s.t - (g.flags[at] ?? -9e9) < days * DAY && (g.flags[was] ?? -1) === same) return
+  g.flags[at] = g.s.t; g.flags[was] = same; say(g, key, a)
+}
 export const unlocked = (g: Game, k: number): boolean => !g.s.unlocks || g.s.earn[0] >= g.s.unlocks[k]
 
 // ---------- the rival ----------
@@ -316,9 +323,9 @@ function daily(g: Game): void {
     const mo = MOGULS[g.mogul], up = leaseLeft(g) <= 0, small = dayIncome(g, 1) < BROKE * dayIncome(g, 0)
     g.hold = up && (h[0] >= mo.need || small) ? g.hold + 1 : 0
     g.hisHold = h[1] >= 5 ? g.hisHold + 1 : 0
-    if (g.hisHold === 3) say(g, 'toll')
+    if (g.hisHold === 3) sayNow(g, 'toll', -1, 60)
     if (g.hisHold >= 3 && earned > 0) { const x = Math.min(s.cash[0], earned * 0.1); s.cash[0] -= x; s.cash[1] += x; g.toll += x }
-    if (h[0] > g.lead[0] && h[0] >= 3) say(g, 'you-gain', h[0]); else if (h[1] > g.lead[1] && h[1] >= 3) say(g, 'he-gains', h[1])
+    if (h[0] > g.lead[0] && h[0] >= 3) sayNow(g, 'you-gain', h[0], 60); else if (h[1] > g.lead[1] && h[1] >= 3) sayNow(g, 'he-gains', h[1], 60)
     if (g.hold >= 3) rivalFalls(g)
     else {
       bank(g, earned)
@@ -332,7 +339,7 @@ function daily(g: Game): void {
   if (g.era >= 4) { const c = crowdOn(g, d); if (c !== s.crowd) { s.crowd = c; s.dirty = true } }
   if (g.event) { if (!g.event.done && d >= g.event.day && (g.event.kind < 4 || g.event.kind === 7)) eventStarts(g); else if (g.event.done && d >= g.event.until) eventEnds(g); else if (g.event.done) unrest(g); else if (g.event.kind >= 4 && g.event.kind < 7 && d >= g.event.day + 30) decide(g, 1) }
   // things nobody told you about
-  if (g.lamp < 0 && s.t >= 7200) { let b = -1, bs = 99; for (let p = 0; p < N; p++) if (s.own[p] < 0) { const x = Math.abs(s.map.dist[HOME[0] * N + p] - 4) + hash01(s.seed, p, 21); if (x < bs) { bs = x; b = p } } if (b >= 0) { g.lamp = b; s.lock[b] = 2e9; say(g, 'lamp', b) } }
+  if (g.lamp < 0 && s.t >= 7200) { let b = -1, bs = 99; for (let p = 0; p < N; p++) if (s.own[p] < 0 && p !== g.lot) { const x = Math.abs(s.map.dist[HOME[0] * N + p] - 4) + hash01(s.seed, p, 21); if (x < bs) { bs = x; b = p } } if (b >= 0) { g.lamp = b; s.lock[b] = 2e9; say(g, 'lamp', b) } }
   if (g.lamp >= 0 && s.extraSite < 0) { let mask = 0; for (let n = s.map.adjI[g.lamp]; n < s.map.adjI[g.lamp + 1]; n++) { const j = s.map.adj[n]; if (s.own[j] === 0 && s.ty[j] >= 0) mask |= 1 << s.ty[j] } let c = 0; while (mask) { c += mask & 1; mask >>= 1 } if (c >= Math.min(3, s.map.adjI[g.lamp + 1] - s.map.adjI[g.lamp])) { s.extraSite = g.lamp; s.dirty = true; s.version++; say(g, 'square', g.lamp) } }
   if (!g.tunnel && g.crossings >= 100 && s.t > 43200) { const x = [0, 2, 3, 5, 6, 8, 9, 11][Math.floor(hash01(s.seed, 0, 31) * 8)]; g.tunnel = 48 + x; s.mapX = { ...s.mapX, adds: [[g.tunnel, g.tunnel + W]] }; rebuildMap(g); say(g, 'tunnel', g.tunnel) }
   if (g.heirloom === 1 && s.t >= 259200) {
@@ -365,6 +372,13 @@ function gameBeat(g: Game): void {
   if (g.dog >= 0 && g.dog < at.length) { const r = s.run[0][g.dog], p = at[g.dog]; if (p !== undefined && r.stops[r.i] !== p && s.own[p] === 0 && s.trb[p] > 0) { s.trb[p]--; if (s.trb[p] % 10 === 9) s.dirty = true } }
   if (g.guest >= 0 && s.own[g.guest] !== 0) g.guest = -1
   if (g.guest < 0 && s.t >= g.nextGuest) { const mine: number[] = []; for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.rate[p] > 0) mine.push(p); if (mine.length) { g.guest = mine[Math.floor(hash01(s.seed, s.t / BEAT, 41) * mine.length)]; if (!g.flags.guestSaid) { g.flags.guestSaid = 1; say(g, 'guest', g.guest, -1, -1) } } }
+  if (g.lot === -1 && s.t >= FREE_LOT) {
+    // the plot with the most people that you can reach
+    let b = -2
+    for (let p = 0; p < N; p++) if (s.own[p] < 0 && s.lock[p] <= s.t && E.inReach(s, 0, p) && (b < 0 || s.map.site[p] > s.map.site[b])) b = p
+    g.lot = b; if (b >= 0) say(g, 'lot', b, -1, -1)
+  }
+  if (g.lot >= 0 && s.own[g.lot] === 1) { say(g, 'lot-lost', g.lot); g.lot = -2 }
   if (!g.flags.asked && !g.event && s.t >= FIRST_QUESTION) announce(g)
   if (!g.heirloom && s.t >= OLD_MAN) { g.heirloom = s.own[HOME[0]] === 0 && s.ty[HOME[0]] === 0 ? 1 : 3; if (g.heirloom === 1) say(g, 'heirloom-hint', HOME[0], -1, -1) }
   for (let i = 0; i < at.length; i++) { const r = s.run[0][i]; if (at[i] !== undefined && crossesRiver(at[i], r.stops[r.i])) g.crossings++ }
@@ -373,9 +387,9 @@ function gameBeat(g: Game): void {
     const last = s.log[s.log.length - 1]
     if (s.takes[1] > t1) say(g, 'he-took', last ? last.p : -1)
     if (s.takes[0] > t0) say(g, 'you-took', last ? last.p : -1)
-    if (s.fires[0] > f0 && s.t - (g.flags.fireSaid || -9e9) > 5 * DAY) { g.flags.fireSaid = s.t; say(g, 'your-fire') }
-    if (s.fires[1] > f1 && s.t - (g.flags.hisFireSaid || -9e9) > 8 * DAY) { g.flags.hisFireSaid = s.t; say(g, 'his-fire') }
-    if (s.bid[1] && s.bid[1] !== b0) say(g, 'he-bids', s.bid[1]!.p)
+    if (s.fires[0] > f0 && s.t - (g.flags.fireSaid || -9e9) > 15 * DAY) { g.flags.fireSaid = s.t; say(g, 'your-fire') }
+    if (s.fires[1] > f1 && s.t - (g.flags.hisFireSaid || -9e9) > 30 * DAY) { g.flags.hisFireSaid = s.t; say(g, 'his-fire') }
+    if (s.bid[1] && s.bid[1] !== b0) sayNow(g, 'he-bids', s.bid[1]!.p, 30, s.bid[1]!.p)
   }
   if (g.eye && s.t > g.seen + EYE_FOR) { g.eye = 0; rivalMult(g); s.dirty = true }
   if (g.phase !== 1 && s.t >= g.arrive) rivalArrives(g)
@@ -421,13 +435,14 @@ export function canBuy(g: Game, p: number): string | null {
   if (s.own[p] < 0 && !E.inReach(s, 0, p)) return 'too far from your places'
   return null
 }
-export const buildCost = (g: Game, p: number, k: number): number => (g.s.own[p] < 0 ? E.landCost(g.s, 0, p) : 0) + COST[k]
+export const buildCost = (g: Game, p: number, k: number): number => (g.s.own[p] < 0 && p !== g.lot ? E.landCost(g.s, 0, p) : 0) + COST[k]
 export function build(g: Game, p: number, k: number): string | null {
   const s = g.s, e = canBuy(g, p), c = buildCost(g, p, k)
   if (e) return e
   if (!unlocked(g, k)) return 'not unlocked'
   if (s.cash[0] < c) return 'not enough money'
   const land = c - COST[k]
+  if (p === g.lot) { g.lot = -2; say(g, 'lot-taken', p, -1, -1) }
   s.cash[0] -= c; E.place(s, 0, p, k); s.inv[p] += land; s.dirty = true; E.note(s, 0, 0, p, k, c)
   return done(g)
 }
@@ -539,6 +554,7 @@ export function unpack(text: string): Game {
   if (!o || !o.s || o.v !== SAVE_VERSION || !Array.isArray(o.s.own) || o.s.own.length !== N) throw new Error('This is not a save from this city.')
   const fresh = E.newState(o.s.seed, 0), s: State = { ...fresh, ...o.s }
   for (const k of ARR) (s as any)[k] = ((fresh as any)[k].constructor as any).from(o.s[k])
+  s.soft = true; if (o.s.folk === undefined) s.folk = FOLK[o.era] || 1
   s.act = o.s.act.map((v: number[] | null) => (v ? decodeAction(v) : null)); s.map = makeMap(s.seed, s.mapX)
   return { ...createGame(o.s.seed), ...o, s }
 }

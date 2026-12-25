@@ -14,6 +14,8 @@ export interface Tape { id: string; seed: number; rival: string; rivalName: stri
 export const DO = ['tap', 'build', 'upgrade', 'calm', 'renovate', 'bid', 'setRunner', 'buySale'] as const
 export const newTape = (seed: number, rival: string, rivalName: string, when: number): Tape => ({ id: when.toString(36) + '-' + (seed >>> 0).toString(36), seed, rival, rivalName, when, steps: [], to: 0, end: '', won: -1, score: [0, 0], day: 0 })
 export function write(tape: Tape, g: Game, what: (typeof DO)[number], args: any[]): void { tape.steps.push([g.s.t, DO.indexOf(what), ...args]) }
+/** Does a command that gave r belong on the tape? A tap that finds an empty till still counts as a visit in the core. */
+export const counts = (g: Game, what: string, args: any[], r: any): boolean => (what === 'tap' ? g.s.own[args[0]] === 0 : r === null)
 function act(g: Game, m: Step): void { const f = (S as any)[DO[m[1]]]; if (typeof f === 'function') f(g, ...structured(m.slice(2))) }
 const structured = (a: any[]): any[] => a.map(x => (x && typeof x === 'object' ? JSON.parse(JSON.stringify(x)) : x))
 /** Close the tape when the sixty days are over. */

@@ -821,7 +821,7 @@ const CITY: Lines = {
   walkout: ['They have put down their tools at {plot}. The other {types} went out to keep them company.', 'Every one of your {types} is out on the pavement. Somebody has brought a drum.'],
   'festival-sold': ['The lanterns went to another town. {district} took down its bunting, rather slowly.', 'No festival in {district}. City Hall paid up, and did not meet your eye.'],
   eye: ['They stand up straighter when you are in. Everyone works faster, and for hours after.', 'The lamps burn brighter while you are about. It lasts some hours after you go.'],
-  guest: ['Someone important is waiting at {place}. Good shoes, no patience. Go yourself.', 'There is a customer at {place} who will not be served by anyone but you.'],
+  guest: ['Someone important is waiting at {place}. Good shoes, no patience. Go yourself.', 'Good shoes, no patience, and standing at {plot}. Go and serve them yourself.', 'There is a customer at {place} who will not be served by anyone but you.'],
   'runner-alone': ['Nobody told your runner where to go, so your runner went. You may improve on it.', 'Your runner grew tired of waiting and drew a round on a paper bag.'],
   'heirloom-hint': ['An old man bought a paper. He said, whatever you build, leave this one as it is.', 'An old man at {plot} patted the counter of your kiosk. He said, never change it.'],
   heirloom: ['Your first kiosk is the only thing here that never changed. People come to see it.', 'They come from the end of the tram line to look at your first kiosk.'],
@@ -1241,7 +1241,7 @@ export function eventCard(g: Game): EventCard | null {
   }
   if (e.kind === 5) {
     const [n, line] = TENANT[e.target] || TENANT[0]
-    return card('At the front door', CAST[e.target] ? CAST[e.target].id : 'city', n, `${line} Say yes, and everything you own earns five in a hundred more. Say no, and ${who} gets that instead.`, 'Give them a key', 'Turn them away')
+    return card('At the front door', CAST[e.target] ? CAST[e.target].id : 'city', n, `${line} Say yes, and everything you own earns five in a hundred more. Say no, and ${who} will have that instead.`, 'Give them a key', 'Turn them away')
   }
   if (e.kind === 6) return card('From under the street', 'city', `A door beneath ${place(e.target)}`, `The diggers have struck a vault older than the city. Empty it tonight, and what is in it is yours. Or leave the lid off, and people will come to look at it for as long as there is a city.`, `Empty it: ${money(day * VAULT_CASH)}`, 'Open it to everyone')
   if (e.kind === 7) {
@@ -1257,14 +1257,14 @@ export const PAPER = 'The Evening Lamp'
 const NEWS: Record<string, string[]> = {
   '00': ['{place} opens at {plot}', 'New {type} at {plot}. Queue forms, disperses, forms again', '{place}: first customer reports being first customer', 'Lights on at {plot}. It is {place}', '{plot} gets a {type}. Neighbours “not surprised”'],
   '01': ['{rivals} newest: {place}, at {plot}', '{place} opens under {rival}. Ribbon cut, then kept', 'A {type} for {plot}, courtesy of {rival}', '{plot} goes to {rival}. It is a {type}'],
-  '10': ['{place} is now {tier}. Ask anyone', '{place} adds floors. Pigeons reconsider', '{tier}: {place} grows again', '{plot} casts a longer shadow. Thank {place}'],
-  '11': ['{place} grows. {rival} said to be humming', '{rivals} {place} now {tier}', 'More floors at {place}. Neighbours lose a sunset'],
+  '10': ['{place} is now {tier}. Ask anyone', '{place} adds floors. Pigeons reconsider', '{tier}: {place} grows again', '{plot} casts a longer shadow. Thank {place}', 'Up again: {place}. Window cleaner asks for a raise', 'New floors at {place} finished on time. Inquiry opened', 'Dust, hammering, then cake: {place} is {tier}', '{place} sends out for more chairs', 'Lift at {place} now stops at a floor it had not heard of'],
+  '11': ['{place} grows. {rival} said to be humming', '{rivals} {place} now {tier}', 'More floors at {place}. Neighbours lose a sunset', 'Scaffolding down at {place}. {rival} there to see it', 'Across the river, {place} gets taller. Nobody waves', '{rival} orders more floors for {place}, and more curtains', 'Cranes over {plot}. {rival} brings sandwiches'],
   '20': ['SOLD: {place} leaves {rival} for {price}', '{place} changes sides. {rival} asked for comment, asked us to leave', '{plot} is won. {price} counted twice'],
   '21': ['{rival} takes {place} for {price}', '{place} lost to {rival}. Sign stays, locks do not', '{plot} falls to {rival}. Nobody had been round to see it'],
   '30': ['FIRE at {plot}. {place} loses two floors', '{place} burns. Everyone out, including the cat', 'Smoke over {plot}. “It had been grumbling for days”'],
   '31': ['Fire at {rivals} {place}. Two floors gone', 'FIRE at {plot}. {rival} seen carrying buckets', '{place} burns. {rival} declines to discuss it'],
   '40': ['All change at {plot}: it is a {type} now', '{plot} reopens as {place}', 'Out with the old at {plot}. In with {place}'],
-  '41': ['{rival} guts {plot}, reopens it as {place}', '{plot} becomes a {type}. {rival} calls it “obvious”'],
+  '41': ['{plot} gutted by {rival}, back as {place}', '{plot} becomes a {type}. {rival} calls it “obvious”'],
   '50': ['Offer in for {rivals} {place}: {price}', '{price} on the table for {place}. {rival} pretends not to look', 'Who wants {plot}? You do, it seems, for {price}'],
   '51': ['{rival} offers {price} for {place}. One day to answer', '{rival} seen measuring the curtains at {plot}', '{place} has an admirer. It is {rival}'],
   '6': ['City Hall cannot decide about {plot}. Come back in three days', 'Two bids, one plot. {plot} locked while City Hall has a sit-down', '{plot}: both sides arrive at once, both sent home'],
@@ -1272,9 +1272,11 @@ const NEWS: Record<string, string[]> = {
   '7-1': ['{rival} bought out, one door at a time', 'Last key handed over. {rival} leaves with a hat and a bag', '{rivals} city sold in pieces. Buyer has all the pieces'],
   '7-2': ['{rival} undone by smoke. Nobody was watching the stoves', '{rivals} empire burns down, bit by bit, while everyone waits', 'Ashes on the far bank. {rival} is gone'],
   '80': ['YOURS. The last lamp turns amber on day {day}', 'City chooses. It chooses you'],
-  '81': ['The windows went pale last night. {rival} has the city', 'Day {day}: {rival} wins, and apologises'],
+  '81': ['The windows went pale last night. {rival} has the city', 'Day {day}: {rival} wins. Apology enclosed'],
   '8': ['DEAD LEVEL. City to be shared, details to follow for ever'],
 }
+// there are two of them
+const TWINS = /(the Vale Twins )(has|is|takes|pretends|offers|guts|calls|declines|wins|leaves|orders|brings)\b/i
 function rivalOn(g: Game, day: number): number {
   for (const m of g.mem) if (m.day >= day) return m.mogul
   if (g.phase === 1 && CAST[g.mogul]) return g.mogul
@@ -1292,7 +1294,7 @@ export function headline(g: Game, e: LogEntry): string {
     rival: r || undefined, rivals: r ? possessive(r) : undefined, day: String(e.day), plot: e.p >= 0 ? plotNickname(e.p) : undefined, place: e.p >= 0 && k >= 0 ? placeName(g, e.p, k) : undefined,
     type: ONE[k], price: e.amount > 0 ? price(e.amount) : undefined, tier: e.kind === 1 ? milestone(e.amount).replace(/^./, c => c.toLowerCase()) : undefined,
   }
-  return pick(NEWS[key], hash(e.day, e.kind, e.p, e.side), tk, () => false).replace(/(’s?) The /g, '$1 ')
+  return pick(NEWS[key], hash(e.day, e.kind, e.p, e.side), tk, () => false).replace(/(’s?) The /g, '$1 ').replace(who === 2 ? TWINS : /$^/, (_, a, b) => a + (b === 'has' ? 'have' : b === 'is' ? 'are' : b.slice(0, -1)))
 }
 
 // ---------------------------------------------------------------- the ages of the city

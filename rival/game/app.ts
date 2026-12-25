@@ -10,7 +10,7 @@ import { gather, type Rival } from './champions.ts'
 import { league } from 'virtual:league'
 import fallback from './fallback-champion.json'
 import * as V from './save.ts'
-import { Diary, Player, resume, seal, newTape, write, type Tape, DO } from './replay.ts'
+import { Diary, Player, resume, seal, newTape, write, type Tape, DO, counts } from './replay.ts'
 import type { Game, Frame, Report, CityView, Burst } from './types.ts'
 import type { App, UI, Commands, Settings, Happening, Duel, Playback } from './app-api.ts'
 export type * from './app-api.ts'
@@ -129,9 +129,8 @@ function run(what: string, ...args: any[]): any {
   if (mode === 'watch' || mode === 'time') return 'this has already happened'
   if (mode === 'finale' && (paused || game.s.over)) return paused ? 'the clock is stopped' : 'it is over'
   settle()
-  const r = (S as any)[what](game, ...args), good = what === 'tap' ? r > 0 : r === null, visit = what === 'tap' && game.s.own[args[0]] === 0
-  // a look at an empty till still counts as a visit in the core, so it belongs on the tape too
-  if ((good || visit) && mode === 'finale' && tape) write(tape, game, what as (typeof DO)[number], args)
+  const r = (S as any)[what](game, ...args), good = what === 'tap' ? r > 0 : r === null
+  if (mode === 'finale' && tape && counts(game, what, args, r)) write(tape, game, what as (typeof DO)[number], args)
   if (good) { soon(); if (!asked) { asked = true; V.persist() } }
   return r
 }
