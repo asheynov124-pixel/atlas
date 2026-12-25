@@ -419,19 +419,22 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     return { conversation: publicConversation(fork) };
   });
 
-  const saveDocument = async (c) => {
+  const saveDocument = (keep) => async (c) => {
     const conv = await conversationOr404(c.params.id);
-    await engine.editDocument(conv, (await c.body()).text);
+    const body = await c.body();
+    await engine.editDocument(conv, body.text, { version: body.version, replace: body.replace === true, keep });
     return documentState(conv);
   };
-  route('PATCH', '/api/conversations/:id/doc', saveDocument);
+  route('PATCH', '/api/conversations/:id/doc', saveDocument(false));
   // The same save by POST: the only method a browser can use for the
-  // last-moment save it sends as a page closes.
-  route('POST', '/api/conversations/:id/doc', saveDocument);
+  // last-moment save it sends as a page closes. Nobody is left to see it
+  // refused, so text that cannot be saved is kept as a file.
+  route('POST', '/api/conversations/:id/doc', saveDocument(true));
 
   route('POST', '/api/conversations/:id/doc/undo', async (c) => {
     const conv = await conversationOr404(c.params.id);
-    await engine.undoDocument(conv);
+    const body = c.req.headers['content-type'] ? await c.body() : {};
+    await engine.undoDocument(conv, { version: body.version });
     return documentState(conv);
   });
 
@@ -480,9 +483,15 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
   route('POST', '/api/approvals/:id', async (c) => {
     const body = await c.body();
     const decision = body.decision === 'approve' ? 'approve' : 'deny';
+    // Refused here, before the request is taken off the list, so the card can
+    // still be answered.
+    if (decision === 'approve' && typeof body.command === 'string' && runs.approvals.has(c.params.id)) {
+      if (!body.command.trim()) throw new HttpError(400, 'The text is empty, so there is nothing to approve. Write it again, or decline.');
+      if (body.command.length > 20_000) throw new HttpError(400, 'That is too long to approve. Keep it under 20,000 characters.');
+    }
     const ok = runs.resolveApproval(c.params.id, {
       decision,
-      command: typeof body.command === 'string' ? body.command.slice(0, 20_000) : undefined,
+      command: typeof body.command === 'string' ? body.command : undefined,
       note: typeof body.note === 'string' ? body.note.slice(0, 500) : undefined,
     });
     if (!ok) throw new HttpError(404, 'That request was already answered.');

@@ -470,7 +470,7 @@ test('a finished task files only the reply from the run that just finished', asy
   assert.equal(read.json.text.includes('OLDER-REPLY-SHOULD-NOT-FILE'), false);
 });
 
-test('a library save failure leaves the task failed', async (t) => {
+test('a library save failure leaves the task finished, and says the file is missing', async (t) => {
   const { app, call } = await setup(t);
   const project = await createProject(call);
   const original = app.projects.addFile.bind(app.projects);
@@ -486,8 +486,8 @@ test('a library save failure leaves the task failed', async (t) => {
     return task.status === 'failed' || task.status === 'finished';
   });
   const task = app.tasks.get(taskId);
-  assert.equal(task.status, 'failed');
-  assert.match(task.summary, /disk full/);
+  assert.equal(task.status, 'finished');
+  assert.match(task.summary, /not saved to the library.*disk full/);
   assert.equal(task.fileId, null);
   const view = await call('GET', `/api/projects/${project.id}`);
   assert.equal(view.json.project.library.some((file) => file.name === 'Broken.md'), false);
@@ -684,7 +684,7 @@ test('a restarted turn does not generate another image or video, or run a shell 
   assert.equal(byId.toolu_cmd.isError, false);
 });
 
-test('a library read failure fails that task and recovery continues', async (t) => {
+test('a library read failure is noted on that task and recovery continues', async (t) => {
   const { app, call } = await setup(t);
   const project = await createProject(call);
   const started = await call('POST', '/api/tasks', { projectId: project.id, title: 'Brief', brief: 'HOST-TASK-TOKEN' });
@@ -733,7 +733,7 @@ test('a library read failure fails that task and recovery continues', async (t) 
   app.tasks.cache.set(broken.id, broken);
   app.tasks.cache.set(later.id, later);
   await app.tasks.recover();
-  assert.equal(app.tasks.get(broken.id).status, 'failed');
+  assert.equal(app.tasks.get(broken.id).status, 'finished');
   assert.match(app.tasks.get(broken.id).summary, /library unreadable/);
   assert.equal(app.tasks.get(broken.id).fileId, null);
   assert.equal(app.tasks.get(later.id).status, 'stopped');
