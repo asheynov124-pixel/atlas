@@ -52,7 +52,9 @@ export function collectSources(content: BetaContentBlock[], cited: Map<string, s
 /** Say what went wrong in plain English, and log the detail on the server. */
 export function claudeErrorMessage(err: unknown): string {
   let message = "Something went wrong reaching Claude.";
-  if (err instanceof Anthropic.APIError) {
+  if (err instanceof Anthropic.APIUserAbortError || (err instanceof Error && err.name === "AbortError")) {
+    message = "Stopped.";
+  } else if (err instanceof Anthropic.APIError) {
     console.error("gateway error", err.status, JSON.stringify(err.error ?? err.message).slice(0, 500));
     const detail = JSON.stringify(err.error ?? err.message);
     if (/free tier/i.test(detail)) message = "Claude needs AI Gateway credit: the free tier doesn't include Claude models. Add credit in Vercel (AI Gateway → Top up).";
@@ -61,8 +63,6 @@ export function claudeErrorMessage(err: unknown): string {
     else if (err.status === 429) message = "Too many requests right now. Wait a moment and try again.";
     else if (err.status && err.status >= 500) message = "Claude is having trouble right now. Try again in a moment.";
     else message = `Request failed (${err.status ?? "network"}).`;
-  } else if (err instanceof Error && err.name === "AbortError") {
-    message = "Stopped.";
   } else {
     console.error("chat error", err instanceof Error ? err.message : String(err));
   }

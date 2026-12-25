@@ -9,10 +9,33 @@ export function hostOf(url: string): string {
   }
 }
 
+type Node = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Node[] };
+
+/**
+ * Turn every picture into a link that says where it goes. Loading one tells the site it comes from,
+ * and its address can carry text from the chat, so that has to be your choice.
+ */
+function picturesToLinks() {
+  const walk = (node: Node, inLink: boolean) => {
+    node.children = node.children?.map((c) => {
+      if (c.tagName !== "img") {
+        walk(c, inLink || c.tagName === "a");
+        return c;
+      }
+      const { src, alt } = c.properties ?? {};
+      const host = hostOf(String(src ?? "").replace(/^\/\//, "https://"));
+      const label: Node = { type: "text", value: `Image${alt ? `: ${alt}` : ""}${host ? ` (${host})` : ""}` };
+      return inLink ? label : { type: "element", tagName: "a", properties: { href: src }, children: [label] };
+    });
+  };
+  return (tree: Node) => walk(tree, false);
+}
+
 export function Markdown({ text }: { text: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={[picturesToLinks]}
       components={{ a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}
     >
       {text}
