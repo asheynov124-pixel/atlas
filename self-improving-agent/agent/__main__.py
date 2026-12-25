@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import math
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-from .brain import ClaudeBrain, SpendingCapReached
+from .brain import ClaudeBrain, SpendingCapReached, UnknownModel
 from .evals import load_cases, run_eval
 from .improve import improve
 from .memory import Queues, Workspace
@@ -14,9 +15,9 @@ from .offline import OfflineBrain
 from .policy import Policy
 from .runtime import run_goal
 
-# Exit codes: 0 all good, 1 crash (Python default), 2 bad arguments (argparse),
+# Exit codes: 0 all good, 1 crash (Python default), 2 bad arguments (argparse, or an unknown model),
 # 3 spending cap reached, 4 finished but some items failed their check.
-EXIT_SPENDING_CAP, EXIT_SOME_FAILED = 3, 4
+EXIT_BAD_ARGUMENT, EXIT_SPENDING_CAP, EXIT_SOME_FAILED = 2, 3, 4
 
 SEED = Path(__file__).resolve().parent.parent
 
@@ -87,15 +88,20 @@ def rep_input(goal: str, tid: str) -> str:
 
 
 def cmd_status(a):
-    ws, pol = Workspace(a.root), Policy.load(a.root)
+    ws, pol, queues = Workspace(a.root), Policy.load(a.root), Queues(Workspace(a.root))
     print(f"policy v{pol.version}, skills: {', '.join(pol.skills) or 'none'}")
-    for name, items in Queues(ws).q.items():
+    for name, items in queues.q.items():
         print(f"[{name}]" + ("" if items else " (empty)"))
         for it in items:
             print(f"   - {it}")
     runs = [e for e in ws.events() if e["event"] in ("run_finished", "eval")]
     if runs:
         print("last events:", *[str({k: v for k, v in e.items() if k != 'ts'}) for e in runs[-3:]], sep="\n   ")
+    if a.clear_improve:
+        ws.log("improve_queue_cleared", items=queues.q["improve"])
+        print(f"cleared {len(queues.q['improve'])} item(s) from the improve list")
+        queues.q["improve"] = []
+        queues.save()
     return 0
 
 
@@ -103,6 +109,7 @@ def cmd_rollback(a):
     pol = Policy.rollback(Path(a.root))
     Workspace(a.root).log("policy_rollback", version=pol.version)
     print(f"rolled back to policy v{pol.version}: {', '.join(pol.skills) or 'no skills'}")
+    print("the skills it replaced are kept in policy/history/ (newest undone-*.json)")
     return 0
 
 
@@ -129,27 +136,42 @@ def cmd_demo(a):
     return rc
 
 
+def dollars(text: str) -> float:
+    value = float(text)
+    if not 0 <= value < math.inf:  # nan and inf would mean no cap at all
+        raise argparse.ArgumentTypeError(f"must be a number of dollars, 0 or more, not {text!r}")
+    return value
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="agent", description="A small self-improving agent")
     p.add_argument("--root", default=str(SEED))
     p.add_argument("--brain", choices=("offline", "claude"), default="offline")
     p.add_argument("--model", default=None, help="Claude model id (default claude-opus-5-5)")
-    p.add_argument("--max-dollars", type=float, default=2.0, help="stop before spending more than this (claude only)")
+    p.add_argument("--max-dollars", type=dollars, default=2.0, help="start no new call once this much is spent (claude only)")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("run"); s.add_argument("goal"); s.set_defaults(fn=cmd_run)
     sub.add_parser("eval").set_defaults(fn=cmd_eval)
     s = sub.add_parser("improve"); s.add_argument("--max-iterations", type=int, default=12)
     s.add_argument("--dry-run", action="store_true"); s.set_defaults(fn=cmd_improve)
     s = sub.add_parser("clean"); s.add_argument("items"); s.set_defaults(fn=cmd_clean)
-    sub.add_parser("status").set_defaults(fn=cmd_status)
+    s = sub.add_parser("status"); s.add_argument("--clear-improve", action="store_true",
+                                                 help="after showing the lists, empty the improve list")
+    s.set_defaults(fn=cmd_status)
     sub.add_parser("rollback").set_defaults(fn=cmd_rollback)
     sub.add_parser("demo").set_defaults(fn=cmd_demo)
     a = p.parse_args(argv)
     try:
         rc = a.fn(a)
     except SpendingCapReached as e:
-        print(f"stopped: {e}. Nothing half-finished was kept; the policy is at its last accepted version.")
+        kept = ("Items not finished are in the blocked list (see status); the newest report in runs/ has the rest"
+                if a.cmd in ("run", "clean") else
+                "Nothing half-finished was kept; the policy is at its last accepted version")
+        print(f"stopped: {e}. {kept}.")
         rc = EXIT_SPENDING_CAP
+    except UnknownModel as e:
+        print(f"stopped: {e}")
+        rc = EXIT_BAD_ARGUMENT
     line = spend_line()
     if line:
         print(line)

@@ -91,7 +91,7 @@ class OfflineBrain:
         fn = SOLVERS.get(task.type)
         return Answer(fn(task.input, policy.techniques()) if fn else "")
 
-    def propose(self, failures: list[Failure], policy: Policy, rejected: list[str]) -> Proposal | None:
+    def propose(self, failures: list[Failure], policy: Policy, rejected: dict[str, str]) -> Proposal | None:
         seen = set(rejected) | policy.techniques()
         for ttype, _ in Counter(f.task.type for f in failures).most_common():
             for tech, lesson in CANDIDATES.get(ttype, []):
