@@ -3,7 +3,7 @@
 // The gown runs on to x=800, past the origin, for wide screens.
 import { BONE, PALE, DUSK, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, hypot, clamp, lerp, rng, spl, cut, wedge, key, halftone, sprite, put } from '../ink.js';
 
-const W = 420, H = 620, TOP = 700, UP = 50; // UP: hoisted so the ruff clears the words
+const W = 420, H = 620, TOP = 744, UP = 50; // UP: hoisted so the ruff clears the words
 const fill = (c, col, p) => { c.fillStyle = col; c.fill(typeof p === 'string' ? cut(p) : p) };
 function lit(c, p, dx = 2.4, dy = 2.4, w = 2, halo = 4.6) { // lit skin on lit paper: halo, thin line, thick line on the dark side
   c.lineJoin = 'round'; c.strokeStyle = BONE; c.lineWidth = (w + halo) * 2; c.stroke(p);
@@ -15,7 +15,7 @@ function lit(c, p, dx = 2.4, dy = 2.4, w = 2, halo = 4.6) { // lit skin on lit p
 const GOWN = '196,372! 170,420 146,478 126,540 112,610 104,740! 810,740! 808,570 778,474 716,418 632,384 540,366 452,356 372,350 300,352';
 function gown(c) {
   const p = spl(GOWN); c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = BONE; c.stroke(p);
-  c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore(); c.save(); c.clip(p);
+  c.fillStyle = INK; c.fill(p); c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore(); c.save(); c.clip(p);
   halftone(c, p, [96, 340, 810, 740], 8, .42, INK, (x, y) => max(clamp((y - 652) / 56) * .85, clamp((452 - y + abs(x - 290) * -.06) / 60) * .95, clamp((250 - x + (y - 480) * -.32) / 70) * .9, clamp((x - 500) / 330) * clamp((650 - y) / 220) * .8));
   // pleats: they fall from the ruff and open like a fan
   fill(c, INK, `196,380 154,500 126,720 15 .5; 212,390 178,510 156,720 13 .5; 228,400 204,500 190,590 7 .3; 420,372 470,400 500,452 9 .3; 470,370 560,410 610,520 12 .4; 560,374 680,430 740,600 14 .5; 650,396 740,460 780,600 9 .5; 440,696 560,660 720,690 9 .5; 222,694 300,664 400,680 9 .5`);
@@ -190,11 +190,12 @@ function draw(c, t, o = {}) {
   const s = B.s, x0 = -W - 120, x1 = min(385, max(20, abs(m.b) < .001 && c.canvas ? (c.canvas.width - m.e) / a + 6 : 385)), y0 = -TOP, w = Math.ceil((x1 - x0) * s), h = Math.ceil((TOP + (o.layer ? 60 : 0)) * s);
   const talk = o.talk === true || typeof o.talk === 'string' ? o.talk : jawAt(o.talk || 0), g = Math.round((o.gust || 0) * 8) / 8, k = [floor(t * 12), o.mood, talk, g, o.calm, s, w, h].join();
   if (F0.k !== k) { const v = F0.cv || (F0.cv = document.createElement('canvas')); if (v.width !== w || v.height !== h) { v.width = w; v.height = h } const q = v.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, w, h); q.setTransform(s, 0, 0, s, -x0 * s, -y0 * s); paint(q, t, { ...o, talk, gust: g }); F0.k = k }
-  c.drawImage(F0.cv, x0, y0, w / s, h / s);
+  if (abs(m.b) + abs(m.c) > .001) { c.drawImage(F0.cv, x0, y0, w / s, h / s); return }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(F0.cv, Math.round(m.e + x0 * m.a), Math.round(m.f + y0 * m.d), w * m.a / s, h * m.d / s); c.restore(); // whole pixels keep the cuts sharp
 }
 // 200x200 portrait, origin top left
-function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.54, .54); c.translate(W + 14, H + 66); paint(c, 1.2, { mood, calm: true }); c.restore() }
+function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.54, .54); c.translate(W + 14, H + 78); paint(c, 1.2, { mood, calm: true }); c.restore() }
 // 100x100 medallion, origin top left
 function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.315, .315); c.translate(W + 6, H + 58); paint(c, 1.2, { mood, heads: true, calm: true }); c.restore() }
-export default { id: 'oriel', w: W, h: 680, right: 380, bake, draw, bust, drawSmall,
+export default { id: 'oriel', w: W, h: 710, right: 380, bake, draw, bust, drawSmall,
   speech: { x: -196, y: -198, w: 190, h: 180, col: PALE, by: GOLD[4] }, wide: { x: -196, y: -206, w: 270, h: 186, col: PALE, by: GOLD[4] } };

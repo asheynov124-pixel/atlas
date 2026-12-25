@@ -3,7 +3,7 @@
 // The red lining runs on to x=800 so the figure can stand further left on wide screens and still bleed off the edge.
 import { BONE, PALE, INK, RED, RED2, GOLD, TAU, sin, cos, abs, min, max, floor, hypot, clamp, lerp, spl, cut, wedge, key, halftone, sprite, put } from '../ink.js';
 
-const W = 420, H = 620, UP = 90, TOP = 768; // UP: how far the shoulders were hoisted
+const W = 420, H = 620, UP = 90, TOP = 784; // UP: how far the shoulders were hoisted
 const fill = (c, col, p) => { c.fillStyle = col; c.fill(typeof p === 'string' ? cut(p) : p) };
 // a lit shape on lit paper: bone halo, a contour that is thin where the light lands and thick where it does not
 function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
@@ -15,11 +15,11 @@ function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
 // ---------- the coat: a black column of buttons, and its red lining blown open by the wind
 const LINING = '250,228! 292,240 316,278 334,324 366,362 412,384 474,390 566,384 660,378 740,370 810,356! 810,680! 196,680! 202,600 204,540 206,420 222,280';
 // narrow as a chimney from the lapels to the hem, then nothing but stilts
-const COLUMN = '146,233! 134,289 130,356 134,420 130,476 116,530! 136,542 146,534! 160,547 174,542 184,531! 198,545 216,542! 206,490 202,434 206,370 216,322 240,286 276,266 304,258! 300,230 286,210 240,216 206,233 166,233';
-const row = (k, u) => { const v = 1 - u, b = (a, p, q, d) => v * v * v * a + 3 * v * v * u * p + 3 * v * u * u * q + u * u * u * d; return k ? [b(212, 186, 192, 194), b(308, 370, 440, 526)] : [b(160, 150, 152, 144), b(275, 356, 440, 520)] };
+const COLUMN = '146,233! 134,289 130,356 134,416 130,460 116,503! 136,513 146,506! 160,517 174,513 184,504! 198,515 216,513! 206,471 202,427 206,370 216,322 240,286 276,266 304,258! 300,230 286,210 240,216 206,233 166,233';
+const row = (k, u) => { const v = 1 - u, b = (a, p, q, d) => v * v * v * a + 3 * v * v * u * p + 3 * v * u * u * q + u * u * u * d; return k ? [b(212, 186, 192, 194), b(308, 370, 440, 499)] : [b(160, 150, 152, 144), b(275, 356, 440, 494)] };
 function drawLining(c) {
   const p = spl(LINING); c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = BONE; c.stroke(p);
-  c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore();
+  c.fillStyle = INK; c.fill(p); c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore();
   // the shadow the column throws, and dots that die before the words
   c.save(); c.clip(p);
   halftone(c, p, [150, 206, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 604) / 56) * .8 * clamp((x - 180) / 60), clamp(1 - (x - 202 - max(0, 420 - y) * .5) / 34) * .95, clamp((x - 470) / 330) * clamp((620 - y) / 200) * .9, clamp(((x < 400 ? 258 + (x - 280) * 1.08 : 392 - max(0, x - 560) * .08) - y + 18) / 30) * 1.3));
@@ -35,6 +35,7 @@ function drawLining(c) {
 }
 function drawColumn(c) {
   // stilts first: long, thin, not quite straight
+  c.save(); c.translate(0, -30);
   for (const [x, k, l] of [[140, -8, 0], [192, 4, 1]]) {
     const y = 580 + l * 7;
     key(c, spl(`${x - 3},${y}! ${x + 7},${y}! ${x + 5 + k * .5},620 ${x + 5 + k},700! ${x - 5 + k},700! ${x - 3 + k * .5},620`), INK, 4); fill(c, BONE, `${x},${y + 8} ${x + k * .5 - 1},${y + 40} ${x + k - 1},696 2.8 .3`);
@@ -43,8 +44,9 @@ function drawColumn(c) {
     key(c, spl(`${x + 13},${y - 16}! ${x + 14},${y}! ${x - 12},${y + 1}! ${x - 30},${y} ${x - 35},${y - 6} ${x - 28},${y - 11} ${x - 10},${y - 17}!`), INK, 3.4); fill(c, BONE, `${x - 29},${y - 6} ${x - 19},${y - 9} ${x - 7},${y - 12} 2.4 .5`);
     fill(c, RED, spl(`${x - 18},${y + 1}! ${x + 17},${y}! ${x + 15},${y + 7}! ${x - 15},${y + 8}!`));
   }
+  c.restore();
   const p = spl(COLUMN); key(c, p, INK, 4.5); c.save(); c.clip(p);
-  fill(c, BONE, `142,258 134,370 138,493 4 .4; 134,454 130,496 122,530 3.4 .5; 172,252 164,384 166,532 5 .4; 182,261 174,384 176,516 3 .4; 292,238 246,258 212,322 4 .4; 298,250 254,272 222,328 5 .4; 156,398 156,468 156,535 2.6 .5; 184,454 184,490 190,532 3 .5; 208,440 206,490 212,535 2.6 .5`);
+  fill(c, BONE, `142,258 134,370 138,474 4 .4; 134,443 130,476 122,503 3.4 .5; 172,252 164,384 166,505 5 .4; 182,261 174,384 176,492 3 .4; 292,238 246,258 212,322 4 .4; 298,250 254,272 222,328 5 .4; 156,398 156,454 156,507 2.6 .5; 184,443 184,471 190,505 3 .5; 208,432 206,471 212,507 2.6 .5`);
   c.restore();
   // two rows of buttons, one each, never agreed on
   for (let k = 0; k < 2; k++) for (let i = 0; i < 17; i++) {
@@ -196,8 +198,8 @@ function paint(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } =
     [[290, 326], [388, 306], [402, 216], 0, .2, 1], [[226, 322], [212, 236], [203, 110], 2.1, -.1, 0],
     [[166, 328], [66, 320], [12, 236], 1.2, -.28, 0], [[166, 346], [66, 396], [10, 330], 3.4, -.86, 1]];
   const arm = i => { const [S, E, T, ph, tilt, odd] = arms[i], b = ring(ph), side = i < 1 ? 1 : -1;
-    const e = [E[0] + b * 3, E[1] + b * 4 + drop * 22], w = [T[0] + b * 9 - drop * side * 6, T[1] + abs(b) * -7 + drop * 74];
-    limb(c, S, e, w, 19, 15, 11); const a = tilt + b * .38 + drop * side * 1.5;
+    const e = [E[0] + b * 3, E[1] + b * 4 + (i === 1 ? 0 : drop * 22)], w = [T[0] + b * 9 - (i === 1 ? 0 : drop * side * 6), T[1] + abs(b) * -7 + (i === 1 ? 0 : drop * 74)];
+    limb(c, S, e, w, 19, 15, 11); const a = tilt + b * .38 + (i === 1 ? .1 : side * 1.5) * drop;
     tag(c, w[0], w[1], a); put(c, odd ? B.bo : B.bp);
     const k = clamp(sin(q * 5.2 * (laugh ? 1.8 : hap ? 1.5 : 1) + ph - .9), -1, 1) * (sour ? .1 : 1); // the clapper arrives late
     c.lineWidth = 3; c.strokeStyle = GOLD[4]; c.beginPath(); c.moveTo(0, -112); c.lineTo(k * 17, -130); c.stroke(); c.beginPath(); c.arc(k * 19, -132, 6.4, 0, TAU); c.fillStyle = INK; c.fill(); c.lineWidth = 1.6; c.strokeStyle = BONE; c.stroke();
@@ -231,7 +233,8 @@ function draw(c, t, o = {}) {
   const s = B.s, x0 = -W - 120, x1 = min(385, max(20, abs(m.b) < .001 && c.canvas ? (c.canvas.width - m.e) / a + 6 : 385)), y0 = -TOP, w = Math.ceil((x1 - x0) * s), h = Math.ceil((TOP + (o.layer ? 60 : 0)) * s);
   const talk = o.talk === true || typeof o.talk === 'string' ? o.talk : jawAt(o.talk || 0), g = Math.round((o.gust || 0) * 8) / 8, k = [floor(t * 12), o.mood, talk, g, o.calm, s, w, h].join();
   if (F0.k !== k) { const v = F0.cv || (F0.cv = document.createElement('canvas')); if (v.width !== w || v.height !== h) { v.width = w; v.height = h } const q = v.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, w, h); q.setTransform(s, 0, 0, s, -x0 * s, -y0 * s); paint(q, t, { ...o, talk, gust: g }); F0.k = k }
-  c.drawImage(F0.cv, x0, y0, w / s, h / s);
+  if (abs(m.b) + abs(m.c) > .001) { c.drawImage(F0.cv, x0, y0, w / s, h / s); return }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(F0.cv, Math.round(m.e + x0 * m.a), Math.round(m.f + y0 * m.d), w * m.a / s, h * m.d / s); c.restore(); // whole pixels keep the cuts sharp
 }
 // 200x200 portrait, origin top left
 function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.6, .6); c.translate(W - 40, H + 128); paint(c, 1, { mood }); c.restore() }
