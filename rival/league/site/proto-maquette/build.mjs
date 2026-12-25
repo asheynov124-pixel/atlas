@@ -1,0 +1,11 @@
+import fs from 'node:fs'; import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), esbuild = createRequire(path.join(here, '../../package.json'))('esbuild'), subset = (await import('subset-font')).default;
+const font = async (f, axes) => (await subset(fs.readFileSync(path.join(here, 'node_modules', f)), Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('') + '\u2013\u2212\u2019\u00d7\u00b7', { targetFormat: 'woff2', ...(axes ? { variationAxes: axes } : {}) })).toString('base64');
+const face = (n, w, b) => `@font-face{font-family:'${n}';font-weight:${w};font-display:block;src:url(data:font/woff2;base64,${b}) format('woff2')}`;
+const B = '@fontsource/big-shoulders-display/files/big-shoulders-display-latin-';
+const faces = [face('Shoulders', 900, await font(B + '900-normal.woff2')), face('Shoulders', 700, await font(B + '700-normal.woff2')), face('Archivo', '400 700', await font('@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2', { wght: { min: 400, max: 700 } }))].join('\n');
+const js = (await esbuild.build({ entryPoints: [path.join(here, 'src/app.ts')], bundle: true, minify: true, write: false, format: 'iife', target: 'safari16', loader: { '.json': 'json' } })).outputFiles[0].text.replace(/<\/script/g, '<\\/script');
+const css = faces + fs.readFileSync(path.join(here, 'src/style.css'), 'utf8');
+const data = fs.readFileSync(path.join(here, process.argv[2] || '../sample.json'), 'utf8').replace(/</g, '\\u003c'), demo = fs.readFileSync(path.join(here, 'demo.json'), 'utf8');
+const html = fs.readFileSync(path.join(here, 'src/page.html'), 'utf8').replace('/*CSS*/', () => css).replace('/*DATA*/', () => data).replace('/*DEMO*/', () => demo).replace('/*JS*/', () => js);
+fs.writeFileSync(path.join(here, 'index.html'), html); console.log('index.html', (html.length / 1024).toFixed(0) + ' KB');

@@ -1,0 +1,3 @@
+{"gen":5,"matches":14940,"min":0.4,"champ":584,"island":"wolves","steady":0.975,"reader":0.75,"readerShare":0.074,"wins":{"wolves*":0.69,"misers":0.63,"magpies":0.58,"tide":0.38,"ember":0.37},"odd":1,"hall":1,"tree":862}
+{"gen":10,"matches":29944,"min":0.8,"champ":1283,"island":"wolves","steady":1,"reader":0.85,"readerShare":0.12,"wins":{"wolves*":0.71,"misers":0.54,"magpies":0.68,"tide":0.68,"ember":0.43,"wolves":0.39},"odd":1,"hall":3,"tree":1564}
+{"gen":15,"matches":44968,"min":1.2,"champ":2267,"island":"tide","steady":1,"reader":0.975,"readerShare":0.208,"wins":{"wolves":0.45,"misers":0.64,"magpies":0.36,"tide*":0.86,"ember":0.61},"odd":5,"hall":4,"tree":970}

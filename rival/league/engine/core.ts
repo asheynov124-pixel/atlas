@@ -1,6 +1,3 @@
-// The one place that says which rules the league plays. Swap this line to change arena.
-export * from '../arena/index.ts';
-import * as C from '../arena/index.ts';
-export const ACTION_LEN = 4;
-export const DECISIONS = C.DAYS;
-export const CORE_VERSION: string = C.VERSION;
+// The one place that says which rules the league plays: the studio's city, rival/core, unedited.
+export * from '../../core/index.ts';
+export const CORE_VERSION = 'city-1.0.0', ACTION_LEN = 16, OBS_SIZE = 184, DECISIONS = 60;

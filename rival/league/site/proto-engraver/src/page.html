@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#dee8da"><title>Rival League</title><style>/*CSS*/</style></head><body>
+<div id="behind" aria-hidden="true"><canvas id="sun"></canvas><svg id="plate"></svg></div><canvas id="city" aria-label="Engraved view of the city"></canvas>
+<nav id="nav"><a class="mark" href="#champion">Rival League</a><div class="tabs"><a href="#champion">Champion</a><a href="#match">Match</a><a href="#table">Table</a><a href="#contender">Contenders</a></div></nav>
+<main>
+<section id="champion" class="view"><h1 class="hid" id="heroH"></h1><p class="over" id="heroOver"></p><div class="claim"><p id="heroClaim"></p><div class="acts"><a class="btn solid" id="heroWatch" href="#match">Watch the match</a><a class="btn" href="#table">See the table</a></div><p class="fine" id="heroFine"></p></div></section>
+<section id="match" class="view">
+ <div class="score" id="score"><div class="side a"><i class="seal a"></i><b id="nA"></b><span id="vA"></span></div><div class="day"><b id="day"></b><span>of <i id="days"></i> days</span></div><div class="side b"><i class="seal b"></i><b id="nB"></b><span id="vB"></span></div></div>
+ <div id="stage"><div id="pin"><span></span></div></div>
+ <aside class="desk"><div id="forecast" role="status"></div><div id="lines" aria-live="off"></div></aside>
+ <div class="race"><div class="rh"><span id="lead"></span><span id="turn"></span></div><div class="rc" id="rc"><canvas id="race"></canvas><input id="scrub" type="range" min="0" step="0.05" aria-label="Day of the match"></div></div>
+ <div class="ctl"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path id="pp" d=""/></svg></button><div class="speeds" role="group" aria-label="Speed"><button data-s="1">1×</button><button data-s="2">2×</button><button data-s="5">5×</button></div><button id="key" aria-expanded="false">Key</button><label class="pick"><span class="hid">Choose a match</span><select id="which"></select></label><p id="proof"></p></div>
+ <div id="legend" hidden><div class="lh"><h2>How to read the plate</h2><button id="keyX">Close</button></div><p id="blurb"></p><div id="spec"></div><div class="who" id="who"></div></div>
+</section>
+<section id="table" class="view page"><header><h1>The table</h1><p id="tIntro"></p></header><div id="rows"></div><p class="note" id="tNote"></p></section>
+<section id="contender" class="view page"><div id="gallery"></div><div id="prof"></div></section>
+</main><div id="err" hidden></div>
+<script id="data" type="application/json">"DATA"</script><script>/*JS*/</script></body></html>

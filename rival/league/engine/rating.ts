@@ -1,5 +1,5 @@
 // Bradley-Terry strengths on the Elo scale, with bootstrap uncertainty. A pair of games on one seed with
-// sides swapped is resampled as one unit, because the two games share a map and are not independent.
+// sides swapped would be resampled as one unit. On the city core the seats are proven identical, so each map is played once.
 export interface G { a: string; b: string; winner: number; seed: number }
 export interface Rating { id: string; elo: number; lo: number; hi: number; se: number; games: number; wins: number; draws: number; rankLo: number; rankHi: number; pTop: number }
 function fit(ids: string[], W: Float64Array, iters = 400): Float64Array {
