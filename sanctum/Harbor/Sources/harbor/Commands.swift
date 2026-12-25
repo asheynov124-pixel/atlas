@@ -73,11 +73,8 @@ enum HarborCLI {
 
     static func serve(_ options: Options) throws -> Never {
         let paths = HarborPaths.standard()
-        do {
-            try paths.prepare()
-        } catch {
-            fail("Couldn't create \(paths.root.path): \(error.localizedDescription)")
-        }
+        // Before anything else touches the data folder: another copy's uploads may be in it.
+        Retained.objects.append(takeDataFolder(paths, wait: options.has("wait")))
         let store = ConfigStore(paths: paths)
         let config = try store.load()
         guard HarborConfig.validPort(config.port), let port = UInt16(exactly: config.port) else {
@@ -145,6 +142,14 @@ enum HarborCLI {
             watchdog.resume()
             Retained.objects.append(watchdog)
         }
+        let mirror = service.mirror
+        let cleaner = DispatchSource.makeTimerSource(queue: .main)
+        cleaner.schedule(deadline: .now() + 60, repeating: 6 * 60 * 60)
+        cleaner.setEventHandler {
+            Task.detached { await mirror.removeExpiredTrash() }
+        }
+        cleaner.resume()
+        Retained.objects.append(cleaner)
         Retained.objects.append(server)
         Retained.objects.append(service)
 
@@ -161,6 +166,27 @@ enum HarborCLI {
             HarborLog.info("Not paired yet. Run harbor pair to show the QR code for your phone.")
         }
         dispatchMain()
+    }
+
+    /// Takes the data folder for this copy of Harbor and gets it ready. If another copy has it, `--wait` waits
+    /// for that one to stop; otherwise this one exits and leaves the folder alone.
+    static func takeDataFolder(_ paths: HarborPaths, wait: Bool) -> InstanceLock {
+        var announced = false
+        while true {
+            do {
+                if let lock = try paths.prepareForServing() { return lock }
+            } catch {
+                fail("Couldn't prepare \(paths.root.path): \(error.localizedDescription)")
+            }
+            guard wait else {
+                fail("Another copy of Harbor is already running (harbor status shows it). Stop that one first.")
+            }
+            if !announced {
+                HarborLog.info("Another copy of Harbor is running. Waiting for it to stop.")
+                announced = true
+            }
+            Thread.sleep(forTimeInterval: 2)
+        }
     }
 
     /// Lets responses already being sent finish, then exits.
@@ -310,6 +336,12 @@ enum HarborCLI {
         let inbox = InboxStore(paths: paths)
         let inboxCount = vaults.compactMap(VaultID.init).map { inbox.count($0) }.reduce(0, +)
         print("Mirrored vaults: \(vaults.count)")
+        let history = MirrorHistory(paths: paths)
+        let trash = vaults.compactMap(VaultID.init).map { history.trashUsage($0) }
+        let trashFiles = trash.reduce(0) { $0 + $1.files }
+        let trashBytes = trash.reduce(Int64(0)) { $0 + $1.bytes }
+        let trashSize = ByteCountFormatter.string(fromByteCount: trashBytes, countStyle: .file)
+        print("Recent deletes:  \(trashFiles) files, \(trashSize) (kept \(MirrorHistory.trashDays) days)")
         print("Inbox items:     \(inboxCount)")
         if installed {
             print("Log:             \(LaunchAgent.logURL.path)")

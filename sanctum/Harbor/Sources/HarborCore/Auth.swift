@@ -184,7 +184,8 @@ public final class RequestVerifier: @unchecked Sendable {
 }
 
 /// Slows down token guessing: after `threshold` failed attempts within `window` seconds from one
-/// address, every answer to that address waits `delay` seconds.
+/// address, every refusal to that address waits `delay` seconds. A correctly signed request is answered
+/// at once and clears the address, because nobody can guess a signature.
 public final class RateLimiter: @unchecked Sendable {
     public let threshold: Int
     public let window: TimeInterval
@@ -207,6 +208,12 @@ public final class RateLimiter: @unchecked Sendable {
         if list.count > threshold * 2 { list.removeFirst(list.count - threshold * 2) }
         failures[address] = list
         if failures.count > maxTrackedAddresses { pruneAll(now: now) }
+    }
+
+    public func clear(_ address: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        failures[address] = nil
     }
 
     public func isThrottled(_ address: String, now: Date = Date()) -> Bool {
