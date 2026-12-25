@@ -227,8 +227,8 @@ export function estimate(s: State, side: number, p: number): { out: Float64Array
   }
   return { out: OUT, ext: EXT }
 }
-interface Move { p: number; k: number; c: number }
-function chooseHand(s: State, side: number): Move | null {
+export interface Move { p: number; k: number; c: number }
+export function chooseHand(s: State, side: number): Move | null {
   const a = s.act[side]!, m = s.map, cash = s.cash[side] * (1 - 0.2 * (a.v[10] + 1))
   let best = 0, bp = -1, bk = -1, bc = 0
   for (let i = 0; i < N; i++) {
@@ -260,7 +260,7 @@ function chooseHand(s: State, side: number): Move | null {
   }
   return bp < 0 ? null : { p: bp, k: bk, c: bc }
 }
-function applyHand(s: State, side: number, h: Move | null): void {
+export function applyHand(s: State, side: number, h: Move | null): void {
   if (!h) return
   if (h.k < 0) { upgrade(s, side, h.p); return }
   const land = s.own[h.p] < 0 ? h.c - COST[h.k] : 0
@@ -354,7 +354,7 @@ function runCards(s: State, side: number, r: Runner, p: number): number {
 export const fired: number[][] = [] // [side, runner, card, plot] this beat, for reports and drawing
 /** One ten-second beat. Everything the city does by itself happens here. */
 export function beat(s: State): void {
-  s.t += BEAT
+  s.t = (Math.floor(s.t / BEAT) + 1) * BEAT
   const t = s.t, b = t / BEAT, slow = s.charter === 3 ? 2 : 1
   fired.length = 0
   if (s.night && b % 12 === 0) { swapFloor(s); full(s) }
