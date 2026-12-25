@@ -50,6 +50,11 @@ public enum FileOps {
     /// space. On a volume without hard links it makes a copy instead.
     static func linkOrCopy(_ source: URL, to destination: URL, tmpDirectory: URL) throws {
         if link(source.path, destination.path) == 0 { return }
+        try copyDurably(source, to: destination, tmpDirectory: tmpDirectory)
+    }
+
+    /// Copies a file by way of `tmpDirectory`, so `destination` only ever appears complete and flushed to disk.
+    static func copyDurably(_ source: URL, to destination: URL, tmpDirectory: URL) throws {
         try ensureDirectory(tmpDirectory)
         let temp = tmpDirectory.appendingPathComponent("c-" + UUID().lowercasedString + ".tmp")
         do {
