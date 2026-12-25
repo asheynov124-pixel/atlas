@@ -6,6 +6,8 @@
 // Each adapter is an async generator that yields
 //   { type: 'text' | 'thinking' | 'notice', text }
 //   { type: 'server_tool', call }   Anthropic-run tools on the Claude thread
+//   { type: 'started', usage, sentChars }   the provider took the request
+//   { type: 'tool_input', text }    arguments of a tool call as they are written
 // and finishes with one
 //   { type: 'done', message: { text, thinking, toolCalls, serverTools, raw, stop, usage, servedBy, refusal } }
 import http from 'node:http';
@@ -65,6 +67,43 @@ export class ProviderError extends Error {
   }
 }
 
+// True when a failed call cost nothing: the provider turned it down, or it
+// never got the request. A connection lost after that may still be billed.
+export function neverRan(err) {
+  if (typeof err?.sent === 'boolean') return !err.sent;
+  if (err?.status >= 400) return true;
+  if (err?.name === 'AbortError' || err instanceof Anthropic.APIUserAbortError) return false;
+  if (err instanceof Anthropic.APIConnectionError || (err instanceof TypeError && err.cause)) {
+    for (let cause = err; cause; cause = cause.cause) {
+      if (cause instanceof ProviderError) return !cause.sent;
+      if (UNREACHED.test(cause.code || '')) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+const UNREACHED = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|CERT_|ERR_TLS_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO_)/;
+
+// A lost connection or a busy server. Asking again can still get the answer.
+function isPassing(err) {
+  if (err instanceof ProviderError) return Boolean(err.network) || err.status === 408 || err.status === 429 || err.status >= 500;
+  return Boolean(err?.code);
+}
+
+// Ollama or LM Studio on this computer. Those replies cost nothing, except
+// from a model such as gpt-oss:120b-cloud that runs somewhere else.
+export function isLocalService(provider, model) {
+  if (provider?.preset !== 'ollama' && provider?.preset !== 'lmstudio') return false;
+  if (/[:-]cloud$/i.test(model || '')) return false;
+  try {
+    const host = addressFromHostname(new URL(provider.baseUrl).hostname);
+    return isLocalHostname(host) || host === '::1' || /^127\./.test(host);
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------- HTTP
 
 // A plain node:http(s) request. Unlike fetch it has no idle timeout, which
@@ -93,11 +132,17 @@ function nodeRequest(urlString, { method = 'GET', headers, body, signal, timeout
       // does not need a server name. The lookup above still pins the socket.
       if (name && !net.isIP(name)) options.servername = name;
     }
+    let sent = false;
     const req = lib.request(url, options, (res) => resolve(res));
+    req.on('finish', () => {
+      sent = true;
+    });
     if (timeoutMs) req.setTimeout(timeoutMs, () => req.destroy(new ProviderError(`${url.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`)));
     req.on('error', (err) => {
-      if (signal?.aborted || err instanceof ProviderError) reject(err);
-      else reject(new ProviderError(`Could not reach ${url.host} (${err.code || err.message}).`));
+      const failure = signal?.aborted || err instanceof ProviderError ? err : new ProviderError(`Could not reach ${url.host} (${err.code || err.message}).`);
+      failure.sent = sent;
+      failure.network = !signal?.aborted;
+      reject(failure);
     });
     if (body != null && body !== '') req.write(body);
     req.end();
@@ -271,12 +316,25 @@ export async function* sseEvents(stream) {
 
 // ---------------------------------------------------------------- models
 
+// Anthropic's own API: no address, or its address typed out.
+export function isAnthropicAddress(baseUrl) {
+  if (!baseUrl) return true;
+  try {
+    return new URL(baseUrl).origin === 'https://api.anthropic.com';
+  } catch {
+    return false;
+  }
+}
+
 function anthropicClient(provider) {
   const options = {};
-  if (provider.apiKey) options.apiKey = provider.apiKey;
-  if (provider.baseUrl) options.baseURL = provider.baseUrl;
   // With no key the SDK resolves credentials itself: ANTHROPIC_API_KEY,
-  // ANTHROPIC_AUTH_TOKEN, or the profile saved by `ant auth login`.
+  // ANTHROPIC_AUTH_TOKEN, or the profile saved by `ant auth login`. Those are
+  // for Anthropic alone. Any other address gets a stand-in, which is also
+  // enough for a local server that needs no key.
+  if (provider.apiKey) options.apiKey = provider.apiKey;
+  else if (!isAnthropicAddress(provider.baseUrl)) options.apiKey = 'no-key';
+  if (provider.baseUrl) options.baseURL = provider.baseUrl;
   // The published host pins DNS and checks every redirect. A Mac does not.
   if (process.env.CURSOR_APP_ID) options.fetch = hostedServiceFetch;
   return new Anthropic(options);
@@ -361,7 +419,7 @@ export function modelInfo(provider, modelId) {
 // ---------------------------------------------------------------- errors
 
 export function friendlyError(err) {
-  if (err instanceof Anthropic.AuthenticationError) return 'Anthropic rejected the credentials. Check the API key in Connections, or sign in again on this computer.';
+  if (err instanceof Anthropic.AuthenticationError) return 'The service rejected the credentials. Check the API key in Connections. If this connection uses this computer\'s Anthropic sign-in, sign in again. A connection with its own address needs its own key.';
   if (err instanceof Anthropic.PermissionDeniedError) return `Anthropic refused access: ${err.message}`;
   if (err instanceof Anthropic.NotFoundError) return 'Anthropic does not recognise that model. Refresh the model list in Connections.';
   if (err instanceof Anthropic.RateLimitError) return 'Anthropic\'s rate limit was reached. Wait a moment and try again.';
@@ -372,6 +430,7 @@ export function friendlyError(err) {
   if (err instanceof Anthropic.AnthropicError && /authentication method/i.test(err.message)) {
     return 'No Anthropic credentials were found on this computer. Paste an API key into this connection, or run "ant auth login" in the Terminal tab and press Test again.';
   }
+  if (err instanceof Anthropic.AnthropicError && /ended without/i.test(err.message)) return CUT_OFF;
   if (err instanceof ProviderError) {
     if (err.status === 401 || err.status === 403) return `The provider rejected the API key (${err.status}). ${err.message}`;
     if (err.status === 404) return `The provider could not find that model or address (404). ${err.message}`;
@@ -381,6 +440,11 @@ export function friendlyError(err) {
   }
   return err?.message || String(err);
 }
+
+const CUT_OFF = 'The connection closed before the reply was finished.';
+
+// No credit left also comes back as a 400. A plainer request cannot fix that.
+const OUT_OF_CREDIT = /credit balance|insufficient[_ ](quota|credits?|funds|balance)|plans? (&|and) billing/i;
 
 function isBadRequest(err) {
   return err instanceof Anthropic.BadRequestError || (err instanceof ProviderError && (err.status === 400 || err.status === 422));
@@ -577,6 +641,10 @@ export function usageFromAnthropic(usage) {
   return out;
 }
 
+function withoutNulls(value) {
+  return Object.fromEntries(Object.entries(value || {}).filter(([, v]) => v != null));
+}
+
 function finiteTokens(value) {
   if (value == null || value === '') return null;
   const n = Number(value);
@@ -635,15 +703,21 @@ async function* streamAnthropic(req, compat) {
 
     let thinking = '';
     const open = new Map();
+    let counts = {};
     for await (const event of stream) {
       started = true;
-      if (event.type === 'content_block_delta') {
+      if (event.type === 'message_start' || event.type === 'message_delta') {
+        // Counts are running totals. The last ones sent stand.
+        counts = { ...counts, ...withoutNulls(event.message?.usage || event.usage) };
+        yield { type: 'started', usage: usageFromAnthropic(counts) };
+      } else if (event.type === 'content_block_delta') {
         if (event.delta.type === 'text_delta') yield { type: 'text', text: event.delta.text };
         else if (event.delta.type === 'thinking_delta' && event.delta.thinking) {
           thinking += event.delta.thinking;
           yield { type: 'thinking', text: event.delta.thinking };
-        } else if (event.delta.type === 'input_json_delta' && open.has(event.index)) {
-          open.get(event.index).json += event.delta.partial_json || '';
+        } else if (event.delta.type === 'input_json_delta') {
+          if (open.has(event.index)) open.get(event.index).json += event.delta.partial_json || '';
+          if (event.delta.partial_json) yield { type: 'tool_input', text: event.delta.partial_json };
         }
       } else if (event.type === 'content_block_start' && event.content_block.type === 'server_tool_use') {
         open.set(event.index, { id: event.content_block.id, name: event.content_block.name, json: '' });
@@ -758,14 +832,19 @@ async function* streamChat(req, compat) {
     body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
   }
   const res = await postStream(provider, '/chat/completions', body, signal);
+  yield { type: 'started', sentChars: JSON.stringify(body).length };
 
   let text = '';
   let thinking = '';
   let finish = null;
+  let closed = false;
   let usage = { input: null, output: null };
   const calls = [];
   for await (const { data } of sseEvents(res)) {
-    if (data === '[DONE]') break;
+    if (data === '[DONE]') {
+      closed = true;
+      break;
+    }
     let chunk;
     try {
       chunk = JSON.parse(data);
@@ -797,12 +876,18 @@ async function* streamChat(req, compat) {
       else slot = calls[calls.length - 1];
       if (tc.id && !slot.id) slot.id = tc.id;
       if (tc.function?.name && !slot.name) slot.name = tc.function.name;
+      const had = slot.args.length;
       if (typeof tc.function?.arguments === 'string') slot.args += tc.function.arguments;
       else if (tc.function?.arguments && typeof tc.function.arguments === 'object') slot.args = JSON.stringify(tc.function.arguments);
+      if (slot.args.length > had) yield { type: 'tool_input', text: slot.args.slice(had) };
       if (tc.extra_content) slot.extra_content = { ...slot.extra_content, ...tc.extra_content };
     }
     if (choice.finish_reason) finish = choice.finish_reason;
   }
+
+  // Some servers leave out one of the two, never both. Without either, this is
+  // part of a reply, and an action in it may be half written.
+  if (!finish && !closed) throw new ProviderError(CUT_OFF);
 
   const truncated = finish === 'length';
   const present = calls.filter((c) => c && c.name);
@@ -862,7 +947,9 @@ async function* streamResponses(req, compat) {
     }));
   }
   const res = await postStream(provider, '/responses', body, signal);
+  yield { type: 'started', sentChars: JSON.stringify(body).length };
 
+  let closed = false;
   let text = '';
   let thinking = '';
   let final = null;
@@ -873,7 +960,10 @@ async function* streamResponses(req, compat) {
     if (!calls.some((c) => c.id === id)) calls.push({ id, name: item.name, args: item.arguments });
   };
   for await (const { event, data } of sseEvents(res)) {
-    if (data === '[DONE]') break;
+    if (data === '[DONE]') {
+      closed = true;
+      break;
+    }
     let ev;
     try {
       ev = JSON.parse(data);
@@ -895,6 +985,9 @@ async function* streamResponses(req, compat) {
           yield { type: 'thinking', text: ev.delta };
         }
         break;
+      case 'response.function_call_arguments.delta':
+        if (typeof ev.delta === 'string' && ev.delta) yield { type: 'tool_input', text: ev.delta };
+        break;
       case 'response.output_item.done':
         if (ev.item?.type === 'function_call') addCall(ev.item);
         break;
@@ -913,6 +1006,8 @@ async function* streamResponses(req, compat) {
         break;
     }
   }
+
+  if (!final && !closed) throw new ProviderError(CUT_OFF);
 
   // Belt and braces: if the stream carried no deltas, read the final object.
   for (const item of final?.output || []) {
@@ -959,11 +1054,11 @@ export async function* streamModel(req) {
   let started = false;
   try {
     for await (const ev of adapter(req, false)) {
-      started = true;
+      if (ev.type !== 'started') started = true;
       yield ev;
     }
   } catch (err) {
-    if (started || req.signal?.aborted || !isBadRequest(err)) throw err;
+    if (started || req.signal?.aborted || !isBadRequest(err) || OUT_OF_CREDIT.test(err.message)) throw err;
     console.warn(`[providers] ${req.provider.name}/${req.model} rejected the request (${err.message}); retrying in compatibility form`);
     // Tells the caller that provider-specific history (signed thinking
     // blocks and the like) no longer replays and can be dropped.
@@ -977,6 +1072,8 @@ export async function* streamModel(req) {
 const IMAGE_JSON_LIMIT = 40_000_000;
 const MEDIA_FILE_LIMIT = 80_000_000;
 const MEDIA_WAIT_MS = 10 * 60_000;
+// How xAI counts what a request cost.
+const TICKS_PER_USD = 10_000_000_000;
 const IMAGE_SIZES = new Set(['auto', '1024x1024', '1536x1024', '1024x1536']);
 
 // A dated snapshot is the pinned id plus a calendar suffix, such as
@@ -1039,9 +1136,11 @@ function sniffMedia(bytes, fallback) {
   return fallback;
 }
 
-async function parseJsonResponse(res, limit) {
+async function parseJsonResponse(res, limit, onAccepted) {
+  const accepted = res.statusCode >= 200 && res.statusCode < 300;
+  if (accepted) onAccepted?.();
   const text = await readBody(res, limit);
-  if (res.statusCode < 200 || res.statusCode >= 300) throw new ProviderError(errorMessageFrom(text, res.statusCode), res.statusCode);
+  if (!accepted) throw new ProviderError(errorMessageFrom(text, res.statusCode), res.statusCode);
   try {
     return JSON.parse(text);
   } catch {
@@ -1049,7 +1148,7 @@ async function parseJsonResponse(res, limit) {
   }
 }
 
-async function postJson(provider, pathname, body, signal, { limit = IMAGE_JSON_LIMIT, headers = {}, timeoutMs } = {}) {
+async function postJson(provider, pathname, body, signal, { limit = IMAGE_JSON_LIMIT, headers = {}, timeoutMs, onAccepted } = {}) {
   const res = await request(joinUrl(provider.baseUrl, pathname), {
     method: 'POST',
     headers: { ...authHeaders(provider), 'content-type': 'application/json', accept: 'application/json', ...headers },
@@ -1057,7 +1156,7 @@ async function postJson(provider, pathname, body, signal, { limit = IMAGE_JSON_L
     signal,
     timeoutMs,
   });
-  return parseJsonResponse(res, limit);
+  return parseJsonResponse(res, limit, onAccepted);
 }
 
 async function getJson(provider, pathname, signal, { timeoutMs = 30_000 } = {}) {
@@ -1088,7 +1187,10 @@ function requirePrompt(prompt) {
 
 // Fast images use Flare. Detail uses Sunburst. Both are OpenAI image endpoints,
 // not chat, and not the retired video API.
-export async function generateImage({ provider, prompt, detail = false, size, signal } = {}) {
+//
+// `onBilled` is called once the service has taken a paid job, and again with
+// { usage } or { usd } when it says what the job cost.
+export async function generateImage({ provider, prompt, detail = false, size, signal, onBilled } = {}) {
   if (!provider?.baseUrl) throw new ProviderError('Add an OpenAI connection to generate images.');
   const text = requirePrompt(prompt);
   const preferred = detail ? IMAGE_DETAIL : IMAGE_FAST;
@@ -1098,8 +1200,9 @@ export async function generateImage({ provider, prompt, detail = false, size, si
     '/images/generations',
     { model, prompt: text, size: cleanSize(size), quality: detail ? 'high' : 'auto', output_format: 'png', n: 1 },
     signal,
-    { timeoutMs: MEDIA_WAIT_MS },
+    { timeoutMs: MEDIA_WAIT_MS, onAccepted: () => onBilled?.({}) },
   );
+  onBilled?.({ usage: json?.usage });
   return { model, ...imageBytes(json) };
 }
 
@@ -1123,7 +1226,7 @@ function multipartBody(fields, files) {
 
 // Markup-guided edits, and any edit that asks for detail, use Sunburst.
 // A markup file is a transparent PNG the same size as the image. It is not a mask.
-export async function editImage({ provider, prompt, image, markup, detail = false, size, signal } = {}) {
+export async function editImage({ provider, prompt, image, markup, detail = false, size, signal, onBilled } = {}) {
   if (!provider?.baseUrl) throw new ProviderError('Add an OpenAI connection to edit images.');
   const text = requirePrompt(prompt);
   if (!image?.bytes?.length) throw new ProviderError('That image is not in this workspace.');
@@ -1148,7 +1251,9 @@ export async function editImage({ provider, prompt, image, markup, detail = fals
     signal,
     timeoutMs: MEDIA_WAIT_MS,
   });
-  return { model, ...imageBytes(await parseJsonResponse(res, IMAGE_JSON_LIMIT)) };
+  const json = await parseJsonResponse(res, IMAGE_JSON_LIMIT, () => onBilled?.({}));
+  onBilled?.({ usage: json?.usage });
+  return { model, ...imageBytes(json) };
 }
 
 function sleep(ms, signal) {
@@ -1317,13 +1422,59 @@ async function downloadBytes(urlString, signal, { headers = {}, limit = MEDIA_FI
   return bytes;
 }
 
+// The clip is made and paid for by now, so a lost connection gets two more
+// tries. A refused address or an oversized file does not.
+async function downloadClip(urlString, signal, options, pollMs) {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await downloadBytes(urlString, signal, options);
+    } catch (err) {
+      if (signal?.aborted || tries === 3 || !isPassing(err)) throw err;
+      await sleep(pollMs * tries, signal);
+    }
+  }
+}
+
+// Asks for a running job's status until `finished` says it is over. The job
+// goes on without us, so a failed question is asked again until the deadline.
+async function pollJob(ask, finished, { signal, pollMs, onStatus }) {
+  const deadline = Date.now() + MEDIA_WAIT_MS;
+  for (;;) {
+    if (signal?.aborted) throw new ProviderError('Stopped.');
+    let wait = pollMs;
+    let lost = null;
+    let json = null;
+    try {
+      json = await ask();
+    } catch (err) {
+      if (signal?.aborted || !isPassing(err)) throw err;
+      lost = err;
+      if (err.status === 429) wait = pollMs * 5;
+    }
+    if (json && finished(json)) return json;
+    if (Date.now() > deadline) throw lost || new ProviderError('The video was not ready within 10 minutes.');
+    onStatus?.(json?.status || 'pending');
+    await sleep(wait, signal);
+  }
+}
+
+// The job's id is how the owner can still find a clip we could not collect.
+async function withJobId(id, signal, work) {
+  try {
+    return await work();
+  } catch (err) {
+    if (!signal?.aborted && err?.message) err.message = `${err.message.replace(/\.?$/, '.')} (Request id: ${id})`;
+    throw err;
+  }
+}
+
 function videoFrom(bytes) {
   if (!bytes?.length) throw new ProviderError('The video API returned an empty file.');
   return { bytes, ...sniffMedia(bytes, { ext: 'mp4', mime: 'video/mp4' }) };
 }
 
 // xAI Imagine: submit, poll, then save the file from the temporary URL.
-async function generateImagineVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, pollMs }) {
+async function generateImagineVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, onBilled, pollMs }) {
   if (retiredVideo(provider)) throw new ProviderError('OpenAI\'s video API is retired. Video uses xAI, or Gemini Omni when the clip needs generated audio.');
   const model = pinListedModel(await listedIds(provider), VIDEO_MODEL);
   if (retiredVideo(provider, model) || /sora/i.test(model)) {
@@ -1340,33 +1491,28 @@ async function generateImagineVideo({ provider, prompt, duration, aspectRatio, s
       resolution: '720p',
     },
     signal,
-    { timeoutMs: 60_000 },
+    { timeoutMs: 60_000, onAccepted: () => onBilled?.({}) },
   );
   const requestId = started?.request_id;
   if (!requestId || typeof requestId !== 'string') throw new ProviderError('The video API did not return a request to poll.');
   onStatus?.('pending');
-  const deadline = Date.now() + MEDIA_WAIT_MS;
-  for (;;) {
-    if (signal?.aborted) throw new ProviderError('Stopped.');
-    const status = await getJson(provider, `/videos/${encodeURIComponent(requestId)}`, signal);
-    const state = status?.status;
-    if (state === 'done') {
-      const url = status.video?.url;
-      if (!url || typeof url !== 'string') throw new ProviderError('The video finished without a file address.');
-      let headers = {};
-      try {
-        if (new URL(url).host === new URL(provider.baseUrl).host) headers = authHeaders(provider);
-      } catch {
-        throw new ProviderError('The video file address was not valid.');
-      }
-      onStatus?.('done');
-      return { model: status.model || model, duration: status.video?.duration ?? null, ...videoFrom(await downloadBytes(url, signal, { headers })) };
+  return withJobId(requestId, signal, async () => {
+    const over = (json) => ['done', 'failed', 'expired'].includes(json?.status);
+    const status = await pollJob(() => getJson(provider, `/videos/${encodeURIComponent(requestId)}`, signal), over, { signal, pollMs, onStatus });
+    const ticks = status.usage?.cost_in_usd_ticks;
+    if (Number.isFinite(ticks)) onBilled?.({ usd: ticks / TICKS_PER_USD });
+    if (status.status !== 'done') throw new ProviderError(status.error?.message || status.error || 'Video generation failed.');
+    const url = status.video?.url;
+    if (!url || typeof url !== 'string') throw new ProviderError('The video finished without a file address.');
+    let headers = {};
+    try {
+      if (new URL(url).host === new URL(provider.baseUrl).host) headers = authHeaders(provider);
+    } catch {
+      throw new ProviderError('The video file address was not valid.');
     }
-    if (state === 'failed' || state === 'expired') throw new ProviderError(status.error?.message || status.error || 'Video generation failed.');
-    if (Date.now() > deadline) throw new ProviderError('The video was not ready within 10 minutes.');
-    onStatus?.(state || 'pending');
-    await sleep(pollMs, signal);
-  }
+    onStatus?.('done');
+    return { model: status.model || model, duration: status.video?.duration ?? null, ...videoFrom(await downloadClip(url, signal, { headers }, pollMs)) };
+  });
 }
 
 function videoPart(json) {
@@ -1384,7 +1530,7 @@ function interactionsUrl(provider) {
 
 // Gemini Omni is only for a clip that needs generated audio. The result is a
 // video file with that audio, not a separate soundtrack.
-async function generateOmniVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, pollMs }) {
+async function generateOmniVideo({ provider, prompt, duration, aspectRatio, signal, onStatus, onBilled, pollMs }) {
   if (!provider?.baseUrl) throw new ProviderError('Add a Gemini connection to generate a clip with audio.');
   const model = pinListedModel(await listedIds(provider), VIDEO_AUDIO_MODEL);
   const seconds = cleanDuration(duration, { min: 3, max: 15, fallback: 8 });
@@ -1395,16 +1541,18 @@ async function generateOmniVideo({ provider, prompt, duration, aspectRatio, sign
   };
   const headers = provider.apiKey ? { 'x-goog-api-key': provider.apiKey } : {};
   onStatus?.('pending');
-  let json = await postInteraction(provider, body, signal, headers);
-  if (!videoPart(json) && json?.id && json.status && json.status !== 'completed') {
-    json = await pollInteraction(provider, json.id, signal, { headers, pollMs, onStatus });
-  } else if (!videoPart(json)) {
-    throw new ProviderError('Gemini did not return a video.');
-  }
-  return omniFile(provider, json, model, signal, headers);
+  let json = await postInteraction(provider, body, signal, headers, () => onBilled?.({}));
+  const id = json?.id;
+  const collect = async () => {
+    if (!videoPart(json) && id && json.status && json.status !== 'completed') {
+      json = await pollInteraction(provider, id, signal, { headers, pollMs, onStatus });
+    }
+    return omniFile(provider, json, model, signal, headers, pollMs);
+  };
+  return id ? withJobId(id, signal, collect) : collect();
 }
 
-async function postInteraction(provider, body, signal, headers) {
+async function postInteraction(provider, body, signal, headers, onAccepted) {
   const res = await request(interactionsUrl(provider), {
     method: 'POST',
     headers: { ...headers, 'content-type': 'application/json', accept: 'application/json' },
@@ -1412,29 +1560,25 @@ async function postInteraction(provider, body, signal, headers) {
     signal,
     timeoutMs: MEDIA_WAIT_MS,
   });
-  return parseJsonResponse(res, MEDIA_FILE_LIMIT);
+  return parseJsonResponse(res, MEDIA_FILE_LIMIT, onAccepted);
 }
 
 async function pollInteraction(provider, id, signal, { headers, pollMs, onStatus }) {
-  const deadline = Date.now() + MEDIA_WAIT_MS;
-  let json;
-  for (;;) {
-    if (signal?.aborted) throw new ProviderError('Stopped.');
+  const ask = async () => {
     const res = await request(`${interactionsUrl(provider)}/${encodeURIComponent(id)}`, {
       headers: { ...headers, accept: 'application/json' },
       signal,
       timeoutMs: 30_000,
     });
-    json = await parseJsonResponse(res, MEDIA_FILE_LIMIT);
-    if (json.status === 'completed' || videoPart(json)) return json;
-    if (json.status === 'failed' || json.status === 'cancelled' || json.status === 'canceled') throw new ProviderError('Video generation failed.');
-    if (Date.now() > deadline) throw new ProviderError('The video was not ready within 10 minutes.');
-    onStatus?.(json.status || 'pending');
-    await sleep(pollMs, signal);
-  }
+    return parseJsonResponse(res, MEDIA_FILE_LIMIT);
+  };
+  const over = (json) => Boolean(videoPart(json)) || ['completed', 'failed', 'cancelled', 'canceled'].includes(json?.status);
+  const json = await pollJob(ask, over, { signal, pollMs, onStatus });
+  if (json.status !== 'completed' && !videoPart(json)) throw new ProviderError('Video generation failed.');
+  return json;
 }
 
-async function omniFile(provider, json, model, signal, headers) {
+async function omniFile(provider, json, model, signal, headers, pollMs) {
   const part = videoPart(json);
   if (!part) throw new ProviderError('Gemini did not return a video.');
   if (part.data) return { model: json.model || model, duration: null, ...videoFrom(Buffer.from(part.data, 'base64')) };
@@ -1446,13 +1590,13 @@ async function omniFile(provider, json, model, signal, headers) {
   } catch {
     throw new ProviderError('The video file address was not valid.');
   }
-  return { model: json.model || model, duration: null, ...videoFrom(await downloadBytes(part.uri, signal, { headers: downloadHeaders })) };
+  return { model: json.model || model, duration: null, ...videoFrom(await downloadClip(part.uri, signal, { headers: downloadHeaders }, pollMs)) };
 }
 
 // Silent clips use xAI. Audio clips use Gemini Omni. OpenAI video is not an option.
-export async function generateVideo({ provider, prompt, audio = false, duration, aspectRatio, signal, onStatus, pollMs = 2000 } = {}) {
+export async function generateVideo({ provider, prompt, audio = false, duration, aspectRatio, signal, onStatus, onBilled, pollMs = 2000 } = {}) {
   const text = requirePrompt(prompt);
   const wait = Number.isFinite(pollMs) && pollMs >= 0 ? pollMs : 2000;
-  if (audio) return generateOmniVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, pollMs: wait });
-  return generateImagineVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, pollMs: wait });
+  if (audio) return generateOmniVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, onBilled, pollMs: wait });
+  return generateImagineVideo({ provider, prompt: text, duration, aspectRatio, signal, onStatus, onBilled, pollMs: wait });
 }

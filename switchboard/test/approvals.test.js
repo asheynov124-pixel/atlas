@@ -162,6 +162,7 @@ test('a yes and a no to a worker are both on record, the yes before it starts', 
   };
   const made = await setup(t, { dispatchDeps: { spawn, which: () => true } });
   app = made.app;
+  for (const provider of app.store.config.providers) if (provider.type === 'anthropic') provider.preset = 'anthropic';
   const project = await app.projects.create({ title: 'Filing' });
   const conv = await app.store.getConversation(project.coordinatorId);
   const yes = await app.engine.send(conv, { text: 'dispatch: claude-code | Fix the index.' });

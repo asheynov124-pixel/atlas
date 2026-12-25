@@ -55,6 +55,11 @@ To make the Mac a round-the-clock host:
   connected. It messages you only when something needs you. A send, a payment,
   or a delete waits on the same approval card as a terminal command. API calls
   stop for the day at the spend ceiling under Settings (the default is $25).
+  Chats, workers, research, pictures and clips all count. Where a service does
+  not say what something cost, the amount is an estimate on the high side.
+  Models on this computer (Ollama, LM Studio) count as free. What Claude Code
+  and Codex spend is not counted, but they do not start once the day is at the
+  ceiling.
   The gap stays a few hours so the check does not spend the day's credits by
   polling.
 - **Bots:** each bot has one job, its own rules, and a dated work log. A short
@@ -117,7 +122,8 @@ Two ways, either is fine:
    sign in to the Claude Console (platform.claude.com, a separate account from
    claude.ai). Then add a Claude connection with the key box left blank. The
    sign-in lapses after some weeks; when Claude stops answering, run
-   `ant auth login` again.
+   `ant auth login` again. The sign-in is only ever sent to Anthropic. A
+  Claude-style connection with another address needs its own key.
 2. **Paste an API key**, created at platform.claude.com > Settings > API keys.
    This is the lower-maintenance choice for a machine that runs unattended, and
    the only choice on a cloud host.

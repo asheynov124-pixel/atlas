@@ -8,7 +8,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { newId } from './store.js';
-import { listModels, streamModel, friendlyError } from './providers.js';
+import { listModels, streamModel, friendlyError, isAnthropicAddress, neverRan } from './providers.js';
+import { SpendCeilingError } from './spend.js';
 import { resolveCwd } from './terminal.js';
 
 export const CLAUDE_CODE_MODEL = 'claude-opus-5-5';
@@ -96,7 +97,12 @@ function clip(text, max = MAX_OUTPUT) {
 
 function findProvider(store, worker) {
   const providers = store.config.providers || [];
-  if (worker === 'claude-code') return providers.find((provider) => provider.type === 'anthropic') || null;
+  if (worker === 'claude-code') {
+    // Claude Code runs on the owner's Claude connection. A connection to some
+    // other service that speaks the same format is not one.
+    const claude = providers.filter((provider) => provider.type === 'anthropic');
+    return claude.find((provider) => isAnthropicAddress(provider.baseUrl)) || claude.find((provider) => provider.preset === 'anthropic') || null;
+  }
   if (worker === 'codex') {
     return (
       providers.find((provider) => provider.preset === 'openai') ||
@@ -135,6 +141,7 @@ export class Dispatch {
     this.stopGraceMs = deps.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     this.kill = deps.kill || ((pid, signal) => process.kill(pid, signal));
     this.runs = deps.runs || null;
+    this.spend = deps.spend || null;
     this.records = this.#load();
     this.closing = new AbortController();
     this.working = new Set();
@@ -357,6 +364,13 @@ export class Dispatch {
       const record = await this.#save(blank({ projectId, conversationId, worker: idOf(spec), task, product: spec.product, model, status: 'failed', ran: false, output }));
       return { isError: true, output, record: publicRecord(record) };
     }
+    // What these programs spend cannot be read from here, so the ceiling is
+    // kept by not starting one once the day has reached it.
+    if (this.spend?.blocked()) {
+      const output = `${spec.product} did not run. ${new SpendCeilingError(this.spend.ceiling()).message}`;
+      const record = await this.#save(blank({ projectId, conversationId, worker: idOf(spec), task, product: spec.product, model, status: 'failed', ran: false, output }));
+      return { isError: true, output, record: publicRecord(record) };
+    }
     if (!this.which(spec.bin)) {
       const output = `${spec.product} did not run. The ${spec.bin} command is not installed on this computer.`;
       const record = await this.#save(blank({ projectId, conversationId, worker: idOf(spec), task, product: spec.product, model, status: 'failed', ran: false, output }));
@@ -365,7 +379,7 @@ export class Dispatch {
 
     const cwd = resolveCwd(this.store.settings.terminal?.cwd);
     const args = spec.bin === 'claude' ? claudeArgs(model) : codexArgs(model);
-    const env = childEnv(spec.bin === 'claude' ? { ANTHROPIC_API_KEY: key } : { CODEX_API_KEY: key });
+    const env = childEnv(workerKey(spec, provider, key));
     if (this.closing.signal.aborted) return { isError: true, output: `${spec.product} did not start. Switchboard was shutting down.`, record: null };
     const result = await runProcess(this.spawn, spec.bin, args, {
       cwd,
@@ -408,19 +422,18 @@ export class Dispatch {
     }
     let text = '';
     try {
-      for await (const ev of this.streamModel({
-        provider,
-        model,
-        messages: [{ role: 'user', content: task }],
-        signal,
-      })) {
+      const request = { provider, model, messages: [{ role: 'user', content: task }], signal };
+      for await (const ev of this.spend ? this.spend.meter(this.streamModel, request) : this.streamModel(request)) {
         if (ev.type === 'text') text += ev.text;
         if (ev.type === 'done' && ev.message?.text) text = ev.message.text;
       }
     } catch (err) {
-      const output = `Muse Wonder did not run. ${friendlyError(err)}`;
-      const record = await this.#save(blank({ projectId, conversationId, worker: 'muse-wonder', task, product: 'Muse Wonder', model, status: 'failed', ran: false, output }));
-      return { isError: true, output, record: publicRecord(record) };
+      const ran = Boolean(text) || !neverRan(err);
+      const why = signal?.aborted ? 'You stopped it.' : friendlyError(err);
+      const partial = text.trim() ? `\nThis is what arrived:\n${text.trim()}` : '';
+      const output = `Muse Wonder did not ${ran ? 'finish' : 'run'}. ${why}${partial}`;
+      const record = await this.#save(blank({ projectId, conversationId, worker: 'muse-wonder', task, product: 'Muse Wonder', model, status: 'failed', ran, output: clip(output) }));
+      return { isError: true, output: clip(output, 8_000), record: publicRecord(record) };
     }
     const output = text.trim() || 'Muse Wonder ran and printed nothing.';
     const record = await this.#save(
@@ -475,9 +488,16 @@ function idOf(spec) {
 
 function apiKey(spec, provider) {
   if (provider.apiKey) return provider.apiKey;
-  if (spec.bin === 'claude') return process.env.ANTHROPIC_API_KEY || '';
+  // This computer's own key is for Anthropic, not for another address.
+  if (spec.bin === 'claude') return (isAnthropicAddress(provider.baseUrl) && process.env.ANTHROPIC_API_KEY) || '';
   if (spec.bin === 'codex') return process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY || '';
   return '';
+}
+
+// A key travels with the address of the connection it came from.
+function workerKey(spec, provider, key) {
+  if (spec.bin !== 'claude') return { CODEX_API_KEY: key };
+  return { ANTHROPIC_API_KEY: key, ...(isAnthropicAddress(provider.baseUrl) ? {} : { ANTHROPIC_BASE_URL: provider.baseUrl }) };
 }
 
 function missingConnection(worker) {

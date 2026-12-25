@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newId, isId } from './store.js';
-import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo } from './providers.js';
-import { textTokens } from './spend.js';
+import { streamModel, friendlyError, listModels, modelInfo, generateImage, editImage, generateVideo, IMAGE_FAST, IMAGE_DETAIL, VIDEO_MODEL, VIDEO_AUDIO_MODEL } from './providers.js';
+import { imageEstimateUsd, imageUsageUsd, videoEstimateUsd } from './spend.js';
 import { ACTION_TOOLS, REMEMBER_TOOL, actionReason, actionText, isAction, validAction } from './actions.js';
 
 // The conversation the app opens on. Other models are workers inside a thread.
@@ -188,6 +188,13 @@ function debateSystem(conv, who) {
 }
 
 // ---------------------------------------------------------------- history
+
+// Whether a saved turn holds this service's own blocks. Claude's are signed
+// for Claude; the others belong to one connection.
+function madeBy(raw, provider) {
+  if (!raw) return false;
+  return raw.kind === 'anthropic' ? provider.type === 'anthropic' : raw.providerId === provider.id;
+}
 
 // Turns stored messages into the sequence sent to a model. Every tool call
 // must be followed by a result, so a call cut short (a crash, a stop) gets a
@@ -723,16 +730,10 @@ export class Engine {
       run.emit('notice', { ...tag, text });
     };
 
-    let hold = null;
-    let settled = false;
+    let plainer = false;
     try {
-      if (this.spend) {
-        hold = this.spend.beginCall({
-          model: target.model,
-          inputTokens: textTokens({ system, messages: history, tools }),
-        });
-      }
-      const stream = streamModel({ provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings });
+      const request = { provider: target.provider, model: target.model, system, messages: history, tools, effort, nativeTools, signal: run.signal, settings: this.store.settings };
+      const stream = this.spend ? this.spend.meter(streamModel, request) : streamModel(request);
       for await (const ev of stream) {
         if (ev.type === 'text') {
           msg.content += ev.text;
@@ -746,11 +747,12 @@ export class Engine {
         } else if (ev.type === 'notice') {
           addNotice(ev.text);
         } else if (ev.type === 'compat') {
-          // The provider would not accept its own earlier turns back, so
-          // from here on they are sent as plain text.
-          for (const m of source || []) if (m.raw) m.raw = null;
+          plainer = true;
         } else if (ev.type === 'done') {
           const d = ev.message;
+          // The provider would not accept its own earlier turns back, and did
+          // take them as plain text, so from here on that is how they are sent.
+          if (plainer) for (const m of source || []) if (madeBy(m.raw, target.provider)) m.raw = null;
           msg.content = d.text;
           msg.thinking = d.thinking || msg.thinking;
           if (d.toolCalls.length) msg.toolCalls = withOwnIds(conv, d.toolCalls, d.serverTools);
@@ -759,12 +761,6 @@ export class Engine {
           msg.stop = d.stop;
           msg.usage = d.usage;
           if (d.servedBy) msg.servedBy = d.servedBy;
-          if (d.usage && hold != null) {
-            await this.spend.settle(hold, { model: d.servedBy || target.model, provider: target.provider.name, usage: d.usage }).catch((err) => {
-              console.error('[spend]', err.message);
-            });
-            settled = true;
-          }
           if (d.stop === 'refusal') addNotice(`The model declined this request.${d.refusal?.explanation ? ` ${d.refusal.explanation}` : ''}`);
           else if (d.stop === 'max_tokens') addNotice(d.truncatedToolCall ? 'The reply was cut off at the model\'s length limit before it finished an action, so the action was not carried out.' : 'The reply was cut off at the model\'s length limit.');
         }
@@ -778,8 +774,6 @@ export class Engine {
         msg.error = friendlyError(err);
         console.warn(`[engine] ${target.provider.name}/${target.model}: ${msg.error}`);
       }
-    } finally {
-      if (hold != null && !settled) this.spend.release(hold);
     }
 
     if (msg.serverTools?.length) this.#collectFiles(conv, run, msg.serverTools);
@@ -921,6 +915,12 @@ export class Engine {
     return { id, url: `/media/${name}` };
   }
 
+  // Counts one picture or clip. `price` is used unless the service names its own.
+  #paid(price, model, provider, signal, work) {
+    if (!this.spend) return work(() => {});
+    return this.spend.job({ usd: price, model, provider: provider.name, signal }, (charge) => work(({ usd, usage }) => charge(usd ?? imageUsageUsd(usage))));
+  }
+
   async #runMedia(conv, run, call, base) {
     try {
       this.spend?.assertRoom();
@@ -939,14 +939,16 @@ export class Engine {
           };
         }
         run.emit('tool_output', { callId: call.id, text: audio ? 'Generating video with audio…\n' : 'Generating video…\n' });
-        const video = await generateVideo({
+        const duration = call.input?.duration;
+        const video = await this.#paid(videoEstimateUsd({ audio, duration }), audio ? VIDEO_AUDIO_MODEL : VIDEO_MODEL, provider, run.signal, (onBilled) => generateVideo({
           provider,
           prompt,
           audio,
-          duration: call.input?.duration,
+          duration,
           aspectRatio: call.input?.aspect_ratio,
           signal: run.signal,
-        });
+          onBilled,
+        }));
         const saved = this.saveMedia(video.bytes, video.ext);
         const tag = `<video src="${saved.url}" controls></video>`;
         const artifact = this.#addFileArtifact(conv, {
@@ -973,6 +975,7 @@ export class Engine {
       const openai = this.connection('openai');
       if (!openai) return { ...base, output: 'Add an OpenAI connection to generate or edit images.', isError: true };
       const detail = call.input?.detail === true;
+      const size = call.input?.size;
       let image;
       if (call.name === 'edit_image') {
         const source = this.loadMedia(call.input?.image_id);
@@ -982,9 +985,12 @@ export class Engine {
           markup = this.loadMedia(call.input.markup_id);
           if (!markup) return { ...base, output: 'That markup overlay is not in this workspace.', isError: true };
         }
-        image = await editImage({ provider: openai, prompt, image: source, markup, detail, size: call.input?.size, signal: run.signal });
+        const fine = detail || Boolean(markup);
+        const price = imageEstimateUsd({ prompt, detail: fine, size, images: markup ? 2 : 1 });
+        image = await this.#paid(price, fine ? IMAGE_DETAIL : IMAGE_FAST, openai, run.signal, (onBilled) => editImage({ provider: openai, prompt, image: source, markup, detail, size, signal: run.signal, onBilled }));
       } else {
-        image = await generateImage({ provider: openai, prompt, detail, size: call.input?.size, signal: run.signal });
+        const price = imageEstimateUsd({ prompt, detail, size });
+        image = await this.#paid(price, detail ? IMAGE_DETAIL : IMAGE_FAST, openai, run.signal, (onBilled) => generateImage({ provider: openai, prompt, detail, size, signal: run.signal, onBilled }));
       }
       const saved = this.saveMedia(image.bytes, image.ext);
       const alt = prompt.replace(/[\[\]\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) || 'image';
