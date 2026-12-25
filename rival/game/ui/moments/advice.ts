@@ -3,7 +3,7 @@ import * as S from '../../../core/solo.ts'
 import * as E from '../../../core/engine.ts'
 import { N } from '../../../core/map.ts'
 import type { App } from '../../app-api.ts'
-import { short, price, list, span, ordinal, word } from '../format.ts'
+import { short, price, list, clock, ordinal, word } from '../format.ts'
 import { nameOf } from './names.ts'
 
 export interface Advice { kind: 'idle' | 'loop' | 'calm' | 'depot' | 'spend'; line: string; button: string; plots: number[]; closed: boolean; gain: number; apply(app: App): string | null }
@@ -56,7 +56,7 @@ export function advise(g: S.Game): Advice | null {
     for (let i = 0; i < n; i++) { const o = loops.filter((_, j) => j !== i), r = round(g, o), x = now.sum - lost(g, o.concat([r])).sum; if (x > bg) { bg = x; bi = i; br = r } }
     if (bi >= 0) {
       const long = S.loopBeats(s, loops[bi]) * E.BEAT, i = bi, r = br, t = S.loopBeats(s, r) * E.BEAT
-      out.push({ kind: 'loop', gain: bg, plots: r, closed: true, button: t < long ? 'Shorten it' : 'Redraw it', line: `Your ${ordinal(i + 1)} runner takes ${span(long)} to come round, and a till is full in ${span(s.cap[loops[i][0]] || 120)}. A ${t < long ? 'shorter' : 'better'} round, past ${some(g, r)}, keeps ${short(bg)} more a second.`, apply: a => a.do.setRunner(i, r, cards(i)) })
+      out.push({ kind: 'loop', gain: bg, plots: r, closed: true, button: t < long ? 'Shorten it' : 'Send them further', line: t < long ? `Your ${ordinal(i + 1)} runner takes ${clock(long)} to come round, and a till there is full in ${clock(s.cap[loops[i][0]] || 120)}. A shorter round, past ${some(g, r)}, keeps ${short(bg)} more a second.` : `Your ${ordinal(i + 1)} runner is back in ${clock(long)}, with time to spare, while other tills run over. A longer round, past ${some(g, r)}, keeps ${short(bg)} more a second.`, apply: a => a.do.setRunner(i, r, cards(i)) })
     }
   }
   { // shouting on the stairs
@@ -82,14 +82,15 @@ export function advise(g: S.Game): Advice | null {
   out.sort((a, b) => b.gain - a.gain)
   if (out.length && out[0].gain > inc * 0.02) return out[0]
   // nothing leaks: then money lying about is the waste
-  const keep = s.act[0]
-  s.act[0] = E.decodeAction([])
-  const h = E.chooseHand(s, 0)
-  s.act[0] = keep
-  if (!h) return out[0] || null
-  const p = h.p, k = h.k
-  if (k < 0) { const t = 10 - (s.lv[p] % 10), x = S.levelsFor(g, p, t), y = x.n === t && x.cost <= s.cash[0] ? t : 1, c = S.levelsFor(g, p, y).cost, gain = s.rate[p] * (E.FL[s.lv[p] + y] / E.FL[s.lv[p]] - 1); return { kind: 'spend', gain, plots: [p], closed: false, button: 'Raise it', line: `Nothing much is leaking. ${nameOf(g, p)} would take ${y === 1 ? 'another level' : word(y) + ' more levels'} for ${price(c)}, and earn ${short(gain)} more a second.`, apply: a => a.do.upgrade(p, y) } }
-  const gain = S.preview(g, p, k).filter(x => x[2] === 0).reduce((a, x) => a + x[1], 0)
-  return { kind: 'spend', gain, plots: [p], closed: false, button: 'Build it', line: `Nothing much is leaking. There is room for ${['a kiosk', 'homes', 'a café', 'a workshop', 'a market', 'a theatre', 'a depot', 'a hotel', 'a tower'][k]} by ${near(g, p)}: ${price(h.c)}, for ${short(gain)} more a second.`, apply: a => a.do.build(p, k) }
+  let b = -1, bg = 0, bn = 0
+  for (let p = 0; p < N; p++) {
+    if (s.own[p] !== 0 || s.ty[p] < 0 || s.ty[p] === 6 || s.lv[p] >= E.MAXL) continue
+    const t = 10 - (s.lv[p] % 10), x = S.levelsFor(g, p, 0), y = Math.min(x.n, t + 10)
+    if (y < 1) continue
+    const gain = s.rate[p] * (E.FL[s.lv[p] + y] / E.FL[s.lv[p]] - 1)
+    if (gain > bg) { bg = gain; b = p; bn = y }
+  }
+  if (b >= 0 && bg > inc * 0.02) { const p = b, y = bn; return { kind: 'spend', gain: bg, plots: [p], closed: false, button: 'Raise it', line: `Nothing much is leaking, and money is lying about. ${nameOf(g, p)} would take ${y === 1 ? 'another level' : word(y) + ' more levels'} for ${price(S.levelsFor(g, p, y).cost)}, and earn ${short(bg)} more a second.`, apply: a => a.do.upgrade(p, y) } }
+  return null
 }
 function near(g: S.Game, p: number): string { const m = g.s.map; let b = -1; for (let q = m.ballI[p]; q < m.ballI[p + 1]; q++) { const j = m.ball[q]; if (j !== p && g.s.own[j] === 0 && (b < 0 || g.s.rate[j] > g.s.rate[b])) b = j } return b >= 0 ? nameOf(g, b) : nameOf(g, p) }

@@ -426,7 +426,9 @@ function dayChange(s: State): void {
   for (let i = 0; i < N; i++) {
     if (s.own[i] < 0) continue
     let g = (ty[i] >= 0 ? TROUBLE[ty[i]] * x2 : 0) - 1
-    for (let n = adjI[i]; n < adjI[i + 1]; n++) { const j = adj[n]; if (trb[j] >= 20) g += s.soft ? 1 : 2; if (ty[j] === 6) g -= 1 }
+    let hot = 0
+    for (let n = adjI[i]; n < adjI[i + 1]; n++) { const j = adj[n]; if (trb[j] >= 20) hot += 2; if (ty[j] === 6) g -= 1 }
+    g += s.soft && hot ? 1 : hot // in the long game any number of unruly neighbours add one a day, not two each
     D[i] = g
   }
   for (let i = 0; i < N; i++) {

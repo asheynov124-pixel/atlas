@@ -73,3 +73,40 @@
 }
 .calm .table .press{transform:none;opacity:0;transition:opacity .2s}.calm .table .press.down{opacity:1;transform:none}
 .calm .title .hc-mark .s{transition:none;transform:none}
+
+/* ---------- the receipt ---------- */
+.receipt.mo{z-index:var(--z-slip)}
+.stub{position:absolute;left:50%;top:calc(var(--st) + 112px);width:min(300px,82vw);margin-left:calc(min(300px,82vw)/-2);padding:13px 18px 17px;text-align:center;display:grid;gap:1px;transform:translateY(-30px) rotate(-2.4deg);opacity:0;transition:transform .5s var(--ease),opacity .3s;box-shadow:0 16px 30px rgba(0,0,0,.55);
+ -webkit-mask:linear-gradient(#000,#000) 0 0/100% calc(100% - 5px) no-repeat,radial-gradient(circle at 5px 0,#000 4.6px,transparent 5px) 0 100%/10px 5px repeat-x;mask:linear-gradient(#000,#000) 0 0/100% calc(100% - 5px) no-repeat,radial-gradient(circle at 5px 0,#000 4.6px,transparent 5px) 0 100%/10px 5px repeat-x}
+.stub.down{opacity:1;transform:rotate(-1.2deg)}.mo.out .stub{opacity:0;transform:translateY(-16px)}
+.stub .gone{font-style:italic;font-size:15px;color:var(--ink-2)}.stub b{font-family:var(--didone);font-weight:400;font-size:31px;line-height:1.12;letter-spacing:-.015em}.stub .soft,.stub .bad{font-size:14px}.stub .bad{color:var(--loss);font-style:italic}
+@media(min-width:700px){.stub{top:34px}}
+
+/* ---------- coming home ---------- */
+.home .scrim{position:absolute;inset:0;background:linear-gradient(rgba(5,9,18,.94) 0,rgba(5,9,18,.8) 20%,rgba(5,9,18,0) 40%,rgba(5,9,18,0) 63%,rgba(5,9,18,.82) 80%,rgba(5,9,18,.95));opacity:0;transition:opacity .8s,background-color .8s}.home.in .scrim{opacity:1}.home.out .scrim{opacity:0;transition-duration:.45s}
+.home.s4 .scrim{background-color:rgba(5,9,18,.62)}
+.home .gone,.home .sum{position:absolute;left:22px;right:22px;text-align:center;opacity:0;transition:opacity .7s,transform .8s var(--ease)}
+.home .gone{top:calc(26px + var(--st));transform:translateY(8px)}.home .sum{bottom:calc(74px + var(--sb));transform:translateY(8px)}
+.home.s1 .gone,.home.s1 .sum{opacity:1;transform:none}.home.s3 .gone,.home.s4 .gone,.home.s4 .sum{opacity:0}
+.home .dial{width:78px;height:78px;margin:0 auto 9px;filter:drop-shadow(0 0 22px rgba(255,170,70,.35))}.clockface{width:100%;height:100%;display:block;overflow:visible}
+.home h1{font-size:54px;line-height:1;letter-spacing:-.022em;color:var(--amber-hi);text-shadow:0 0 30px rgba(255,160,60,.42)}
+.home .small{font-style:italic;font-size:17px;color:var(--cream-2)}
+.home .times{font-size:15px;color:var(--cream-2);margin-top:8px;font-style:italic}.home .times span,.home .times i{animation:mo-in .6s both}
+@keyframes mo-in{from{opacity:0}}
+.home .sum .fig{font-family:var(--didone);font-size:46px;line-height:1.02;letter-spacing:-.02em;color:var(--amber-hi);text-shadow:0 0 26px rgba(255,160,60,.42)}.home .sum .fig b{font-weight:400}.home .sum .fig i{font-size:25px;color:#ffd798;letter-spacing:0}
+.tide{height:3px;width:220px;margin:13px auto 0;background:var(--ice);box-shadow:0 0 8px rgba(120,190,255,.5)}.tide i{display:block;height:3px;background:var(--amber);border-right:2px solid var(--night);box-shadow:0 0 9px rgba(255,170,70,.9)}
+.skip{position:absolute!important;right:10px;bottom:calc(10px + var(--sb));font-size:17px!important;color:var(--cream-2)!important;transition:opacity .3s}.home.s4 .skip{opacity:0;pointer-events:none}
+.caps{position:absolute;inset:0;pointer-events:none}
+.call{position:absolute;font-style:italic;font-size:16px;color:var(--amber-hi);animation:mo-call 1.9s both;white-space:nowrap}.call span{position:absolute;bottom:18px;left:0;transform:translateX(-50%);padding:2px 9px 3px;background:rgba(6,10,19,.78);box-shadow:0 0 12px 6px rgba(6,10,19,.5)}.call::after{content:"";position:absolute;left:0;bottom:0;width:1px;height:17px;background:linear-gradient(currentColor,transparent)}
+.call.bad{color:var(--ice-hi)}.call.sky{left:50%;top:39%;font-size:20px}.call.sky::after{display:none}
+@keyframes mo-call{0%{opacity:0;transform:translateY(7px)}14%,72%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-5px)}}
+.remark{position:absolute;left:22px;right:22px;top:calc(34px + var(--st));display:flex;gap:16px;align-items:center;opacity:0;transform:translateX(-10px);transition:opacity .5s,transform .7s var(--ease);max-width:520px;margin:0 auto}.remark.in{opacity:1;transform:none}.remark.out{opacity:0;transition-duration:.3s}
+.remark svg{width:84px;height:101px;flex:none;filter:drop-shadow(0 4px 14px rgba(0,0,0,.7))}
+.sub-title{font-size:20px;line-height:1.26;font-style:italic;color:var(--ice-hi);text-shadow:0 1px 5px #04070e}.sub-title span{opacity:0;display:inline-block;animation:mo-word .5s calc(var(--i)*70ms + .2s) both}@keyframes mo-word{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.remark .by{font-size:15px;color:var(--ice);margin-top:5px}
+.note{margin:14px -4px 0;padding:12px 14px 13px;background:linear-gradient(172deg,#fbf3df,#efe2c1);box-shadow:0 6px 14px rgba(60,36,10,.32),0 1px 0 #fff inset;transform:rotate(.5deg);display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;position:relative}
+.note::before{content:"";position:absolute;left:50%;top:-9px;width:74px;height:17px;margin-left:-37px;background:rgba(214,190,140,.62);transform:rotate(-1.6deg)}
+.note p{font-style:italic;font-size:15px;line-height:1.3;color:#3a2615}.note .btn{font-size:18px;padding:8px 14px 9px}.note.fine{display:block;text-align:center}.note .fixed{grid-column:1/3;color:var(--loss)}
+.stamp{font-family:var(--didone);font-size:24px;color:var(--ox);border:2.5px solid var(--ox);padding:2px 16px 4px;transform:rotate(-8deg);animation:mo-stamp .28s cubic-bezier(.3,1.6,.6,1) both;opacity:.86}@keyframes mo-stamp{from{transform:rotate(-14deg) scale(1.9);opacity:0}}
+@media(min-width:700px){.home .gone{top:34px}.home .dial{width:104px;height:104px}.home h1{font-size:84px}.home .small{font-size:21px}.home .sum{bottom:56px}.home .sum .fig{font-size:72px}.home .sum .fig i{font-size:36px}.home .times{font-size:18px}.tide{width:360px}
+ .remark{top:44px;max-width:640px;gap:24px}.remark svg{width:120px;height:144px}.sub-title{font-size:27px}.remark .by{font-size:18px}.note p{font-size:17px}.call{font-size:18px}.call.sky{font-size:27px}}

@@ -17,7 +17,8 @@ export const surname = (m: number): string => LAST[m] || 'the rival'
 const BIZ = ['kiosk', 'house', 'café', 'workshop', 'market', 'theatre', 'depot', 'hotel', 'tower']
 const BIZS = ['kiosks', 'homes', 'cafés', 'workshops', 'markets', 'theatres', 'depots', 'hotels', 'towers']
 const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
-const n2w = (n: number): string => SMALL[n] || n.toLocaleString('en-GB')
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'], TEENS = ['thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+const n2w = (n: number): string => SMALL[n] || TEENS[n - 13] || (n < 100 ? TENS[(n / 10) | 0] + (n % 10 ? '-' + SMALL[n % 10] : '') : n.toLocaleString('en-GB'))
 const have = (m: number): string => (m === 2 ? 'have' : 'has')
 /** Same night, same words: choices come from the city's own numbers, never from chance. */
 const pick = <T>(a: T[], k: number): T => a[Math.abs(Math.floor(k)) % a.length]
@@ -32,10 +33,10 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   const add = (w: number, tag: string, p: number, head: string, body: string): void => { pool.push({ w, tag, p, head, body }) }
   const rival = g.phase === 1 ? g.mogul : -1
 
-  const fell = log.filter(l => l.kind === 7)
+  const fell = log.filter(l => l.kind === 7), HOW = ['Five districts out of eight, three days running, and the lamps on the far bank went out one street at a time.', 'Place after place was bought from under them, until there was nothing left to sign for.', 'Nobody had to push. The far bank burned, and nobody came to put it out.']
   for (const f of fell) {
     const m = f.type, last = surname(m)
-    add(100, 'fall', -1, `${cap(last)} ${m === 2 ? 'are' : 'is'} finished`, `Five districts out of eight, three days running, and the lamps on the far bank went out one street at a time. ${cap(last)} ${m === 2 ? 'leave' : 'leaves'} an estate that nobody is minding.`)
+    add(100, 'fall', -1, `${cap(last)} ${m === 2 ? 'are' : 'is'} finished`, `${HOW[f.amount] || HOW[0]} ${cap(last)} ${m === 2 ? 'leave' : 'leaves'} an estate that nobody is minding.`)
   }
   const arrived = says('arrive').concat(says('arrive-memory')).pop()
   if (arrived) add(82, 'rival', -1, `${MOGULS[arrived.who].name} ${arrived.who === 2 ? 'take' : 'takes'} the far bank`, `A cold light was seen over the river in the small hours. ${cap(surname(arrived.who))} ${have(arrived.who)} money, a list of addresses, and no wish to share the city.`)
@@ -54,12 +55,12 @@ export function edition(g: Game, r: Report, names: Names): Edition {
     add(76 + Math.min(10, n), 'fire', p, n > 1 ? `${cap(n2w(n))} fires in ${n2w(nights)} nights` : `Fire at ${p >= 0 ? at(p) : 'the works'}`, `Two floors lost${p >= 0 ? ` at ${at(p)}` : ''}. ${n > 1 ? 'The brigade asks owners to settle a quarrel before it reaches the curtains.' : 'Neighbours say there had been shouting on the stairs for days.'}`)
   }
   const i0 = A.inc[0], i1 = Z.inc[0], x = i0 > 0 ? i1 / i0 : 0
-  if (x >= 1.5) add(60 + Math.min(18, x * 2), 'grew', -1, x >= 3 ? `The amber bank ${x >= 9.5 ? 'grows tenfold' : 'grows ' + n2w(Math.round(x)) + 'fold'}` : x >= 1.9 ? 'Takings double while the owner is out' : 'Takings climb by half', `Every second now brings ${short(i1)}, against ${short(i0)} when the owner was last seen. ${pick(['Glaziers report they have run out of glass.', 'The lamplighters have asked for longer ladders.', 'Pilots say they can read by it.'], d1)}`)
+  if (x >= 1.5) add(60 + Math.min(18, x * 2), 'grew', -1, x >= 3 ? `The amber bank grows ${x >= 95 ? 'past all counting' : n2w(x < 12 ? Math.round(x) : Math.floor(x / 10) * 10) + 'fold'}` : x >= 1.9 ? 'Takings double while the owner is out' : 'Takings climb by half', `Every second now brings ${short(i1)}, against ${short(i0)} when the owner was last seen. ${pick(['Glaziers report they have run out of glass, and candle-makers have begun to ask what the world is coming to.', 'The lamplighters have asked for longer ladders, and for danger money, and have been given the ladders.', 'Pilots coming in from the sea say they can read by it, and have complained about the paper.'], d1)}`)
   let best = -1, up = -1
   for (let p = 0; p < N; p++) if (Z.own[p] === 0) { if (best < 0 || s.rate[p] > s.rate[best]) best = p; if (A.own[p] === 0 && Z.tier[p] > A.tier[p] && A.ty[p] === Z.ty[p] && (up < 0 || Z.tier[p] - A.tier[p] > Z.tier[up] - A.tier[up])) up = p }
   if (up >= 0) { const t = Z.tier[up] - A.tier[up]; add(44 + t, 'tier', up, `${at(up)} puts on ${t === 1 ? 'a floor' : n2w(t) + ' floors'}`, `The ${BIZ[s.ty[up]] || 'place'} in ${where(up)} ${t > 1 ? 'would not stop growing' : 'grew overnight'}. Runners raised it from their own purse, a landing at a time, and swept up after themselves.`) }
   if (best >= 0 && i1 > 0) { const q = s.rate[best] / i1; if (q > 0.12) add(36 + q * 20, 'best', best, `All roads lead to ${at(best)}`, `${cap(share(q))} of everything the amber bank earns now comes through one ${BIZ[s.ty[best]] || 'door'} in ${where(best)}. A friend would call that success. An insurer would call it something else.`) }
-  if (his.length) { const p = his[his.length - 1].p; add(40 + Math.min(20, his.length * 3), 'hisfire', p, his.length > 1 ? `Smoke over the far bank, ${his.length > 12 ? 'again' : n2w(his.length) + ' times'}` : 'Smoke over the far bank', `${cap(surname(his[0].type >= 0 && rival >= 0 ? rival : g.mogul))} ${have(rival)} trouble in ${where(p)}. Places left to burn do not hold their value, as readers with money will know.`) }
+  if (his.length) { const p = his[his.length - 1].p; add(40 + Math.min(20, his.length * 3), 'hisfire', p, his.length > 1 ? `Smoke over the far bank, ${his.length > 12 ? 'again' : n2w(his.length) + ' times'}` : 'Smoke over the far bank', `${cap(surname(g.mogul))} ${have(g.mogul)} trouble in ${where(p)}. Places left to burn do not hold their value, as readers with money will know.`) }
   const hisB = log.filter(l => l.kind === 0 && l.side === 1)
   if (hisB.length >= 2 && rival >= 0) {
     const by = new Array(9).fill(0); for (const l of hisB) by[l.type]++
@@ -93,7 +94,8 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   if (r.won.length || r.lost.length) figures.push({ name: 'Places won and lost', value: `${r.won.length} and ${r.lost.length}`, bad: r.lost.length > r.won.length })
   figures.push({ name: 'Districts, yours and ' + (rival >= 0 ? 'theirs' : 'theirs'), value: `${h[0]} and ${h[1]}` })
   const deck = lead.tag === 'grew' || lead.tag === 'quiet' ? `${cap(money(r.earned))} taken in ${days === 1 ? 'a single day' : days.toLocaleString('en-GB') + ' days'}` : `While the owner was out: ${money(r.earned)} taken, ${r.fires ? n2w(r.fires) + (r.fires === 1 ? ' fire' : ' fires') : 'nothing burned'}`
-  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: lead.head, deck, body: lead.body, p: lead.p >= 0 ? lead.p : best, tag: lead.tag, stories, figures }
+  const tail = lead.tag === 'grew' || lead.tag === 'quiet' ? '' : ` Takings on this side came to ${money(r.earned)}${kept > 0.05 ? ', with ' + money(r.wasted) + ' more left lying in full tills' : ''}.`
+  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: lead.head, deck, body: lead.body + tail, p: lead.p >= 0 ? lead.p : best, tag: lead.tag, stories, figures }
 }
 /** For the ledger, any time: today's page from the last days in the log. */
 export function todays(g: Game, frames: Report['frames'], names: Names, back = 5): Edition {

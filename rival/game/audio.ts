@@ -58,6 +58,7 @@ function pluck(f: number, sec: number, bright: number, t60: number, rnd: () => n
   for (let i = 0; i < 40; i++) out[i] *= i / 40
   return { data: out, f: SR / (L + 0.5) }
 }
+const turns = new Map<number, Float32Array>()
 function ifft(re: Float32Array, im: Float32Array): void {
   const n = re.length
   for (let i = 1, j = 0; i < n; i++) {
@@ -65,11 +66,12 @@ function ifft(re: Float32Array, im: Float32Array): void {
     j ^= bit
     if (i < j) { const a = re[i]; re[i] = re[j]; re[j] = a; const b = im[i]; im[i] = im[j]; im[j] = b }
   }
+  let w = turns.get(n)
+  if (!w) { w = new Float32Array(2 * n); for (let h = 1; h < n; h <<= 1) for (let k = 0; k < h; k++) { w[2 * (h + k)] = Math.cos(Math.PI * k / h); w[2 * (h + k) + 1] = Math.sin(Math.PI * k / h) } turns.set(n, w) }
   for (let len = 2; len <= n; len <<= 1) {
-    const h = len >> 1, c = new Float32Array(h), s = new Float32Array(h)
-    for (let k = 0; k < h; k++) { c[k] = Math.cos(2 * Math.PI * k / len); s[k] = Math.sin(2 * Math.PI * k / len) }
+    const h = len >> 1
     for (let i = 0; i < n; i += len) for (let k = 0; k < h; k++) {
-      const a = i + k, b = a + h, xr = re[b] * c[k] - im[b] * s[k], xi = re[b] * s[k] + im[b] * c[k]
+      const c = w[2 * (h + k)], s = w[2 * (h + k) + 1], a = i + k, b = a + h, xr = re[b] * c - im[b] * s, xi = re[b] * s + im[b] * c
       re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi
     }
   }
@@ -97,10 +99,10 @@ interface Inst {
 }
 const bump = (f: number, at: number, wide: number): number => { const x = Math.log2(f / at) / wide; return Math.exp(-x * x) }
 export const INST: Record<string, Inst> = {
-  piano: { step: 3, lo: 33, hi: 93, release: 0.22, gain: 0.9, pan: -0.12, send: 0.3, bright: 4200, make: (f, rnd) => {
+  piano: { step: 3, lo: 33, hi: 93, release: 0.22, gain: 0.9, pan: -0.12, send: 0.3, bright: 5200, make: (f, rnd) => {
     const parts: number[][] = [], long = 5.5 * Math.pow(261 / f, 0.55), B = 0.00035 * Math.pow(f / 261, 1.2)
     for (let h = 1; h <= 14; h++) {
-      const g = f * h * Math.sqrt(1 + B * h * h), a = Math.exp(-0.42 * (h - 1)) * (h % 7 === 0 ? 0.3 : 1) * Math.exp(-g / 3800), t = long / (1 + 0.45 * (h - 1))
+      const g = f * h * Math.sqrt(1 + B * h * h), a = Math.exp(-0.37 * (h - 1)) * (h % 7 === 0 ? 0.3 : 1) * Math.exp(-g / 4600), t = long / (1 + 0.45 * (h - 1))
       parts.push([g, a * 0.7, t * 0.35], [g * 1.0006, a * 0.4, t])
     }
     const data = ring(3.2, parts, 0.005); thump(data, rnd, 0.05, 420, 1.3)
@@ -260,7 +262,7 @@ function parsed(s: Section): { ch: Chord[][]; mel: Note[][] } { let x = songCach
 
 // ---------- the band ----------
 interface Ev { t: number; inst: string; m: number; d: number; v: number; role: string; pcs: number[]; late?: boolean }
-interface Voice { t0: number; t1: number; g: GainNode; src: AudioBufferSourceNode; rank: number }
+interface Voice { t0: number; off: number; t1: number; log: NoteLog | null; g: GainNode; src: AudioBufferSourceNode; rank: number }
 interface Strip { dry: GainNode; send: GainNode }
 interface Plan { lead: string; tune: 'full' | 'front' | 'back' | 'riff' | 'none'; trade: string; octave: number; comp: string; pattern: number; arc: number }
 const MUSIC_VOICES = 15, SFX_VOICES = 9
@@ -357,14 +359,14 @@ export class Band {
     const now = this.now, all = this.voices[bus] = this.voices[bus].filter(v => v.t1 > now)
     const live = all.filter(v => v.t0 <= t && v.t1 > t)
     if (live.length < (bus ? SFX_VOICES : MUSIC_VOICES)) return true
-    let out: Voice | null = null
-    for (const v of live) if (v.t0 < t - 0.05 && (!out || v.rank < out.rank || (v.rank === out.rank && v.t0 < out.t0))) out = v
-    if (!out || out.rank > rank) return false
-    out.g.gain.setTargetAtTime(0, t - 0.03, 0.008); out.t1 = t; try { out.src.stop(t + 0.03) } catch { /* already over */ }
+    let out: Voice | null = null, low = 99
+    for (const v of live) if (v.t0 < t - 0.05) { const r = v.off <= t ? 0 : v.rank; if (!out || r < low || (r === low && v.t0 < out.t0)) { out = v; low = r } } // fading tails go first
+    if (!out || low > rank) return false
+    out.g.gain.setTargetAtTime(0, t - 0.03, 0.008); out.t1 = t; if (out.log) out.log.end = t; try { out.src.stop(t + 0.03) } catch { /* already over */ }
     return true
   }
-  private enter(bus: number, src: AudioBufferSourceNode, g: GainNode, t0: number, t1: number, rank: number, nodes: AudioNode[]): void {
-    this.voices[bus].push({ t0, t1, g, src, rank }); src.stop(t1)
+  private enter(bus: number, src: AudioBufferSourceNode, g: GainNode, t0: number, off: number, t1: number, rank: number, nodes: AudioNode[], log: NoteLog): void {
+    this.voices[bus].push({ t0, off, t1, g, src, rank, log: this.log ? log : null }); src.stop(t1); if (this.log) this.log.push(log)
     src.onended = () => { src.disconnect(); for (const n of nodes) n.disconnect() }
   }
   private play(name: string, m: number, t: number, d: number, v: number, bus: number, role: string, pcs: number[], pan = 0): void {
@@ -389,8 +391,7 @@ export class Band {
     if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); g.connect(p); tail = p; nodes.push(p) }
     tail.connect(this.strip(name, bus).dry)
     src.start(t, s.loop ? this.rnd() * s.buf.duration * 0.9 : 0)
-    this.enter(bus, src, g, t, end, rank, nodes)
-    if (this.log) this.log.push({ t, d, end, m, inst: name, v, bus, role, pcs })
+    this.enter(bus, src, g, t, off, end, rank, nodes, { t, d, end, m, inst: name, v, bus, role, pcs })
   }
   /** Air: filtered noise that opens or closes. */
   private air(t: number, d: number, from: number, to: number, q: number, v: number, rise: number, pan = 0): void {
@@ -402,8 +403,7 @@ export class Band {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + rise); g.gain.setTargetAtTime(0, t + rise, (d - rise) / 4)
     src.connect(f); f.connect(g); const nodes: AudioNode[] = [f, g]; let tail: AudioNode = g
     if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); g.connect(p); tail = p; nodes.push(p) }
-    tail.connect(this.strip('air', 1).dry); src.start(t, this.rnd() * 1.5); this.enter(1, src, g, t, t + d + 0.1, 1, nodes)
-    if (this.log) this.log.push({ t, d, end: t + d, m: 0, inst: 'air', v, bus: 1, role: 'air', pcs: [] })
+    tail.connect(this.strip('air', 1).dry); src.start(t, this.rnd() * 1.5); this.enter(1, src, g, t, t + rise, t + d + 0.1, 1, nodes, { t, d, end: t + d + 0.1, m: 0, inst: 'air', v, bus: 1, role: 'air', pcs: [] })
   }
 
   // ----- composing -----
@@ -490,7 +490,7 @@ export class Band {
     const lead = bar % 4 < 2 ? plan.lead : plan.trade, lift = lead === 'vibes' || lead === 'pizz' ? (song.minor && song.feel === 'dig' ? 12 : 0) : 0
     for (const n of line) {
       const c = chords[chords.length > 1 && n.b >= chords[1].beat ? 1 : 0], v = (0.6 + 0.09 * Math.min(2, n.d) + (n.b === 0 ? 0.04 : 0)) * swell * hush
-      const loop = INST[lead].loop, d = this.secs(n.d) * (loop ? 0.94 : 1.1)
+      const loop = INST[lead].loop, d = this.secs(n.d) * (loop ? 0.94 : 1)
       this.add(lead, n.m + K + lift, T + this.at(n.b), d, v * (loop ? 0.88 : 1), 'tune', up(c.pcs))
       if ((W > 0.82 || m.lead > 0.5) && n.d >= 1 && calm && n.m + K + 12 < 96 && !m.title) this.add('celesta', n.m + K + 12, T + this.at(n.b) + 0.012, 0.9, 0.3 * swell, 'tune', up(c.pcs))
     }
@@ -505,7 +505,7 @@ export class Band {
       this.comping(hand, c, T, W, plan, swell * hush, pcs)
       // held strings when there is money, or a low worry when there is trouble
       const grand = song.feel === 'march' ? 0.3 : song.feel === 'free' ? 0 : 0.62
-      if (W >= grand && calm && (song.feel !== 'free' || this.sec === 'B' || bar >= 4)) for (const n of hand.slice(0, 3)) this.add('strings', n + (n < 58 ? 12 : 0), t, len * 0.96, (0.3 + 0.2 * W) * swell, 'pad', pcs)
+      if (W >= grand && calm && (song.feel !== 'free' || this.sec === 'B' || bar >= 4)) for (const n of this.spread(hand)) this.add('strings', n, t, len * 0.96, (0.3 + 0.2 * W) * swell, 'pad', pcs)
       else if (!calm && ci === 0 && bar % 2 === 0) this.add('strings', 48 + mod12(c.bass + K) - (mod12(c.bass + K) > 6 ? 12 : 0), t, this.secs(6), 0.34 + 0.16 * m.heat, 'pad', pcs)
       // a second voice fills the holes the tune leaves
       if (W > 0.45 && calm && ci === 0 && plan.pattern !== 3 && !m.title) {
@@ -549,6 +549,12 @@ export class Band {
       for (let n = lo + mod12(pcs[i] - lo); n <= hi; n += 12) { got.push(n); walk(i + 1, got); got.pop() }
     }
     walk(0, []); return best
+  }
+  /** Three strings from the hand's shape, opened out by an octave where that makes no rub. */
+  private spread(hand: number[]): number[] {
+    const out: number[] = []
+    for (const n of hand.slice(0, 3)) { const u = n < 58 ? n + 12 : n, bad = (x: number): boolean => hand.concat(out).some(h => { const d = Math.abs(h - x); return d === 1 || d === 13 }); if (!bad(u)) out.push(u); else if (!bad(n)) out.push(n) }
+    return out
   }
   private bassLine(c: Chord, nx: Chord, T: number, W: number, swell: number, pcs: number[]): void {
     const feel = this.song.feel, K = this.key, m = this.mood

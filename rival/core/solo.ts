@@ -10,8 +10,10 @@ export const SAVE_VERSION = 1
 export const START_CASH = 40
 export const UNLOCKS = [0, 60, 600, 6e3, 3e4, 2e5, 11e4, 15e5, 8e6]
 /** Money taken in the first era before each runner asks for work; and before builders offer to renovate. Later eras start with all of them. */
+/** If you have drawn no loop by then, your first runner makes up his own. */
+export const ALONE = 7200
 export const RUNNERS_AT = [2000, 13e3, 65e3, 8e5, 5e6], RENOVATE_AT = 4e5
-export const GATES = [1e9, 3e13, 2e15, 1e17]
+export const GATES = [6e9, 7e13, 1.5e15, 5e16]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
 export const CHARTERS = ['None', 'Guild City', 'Carnival', 'Deep Tills']
 export const FIRST_GUEST = 390, OLD_MAN = 255, GUEST_PAYS = 60 // seconds; seconds; seconds of income
@@ -55,7 +57,7 @@ export const brains: Record<string, (obs: Float64Array) => ArrayLike<number>> = 
 
 export function createGame(seed: number): Game {
   const s = E.newState(seed, START_CASH)
-  s.soft = true; s.mult[0] = EYE; s.unlocks = UNLOCKS.slice(); s.takeoverFrom = TAKEOVERS
+  s.soft = true; s.mult[0] = EYE[1]; s.unlocks = UNLOCKS.slice(); s.takeoverFrom = TAKEOVERS
   E.place(s, 0, HOME[0], 0); E.full(s)
   s.log.length = 0
   return {
@@ -80,14 +82,15 @@ function rivalVector(g: Game): number[] {
   if (m) { const c = COUNTER[m.type]; v[c] = Math.min(1, v[c] + 0.4); if (m.how === 1) v[14] = 1; else if (m.how === 2) v[12] = Math.max(v[12], 0.5); else v[15] = Math.min(1, v[15] + 0.5) }
   return v
 }
-function rivalMult(g: Game): void { g.s.mult[0] = legacyMult(g) * (g.tenant === 1 ? 1.05 : 1) * (g.eye ? EYE : 1); g.s.mult[1] = legacyMult(g) * (MOGULS[g.mogul].hand + 0.05 * g.grudge + (g.tenant === 2 ? 0.05 : 0)) * (1 - g.grip) }
+function rivalMult(g: Game): void { g.s.mult[0] = legacyMult(g) * (g.tenant === 1 ? 1.05 : 1) * (g.eye ? eyeOf(g) : 1); g.s.mult[1] = legacyMult(g) * (MOGULS[g.mogul].hand + 0.05 * g.grudge + (g.tenant === 2 ? 0.05 : 0)) * (1 - g.grip) }
 /** Income over a whole day and night, for either mogul. */
 export const dayIncome = (g: Game, side: number): number => (g.s.night ? (g.floors[0][side] + g.floors[1][side]) / 2 : E.income(g.s, side))
 /** Days his lease runs. Every place you take from him shortens it, to no less than two fifths. */
 export const leaseOf = (g: Game): number => Math.max(0.4 * MOGULS[g.mogul].stay, MOGULS[g.mogul].stay - HEART * (g.s.takes[0] - g.takesAt))
 /** The owner's eye: everybody works harder while you are about, and for some hours after. Seconds left of it. */
 export const eyeLeft = (g: Game): number => (g.eye ? Math.max(0, g.seen + EYE_FOR - g.s.t) : 0)
-export const EYE = 1.5, EYE_FOR = 3 * 3600
+export const EYE = [0, 1.5, 1.6, 1.7, 1.8], EYE_FOR = 4 * 3600 // by era: your name weighs more every time
+export const eyeOf = (g: Game): number => EYE[g.era]
 /** Any word from the player. Every command calls it; the screen may call it when it opens. */
 export function touch(g: Game): void {
   g.seen = g.s.t
@@ -103,7 +106,7 @@ function bank(g: Game, earned: number): void {
   const s = g.s, stay = leaseOf(g), age = (s.t - g.rivalSince) / DAY, a = dayIncome(g, 0), r = a > 0 ? dayIncome(g, 1) / a : 0
   const over = age - stay, want = MOGULS[g.mogul].might * (over < 0 ? Math.min(1, 0.4 + (1.2 * age) / stay) : stay / (stay + over)), g0 = g.grip
   if (over < 0 && r < want) { const x = Math.max(0, earned) * LOAN * Math.min(1, (2 * (want - r)) / want); if (x > 0) { if (!g.debt) say(g, 'bank-lends'); s.cash[1] += x; g.debt += x } g.grip = Math.max(0, g.grip - 0.01) }
-  else if (over >= 0 || r > 1.2 * want) g.grip = Math.min(0.75, g.grip + 0.005)
+  else if (over >= 0 || r > 1.2 * want) g.grip = Math.min(0.9, g.grip + 0.005)
   if (g0 < 0.1 && g.grip >= 0.1) say(g, 'bank-calls')
   if (g.grip !== g0) { rivalMult(g); s.dirty = true }
   // short of money, he has to sell: one place at a time, for what he put in
@@ -308,6 +311,7 @@ function daily(g: Game): void {
     say(g, still ? 'heirloom' : 'heirloom-lost', p)
   }
   if (g.dog < 0 && s.run[0].length) { let b = -1; for (let i = 0; i < s.run[0].length; i++) if (s.run[0][i].stops.length > 1 && s.t - (g.walked[i] ?? s.t) >= DOG_AFTER && (b < 0 || g.walked[i] < g.walked[b])) b = i; if (b >= 0) { g.dog = b; say(g, 'dog', b) } }
+  if (!s.run[0].length && runners(g) > 0 && s.t >= ALONE) { s.run[0].push({ stops: E.planRoutes(s, 0)[0] || [], i: 0, next: s.t, cards: DEFAULT_CARDS.map(c => ({ ...c })) }); g.walked[0] = s.t; say(g, 'runner-alone', 0, -1, -1) }
   if (g.letters < 1 && s.t > 86400) { g.letters = 1; say(g, 'letter', 1, -1, 7) }
   if (g.letters < 2 && g.era >= 3) { g.letters = 2; say(g, 'letter', 2, -1, 7) }
   if (!g.event) {

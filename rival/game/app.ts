@@ -19,7 +19,7 @@ const LONGEST = 60 * 86400 // seconds of absence the city lives through
 const STORY = 180          // away longer than this and there is a story to tell
 const FINALE_SPEED = 6, WATCH_SPEED = 240
 const dev = /(^|[#&,])dev\b/.test(location.hash)
-let warp = 0 // test clock, seconds
+let warp = dev ? +(/ahead=(-?\d+)/.exec(location.hash)?.[1] || 0) : 0 // test clock, seconds
 const wall = (): number => Date.now() + warp * 1000
 
 const dom = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -188,6 +188,7 @@ function work(): void {
     { const log = g.s.log; for (let i = log.length - 1; i >= 0 && log[i] !== n0; i--) if (log[i].side === 0 && log[i].kind === 1) j.r.upgrades++ }
     if (to >= mark) { j.i++; j.r.frames.push(r.frames[r.frames.length - 1]) }
     const ms = performance.now() - a
+    longest = Math.max(longest, ms)
     j.slice = Math.max(BEAT, Math.min(400 * DAY, Math.floor(j.slice * Math.max(0.25, Math.min(2, 9 / Math.max(0.5, ms))))))
   } while (j.i < j.marks && performance.now() - t0 < BUDGET)
   if (j.i < j.marks) return
@@ -199,12 +200,12 @@ function work(): void {
   const m = g.mem.length
   catchUp(g); seenMem = m
   view.replay(null)
-  worked = { seconds: j.to - j.from, ms: Math.round(performance.now() - j.begun) }
+  worked = { seconds: j.to - j.from, ms: Math.round(performance.now() - j.begun), slice: +longest.toFixed(1) }
   ui?.away?.(null, j.to - j.from)
   save(true)
   tell({ kind: 'return', report: r })
 }
-let worked = { seconds: 0, ms: 0 }
+let worked = { seconds: 0, ms: 0, slice: 0 }, longest = 0
 
 // ---------- the last duel ----------
 const duelOf = (t: Tape): Duel => ({ id: t.id, rival: t.rival, rivalName: t.rivalName, seed: t.seed, when: t.when, day: t.day, won: t.won, score: t.score, moves: t.steps.length })

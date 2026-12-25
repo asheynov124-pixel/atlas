@@ -6,6 +6,14 @@ import { fileURLToPath } from 'node:url'
 const root = dirname(fileURLToPath(import.meta.url)), dev = process.argv.includes('--dev'), strict = process.argv.includes('--strict')
 const out = process.argv.find(a => a.startsWith('--out='))?.slice(6) || 'dist/half-the-city.html'
 const stood = []
+/** Is a piece finished enough to bundle: does everything it imports by path exist? */
+const gaps = (file, seen = new Set()) => {
+  if (seen.has(file)) return []
+  seen.add(file)
+  if (!existsSync(file)) return [relative(root, file)]
+  if (!file.endsWith('.ts')) return []
+  return [...readFileSync(file, 'utf8').matchAll(/^\s*(?:import|export)\b(?!\s+type\b)[^'"\n]*?(?:from\s*)?['"](\.[^'"]+)['"]/gm)].flatMap(m => gaps(resolve(dirname(file), m[1]), seen))
+}
 const pieces = {
   name: 'pieces',
   setup(b) {
@@ -19,9 +27,10 @@ const pieces = {
     // While a lead's piece is not there yet, a stub from game/test/ stands in, loudly.
     b.onResolve({ filter: /^\.\/(city\/city|ui\/ui|audio|fallback-champion)\.(ts|json)$/ }, a => {
       const want = resolve(a.resolveDir, a.path)
-      if (existsSync(want)) return null
+      const missing = gaps(want)
+      if (!missing.length) return null
       const stub = resolve(root, 'game/test/stub-' + a.path.split('/').pop())
-      stood.push(relative(root, want)); return { path: stub }
+      stood.push(relative(root, want) + (missing[0] === relative(root, want) ? '' : ' (waits for ' + missing.join(', ') + ')')); return { path: stub }
     })
   },
 }
@@ -32,7 +41,17 @@ const r = await build({
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')
 const page = readFileSync(resolve(root, 'game/index.html'), 'utf8')
 if (!page.includes('<!--APP-->')) throw new Error('game/index.html has lost its <!--APP--> mark')
-const html = page.replace('<!--APP-->', () => `<script>${js}</script>`)
+// The waiting screen carries the title mark with its lights off, drawn by the interface's own lettering, in the title's own place.
+let front = page
+const letters = resolve(root, 'game/ui/moments/lettering.ts')
+if (existsSync(letters)) {
+  try {
+    const m = await build({ entryPoints: [letters], bundle: true, write: false, format: 'esm', target: 'es2022' })
+    const { titleMark } = await import('data:text/javascript;base64,' + Buffer.from(m.outputFiles[0].text).toString('base64'))
+    front = page.replace(/<!--MARK-->[\s\S]*?<!--\/MARK-->/, () => '<div class="mark">' + titleMark({ plain: '#5d7296' }) + '</div>')
+  } catch (e) { console.warn('the waiting screen keeps its plain title:', e.message) }
+}
+const html = front.replace('<!--APP-->', () => `<script>${js}</script>`)
 const outside = html.match(/\b(?:src|href)\s*=\s*["']?https?:|url\(\s*["']?https?:|@import|\bfetch\(|XMLHttpRequest/g)
 if (outside) { console.error('reaches outside itself:', [...new Set(outside)].join('  ')); process.exitCode = 1 }
 const file = resolve(root, out)

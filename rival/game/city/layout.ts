@@ -22,10 +22,12 @@ export const nodeId = (h: number, i: number, k: number): number => (h ? HL * 6 :
 export function makeLayout(seed: number): Layout {
   const R = rng(seed * 7919 + 17), map = makeMap(seed, {}), has = new Set(map.edges.map(e => e[0] * N + e[1]))
   const link = (a: number, b: number) => has.has(Math.min(a, b) * N + Math.max(a, b))
+  // a bridge lands where an avenue runs inland, if the map has one there
+  const AV = BRIDGES.map(b => { const sc = (i: number) => (link(48 + i - 1, 48 + i) ? 2 : 0) + (link(60 + i - 1, 60 + i) ? 2 : 0) + (link(36 + i - 1, 36 + i) ? 1 : 0) + (link(72 + i - 1, 72 + i) ? 1 : 0); return sc(b + 1) >= sc(b) ? b + 1 : b })
   // uneven columns and rows, different on each bank
   const cols = [0, 1].map(() => { const w = Array.from({ length: W }, (_, i) => 70 + R() * 15 + (i % 3 === 1 ? 6 : 0)), s = w.reduce((a, b) => a + b); let x = -s / 2; const o = [x]; for (const v of w) o.push(x += v); return o })
   // bridges must meet: both banks share the average position of the bridge avenues
-  for (const b of BRIDGES) { const m = (cols[0][b + 1] + cols[1][b + 1]) / 2; cols[0][b + 1] = cols[1][b + 1] = m }
+  for (const b of AV) { const m = (cols[0][b] + cols[1][b]) / 2; cols[0][b] = cols[1][b] = m }
   const rows = [0, 1].map(() => { let z = 0; const o = [0]; for (let k = 0; k < 5; k++) o.push(z += 72 + R() * 14 + (k === 1 ? 8 : 0)); return o })
   const jit = new Map<number, V2>()
   for (let h = 0; h < 2; h++) for (let k = 1; k < 5; k++) for (let i = 1; i < W; i++) jit.set(nodeId(h, i, k), [(R() - 0.5) * 15, (R() - 0.5) * 15])
@@ -43,13 +45,13 @@ export function makeLayout(seed: number): Layout {
   const segs: Seg[] = [], byKey = new Map<number, Seg>()
   const put = (a: number, b: number, w: number, kind: 0 | 1 | 2, edge: number[] | null) => { const pts = poly(pl[a], pl[b]); let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); const s: Seg = { id: segs.length, a, b, pts, w, len, kind, edge, mid: pts[pts.length >> 1] }; segs.push(s); byKey.set(a * 1000 + b, s) }
   const plotAt = (h: number, i: number, k: number) => (h ? 5 + k : 4 - k) * W + i
-  const vW = (i: number) => (i === 0 || i === W ? 18 : BRIDGES.includes(i - 1) ? 22 : i % 4 === 0 ? 15 : 11)
+  const vW = (i: number) => (i === 0 || i === W ? 18 : AV.includes(i) ? 22 : i % 4 === 0 ? 15 : 11)
   const hW = (k: number) => (k === 0 ? 14 : k === 5 ? 18 : k === 2 ? 17 : 11)
   for (let h = 0; h < 2; h++) {
     for (let i = 0; i <= W; i++) for (let k = 0; k < 5; k++) { const rim = i === 0 || i === W, a = rim ? -1 : plotAt(h, i - 1, k), b = rim ? -1 : plotAt(h, i, k); if (rim || link(a, b)) put(nodeId(h, i, k), nodeId(h, i, k + 1), vW(i), 0, rim ? null : [a, b]) }
     for (let k = 0; k <= 5; k++) for (let i = 0; i < W; i++) { const rim = k === 0 || k === 5, a = rim ? -1 : plotAt(h, i, k - 1), b = rim ? -1 : plotAt(h, i, k); if (rim || link(a, b)) put(nodeId(h, i, k), nodeId(h, i + 1, k), hW(k), 0, rim ? null : [Math.min(a, b), Math.max(a, b)]) }
   }
-  const bridges = BRIDGES.map((b, n) => { const i = b + 1, w = n === 1 ? 20 : n === 2 ? 17 : 14; put(nodeId(0, i, 0), nodeId(1, i, 0), w, 1, [48 + b, 60 + b]); return { i, w, pts: segs[segs.length - 1].pts } })
+  const bridges = BRIDGES.map((b, n) => { const i = AV[n], w = n === 1 ? 20 : n === 2 ? 17 : 14; put(nodeId(0, i, 0), nodeId(1, i, 0), w, 1, [48 + b, 60 + b]); return { i, w, pts: segs[segs.length - 1].pts } })
   const adj: number[][] = node.map(() => []); for (const s of segs) { adj[s.a].push(s.id); adj[s.b].push(s.id) }
   const squares: Square[] = [], sq = new Map<number, number>()
   for (let h = 0; h < 2; h++) for (let k = 1; k < 5; k++) for (let i = 1; i < W; i++) { const n = nodeId(h, i, k); if (adj[n].length === 4 && R() < 0.22 && ![...sq.keys()].some(m => Math.hypot(node[m][0] - node[n][0], node[m][1] - node[n][1]) < 120)) { const r = 13 + R() * 5; sq.set(n, r); squares.push({ c: node[n], r, kind: (R() * 4) | 0 }) } }
@@ -117,7 +119,7 @@ export function makeLayout(seed: number): Layout {
       const park = !h && k === 5 && (i === 3 || i === 4) ? 1 : !h && (i === -1 || i === -2) && (k === 1 || k === 2) ? 2 : 0
       outer.push({ P, W: ccw(warpP(P)), c: warp(m[0], m[1]), far: rim ? 0 : Math.hypot(m[0], m[1]) > 900 ? 2 : 1, park, h })
     }
-    for (let i = -8; i <= W + 8; i += 1) far(plan(h, i, i >= 0 && i <= W ? 5 : 0), plan(h, i, kmax), i >= 0 && i <= W && BRIDGES.includes(i - 1) ? 15 : 9)
+    for (let i = -8; i <= W + 8; i += 1) far(plan(h, i, i >= 0 && i <= W ? 5 : 0), plan(h, i, kmax), i >= 0 && i <= W && AV.includes(i) ? 15 : 9)
     for (let k = 0; k < kmax; k++) { if (k <= 5) { far(plan(h, -8, k), plan(h, 0, k), k === 0 ? 12 : 9); far(plan(h, W, k), plan(h, W + 8, k), k === 0 ? 12 : 9) } else { far(plan(h, -8, k), plan(h, 2, k), 9); far(plan(h, 2, k), plan(h, 10, k), 9); far(plan(h, 10, k), plan(h, W + 8, k), 9) } }
   }
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const n of node) { x0 = Math.min(x0, n[0]); x1 = Math.max(x1, n[0]); z0 = Math.min(z0, n[1]); z1 = Math.max(z1, n[1]) }

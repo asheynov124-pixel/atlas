@@ -19,7 +19,7 @@ export async function title(app: App, o: { returning?: boolean } = {}): Promise<
   const key = (e: KeyboardEvent): void => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go() } }
   addEventListener('keydown', key)
   try { app.view.flyOver({ ms: 0 }) } catch { /* a city still being built */ }
-  await paint(); L.el.classList.add('lit'); begin.focus({ preventScroll: true })
+  await paint(); L.el.classList.add('lit')
   await end.p
   removeEventListener('keydown', key)
   app.sound(back ? 'open' : 'lamp')
