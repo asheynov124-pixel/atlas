@@ -391,6 +391,7 @@ export function ageBottles(s, years, past = 0, slot = -1) {
   return n;
 }
 function tickShelf(s) {
+  if (run(s, 'shelfRate', { ms: TUNE.shelfMs, stop: false }).stop) return;
   const ms = agedMs(s), cap = ageCap(s);
   for (let i = 0; i < s.shelf.slots.length; i++) {
     const b = s.shelf.slots[i];
@@ -683,7 +684,7 @@ export function step(s, ms) {
 
 // ---------------------------------------------------------------- actions
 const STALL = {
-  press(s, a, t) { if (s.pour) return no('One bottle at a time.'); startPour(s, t); return ok(); },
+  press(s, a, t) { if (s.pour) return no('One bottle at a time.'); const { why } = run(s, 'mayPress', { why: '' }); if (why) return no(why); startPour(s, t); return ok(); },
   release(s, a, t) { return s.pour ? letGo(s, t, false) : no('Nothing in your hand.'); },
   shelve(s, a, t) { return s.pour ? letGo(s, t, true) : no('Nothing in your hand.'); },
   cancel(s) { s.pour = null; return ok(); },

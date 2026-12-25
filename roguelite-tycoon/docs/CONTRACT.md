@@ -245,7 +245,7 @@ A sale is always worked out in this order, whoever makes it:
 | `crowdLoss` | value | `{n, share, why, over, sale?}` `n` people about to leave |
 | `handCopy` | value | `{ring, verdict, keep}` set `keep=true` to refuse the new copy |
 | `handCycle` | value | `{ms, ware}` |
-| `shelfRate` `shelfCap` `shelfPlaces` | value | `{ms}` per doubling, `{cap}` doublings, `{n}` |
+| `shelfRate` `shelfCap` `shelfPlaces` | value | `{ms, stop?}` per doubling (`stop=true`: no ageing right now), `{cap}` doublings, `{n}` |
 | `buyCost` | value | `{cost, ware, n}` |
 | `credit` | value | `{n}` how much more than your money you may spend; the shortfall goes on the debt (`onBuy`, `onHire` then carry `short`) |
 | `milestoneX` | value | `{x, ware, at}` |
@@ -253,6 +253,7 @@ A sale is always worked out in this order, whoever makes it:
 | `debtTerms` | value | `{offer, costs, growth}` |
 | `goHome` | value | `{stay}` share of the crowd that stays after a toll (0.25) |
 | `draftCards` | value, may use `h.rng` | `{n, backer, pool}` |
+| `mayPress` | value | `{why}` set `why` to a short plain sentence to refuse the press |
 | `onPress` | event | `{ware}` |
 | `onRing` | event | `{ring}` the fill passed a ring while held |
 | `onGesture` | event | `{kind, pos, ring, t}` |
@@ -284,6 +285,7 @@ A sale is always worked out in this order, whoever makes it:
 | `stall()` `ringValue(n)` `price(ringN)` | worth now; what ring n multiplies by; plain price of a pour at ring n now |
 | `age(years, past=0, slot=-1)` | age every bottle (or one) by whole years at once, up to the cap plus `past`. Returns how many changed |
 | `lose(slot)` `shelve({ware, ringN, stall?, age?})` (never past the brim) `sellShelf(slot, {x?, label?})` | shelf work. `shelve` returns the slot or -1 |
+| `places()` `free()` `cap()` | places on the shelf, the first empty one or -1, how many years a bottle reaches by itself |
 | `setCopy(ringN, verdict?)` | give the Hands something to copy |
 | `handGo(ware)` | that Hand sells right now |
 | `handSell(ware, {ringN?, x?, label?, data?})` | that Hand sells right now, at a ring or multiplier of your choosing |
