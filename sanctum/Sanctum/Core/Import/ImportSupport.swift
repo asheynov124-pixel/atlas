@@ -107,8 +107,11 @@ enum ImportTempStorage {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// Also clears what a share extension that was killed left in the App Group: the app can reach that folder, and
+    /// nothing else would clear it until the next share.
     static func wipe() {
         try? FileManager.default.removeItem(at: directory)
+        if let shared = AppGroup.shareScratchDirectory { ShareScratch.wipeAbandoned(in: shared) }
     }
 
     static func fileSize(at url: URL) -> Int64 {

@@ -201,8 +201,8 @@ struct ImportSummaryView: View {
     // MARK: Kept in Photos
 
     /// Items that are safe in the vault but whose Photos original is never offered for deletion: edited photos
-    /// (Sanctum stores one version), RAW+JPEG pairs, Live Photos without their motion, and anything Photos
-    /// couldn't hand over in full. Deleting those originals would lose data, so they stay in Photos.
+    /// (Sanctum stores one version), RAW+JPEG pairs, Live Photos without their motion, bursts (Sanctum stores one
+    /// shot), and anything Photos couldn't hand over in full. Deleting those originals would lose data, so they stay in Photos.
     @ViewBuilder
     private var keptInPhotosSection: some View {
         if !report.keptInPhotos.isEmpty {

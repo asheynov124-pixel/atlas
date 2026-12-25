@@ -15,18 +15,7 @@ enum ImportWorkers {
         let result = pick.value
         do {
             let prepared = try await preparePicked(result, preferUnedited: preferUnedited, progress: progress)
-            let file = prepared.file
-            // Only a full-fidelity export that holds every resource of the asset may lead to deleting it from
-            // Photos (DL-3, DL-4). The item-provider fallback has no paired motion, RAW or unedited original.
-            let keepReason: String? = prepared.fromLibrary
-                ? file.keepInPhotosReason
-                : "Sanctum couldn't get the full original from Photos"
-            let deletableIdentifier = keepReason == nil ? result.assetIdentifier : nil
-            var outcome = await seal(file, assetIdentifier: deletableIdentifier, store: store)
-            if outcome.itemID != nil, result.assetIdentifier != nil, let keepReason {
-                outcome.keptInPhotosNote = "\(file.displayName): \(keepReason)."
-            }
-            return outcome
+            return await seal(prepared.file, asset: result.assetIdentifier, fromLibrary: prepared.fromLibrary, store: store)
         } catch {
             return .failed(message(for: error, name: result.itemProvider.suggestedName))
         }
@@ -41,7 +30,7 @@ enum ImportWorkers {
         guard !Task.isCancelled else { return .cancelled }
         do {
             let file = try await prepareFile(url, albumID: albumID, progress: progress)
-            return await seal(file, assetIdentifier: nil, store: store)
+            return await seal(file, asset: nil, fromLibrary: false, store: store)
         } catch {
             return .failed(message(for: error, name: url.lastPathComponent))
         }
@@ -149,9 +138,12 @@ enum ImportWorkers {
 
     // MARK: - Sealing
 
+    /// `asset` is the Photos asset the file came from, if any. The outcome names it as deletable only when the vault
+    /// holds everything the asset has; otherwise the outcome says why the original stays in Photos.
     private static func seal(
         _ file: ImportPreparedFile,
-        assetIdentifier: String?,
+        asset: String?,
+        fromLibrary: Bool,
         store: VaultStore
     ) async -> ImportItemOutcome {
         guard !Task.isCancelled else {
@@ -161,7 +153,15 @@ enum ImportWorkers {
         do {
             // The store deletes the staged plaintext (and paired video) after sealing.
             let item = try await store.add(fileAt: file.fileURL, metadata: file.metadata)
-            return ImportItemOutcome(itemID: item.id, assetIdentifier: assetIdentifier, bytes: file.bytes)
+            var outcome = ImportItemOutcome(itemID: item.id, bytes: file.bytes)
+            guard let asset else { return outcome }
+            if let reason = PhotosOriginalRule.reasonToKeep(exportReason: file.keepInPhotosReason, fromLibrary: fromLibrary,
+                                                            imported: file.metadata.kind, stored: item.kind) {
+                outcome.keptInPhotosNote = "\(file.displayName): \(reason)."
+            } else {
+                outcome.assetIdentifier = asset
+            }
+            return outcome
         } catch {
             file.discard()
             return .failed(message(for: error, name: file.displayName))
