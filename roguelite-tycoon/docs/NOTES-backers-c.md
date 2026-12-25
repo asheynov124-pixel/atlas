@@ -5,3 +5,5 @@
 - `drawSmall(c, mood)` fits 100 x 100, `bust(c, mood)` fits and clips to 200 x 200, both from the top left.
 - Call `bake(design scale * device pixels)` when `kit.gen` or the scale changes; unbaked modules bake themselves at 2.
 - Crake claps on `pleased` and `laugh`: use `laugh` on a cracked bottle, that is the character.
+- `talk`: a number 0..1 opens the mouth by that much, `true` lets him chatter by himself. `layer: 'front'` draws nothing.
+- In the phone draft the speech text prints over the Hare's ears: his ears are 65 units tall, so keep the last line above y = -620 or set him lower.
