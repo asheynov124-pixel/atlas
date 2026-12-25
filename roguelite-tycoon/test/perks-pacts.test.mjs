@@ -36,7 +36,7 @@ const coin = (make, want) => { for (let k = 0; k < 60; k++) { const s = make('c'
 
 test('every sentence keeps the house rules', () => {
   for (const p of [...PACTS, ...BRACK]) for (const [k, t] of [['text', p.text], ['gild', p.gild]]) {
-    assert.ok(t && t.length <= 145, `${p.id} ${k} is ${t && t.length} long`);
+    assert.ok(t && t.length <= 135, `${p.id} ${k} is ${t && t.length} long`);
     assert.ok(/\.$/.test(t) && !/[.!?]\s/.test(t), `${p.id} ${k} is one sentence`);
     assert.ok(!/[\u2013\u2014%]|slightly/.test(t), `${p.id} ${k} has a forbidden mark`);
   }
@@ -202,15 +202,20 @@ test('every one of them jerks its string at least once in play', () => {
   for (const p of [...PACTS, ...BRACK].filter(p => p.id !== 'brack.half_full')) {
     const s = shop(p.id, false, { hands: true, crowd: 60, seed: 'fire' }); E.openShelf(s); s.debt.owed = E.tollBase(s); s.debt.open = true; let n = 0;
     for (let k = 0; k < 40 && !n; k++) {
+      const m = k >= 10 && k < 14 ? 0 : k % 5;
       if (k === 7) act(s, { type: 'borrow' });
-      if (k % 5 === 4) { smashIt(s); bottle(s, 1); bottle(s, 1); } else if (k % 5 === 3) act(s, { type: 'sellShelf', slot: 0 });
-      else { asks(s, k % 5 === 2 ? 1 : k === 6 ? 2 : 6, s.cust.kind); press(s); climb(s, k % 5 === 2 ? 1 : k === 6 ? s.pour.crackAt - 0.1 : 6.2); if (k % 5 === 1) act(s, { type: 'gesture', kind: 'side' }); climbOr(s, 7.2, k); if (s.pour) act(s, { type: 'release' }); }
+      if (m === 4) { smashIt(s); bottle(s, 1); bottle(s, 1); } else if (m === 3) act(s, { type: 'sellShelf', slot: 0 });
+      else {
+        asks(s, m === 2 ? 1 : k === 6 ? 2 : 6, s.cust.kind); press(s); climb(s, m === 2 ? 1 : k === 6 ? s.pour.crackAt - 0.1 : 6.2);
+        if (m === 1) act(s, { type: 'gesture', kind: 'side' });
+        if (m === 0 && s.pour && s.pour.crackAt > 7.3) climb(s, 7.2);
+        if (s.pour) act(s, { type: 'release' });
+      }
       act(s, { type: 'perk', id: p.id }); n += fired(s).filter(e => e.id === p.id).length; drainEvents(s);
     }
     assert.ok(n, p.id + ' never fired');
   }
 });
-function climbOr(s, pos, k) { if (s.pour && k % 5 === 0) while (s.pour && s.pour.crackAt > pos && E.posAt(s, s.pour, s.t) < pos) step(s, 50); }
 
 // ------------------------------------------------------------------ all at once
 const dice = a => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

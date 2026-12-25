@@ -54,7 +54,7 @@ export default [
   },
   {
     id: 'pact.no_glass', backers: ['brack', 'crake'], name: 'Look, No Glass', rarity: 2,
-    text: 'When the glass breaks, keep your thumb down: the pour hangs in the air and triples for each of three more rings, then falls, and only then they run.',
+    text: 'Keep holding when the glass breaks: the pour hangs in the air and triples for each of three more rings, and then it falls.',
     gild: 'It bounces once, and climbs three more.',
     init: { n: 0, from: 0 },
     counter: c => (c.s.pour && c.s.pour.air ? { n: c.me.n, max: c.g ? 2 : 1, label: 'in the air' } : null),
@@ -78,7 +78,7 @@ export default [
   {
     id: 'pact.moon_holds', backers: ['brack', 'tam'], name: 'She Can Hold It', rarity: 2, opens: 'debt',
     text: 'The Moon holds the glass past the brim, and doubles what you owe for every ring, until you owe ten tolls.',
-    gild: 'Until you owe forty.',
+    gild: 'Until you owe forty tolls.',
     counter: c => ({ n: tabRings(c), label: 'rings she will hold' }),
     hooks: {
       crackAt(c, e) { const n = tabRings(c); if (n && e.at >= e.rings) e.at = Math.max(e.at, e.rings + n + 0.7); },
@@ -175,7 +175,7 @@ export default [
   {
     id: 'pact.old_debts', backers: ['lees', 'tam'], name: 'Old Debts', rarity: 2, opens: 'shelf',
     text: 'Your bottles can grow as many years old as your debt has digits, up to eight, and every loan ages the shelf a year.',
-    gild: 'Up to twelve.',
+    gild: 'They can grow up to twelve.',
     counter: c => ({ n: Math.min(c.g ? 12 : 8, digits(c.s)), max: c.g ? 12 : 8, label: 'years allowed' }),
     hooks: {
       onTake(c) { c.s.debt.open = true; },
@@ -231,7 +231,7 @@ export default [
   // ------------------------------------------------------------------ Pim and Odd and somebody
   {
     id: 'pact.encore', backers: ['pimodd', 'crake'], name: 'Encore', rarity: 2,
-    text: 'Break a glass and the crowd doubles to see it again, up to three times over, but ten pours without a break and the extra ones go home.',
+    text: 'Break a glass and the crowd doubles to see it again, up to three times over, until ten pours go by without another.',
     gild: 'Up to five times over.',
     init: { n: 0, extra: 0, wait: 0 },
     counter: c => (c.me.n ? { n: c.me.wait, max: 10, label: 'pours of patience' } : null),
@@ -266,7 +266,7 @@ export default [
   {
     id: 'pact.ovation', backers: ['pimodd', 'oriel'], name: 'Standing Ovation', rarity: 2,
     text: 'The Hands applaud: each time the crowd grows, every Hand sells a brim at once for each new face, up to five.',
-    gild: 'For up to fifteen.',
+    gild: 'Up to fifteen new faces.',
     needs: s => s.wares.some(w => w.hand),
     init: { busy: false },
     hooks: {
@@ -345,7 +345,7 @@ export default [
   {
     id: 'pact.frightened_hands', backers: ['tam', 'oriel'], name: 'Frightened Hands', rarity: 2, opens: 'debt',
     text: 'Hands work one time faster for every digit in what you owe, up to ten, and sit down when you owe nothing.',
-    gild: 'Up to twenty.',
+    gild: 'Up to twenty times faster.',
     needs: s => s.wares.some(w => w.hand) && !s.perks.some(p => p.id === 'pact.puppet_strings'),
     init: { d: 0 },
     counter: c => ({ n: Math.min(c.g ? 20 : 10, digits(c.s)), max: c.g ? 20 : 10, label: 'times as fast' }),
