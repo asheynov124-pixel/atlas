@@ -6,7 +6,7 @@ A multiverse chat app: a crew of seven Claude-powered agents, a Portal button th
 
 ```
 npm install
-WAYFOLD_PASSCODE="four or five random words" AI_GATEWAY_API_KEY=... npm run dev
+WAYFOLD_PASSCODE=... AI_GATEWAY_API_KEY=... npm run dev
 ```
 
 On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the deployment's OIDC token.
@@ -29,7 +29,7 @@ Anyone who gets in spends your money, so set these up first:
 2. **A spending limit where the bill is.** Set a budget on your AI Gateway key in Vercel, or a spend limit in the Anthropic Console if you use `ANTHROPIC_API_KEY`. Wayfold has no limit of its own: the portal fluid tank only measures, in your browser.
 3. **A firewall rate limit.** In Vercel, open the project's Firewall and add a rate limit rule for paths that start with `/api/`.
 
-Wayfold also slows down wrong passcodes: after a few, that address has to wait, a little longer each time. Each server instance counts on its own, which is why the firewall rule matters. A device that is already signed in is never held up. Changing the passcode signs every device out.
+Wayfold also slows down wrong passcodes: after a few, that address has to wait, longer each time. A device that is already signed in is never held up. Changing the passcode or `WAYFOLD_SKILLS_KEY` signs every device out.
 
 Pressing Stop ends the request to Claude, so it stops costing money. On Vercel that needs the `supportsCancellation` lines in `vercel.json`.
 
