@@ -75,7 +75,8 @@ export default [
         const top = all.reduce((a, b) => (b.stall > a.stall ? b : a)), most = Math.max(...all.map(b => b.age));
         const age = Math.max(most, Math.min(c.g ? 12 : 9, all.reduce((a, b) => a + b.age, 0)));
         slots(c).forEach((b, i) => { if (b) c.h.lose(i); });
-        c.h.shelve({ ware: top.ware, ringN: Math.max(...all.map(b => b.ringN)), stall: top.stall, age });
+        const i = c.h.shelve({ ware: top.ware, ringN: Math.max(...all.map(b => b.ringN)), stall: top.stall, age });
+        if (slots(c)[i] && all.some(b => b.sea)) slots(c)[i].sea = true;        // sea glass (a pact) stays sea glass
         c.h.fire('melted: ' + plural(age, 'year'));
       },
     },
@@ -93,7 +94,7 @@ export default [
         const cap = c.h.cap();
         for (let i = 0; i < slots(c).length; i++) {
           const b = slots(c)[i];
-          if (!b || b.age < cap) { delete c.me.k[i]; continue; }
+          if (!b || b.age < (b.sea ? Math.max(cap, 8) : cap)) { delete c.me.k[i]; continue; }
           const was = c.me.k[i] || 0; c.me.k[i] = was + e.ms;
           if (was < 7000 && was + e.ms >= 7000) c.h.fire('turning');
           if (was + e.ms >= 10000) { delete c.me.k[i]; c.h.lose(i); c.h.fire('vinegar'); }
