@@ -110,6 +110,8 @@ export class Sheet {
 }
 const CROSS = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5.5 5.2C9 9 14.500 14.300 18.800 18.600M18.600 5.400C14 9.600 9.400 14.500 5.300 18.900" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>'
 
+/** The same cross on the larger papers, where a thumb expects it. */
+export const shutMark = (shut: () => void): HTMLElement => el('button.shut', { 'aria-label': 'Close', onclick: shut }, markup(CROSS))
 /** The oxblood price plate. kind: 'ox' (yours) 'ice' (against the rival) 'plain' (ink outline). */
 export function button(text: Child, onclick: (() => void) | null, kind = 'ox', p: Props = {}): HTMLButtonElement {
   return el<HTMLButtonElement>('button.btn.' + kind, { ...p, ...(onclick ? { onclick } : {}) }, text)

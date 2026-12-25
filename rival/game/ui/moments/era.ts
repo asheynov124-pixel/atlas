@@ -1,5 +1,5 @@
 // The turning of an age: what stays, under which charter, and then the whole city goes dark and comes back different.
-import { el, isCalm, isWide, swap, clamp } from '../kit.ts'
+import { el, isCalm, isWide, swap, clamp, shutMark } from '../kit.ts'
 import { type App, Layer, later, paint, money, count, price, cap } from './common.ts'
 import { ERA_TEXT, CHARTER_TEXT } from './speak.ts'
 import { nameOf } from './names.ts'
@@ -67,7 +67,7 @@ export async function eraTurn(app: App): Promise<boolean> {
     const ink = 'M8 40C22 8 34 6 30 26 27 42 14 52 12 44 10 34 44 22 52 26 60 30 44 44 50 46 58 48 68 28 74 28 80 28 70 46 78 45 86 44 92 30 98 29 106 28 94 47 104 46 114 45 122 26 130 14 136 5 126 4 122 20 118 38 122 50 132 44 142 38 148 30 156 30 164 30 150 48 162 46 184 42 210 34 252 37'
     const b = el('button.sign', { 'aria-label': 'Hold to sign, and turn the city over' }); b.innerHTML = `<svg viewBox="0 0 264 58" aria-hidden="true"><path class="base" d="M2 52H262"/><path class="ink" pathLength="100" d="${ink}"/></svg><span>Hold here to sign</span>`
     const path = b.querySelector('.ink') as SVGPathElement; let k = 0, on = false, last = 0, done = false
-    const step = (t: number): void => { if (done) return; const dt = last ? Math.min(60, t - last) : 16; last = t; k = clamp(k + (on ? dt / 1150 : -dt / 500), 0, 1); path.style.strokeDashoffset = String(100 - k * 100); if (k >= 1) { done = true; app.sound('card'); setTimeout(() => end.done(true), 260); return } if (on || k > 0) requestAnimationFrame(step); else last = 0 }
+    const step = (t: number): void => { if (done) return; const dt = last ? Math.min(250, t - last) : 16; last = t; k = clamp(k + (on ? dt / 1150 : -dt / 500), 0, 1); path.style.strokeDashoffset = String(100 - k * 100); if (k >= 1) { done = true; app.sound('card'); setTimeout(() => end.done(true), 260); return } if (on || k > 0) requestAnimationFrame(step); else last = 0 }
     const down = (e: Event): void => { e.preventDefault(); if (on) return; on = true; last = 0; app.sound('tick'); requestAnimationFrame(step) }, up = (): void => { on = false }
     b.addEventListener('pointerdown', down); for (const n of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) b.addEventListener(n, up)
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') down(e) }); b.addEventListener('keyup', up); b.addEventListener('contextmenu', e => e.preventDefault())
@@ -102,7 +102,7 @@ export async function eraPreview(app: App): Promise<void> {
   const wait = e < gate && inc > 0 ? (gate - e) / inc : 0
   const row = (name: string, now: string, k: number, small: string): HTMLElement => el('div.need', el('p', el('b', name), el('span.num', now)), el('i.rule', el('i', { style: `width:${(clamp(k, 0, 1) * 100).toFixed(1)}%` })), el('p.soft', small))
   const page = el('article.act.paper',
-    el('p.kick', 'Not yet'), el('h1', next.name), el('p.prose', next.short), el('ul.changes', next.changes.map(x => el('li', x))),
+    shutMark(() => shut()), el('p.kick', 'Not yet'), el('h1', next.name), el('p.prose', next.short), el('ul.changes', next.changes.map(x => el('li', x))),
     row('Money taken', `${money(e)} of ${money(gate)}`, e / gate, e >= gate ? 'Done.' : wait > 0 && wait < 86400 * 60 ? `About ${span2(wait)} more at today\u2019s pace.` : 'It grows faster than it looks.'),
     row('Rivals sent home', `${count(won)} of ${count(need)}`, won / need, won >= need ? 'Done.' : `Or take ${money(gate * 30)}, and the city will not ask about them.`),
     el('p.mult', el('b.num', '\u00d7' + times(e >= gate ? S.legacyFor(g) : 3)), el('span', e >= gate ? 'is what everything will earn afterwards, if you turned the page now. The more you take first, the more it is.' : 'at least, on everything you earn afterwards. The more you take first, the more it is.')),

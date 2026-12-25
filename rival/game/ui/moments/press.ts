@@ -1,6 +1,7 @@
 // The night desk: turns what really happened into a front page. Pure text, no DOM, so it can be tested in Node.
+import { districtName } from '../../voices.ts'
 import { type Game, type Report, MOGULS, ERAS, dayOf } from '../../../core/solo.ts'
-import { DISTRICTS, N } from '../../../core/map.ts'
+import { N } from '../../../core/map.ts'
 import { districts, income } from '../../../core/engine.ts'
 import { money, short, cap, list, share } from '../format.ts'
 
@@ -28,7 +29,7 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   const s = g.s, d0 = Math.floor(r.from / 240), d1 = Math.floor(r.to / 240), days = Math.max(1, d1 - d0), nights = days
   const A = r.frames[0], Z = r.frames[r.frames.length - 1], log = s.log.filter(l => l.day >= d0 && l.day <= d1)
   const at = (p: number): string => names.place(g, p)
-  const where = (p: number): string => DISTRICTS[s.map.dis[p]]
+  const where = (p: number): string => districtName(s.map.dis[p]) || 'the river'
   const says = (k: string) => r.says.filter(x => x.key === k)
   const pool: Story[] = []
   const add = (w: number, tag: string, p: number, head: string, body: string, who = -1): void => { pool.push({ w, tag, p, head, body, who }) }
@@ -99,14 +100,14 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   // names that begin with The lose their capital inside a sentence
   const mid = (t: string): string => t.replace(/([a-z,;] )The (?=[A-Z])/g, '$1the ')
   for (const x of stories) { x.head = mid(x.head); x.body = mid(x.body) }
-  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: mid(lead.head), deck: mid(deck), body: mid(lead.body + tail), p: lead.p >= 0 ? lead.p : best, tag: lead.tag, who: lead.who ?? -1, stories, figures }
+  return { day: d1 + 1, edition: 'Morning edition', era: ERAS[g.era - 1], head: mid(lead.head), deck: mid(deck), body: mid(lead.body + tail), p: lead.p >= 0 ? lead.p : best, tag: lead.tag, who: lead.who ?? -1, stories, figures }
 }
 /** For the ledger, any time: today's page from the last days in the log. */
 export function todays(g: Game, frames: Report['frames'], names: Names, back = 5): Edition {
   const s = g.s, to = s.t, from = Math.max(0, to - back * 240), d0 = Math.floor(from / 240)
   const L = s.log.filter(l => l.day >= d0), f = frames.length > 1 ? frames : [{ t: to, own: Array.from(s.own), ty: Array.from(s.ty), tier: Array.from(s.lv, l => (l / 10) | 0), inc: [income(s, 0), income(s, 1)] }]
   const e = edition(g, { from, to, earned: Math.max(0, income(s, 0)) * (to - from), wasted: 0, fires: L.filter(l => l.kind === 3 && l.side === 0).length, lost: L.filter(l => l.kind === 2 && l.side === 1).map(l => l.p), won: L.filter(l => l.kind === 2 && l.side === 0).map(l => l.p), built: L.filter(l => l.kind === 0 && l.side === 0).length, upgrades: L.filter(l => l.kind === 1 && l.side === 0).length, bestIncome: income(s, 0), cards: [], says: g.say.filter(x => x.t >= from), frames: f }, names)
-  e.edition = 'Evening edition'; e.day = dayOf(g)
+  e.edition = 'Evening edition'; e.day = dayOf(g) + 1
   e.deck = `The city on day ${e.day.toLocaleString('en-GB')}`
   const h = districts(s)
   e.figures = [{ name: 'Earned every second', value: short(income(s, 0)) }, { name: 'And across the river', value: short(income(s, 1)) }, { name: 'Places, yours and theirs', value: `${s.cnt[0]} and ${s.cnt[1]}` }, { name: 'Districts, yours and theirs', value: `${h[0]} and ${h[1]}` }]

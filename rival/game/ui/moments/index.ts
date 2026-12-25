@@ -22,7 +22,10 @@ export class Stage {
   constructor(app: App, ui: UI | null = null, o: { title?: boolean } = {}) {
     style(); this.app = app; this.ui = ui
     if (ui) {
+      // what the lessons will say is not said twice, not even while the title is still going
+      if (app.game.era === 1 && app.game.s.t < 3600) for (const k of ['collect', 'build', 'runners']) (ui as any).hinted[k] = 1
       ui.takers.push(h => this.happen(h))
+      ui.club = () => { void this.club() }; ui.backroom = () => { void this.settings() }
       ui.turn = () => { this.turn() } // the slip "Turn the era" opens the real thing
     }
     this.begun = o.title === false ? Promise.resolve() : title(app)

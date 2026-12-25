@@ -20,7 +20,7 @@ export type { App }
 
 /** What a thumb does on the city while a paper wants it for itself (drawing a round, a rail line). */
 export interface Tool { start(p: number): boolean; over(p: number): void; end(): void; tap(p: number): void }
-export interface Panel { kind: string; sheet: Sheet; p?: number; tool?: Tool; overlay?(): Overlay | null; refresh(): void; frame?(dt: number): void; gone?(): void; key?(k: string): boolean }
+export interface Panel { laid?(): void; kind: string; sheet: Sheet; p?: number; tool?: Tool; overlay?(): Overlay | null; refresh(): void; frame?(dt: number): void; gone?(): void; key?(k: string): boolean }
 export type Mode = 'city' | 'build' | 'route' | 'rail'
 /** A moment may take an event over: return true when it will show it itself. */
 export type Taker = (h: Happening, ui: UI) => boolean | void | Promise<unknown>
@@ -28,9 +28,11 @@ export type Taker = (h: Happening, ui: UI) => boolean | void | Promise<unknown>
 let styled = false
 export class UI {
   app: App; root: HTMLElement; touch: HTMLElement; hud: Hud; fx: Fx; panel: Panel | null = null; mode: Mode = 'city'; sel = -1; hover = -1
+  /** the Club and the back room (files, spare copies, a new city), when the moments are there */
+  club: (() => void) | null = null; backroom: (() => void) | null = null
   /** the moments lead adds takers here; the first that returns true (or a promise) has the event */
   takers: Taker[] = []
-  private tip: HTMLElement; private due = 0; private since = 0; private vx = 0; private vy = 0; private keys = new Set<string>(); private beat = 0
+  private notch = 0; private tip: HTMLElement; private due = 0; private since = 0; private vx = 0; private vy = 0; private keys = new Set<string>(); private beat = 0
   /** what each runner's orders did since the game was opened: tally[runner][order] */
   tally: number[][] = []
   private pend: Happening[] = []; private hinted: Record<string, number>
@@ -76,7 +78,7 @@ export class UI {
     if (old) { old.gone?.(); old.sheet.close() }
     this.panel = p; this.mode = mode; this.root.dataset.paper = p.kind; this.root.dataset.does = mode
     p.sheet.show(); this.redraw(); this.hud.refresh()
-    this.safe()
+    this.safe(); p.laid?.()
   }
   /** Called by a sheet's onclose. */
   closed(p: Panel): void {
@@ -90,9 +92,9 @@ export class UI {
   pad(): { t: number; r: number; b: number; l: number } {
     const wide = isWide(), q = this.panel?.sheet.el
     if (wide) return { t: 90, r: q ? (this.panel!.sheet.el.classList.contains('deed') ? 0 : q.offsetWidth + 28) : 0, b: 40, l: 0 }
-    return { t: 120, r: 0, b: q ? Math.min(innerHeight * 0.62, q.offsetHeight + 10) : 76, l: 0 }
+    return { t: 120 + this.notch, r: 0, b: q ? Math.min(innerHeight * 0.62, q.offsetHeight + 10) : 76, l: 0 }
   }
-  private safe(): void { const p = this.pad(); this.fx.safe = { t: isWide() ? 20 : this.g.s.cnt[1] > 0 ? 148 : 104, r: p.r, b: p.b, l: 0 } }
+  private safe(): void { const p = this.pad(); this.fx.safe = { t: isWide() ? 120 : (this.g.s.cnt[1] > 0 ? 148 : 104) + this.notch, r: p.r, b: p.b, l: 0 } }
   /** Say again what the city should show on top of itself. */
   redraw(): void { const v = this.app.view, o = this.panel?.overlay?.() ?? null; v.overlay(o) }
   open(kind: 'runners' | 'city' | 'rival' | 'ledger' | 'keys' | 'event' | 'turn' | 'rail'): void {
@@ -126,11 +128,35 @@ export class UI {
     if (now && now.constructor === Kind && now.set && !now.changing) { now.set(p); this.redraw(); this.safe() }
     else { this.app.sound('open'); const n = new Kind(this, p); this.lay(n, Kind === Build ? 'build' : 'city'); this.sel = p; this.app.view.select(p) }
     this.bring(p, fly)
+    // a tap while the camera was still moving may leave the place under the paper: look once more when all is still
+    clearTimeout(this.again); this.again = setTimeout(() => { if (this.panel && this.sel === p && !this.held) this.bring(p) }, 900) as any
   }
   /** Move the camera only when the place would be hidden. */
   bring(p: number, always = false): void {
     const a = this.app.view.anchor(p), d = this.pad(), W = innerWidth, H = innerHeight
     if (always || !a.on || a.x < 48 || a.x > W - d.r - 48 || a.y < d.t + 30 || a.y > H - d.b - 44 || (isWide() && this.panel?.sheet.el.classList.contains('deed') && a.x > W - 460 && a.y > H - this.panel.sheet.el.offsetHeight - 60)) this.app.view.flyTo(p, { ms: isCalm() ? 1 : 520, pad: isWide() && this.panel?.sheet.el.classList.contains('deed') ? { ...d, r: 430 } : d })
+  }
+  /** Bring several places into the free part of the screen at once, stepping back only as far as they need. */
+  gather(ps: number[]): void {
+    if (!ps.length) return
+    const xs = ps.map(p => p % 12), ys = ps.map(p => (p / 12) | 0), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mid = clamp(Math.round(my), 0, N / 12 - 1) * 12 + clamp(Math.round(mx), 0, 11), p0 = this.pad(), pad = { ...p0, t: p0.t + (isWide() ? 0 : 40) }
+    const across = (innerWidth - pad.r) / (x1 - x0 + 1.6), down = (innerHeight - pad.t - pad.b) / (y1 - y0 + 1.6)
+    let zoom = clamp(Math.min(across / 100, down / 90), 0.42, 1.3)
+    const w = this.panel, ms = isCalm() ? 1 : 620
+    this.app.view.flyTo(mid, { zoom, ms, pad })
+    // the streets are not square to the screen: look where they really came to lie, and correct once or twice
+    const look = (left: number): void => {
+      if (this.panel !== w || this.held || !left) return
+      const a = ps.map(p => this.app.view.anchor(p)), l = Math.min(...a.map(q => q.x)), r = Math.max(...a.map(q => q.x)), t = Math.min(...a.map(q => q.y)), b = Math.max(...a.map(q => q.y))
+      const W = innerWidth - pad.r, H = innerHeight - pad.b
+      if (l > 14 && r < W - 14 && t > pad.t && b < H - 14) return
+      zoom = clamp(zoom * Math.min(1, (W - 60) / (r - l), (H - pad.t - 50) / (b - t)), 0.25, 1.3)
+      const cx = (l + r) / 2, cy = (t + b) / 2; let at = mid, best = 1e9
+      for (let p = 0; p < N; p++) { const q = this.app.view.anchor(p), d = Math.hypot(q.x - cx, q.y - cy); if (d < best) { best = d; at = p } }
+      this.app.view.flyTo(at, { zoom, ms: ms * 0.7, pad }); setTimeout(() => look(left - 1), ms * 0.7 + 200)
+    }
+    setTimeout(() => look(2), ms + 200)
   }
   toast(t: string): void { this.hud.toast(t) }
   /** A core command refused: say why, kindly. */
@@ -168,7 +194,7 @@ export class UI {
     if (this.keys.size) { const k = (x: string) => (this.keys.has(x) ? 1 : 0), sp = 0.75 * dt; v.pan(sp * (k('ArrowLeft') + k('a') - k('ArrowRight') - k('d')), sp * (k('ArrowUp') + k('w') - k('ArrowDown') - k('s'))) }
     this.hud.frame(dt)
     this.since += dt; this.due -= dt
-    if (this.due <= 0) { this.due = 200; this.refresh() }
+    if (this.due <= 0) { this.due = 200; this.refresh(); if (!this.hoverAt && !this.tip.hidden && v.pick(this.tipAt.x, this.tipAt.y) !== this.hover) this.hideTip() } // the city may have moved away under a mouse that lies still
     this.panel?.frame?.(dt)
     this.fx.frame(dt, v)
     if (this.hoverAt) this.point()
@@ -201,7 +227,7 @@ export class UI {
     this.fx.captions = caps
   }
   private busy(): boolean { return document.documentElement.classList.contains('in-moment') }
-  resize(): void { this.fx.resize(); this.safe() }
+  resize(): void { this.notch = parseFloat(getComputedStyle(this.hud.slips).top) - 146 || 0; this.fx.resize(); this.safe() }
 
   // ---------- things that happened ----------
   happen(h: Happening): void {
@@ -231,7 +257,7 @@ export class UI {
     this.hinted[key] = 1; (this.app.set as any)({ seen: { ...this.hinted } }); this.hud.toast(t, 4200 + t.length * 55)
     return true
   }
-  private hintT = 0
+  private hintT = 0; private again = 0
   private hints(): void {
     if (this.busy() || this.since < this.hintT || this.app.mode !== 'city') return
     const g = this.g, s = g.s, now = this.now()
@@ -254,10 +280,10 @@ export class UI {
   }
 
   // ---------- gestures ----------
-  private held = false; private hoverAt: { x: number; y: number } | null = null; private hoverT = 0
+  private held = false; private hoverAt: { x: number; y: number } | null = null; private hoverT = 0; private tipAt = { x: 0, y: 0 }
   private gestures(): void {
     const t = this.touch, pts = new Map<number, { x: number; y: number }>(), v = () => this.app.view
-    let moved = 0, t0 = 0, kind: 'none' | 'pan' | 'sweep' | 'draw' | 'pinch' = 'none', pd = 0, mx = 0, my = 0, timer = 0, lastT = 0, swept: Set<number> | null = null, sx = 0, sy = 0
+    let moved = 0, t0 = 0, kind: 'none' | 'pan' | 'sweep' | 'draw' | 'pinch' = 'none', pd = 0, mx = 0, my = 0, timer = 0, lastT = 0, swept: Set<number> | null = null, sx = 0, sy = 0, aim = -1
     const over = (x: number, y: number) => { const p = v().pick(x, y); if (p >= 0 && this.g.s.own[p] === 0 && this.g.s.ty[p] >= 0 && !swept!.has(p)) { swept!.add(p); this.collect(p) } }
     const begin = (x: number, y: number) => { kind = 'sweep'; swept = new Set(); this.buzz(12); this.app.sound('tick'); this.fx.sweep(x, y); over(x, y) }
     t.addEventListener('pointerdown', e => {
@@ -267,7 +293,7 @@ export class UI {
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.held = true; this.vx = this.vy = 0; this.hideTip()
       clearTimeout(timer)
       if (pts.size === 1) {
-        moved = 0; t0 = lastT = e.timeStamp; kind = 'none'; sx = e.clientX; sy = e.clientY
+        moved = 0; t0 = lastT = e.timeStamp; kind = 'none'; sx = e.clientX; sy = e.clientY; aim = v().pick(sx, sy)
         const tool = this.panel?.tool
         if (tool) { const p = v().pick(sx, sy); if (p >= 0 && tool.start(p)) kind = 'draw' }
         else if (this.mode === 'city') timer = setTimeout(() => { if (kind === 'none' && pts.size === 1) begin(sx, sy) }, 300) as any
@@ -295,8 +321,8 @@ export class UI {
       clearTimeout(timer)
       if (pts.size) { if (kind === 'pinch') { const r = [...pts.values()][0]; sx = r.x; sy = r.y; kind = 'pan'; lastT = e.timeStamp } return }
       this.held = false
-      if (kind === 'draw') { if (moved <= 8) { const p = v().pick(sx, sy); this.panel?.tool?.end(); this.panel?.tool?.tap(p) } else this.panel?.tool?.end() }
-      else if (kind === 'none' && e.type === 'pointerup') this.tapped(e.clientX, e.clientY)
+      if (kind === 'draw') { if (moved <= 8) { this.panel?.tool?.end(); this.panel?.tool?.tap(aim) } else this.panel?.tool?.end() }
+      else if (kind === 'none' && e.type === 'pointerup') this.tapped(aim)
       else if (kind === 'pan' && e.timeStamp - lastT > 60) this.vx = this.vy = 0
       if (kind !== 'pan') this.vx = this.vy = 0
       kind = 'none'; swept = null; void t0
@@ -308,8 +334,9 @@ export class UI {
     t.addEventListener('wheel', e => { e.preventDefault(); const mouse = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 60 && Number.isInteger(e.deltaY)); if (e.ctrlKey || mouse) v().zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * (e.deltaMode ? 24 : 1), -120, 120) * (e.ctrlKey ? 0.012 : 0.0028))); else v().pan(-e.deltaX, -e.deltaY) }, { passive: false })
     for (const k of ['gesturestart', 'gesturechange']) document.addEventListener(k, e => e.preventDefault())
   }
-  private tapped(x: number, y: number): void {
-    const p = this.app.view.pick(x, y), g = this.g, s = g.s
+  /** p: what was under the finger when it came down. The camera may have moved on since. */
+  private tapped(p: number): void {
+    const g = this.g, s = g.s
     if (this.panel?.tool) { this.panel.tool.tap(p); return }
     if (p < 0) { this.close(); return }
     const own = s.own[p] === 0 && s.ty[p] >= 0
@@ -320,7 +347,7 @@ export class UI {
   private hideTip(): void { this.tip.hidden = true; this.hover = -1 }
   private point(): void {
     const h = this.hoverAt!
-    this.hoverAt = null
+    this.hoverAt = null; this.tipAt = h
     const p = this.app.view.pick(h.x, h.y)
     this.touch.style.cursor = p >= 0 ? 'pointer' : 'grab'
     if (p < 0) { this.hideTip(); return }
@@ -334,7 +361,7 @@ export class UI {
       this.tip.hidden = false
     }
     const w = this.tip.offsetWidth
-    this.tip.style.transform = `translate(${clamp(h.x + 18, 8, innerWidth - w - 8)}px,${Math.min(h.y + 20, innerHeight - 60)}px)`
+    this.tip.style.transform = `translate(${clamp(h.x + 18, 8, innerWidth - w - 8)}px,${h.y + 190 > innerHeight ? h.y - 74 : h.y + 20}px)` // above the pointer near the foot, where the lesson is written
   }
   // ---------- keys ----------
   private typing(): void {

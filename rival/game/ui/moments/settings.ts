@@ -1,5 +1,5 @@
 // The back room: sound, light, and the city's papers. Nothing in here can lose a city: every way out can be walked back.
-import { el, swap, clamp, isCalm } from '../kit.ts'
+import { el, swap, clamp, isCalm, shutMark } from '../kit.ts'
 import { type App, Layer, later, paint, store, money, hours, cap } from './common.ts'
 import { dayOf } from '../../../core/solo.ts'
 
@@ -35,7 +35,7 @@ export async function settings(app: App): Promise<void> {
   // ---- the papers of the city
   const papers = el('div.papers')
   function resting(): void {
-    swap(papers, el('p.prose', `Day ${dayOf(app.game).toLocaleString('en-GB')}, ${money(app.game.s.cash[0])} in hand. ${ago()} It lives in this browser only, so keep a copy somewhere else now and then.`),
+    swap(papers, el('p.prose', `Day ${(dayOf(app.game) + 1).toLocaleString('en-GB')}, ${money(app.game.s.cash[0])} in hand. ${ago()} It lives in this browser only, so keep a copy somewhere else now and then.`),
       el('div.wordsrow', el('button.phrase', { onclick: take }, 'Take a copy'), el('button.phrase', { onclick: bring }, 'Bring one in'), store.get(SPARE) ? el('button.phrase', { onclick: () => void back() }, 'Put the last city back') : null))
   }
   async function take(): Promise<void> {
@@ -45,7 +45,7 @@ export async function settings(app: App): Promise<void> {
     let t = ''; try { t = await app.exportText() } catch { tell('The city could not be folded just now. It is still saved here.', true); return }
     box.value = t; box.onfocus = () => box.select()
     async function copy(): Promise<void> { let ok = false; try { await navigator.clipboard.writeText(t); ok = true } catch { box.focus(); box.setSelectionRange(0, t.length); try { ok = document.execCommand('copy') } catch { ok = false } } tell(ok ? 'Copied. Paste it somewhere safe.' : 'The browser would not copy it. The text is selected: copy it by hand.', !ok) }
-    function file(): void { const d = new Date(), a = document.createElement('a'), u = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.href = u; a.download = `half-the-city-day-${dayOf(app.game)}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); tell('Saved as a file.') }
+    function file(): void { const d = new Date(), a = document.createElement('a'), u = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.href = u; a.download = `half-the-city-day-${dayOf(app.game) + 1}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); tell('Saved as a file.') }
   }
   function bring(): void {
     const box = el<HTMLTextAreaElement>('textarea', { rows: 4, placeholder: 'Paste the text here', 'aria-label': 'Text of a saved city', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' })
@@ -86,9 +86,9 @@ export async function settings(app: App): Promise<void> {
   }
   resting(); calmly()
   const made = el('div.made', { hidden: true }, el('p.prose', 'Half the City is one file. Every building, coin and note of music in it is worked out by arithmetic while you watch; there is not a single picture or recording inside.'), el('p.prose', 'The rivals were raised in a league. Hundreds of small minds played this city against each other for sixty days at a time, many thousands of times over, and the ones that won were asked to stay. The last of them is your lodger.'), el('p.prose', 'Nothing you do here leaves this browser. There is no account, no shop, and nobody counting.'))
-  page.append(el('p.kick', 'The back room'), el('h1', 'Settings'),
+  page.append(shutMark(shut), el('p.kick', 'The back room'), el('h1', 'Settings'),
     el('section', lamps('City sounds', st.sound, v => { app.set({ sound: v }); app.sound('collect') }), lamps('Music', st.music, v => app.set({ music: v }))),
-    el('section', words('Picture', [['auto', 'By itself'], ['high', 'Finest'], ['low', 'Lightest']], st.quality, v => app.set({ quality: v as any })), words('Motion', [['full', 'All of it'], ['calm', 'Calm']], st.calm ? 'calm' : 'full', v => app.set({ calm: v === 'calm' })), 'vibrate' in navigator ? words('Touch', [['on', 'Answers'], ['off', 'Silent']], st.haptics ? 'on' : 'off', v => app.set({ haptics: v === 'on' })) : null),
+    el('section', words('Picture', [['auto', 'Automatic'], ['high', 'Finest'], ['low', 'Lightest']], st.quality, v => app.set({ quality: v as any })), words('Motion', [['full', 'Full'], ['calm', 'Calm']], st.calm ? 'calm' : 'full', v => app.set({ calm: v === 'calm' })), 'vibrate' in navigator ? words('Vibration', [['on', 'On'], ['off', 'Off']], st.haptics ? 'on' : 'off', v => app.set({ haptics: v === 'on' })) : null),
     el('h2', 'The city\u2019s papers'), papers, msg,
     el('h2', 'Another beginning'), over,
     el('h2', 'How it was made'), el('div.wordsrow', el('button.phrase', { onclick: (e: Event) => { made.hidden = false; (e.currentTarget as HTMLElement).remove() } }, 'Read about it')), made,

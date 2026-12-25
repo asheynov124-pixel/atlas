@@ -37,7 +37,7 @@ export async function rivalFalls(app: App, mogul: number, how: number): Promise<
   L.resume()
   const best = bestLeft(app), plural = /Twins/.test(who)
   const slip = el('article.notice-of.paper',
-    el('p.kick', 'Day ' + (m ? m.day : Math.floor(g.s.t / E.DAY)).toLocaleString('en-GB')),
+    el('p.kick', 'Day ' + ((m ? m.day : Math.floor(g.s.t / E.DAY)) + 1).toLocaleString('en-GB')),
     el('h2', `${who} ${plural ? 'are' : 'is'} finished`),
     el('p.lede', HOW(short, m || { how } as Memory)),
     left ? el('div.keys', el('b.num', String(left)), el('p', left === 1 ? 'door on the far bank stands unwatched' : 'doors on the far bank stand unwatched', el('i', days > 0 ? ` for ${count(days)} ${days === 1 ? 'day' : 'days'}` : '')), el('p.soft', 'Nobody visits them now. A place that has been left alone for a day can be bought, if more of its neighbours are yours than not.')) : null,

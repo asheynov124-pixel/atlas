@@ -8,6 +8,8 @@ import { nameOf } from './names.ts'
 import type { Report } from '../../types.ts'
 
 export interface Homecoming { fixed: boolean; advice: Advice | null }
+/** Before the first runner walks a neighbour empties the tills (MINDED in core/solo.ts). Say so, or the money looks like magic. */
+const minded = (app: App, r: Report): string => r.earned <= 0 ? '' : r.says.some(x => x.key === 'runner-alone' && x.b === 1) ? 'A neighbour minded your tills until your runner set out' : app.mode === 'city' && !app.game.s.run[0].length ? 'A neighbour emptied your tills for you' : ''
 const SLIP = 600 // seconds; shorter than this is not worth a newspaper
 export async function homecoming(app: App, r: Report): Promise<Homecoming> { return r.to - r.from < SLIP ? slip(app, r) : lapse(app, r) }
 
@@ -15,7 +17,7 @@ export async function homecoming(app: App, r: Report): Promise<Homecoming> { ret
 async function slip(app: App, r: Report): Promise<Homecoming> {
   const L = new Layer('receipt', { label: 'While you were out', quiet: true }), end = later<void>()
   const s = el('button.stub.paper', { onclick: () => end.done(), 'aria-label': 'Put away' },
-    el('span.gone', cap(hours(r.to - r.from)) + ' away'), el('b', money(r.earned)), el('span.soft', r.wasted > r.earned * 0.03 ? money(r.wasted) + ' more was lost to full tills' : 'taken while you were out'),
+    el('span.gone', cap(hours(r.to - r.from)) + ' away'), el('b', money(r.earned)), el('span.soft', r.wasted > r.earned * 0.03 ? money(r.wasted) + ' more was lost to full tills' : minded(app, r) || 'taken while you were out'),
     r.lost.length ? el('span.bad', nameOf(app.game, r.lost[0]) + ' was taken from you') : r.fires ? el('span.bad', 'There was a fire') : null)
   L.el.classList.add('quiet'); L.el.appendChild(s)
   await paint(); s.classList.add('down'); app.sound('page')
@@ -31,7 +33,7 @@ async function lapse(app: App, r: Report): Promise<Homecoming> {
   const face = clockFace(), figure = el('b'), unit = el('i'), day = el('span.num'), times = el('p.times', el('span', clockTime(then)))
   const share = el('i'), captions = el('div.caps')
   const top = el('header.gone', el('div.dial', face.el), el('p.small', 'You were away'), el('h1', hours(away)), times)
-  const bot = el('footer.sum', el('p.small', 'Day ', day), el('p.fig.num', figure, ' ', unit), el('p.small.tk', 'taken'), el('div.tide', share))
+  const bot = el('footer.sum', el('p.small', 'Day ', day), el('p.fig.num', figure, ' ', unit), el('p.small.tk', 'taken'), minded(app, r) ? el('p.small', minded(app, r)) : null, el('div.tide', share))
   const skip = el('button.word.skip', { onclick: (e: Event) => { e.stopPropagation(); L.skip() } }, 'Skip')
   L.el.append(el('div.scrim'), captions, top, bot, skip)
   L.el.addEventListener('click', () => L.nudge())
@@ -55,7 +57,7 @@ async function lapse(app: App, r: Report): Promise<Homecoming> {
       text = t
       const v = fig(r.earned * ((areas[i] + (areas[j] - areas[i]) * u) / total))
       figure.textContent = v[0]; unit.textContent = v[1]
-      day.textContent = Math.floor((r.from + k * away) / 240).toLocaleString('en-GB')
+      day.textContent = (Math.floor((r.from + k * away) / 240) + 1).toLocaleString('en-GB')
       const a = F[i].inc[0], b = F[i].inc[1]; share.style.width = ((a / Math.max(1e-9, a + b)) * 100).toFixed(1) + '%'
     }
   }

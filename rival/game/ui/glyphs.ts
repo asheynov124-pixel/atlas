@@ -25,7 +25,7 @@ export const typeGlyph = (k: number, size = 24, c = ''): string => S('0 0 24 24'
 export const tick = (z = 18): string => S('0 0 20 20', '<path d="M4 10.800C6 12.300 7 13.800 8 15.800 10 10.800 12.500 7.300 16.500 4.200" stroke-width="1.800"/>', z, z, 'yes')
 export const cross = (z = 18): string => S('0 0 20 20', '<path d="M5 5.200C8 8 11.500 11.500 15 15M15 5.200C11.500 8.500 8.500 11.500 5 15"/>', z, z, 'no')
 export const up = (z = 20): string => S('0 0 20 20', '<path d="M10 16.500V4M5 8.800C7 7.800 9 6 10 3.800 11 6 13 7.800 15 8.800"/>', z, z)
-export const bin = (z = 20): string => S('0 0 20 20', '<path d="M4 10H16"/>', z, z)
+export const bin = (z = 20): string => S('0 0 20 20', '<path d="M5.2 5.2L14.8 14.8M14.8 5.2L5.2 14.8"/>', z, z)
 export const plus = (z = 20): string => S('0 0 20 20', '<path d="M4 10H16M10 4V16"/>', z, z)
 export const chevron = (z = 16): string => S('0 0 16 16', '<path d="M3.500 6C5.500 7.500 7 9 8 10.800 9 9 10.500 7.500 12.500 6"/>', z, z)
 /** An arched window, lit or dark. Used for badges, district counts and floors. */

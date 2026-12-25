@@ -1,29 +1,17 @@
-# HALF THE CITY: where this build stands
+# Half the City: where it stands
 
-A long tycoon game: one lasting night city, a river through the middle, you and a rival mogul. Lit windows are income.
-Read `game/CONTRACT.md` (how the pieces fit), `core/READY.md` (duel rules, frozen at 1.0.0), `art/JURY.md` (binding art notes).
+A long tycoon game in one night city. One file: `dist/half-the-city.html` (`node build.mjs`). Kept live as a private page; keep updating the same page.
 
-Build: `cd rival && npm i && node build.mjs` gives `dist/half-the-city.html`. Tests: `node --test core/test/*.test.ts`.
+## Works and is checked
+- Core rules, four ages, seven rivals, saves, homecoming: `node --test core/test/*.test.ts` (31), `node game/test/unit.ts`.
+- Pacing on simulated players: `node core/sim/pace.ts`, targets and results in `core/sim/PACING.md`, including what an adversary found.
+- The league's bots (`game/league.ts`): seven Club members and Mirror as the last opponent. Mirror is a strong boss, not a league champion. Every duel, resume and replay gets a Mirror with an empty memory, so replays are exact.
+- Phones short of memory: `node game/test/starved.mjs chromium|webkit` (11 cases). WebKit is Debian's WebKitGTK (`webkit2gtk-driver`, `xvfb`), not iOS.
+- The whole evening with real taps: `node game/test/play.mjs phone|mac <steps>`. Do not pick `begin` by name; it is already pressed. No graphics card here, so frame rates mean nothing.
 
-## State when paused (05:10 UTC, 25 December): stopped on request, do not restart without a go-ahead
-All helpers were stopped mid-task, so any file in `game/` or `core/solo.ts` may be half a thought. After stopping: 24 core tests
-pass and `node build.mjs` builds. That newest build has NOT been played; the live page holds the last tested one (05:01 UTC).
-- Works: `core/` (economy, duel frozen at 1.0.0, long game, eras, saves, exact time away), tapping, building, raising, saving.
-- Half done: city art against `art/JURY.md` (dark opening view, flat river, repeated roofs); interface (`game/ui/`); the great moments
-  (`game/ui/moments/`) barely tested together; app end-to-end script (`game/test/`); pacing (`core/sim/PACING.md`, tables may be unfinished).
-- Never done: the economy-breaker review, playtest rounds, a real iPhone, listening to the score.
-
-## The live page
-Private artifact, slug `aa6e567d-b78f-4954-8cd7-0748e0fab822`. Update it (never a new one) after the smoke test passes:
-build, copy `dist/half-the-city.html` to `dist/page/index.html`, publish that file as `index.html` with the live version as base.
-Never rename the save keys (`hc.*` in localStorage, IndexedDB `half-the-city`) without converting old saves.
-League bots are in `rival/champions/` (owned by the league team; boss `mirror.ts` has a memory: one per game, saved with it).
-
-## Next five steps
-1. Play the newest build at phone and Mac size, fix what the interruption broke, update the live page once it passes.
-2. Wire in the league: `rival/champions/` has seven bots (`bots.json`, `makeBot`) and the boss Mirror (`makeMirror`, eight numbers of memory,
-   a fresh one per duel and saved with it, so replays stay exact). `build.mjs` looks for `champions/index.ts`, which does not exist:
-   write the adapter in `game/`, not in the league's folder. Mirror takes the last duel; the stand-in becomes a Club opponent.
-3. Finish and check pacing (`node core/sim/pace.ts`), then the adversarial economy pass.
-4. Art pass against `art/JURY.md`, then the first ten minutes and the great moments, looking at every screen.
-5. Playtest rounds by agents who play through the browser until one finds nothing serious; then open the pull request (do not merge).
+## Not done or not known
+- Never opened on a real iPhone. Nobody has listened to the score. No person has played it for days.
+- Art notes still open in `art/JURY.md`: rain or snow, fire engines and crowds, headquarters flag.
+- Emptying a till always opens its deed. Replay markers are narrow for a thumb. Long event answers wrap.
+- Away for 30 days takes 1 to 2.5 s to work out, in slices.
+- Stronger league bots (Actuary, Meridian) are not packaged yet; when they are, add them in `game/league.ts`.

@@ -11,9 +11,9 @@ import type { UI, Panel, Tool } from './ui.ts'
 import type { Overlay } from '../types.ts'
 type Card = E.Card
 
-const WHEN = ['always', 'cash is five times the price', 'cash is thirty times the price', 'there is trouble', 'he is next door', 'the night shift is on']
+const WHEN = ['always', 'cash is five times the price', 'cash is thirty times the price', 'there is trouble', 'the rival is next door', 'the night shift is on']
 const KEEP = ['nothing', 'a quarter', 'half', 'three quarters']
-const DO = ['raise this place', 'build next door', 'calm it down', 'buy him out next door']
+const DO = ['raise this place', 'build next door', 'calm it down', 'buy the rival out next door']
 let last = 0 // the runner looked at most recently
 
 /** What a round is worth: time to walk it, what comes home, what spills over. */
@@ -26,7 +26,7 @@ export function reckon(ui: UI, stops: number[]): { sec: number; rate: number; ke
 
 export class Route implements Panel {
   kind = 'runners'; sheet: Sheet; tool: Tool; ri: number
-  private ui: UI; private stops: number[] = []; private drawing: number[] | null = null; private before: { i: number; stops: number[] } | null = null
+  private ui: UI; private seen = false; private stops: number[] = []; private drawing: number[] | null = null; private before: { i: number; stops: number[] } | null = null
   private names = el('div.names', { role: 'tablist' }); private read = el('div.read'); private big = el('b.num'); private low = el('span'); private warn = el('p.warnline'); private orders = el('ol.orders'); private foot = el('div.quiets'); private ask = el('div.askbox', { hidden: true }); private keyO = ''; private keyN = ''
   constructor(ui: UI) {
     this.ui = ui; this.ri = Math.min(last, Math.max(0, S.runners(ui.g) - 1))
@@ -39,7 +39,10 @@ export class Route implements Panel {
   }
   private run(): E.Runner | undefined { return this.ui.g.s.run[0][this.ri] }
   private cards(): Card[] { return (this.run()?.cards || S.DEFAULT_CARDS).map(c => ({ ...c })) }
-  private load(): void { this.stops = (this.run()?.stops || []).slice(); last = this.ri; this.keyO = this.keyN = ''; this.before = null; this.refresh() }
+  private load(): void { this.stops = (this.run()?.stops || []).slice(); last = this.ri; this.keyO = this.keyN = ''; this.before = null; this.refresh(); if (this.seen) this.gather() }
+  /** Called once the slip lies on the table: the round, or the places that still need one, in the free part of the screen. */
+  laid(): void { this.seen = true; this.gather() }
+  private gather(): void { const g = this.ui.g, own = mine(g).filter(p => g.s.ty[p] !== 6), near = own.sort((a, b) => g.s.map.dist[own[0] * N + a] - g.s.map.dist[own[0] * N + b]).slice(0, 10); this.ui.gather(this.stops.length > 1 ? this.stops : near) }
   private save(stops: number[], cards = this.cards()): boolean {
     const old = this.stops.slice(), e = this.ui.app.do.setRunner(this.ri, stops, cards)
     if (e) { this.ui.sorry(e); return false }
@@ -160,17 +163,19 @@ export class Rail implements Panel {
     const r = ui.g.s.mapX.rails || [], e = [0, 1, 2].find(i => !(r[i] && r[i].length)); this.li = e ?? 0
     this.sheet = ui.sheet('slip rail', { title: 'Rail lines', label: 'Rail lines', onclose: () => ui.closed(this) }); this.sheet.head.append(this.names)
     this.yes = button('', () => this.dig(), 'ox', { class: 'wide' })
-    this.sheet.body.append(el('div.read', this.big, this.low), el('div.duo', button('Rub it out', () => { this.st = []; this.show() }, 'plain'), this.yes), el('p.softly', 'Stations on one line count as next door to each other. People, runners and rivals ride for free.'))
+    this.sheet.body.append(el('div.read', this.big, this.low), el('div.duo', button('Rub it out', () => { this.st = []; this.show() }, 'plain'), this.yes), el('p.softly', { style: 'margin-top:12px' }, 'Stations on one line count as next door to each other. People, runners and rivals ride for free.'))
     this.tool = { start: p => { if (p < 0) return false; this.drawing = true; this.st = [p]; cls(this.sheet.el, 'tucked', true); this.show(); return true }, over: p => this.add(p), end: () => { this.drawing = false; cls(this.sheet.el, 'tucked', false); this.show() }, tap: p => { if (p < 0) return; const old = this.old(); if (this.st.length < 2 && this.st[0] === p && old.length > 1) this.st = old.slice(); if (this.st.includes(p) && this.st.length > 1) this.st = this.st.filter(x => x !== p); else this.add(p); this.show() } }
     this.load()
   }
+  /** Stand back far enough to draw a line: the line that is there, or the places it could join. */
+  laid(): void { const g = this.ui.g, old = this.old(); this.ui.gather(old.length > 1 ? old : mine(g).slice(0, 40)) }
   private old(): number[] { return (this.ui.g.s.mapX.rails || [])[this.li] || [] }
   private load(): void { this.st = this.old().slice(); this.refresh() }
   private add(p: number): void { if (p < 0 || this.st.includes(p)) return; if (this.st.length >= S.STATIONS) { this.ui.toast('Four stations to a line.'); return } this.st.push(p); this.ui.buzz(8); this.ui.app.sound('tick'); this.show() }
   private show(): void { this.refresh(); this.ui.redraw() }
   private pk = ''; private gain = 0
   refresh(): void {
-    const { ui } = this, g = ui.g, st = this.st, old = this.old(), same = st.join() === old.join(), cost = old.length ? ui.income() * 300 : 0
+    const { ui } = this, g = ui.g, st = this.st, old = this.old(), same = st.join() === old.join(), cost = S.railPrice(g, this.li)
     swap(this.names, LINE.map((l, i) => el('button.l' + i + (i === this.li ? '.on' : '') + (((g.s.mapX.rails || [])[i] || []).length ? '' : '.idle'), { role: 'tab', onclick: () => { this.li = i; ui.app.sound('tick'); this.load(); ui.redraw() } }, l, el('i'))))
     const k = this.li + st.join()
     if (k !== this.pk && !this.drawing) { this.pk = k; const f = (S as any).previewRail; try { this.gain = f && st.length > 1 && !same ? f(g, this.li, st) : 0 } catch { this.gain = 0 } }
@@ -179,7 +184,7 @@ export class Rail implements Panel {
     this.yes.disabled = false
     put(this.yes, same && st.length ? 'Running' : cost ? 'Move it for ' + price(cost) : 'Dig it, for free'); this.yes.setAttribute('aria-disabled', String(same || st.length === 1 || cost > ui.cash))
   }
-  private dig(): void { const { ui } = this; if (this.st.join() === this.old().join()) return; const c = this.old().length ? ui.income() * 300 : 0, e = ui.app.do.drawRail(this.li, this.st); if (e) ui.sorry(e, c - ui.cash); else { ui.buzz(24); ui.toast('The ' + LINE[this.li] + ' line is running.'); this.load(); ui.redraw() } }
+  private dig(): void { const { ui } = this; if (this.st.join() === this.old().join()) return; const c = S.railPrice(ui.g, this.li), e = ui.app.do.drawRail(this.li, this.st); if (e) ui.sorry(e, c - ui.cash); else { ui.buzz(24); ui.toast('The ' + LINE[this.li] + ' line is running.'); this.load(); ui.redraw() } }
   overlay(): Overlay { const r = this.ui.g.s.mapX.rails || [], rails: Overlay['rails'] = []; r.forEach((x, i) => { if (i !== this.li && x.length > 1) rails!.push({ stops: x, line: i }) }); if (this.st.length) rails!.push({ stops: this.st, line: this.li, active: true }); return { rails, marks: this.st.map(p => ({ p, as: 'station' as const })), dim: 0.7 } }
   key(k: string): boolean { if (k >= '1' && k <= '3') { this.li = +k - 1; this.load(); this.ui.redraw(); return true } if (k === 'Enter') { this.dig(); return true } return false }
 }

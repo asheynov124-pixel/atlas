@@ -47,7 +47,7 @@ h1,h2,h3{font-family:var(--didone);font-weight:400;letter-spacing:-.01em;line-he
 .sheet-body::-webkit-scrollbar{display:none}
 
 /* price plate */
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:8px 18px 9px;font-family:var(--didone);font-size:20px;line-height:1.05;text-align:center;white-space:nowrap;position:relative;transition:transform .09s,filter .12s}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:8px 18px 9px;font-family:var(--didone);font-size:20px;line-height:1.05;text-align:center;text-wrap:balance;white-space:nowrap;position:relative;transition:transform .09s,filter .12s}
 .btn.ox{color:var(--ox-ink);background:var(--ox);box-shadow:inset 0 0 0 2px var(--ox),inset 0 0 0 3px var(--ox-line)}
 .btn.ice{color:#e3f1fb;background:var(--blue);box-shadow:inset 0 0 0 2px var(--blue),inset 0 0 0 3px var(--blue-line)}
 .btn.plain{color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule)}

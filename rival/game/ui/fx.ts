@@ -67,7 +67,7 @@ export class Fx {
       view.anchor(n.p, a)
       if (!inside()) continue
       g.beginPath(); g.arc(a.x, a.y - 9, 11, 0, 6.2832); g.fillStyle = n.warn ? '#8f2a12' : 'rgba(9,14,25,.9)'; g.fill(); g.strokeStyle = n.warn ? '#ffb48f' : '#ffd79a'; g.lineWidth = 1.2; g.stroke()
-      g.font = '13px ' + DID; g.fillStyle = '#fff0d0'; g.fillText(n.n, a.x, a.y - 4.6)
+      g.font = '14px ' + DID; g.fillStyle = '#fff0d0'; g.fillText(n.n, a.x, a.y - 4.3)
     }
     for (const n of this.deltas) {
       view.anchor(n.p, a)

@@ -503,13 +503,15 @@ export function setRunner(g: Game, i: number, stops: number[], cards: Card[]): s
   return null
 }
 export const RAILS = 3, STATIONS = 4
+/** Digging a line again costs five minutes of the whole day's income; the first time is free. */
+export const railPrice = (g: Game, line: number): number => { const r = (g.s.mapX.rails || [])[line]; return r && r.length ? dayIncome(g, 0) * 300 : 0 }
 export function drawRail(g: Game, line: number, stops: number[]): string | null {
   const s = g.s
   if (g.era < 2) return 'the Dig has not begun'
   if (line < 0 || line >= RAILS) return 'no such line'
   const st = stops.filter((p, j) => p >= 0 && p < N && stops.indexOf(p) === j).slice(0, STATIONS)
   if (st.length === 1) return 'a line needs two stations'
-  const old = s.mapX.rails || [], c = old[line] && old[line].length ? E.income(s, 0) * 300 : 0
+  const old = s.mapX.rails || [], c = railPrice(g, line)
   if (s.cash[0] < c) return 'not enough money'
   s.cash[0] -= c
   const rails = old.slice(); while (rails.length < RAILS) rails.push([])

@@ -27,7 +27,7 @@ export function price(n: number): string {
 /** For narrow places: '452 thousand', '3.3 million', '980'. */
 export function short(n: number): string {
   const a = Math.abs(n)
-  if (a < 10) return a % 1 > 0.049 ? a.toFixed(1) : a.toFixed(0)
+  if (a < 10) return a % 1 ? a.toFixed(1) : a.toFixed(0)
   if (a < 1e4) return group(Math.round(a))
   if (a < 999500) return trim(three(a / 1e3)) + ' thousand'
   return money(a)
@@ -35,7 +35,7 @@ export function short(n: number): string {
 /** On the map, where there is room for five signs: '452k', '3.3m'. Only ever next to a place. */
 export function tiny(n: number): string {
   const a = Math.abs(n)
-  if (a < 10) return a % 1 > 0.049 ? a.toFixed(1) : a.toFixed(0)
+  if (a < 10) return a % 1 ? a.toFixed(1) : a.toFixed(0)
   if (a < 1e4) return group(Math.round(a))
   const S = ['k', 'm', 'bn', 'tn', 'qd', 'qn', 'sx', 'sp', 'oc', 'no', 'dc']
   let i = 0, u = 1e3

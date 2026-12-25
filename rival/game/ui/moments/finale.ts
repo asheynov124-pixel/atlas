@@ -1,5 +1,5 @@
 // The last table: the invitation, the sixty days, the last word, the duel played again, and the Club.
-import { el, markup, isCalm, isWide, swap, put, clamp } from '../kit.ts'
+import { el, shutMark, markup, isCalm, isWide, swap, put, clamp } from '../kit.ts'
 import { type App, Layer, later, paint, money, fig, count, many, cap, host, style, subtitle, inout } from './common.ts'
 import { portrait, rivalName, seatOf, say, duelLine, CLOSING, LETTERS, CHAMPION, headline } from './speak.ts'
 import { nameOf, district } from './names.ts'
@@ -194,7 +194,7 @@ export async function theClub(app: App): Promise<ClubChoice> {
   const met = (id: string): Duel[] => app.duels.filter(d => d.rival === id), list = app.rivals as readonly Rival[]
   const record = (id: string): string => { const d = met(id), w = d.filter(x => x.won === 0).length; return d.length ? `${cap(many(d.length, 'evening'))}, ${w === d.length ? (d.length === 1 ? 'yours' : 'all yours') : w ? count(w) + ' yours' : 'none yours'}` : 'You have not met' }
   const when = (t: number): string => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
-  const page = el('article.act.paper.members', el('p.kick', 'Members and their guests'), el('h1', 'The Club'), el('p.prose', 'Every seat plays sixty days, by the same rules, against anybody.'),
+  const page = el('article.act.paper.members', shutMark(shut), el('p.kick', 'Members and their guests'), el('h1', 'The Club'), el('p.prose', 'Every seat plays sixty days, by the same rules, against anybody.'),
     el('ul.seats', list.map((r, i) => el('li', el('button', { onclick: () => end.done({ sit: r.id }) }, el('div.oval', markup(portrait(seatOf(r.id), 'small'))), el('span', el('b', r.name), el('em', r.style || 'Keeps their own counsel.'), el('small', i === 0 ? 'Head of the table. ' + record(r.id) : record(r.id))))))),
     list.length ? null : el('p.prose', 'Nobody has come yet.'),
     app.duels.length ? el('div.evenings', el('h2', 'Evenings on record'), el('ul', app.duels.slice(0, 8).map(d => el('li', el('button', { onclick: () => end.done({ watch: d.id }) }, el('span', d.rivalName, el('small', `${when(d.when)}, ${d.won === 0 ? 'won' : d.won === 1 ? 'lost' : 'drawn'} on day ${d.day}`)), el('span.num', `${money(d.score[0])} to ${money(d.score[1])}`)))))) : null,

@@ -11,7 +11,7 @@ console.log(`a grown city: day ${S.dayOf(grown)}, era ${grown.era}, ${grown.s.cn
 for (const size of only) {
   const phone = size === 'phone', ctx = await b.newContext({ viewport: SIZES[size], deviceScaleFactor: 1, hasTouch: phone, isMobile: phone, permissions: ['clipboard-read', 'clipboard-write'] })
   let p, cdp, n = 0
-  const open = async (hash, name) => { p = await ctx.newPage(); listen(p, size + ' ' + name, errors); await p.goto(site.url + '#dev' + hash); await ready(p); cdp = await ctx.newCDPSession(p); return p }
+  const open = async (hash, name) => { p = await ctx.newPage(); listen(p, size + ' ' + name, errors); await p.goto(site.url + '#dev' + hash); await ready(p); if (!phone) await p.evaluate(() => __hc.app.set({ quality: 'low' })); cdp = await ctx.newCDPSession(p); return p }
   const wait = ms => p.waitForTimeout(ms), ev = (f, a) => p.evaluate(f, a)
   const shot = async name => { await p.screenshot({ path: `${SHOTS}${size}-${String(++n).padStart(2, '0')}-${name}.png` }) }
   const until = (f, a, ms = 30000) => p.waitForFunction(f, a, { timeout: ms, polling: 100 })
@@ -31,7 +31,7 @@ for (const size of only) {
   await open('', 'first visit'); await wait(2200)
   const always = pick; if (always) { await click('.begin'); await calm() }
   await step('begin', async () => { await shot('title'); await click('.begin'); await calm(); await wait(1500); await shot('first-lesson'); return ev(() => __hc.stats.mode === 'city') })
-  await step('tap', async () => { await ev(() => __hc.jump(9)); await wait(500); const m = await ev(() => __hc.long.s.cash[0]); await tapPlot(25); await shot('tapped'); await shut(); return (await ev(() => __hc.long.s.cash[0])) > m })
+  await step('tap', async () => { await ev(() => __hc.jump(9)); await until(() => { const d = __hc.view.stats().d, w = window, same = w.__d === d; w.__d = d; return same && d < 900 }, null, 15000); await wait(300); const m = await ev(() => __hc.long.s.cash[0]); await tapPlot(25); await shot('tapped'); await shut(); return (await ev(() => __hc.long.s.cash[0])) > m })
   await step('buy', async () => {
     await ev(() => { __hc.money(4000); __hc.jump(12) }); await wait(1800); await shot('second-lesson')
     const q = await ev(() => { let b = -1, v = 1e9; for (let q = 0; q < 120; q++) if (!__hc.S.canBuy(__hc.long, q) && Math.abs(__hc.long.s.map.dist[25 * 120 + q] - 1) < v) { v = Math.abs(__hc.long.s.map.dist[25 * 120 + q] - 1); b = q } return b })

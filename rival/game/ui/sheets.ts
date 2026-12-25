@@ -7,16 +7,19 @@ import { portrait } from './portraits.ts'
 import { Survey } from './survey.ts'
 import * as V from './words.ts'
 import { openPaper } from './moments/newspaper.ts'
+import { store } from './moments/common.ts'
 import { N } from '../../core/map.ts'
 import * as E from '../../core/engine.ts'
 import * as S from '../../core/solo.ts'
 import type { UI, Panel } from './ui.ts'
-import type { Overlay } from '../types.ts'
+import type { Overlay, Game } from '../types.ts'
 
 const meter = (f: number, c = ''): HTMLElement => el('div.meter' + c, el('i', { style: `transform:scaleX(${clamp(f, 0, 1).toFixed(3)})` }))
 /** How far along on a road where every step multiplies: money and gates are felt on a log scale. */
 const road = (x: number, to: number, from = 1): number => (x <= from ? 0 : Math.log(x / from) / Math.log(to / from))
 
+/** A duel's opponent has no lease: asking the core for one there would throw, and the page would never open. */
+const lease = (g: Game): number => (g.flags.finale ? 0 : S.leaseLeft(g))
 export class CitySheet implements Panel {
   kind = 'city'; sheet: Sheet; private ui: UI; private map: Survey; private count = el('p.count.num'); private next = el('div.block'); private era = el('div.block'); private charter = el('div.block'); private kn = ''; private ke = ''; private photo: HTMLCanvasElement | null = null; private pt = -1
   constructor(ui: UI) {
@@ -48,7 +51,7 @@ export class CitySheet implements Panel {
       if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.shade', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.softly', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
     }
     this.charters()
-    if (g.era === 4) { const c = S.crowdNext(g), a = S.crowdOn(g, S.dayOf(g)); put(this.walk, `The procession is in ${V.inDistrict(a)} for ${c.days} more days. ${cap(V.inDistrict(c.district))} is next.`); this.walk.hidden = false }
+    if (g.era === 4) { const c = S.crowdNext(g), a = S.crowdOn(g, S.dayOf(g)); put(this.walk, `The procession is in ${V.inDistrict(a)} for ${c.days} more day${c.days === 1 ? '' : 's'}. ${cap(V.inDistrict(c.district))} is next.`); this.walk.hidden = false }
   }
   private walk = el('p.row', { hidden: true })
   private kc = ''
@@ -64,25 +67,25 @@ export class RivalSheet implements Panel {
   constructor(ui: UI) { this.ui = ui; this.sheet = ui.sheet('dossier', { title: ui.rivalName(), sub: V.cast(ui.g.mogul).epithet, label: 'The rival', onclose: () => ui.closed(this) }); this.sheet.body.append(this.box); this.refresh() }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, day = S.dayOf(g), h = ui.holds(), my = h.filter(x => x === 0).length, his = h.filter(x => x === 1).length, inc = short(E.income(s, 1))
-    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten, Math.ceil(S.leaseLeft(g)), g.sale, g.grip > 0.1].join(); if (key === this.drawn) return; this.drawn = key
+    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten, Math.ceil(lease(g)), g.sale, g.grip > 0.1].join(); if (key === this.drawn) return; this.drawn = key
     const c = V.cast(g.mogul), mo = S.MOGULS[g.mogul], fin = !!g.flags.finale, who = V.ID[g.mogul] || 'champion'
     const inv = new Array(9).fill(0); let tot = 0; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.ty[p] >= 0) { inv[s.ty[p]] += s.inv[p]; tot += s.inv[p] }
     const lean = inv.map((x, k) => ({ x, k })).filter(q => q.x > tot * 0.12).sort((a, b) => b.x - a.x).slice(0, 3)
     const need = mo?.need || 5, wins = (n: number, of: number, k: 'amber' | 'ice') => el('span.litrow', Array.from({ length: of }, (_, i) => markup(lamp(i < n ? k : 'dark', 12, 19))))
-    const settle = Math.ceil(S.leaseLeft(g)), t = V.they(g.mogul)
+    const settle = Math.ceil(lease(g)), t = V.they(g.mogul)
     swap(this.box,
       el('div.face', markup(portrait(who, 'large')), el('div', el('p.about', c.about), el('p.softly', c.builds), g.phase === 1 || fin ? el('p.row.num', 'Earns ' + inc + ' a second from ' + word(s.cnt[1]) + ' place' + (s.cnt[1] === 1 ? '' : 's') + '.') : null)),
-      g.phase === 2 && !fin ? el('p.large-print', ui.rivalName() + ' has not arrived yet. The houses across the river stand empty for ' + word(Math.max(1, Math.ceil((g.arrive - s.t) / E.DAY))) + ' more days.') : null,
+      g.phase === 2 && !fin ? el('p.large-print', ui.rivalName() + ' has not arrived yet. The houses across the river stand empty for ' + word(Math.max(1, Math.ceil((g.arrive - s.t) / E.DAY))) + (g.arrive - s.t > E.DAY ? ' more days.' : ' more day.')) : null,
       lean.length ? el('div.block', el('h3', 'Leans on'), ...lean.map(q => el('div.lean', el('span', cap(MANY[q.k])), meter(q.x / tot, '.ice'), el('i', share(q.x / tot))))) : null,
       fin ? el('div.block', el('h3', 'How this ends'), el('p.row', 'Whoever has collected the most money after sixty days. Or whoever leads seven of the eight districts for three days, from the fifteenth on.')) :
       g.phase === 1 ? el('div.block', el('h3', 'How to be rid of ' + t.obj),
-        el('p.row', settle > 0 ? `The lease runs for ${settle > 10 ? settle : word(settle)} more days. Every place you take from ${t.obj} shortens it by ${word(S.HEART)}.` : 'The lease has run out, and the bank wants its money back.'),
+        el('p.row', settle > 0 ? `The lease runs for ${settle > 10 ? settle : word(settle)} more day${settle === 1 ? '' : 's'}. Every place you take from ${t.obj} shortens it by ${word(S.HEART)}.` : 'The lease has run out, and the bank wants its money back.'),
         el('p.row', `${settle > 0 ? 'After that, lead' : 'Lead'} ${word(need)} of the eight districts`), el('div.goal', wins(my, 8, 'amber'), el('i', word(my) + ' now')),
         el('p.row', 'and hold them for three days'), el('div.goal', wins(g.hold, 3, 'amber'), el('i', g.hold ? word(g.hold) + ' held' : 'none yet')),
         g.sale >= 0 ? button(['See what ', t.sub, t.plural ? ' have' : ' has', ' to sell'], () => ui.openPlace(g.sale, true), 'ice', { class: 'wide' }) : null,
         el('p.softly', c.beat)) : null,
-      g.phase === 1 && his >= 4 ? el('p.row.ill', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalIn() + ' can put a toll on the bridges.') : null,
-      (g.flags.truce || 0) > day ? el('p.row', 'There is a truce for ' + word(g.flags.truce - day) + ' more days.') : g.defector === 1 ? el('p.row', 'The bookkeeper works for you now.') : null,
+      g.phase === 1 && !fin && his >= 4 ? el('p.row.ill', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + (g.hisHold === 2 ? ' day' : ' days') + ' a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalIn() + ' can put a toll on the bridges.') : null,
+      (g.flags.truce || 0) > day ? el('p.row', 'There is a truce for ' + word(g.flags.truce - day) + (g.flags.truce - day === 1 ? ' more day.' : ' more days.')) : g.defector === 1 ? el('p.row', 'The bookkeeper works for you now.') : null,
       g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.departed', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.inDistrict(m.district)}.`)))))) : null)
   }
 }
@@ -94,13 +97,13 @@ export class LedgerSheet implements Panel {
     const st = ui.app.settings, vol = (label: string, k: 'sound' | 'music'): HTMLElement => { const i = el<HTMLInputElement>('input', { type: 'range', min: 0, max: 100, value: Math.round((st[k] as number) * 100), 'aria-label': label, oninput: () => ui.app.set({ [k]: +i.value / 100 } as any), onchange: () => ui.app.sound('tick') }); return el('label.vol', el('span', label), i) }
     const yn = (label: string, k: 'calm' | 'haptics', a: string, b: string): HTMLElement => el('div.vol', el('span', label), choice([a, b], st[k] ? 1 : 0, i => ui.app.set({ [k]: !!i } as any), label))
     const box = el<HTMLTextAreaElement>('textarea', { rows: 3, placeholder: 'Paste a city here', 'aria-label': 'A saved city' })
-    const paper = el('div.duo', button('Today\u2019s paper', () => { void openPaper(ui.app) }, 'plain'), button('Watch it grow', () => { ui.close(); ui.app.watchTime() }, 'plain'))
+    const paper = el('div.duo', button('Today\u2019s paper', () => { ui.close(); void openPaper(ui.app) }, 'plain'), button('Watch it grow', () => { ui.close(); ui.app.watchTime() }, 'plain'))
     const duels = ui.app.duels
     this.sheet.body.append(this.chart, this.stats, paper,
-      duels.length ? el('div.block', el('h3', 'Last duels'), duels.slice(0, 6).map(d => el('button.pickrow', { onclick: () => { ui.close(); ui.app.watch(d.id) } }, markup(lamp(d.won === 0 ? 'amber' : 'ice', 11, 17)), el('span', el('b', (d.won === 0 ? 'Won against ' : 'Lost to ') + d.rivalName), el('small', `${money(d.score[0])} against ${money(d.score[1])}, day ${d.day}. Watch it again.`))))) : '',
-      el('div.block.houserules', el('h3', 'House rules'), vol('Sound', 'sound'), vol('Music', 'music'), yn('Motion', 'calm', 'Full', 'Quiet'), navigator.maxTouchPoints ? yn('Touch', 'haptics', 'Silent', 'Felt') : null, el('div.vol', el('span', 'Picture'), choice(['By itself', 'Light', 'Full'], ['auto', 'low', 'high'].indexOf(st.quality), i => ui.app.set({ quality: (['auto', 'low', 'high'] as const)[i] }), 'Picture'))),
-      el('div.block', el('h3', 'Keep the city safe'), this.savedEl, el('div.duo', button('Copy the city', async () => { try { const t = await ui.app.exportText(); await navigator.clipboard.writeText(t); ui.toast('Copied. Paste it somewhere you trust.') } catch { ui.app.exportText().then(t => { box.value = t; box.select(); ui.toast('Copy it from the box below.') }) } }, 'plain'), button('Bring one back', async () => { if (!box.value.trim()) { box.focus(); ui.toast('Paste a saved city into the box first.'); return } const e = await ui.app.importText(box.value.trim()); if (e) ui.toast(e); else { ui.close(); ui.toast('Welcome back.') } }, 'plain')), box,
-        el('div.quiets', el('button.inkword', { onclick: () => ui.confirm('Start over?', 'This city goes dark and a new one begins, with one kiosk. A copy cannot be brought back unless you made one.', 'Start over', () => ui.app.restart(), 'Keep it') }, 'Start a new city'), el('button.inkword', { onclick: () => ui.open('keys') }, 'Keys'))))
+      duels.length ? el('div.block', el('h3', 'Last duels'), duels.slice(0, 6).map(d => el('button.pickrow', { onclick: () => { ui.close(); ui.app.watch(d.id) } }, markup(lamp(d.won === 0 ? 'amber' : 'ice', 11, 17)), el('span', el('b', (d.won === 0 ? 'Won against ' : 'Lost to ') + d.rivalName), el('small', `${money(d.score[0])} against ${money(d.score[1])}, day ${d.day}. Watch it again.`)))), ui.club ? el('button.inkword', { onclick: () => ui.club!() }, 'Sit down with somebody at the Club') : null) : '',
+      el('div.block.houserules', el('h3', 'House rules'), vol('Sound', 'sound'), vol('Music', 'music'), yn('Motion', 'calm', 'Full', 'Calm'), navigator.maxTouchPoints ? yn('Vibration', 'haptics', 'Off', 'On') : null, el('div.vol', el('span', 'Picture'), choice(['Automatic', 'Lightest', 'Finest'], ['auto', 'low', 'high'].indexOf(st.quality), i => ui.app.set({ quality: (['auto', 'low', 'high'] as const)[i] }), 'Picture'))),
+      el('div.block', el('h3', 'Keep the city safe'), this.savedEl, el('div.duo', button('Copy the city', async () => { try { const t = await ui.app.exportText(); await navigator.clipboard.writeText(t); ui.toast('Copied. Paste it somewhere you trust.') } catch { ui.app.exportText().then(t => { box.value = t; box.select(); ui.toast('Copy it from the box below.') }) } }, 'plain'), button('Bring one back', async () => { if (!box.value.trim()) { box.focus(); ui.toast('Paste a saved city into the box first.'); return } let was = ''; try { was = await ui.app.exportText() } catch { /* the app keeps a spare of its own */ } const e = await ui.app.importText(box.value.trim()); if (e) ui.toast(e); else { if (was) store.set('hc.moments.spare', was); ui.close(); ui.toast('Welcome back. The city you left is in the back room, if you want it again.') } }, 'plain')), box,
+        el('div.quiets', ui.backroom ? el('button.inkword', { onclick: () => ui.backroom!() }, 'Files and spare copies') : null, el('button.inkword', { onclick: () => ui.backroom ? ui.backroom() : ui.confirm('Start over?', 'This city goes dark and a new one begins, with one kiosk. A copy cannot be brought back unless you made one.', 'Start over', () => ui.app.restart(), 'Keep it') }, 'Start a new city'), matchMedia('(any-hover:hover)').matches ? el('button.inkword', { style: 'min-width:44px', onclick: () => ui.open('keys') }, 'Keys') : null)))
     this.frames = ui.app.throughTime().map(f => ({ t: f.t, inc: f.inc })); this.draw(); this.refresh()
   }
   refresh(): void {

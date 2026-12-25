@@ -119,7 +119,7 @@ test('a rival short of money sells, and buying is immediate', () => {
   assert.equal(S.buySale(g), 'nothing is for sale')
 })
 test('night moves the crowd to the water, and the procession visits every district', () => {
-  const l = P.layout(1), at = (n: string) => l.find(x => x.name === n)!
+  const l = P.layout(5), at = (n: string) => l.find(x => x.name === n)!
   assert.ok(at('day to night').overlap < 0.8); assert.ok(at('one procession to the next').overlap < 0.6)
   const g = S.createGame(9), seen = new Set<number>(); for (let k = 0; k < 8; k++) seen.add(S.crowdOn(g, k * S.CROWD_DAYS)); assert.equal(seen.size, 8)
   g.s.t = 1000 * 240; assert.equal(S.crowdNext(g).district, S.crowdOn(g, 1000 + S.crowdNext(g).days))
@@ -172,4 +172,9 @@ test('the last penny and the free lot', () => {
   for (let L = 1; L < 200; L++) { const g = S.createGame(1); g.s.lv[25] = L; g.s.cash[0] = S.levelsFor(g, 25, 7).cost; assert.equal(S.upgrade(g, 25, 7), null); assert.ok(g.s.cash[0] >= 0) }
   const g = S.createGame(4); S.advance(g, S.FREE_LOT); g.s.own[g.lot] = 0; g.s.ty[g.lot] = 0; g.s.lv[g.lot] = 1; g.s.cnt[0]++
   S.advance(g, g.s.t + 20); assert.equal(g.lot, -2)
+})
+test('digging a rail line again is never free, whichever floor is open', () => {
+  const g = S.createGame(3); g.era = 3; g.s.night = true; g.s.cash[0] = 1e9; g.floors[0][0] = 100; g.floors[1][0] = 0
+  assert.equal(S.railPrice(g, 0), 0); assert.equal(S.drawRail(g, 0, [5, 60]), null)
+  assert.ok(S.railPrice(g, 0) > 0); const c = g.s.cash[0]; assert.equal(S.drawRail(g, 0, [5, 100]), null); assert.ok(g.s.cash[0] < c)
 })
