@@ -3,27 +3,27 @@
 Read this first at the start of every session, then BUILD.md and DECISIONS.md.
 To resume in a new Claude Code session, say: **"Continue the Kept build. Read PROGRESS.md, BUILD.md and DECISIONS.md first."**
 
-## Where we are (2026-12-08)
+## Where we are (2026-12-25)
 
 **Phase: BUILD.md §3 steps 1–4 (scaffold → keys → bare deploy → live capability check). No feature code until the live-check table is complete.**
 
 Done:
-- Scaffold in `kept/` (inside the `atlas` GitHub repo, branch `claude/amazing-davinci-bjgysc`): Next.js 16 + Tailwind 4 + TypeScript, pinned versions, PWA manifest and "K" icons, design tokens (§12 fallback palette).
-- Database schema written: `supabase/migrations/0001_init.sql` (all §6 tables + helpers, RLS on every table). **Not yet applied** — waiting for the Supabase project.
-- Bare-deploy code: placeholder Home, Sign-in, one-time Setup page, both webhook routes (store-and-acknowledge, signature/IP/secret checks, idempotency), keys-check and live-check endpoints + scripts.
+- Scaffold in `kept/` (inside the `atlas` GitHub repo): Next.js 16 + Tailwind 4 + TypeScript, pinned versions, PWA manifest and "K" icons, design tokens (§12 fallback palette). Merged to main (PR #46).
 - 21 tests pass (`npm test`); `npm run build` passes.
+- **Supabase project "kept" created** (free org, us-east-1, ref `uuhlnyriugcribjppccm`); migration `0001_init.sql` applied (14 tables, RLS on all).
+- **Vercel project "kept" created** on the free Hobby team `asheynov124-2433` (id `prj_w7RqAX5uKGqDth9K8OVrNPm7OzNi`): framework nextjs, root `kept`, Node 24, region iad1, Vercel Authentication limited to previews (production open so webhooks can reach it).
+- Env vars set on Vercel by Claude: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, CRON_SECRET, ENCRYPTION_KEY, COURTLISTENER_WEBHOOK_PATH_SECRET, SETUP_CODE, COURTLISTENER_ALLOWED_IPS. (Values live only in Vercel.)
 
-Waiting on Adi:
-1. Approval to create the free Supabase project "kept" and the Vercel project "kept" in his accounts.
-2. Step 0 section A (two firm questions) — his call, before building further.
-3. Step 0 section B keys pasted into Vercel (never into chat): Anthropic, Exa, CourtListener, Resend, plus his alert email.
-4. Later: register the CourtListener webhook in his CourtListener profile; create his password on the iPhone Setup page.
+Blocked / waiting on Adi:
+1. Connect GitHub to the Vercel project (Vercel's GitHub app was not installed, so the Git link failed). Until then, no deploy.
+2. Paste into Vercel: SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY, EXA_API_KEY, COURTLISTENER_TOKEN, RESEND_API_KEY, ALERT_EMAIL (= his Resend account email).
+3. Step 0 section A (two firm questions).
+4. Later: register the CourtListener webhook; create his password on the iPhone Setup page.
 
 Next steps for Claude Code:
-1. Create Supabase project → apply migration → get URL + anon key; Adi copies the service-role key into Vercel.
-2. Create Vercel project (Git-connected, root `kept/`), set generated values (CRON_SECRET, ENCRYPTION_KEY, SETUP_CODE, COURTLISTENER_WEBHOOK_PATH_SECRET, COURTLISTENER_ALLOWED_IPS), deploy production, set WEBHOOK_BASE_URL, turn off Vercel Authentication for production so webhooks can reach it.
-3. `npm run keys-check` → table to Adi. 4. `npm run live-check` (+ CourtListener steps) → PASS/FALLBACK table to Adi.
-5. Then build all features (§7–§11), tests (§15), docs, screenshots, done-when walkthrough.
+1. After the Git link: deploy production, set WEBHOOK_BASE_URL to the production URL, redeploy.
+2. `npm run keys-check` → table to Adi. 3. `npm run live-check` (+ CourtListener steps) → PASS/FALLBACK table to Adi.
+4. Then build all features (§7–§11), tests (§15), docs, screenshots, done-when walkthrough.
 
 ## Done when (BUILD.md §16)
 

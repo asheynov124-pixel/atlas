@@ -36,3 +36,8 @@ Each entry: what was decided, why, and what it means for Adi. Newest at the bott
 
 19. Webhook tests use fixtures shaped exactly like the vendors' documented payloads, with fictional content. Real payloads captured during the live check will be added as further recorded fixtures (no client data — the live check uses generic public queries).
 20. The icon "K" is rendered by `scripts/make-icons.mjs` in a Times-style serif (the build machine has no Apple fonts); on the iPhone, headings use Apple's New York serif.
+
+## Hosting accounts (2026-12-25)
+- Vercel: Adi chose his free Hobby team over a paid account. BUILD.md was written for Hobby (once-a-day cron), so nothing changes.
+- Vercel Authentication ("SSO protection") applies to previews only. Production must be reachable by Exa and CourtListener webhooks; the app's own sign-in protects every page.
+- Vercel project's Node version set to 24.x (Vercel defaulted to 26.x; package.json needs >=22 and 24 is the current LTS).
