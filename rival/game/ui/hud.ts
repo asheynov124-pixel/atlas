@@ -27,8 +27,8 @@ export class Hud {
     this.bal = el('button.balance', { 'aria-label': 'Your share of the city', onclick: () => ui.door('rival') }, el('div.bar', this.bar), this.you, this.wins, this.him)
     this.slips = el('div.slips')
     this.dock = el('nav.dock', DOORS.map(([k, w]) => (this.doors[k] = el('button', { onclick: () => ui.door(k), hidden: true }, markup(lamp('amber', 9, 14)), w))))
-    this.el = el('div.hud', el('div.scrim.top'), el('div.scrim.foot'), this.purse, el('button.when', { 'aria-label': 'The city', onclick: () => ui.door('city') }, el('p', this.time, this.day), this.dial), this.bal, this.slips, this.dock)
-    host.appendChild(this.el)
+    this.el = el('div.hud', this.purse, el('button.when', { 'aria-label': 'The city', onclick: () => ui.door('city') }, el('p', this.time, this.day), this.dial), this.bal, this.slips, this.dock)
+    host.prepend(el('div.scrim.top'), el('div.scrim.foot')); host.appendChild(this.el)
   }
   /** Where coins land. */
   home(): { x: number; y: number } { const r = this.num.getBoundingClientRect(); return { x: r.left + Math.min(r.width, 90) * 0.55, y: r.top + r.height * 0.55 } }

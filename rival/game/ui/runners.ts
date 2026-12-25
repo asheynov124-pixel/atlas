@@ -173,13 +173,13 @@ export class Rail implements Panel {
     const { ui } = this, g = ui.g, st = this.st, old = this.old(), same = st.join() === old.join(), cost = old.length ? ui.income() * 300 : 0
     swap(this.names, LINE.map((l, i) => el('button.l' + i + (i === this.li ? '.on' : '') + (((g.s.mapX.rails || [])[i] || []).length ? '' : '.idle'), { role: 'tab', onclick: () => { this.li = i; ui.app.sound('tick'); this.load(); ui.redraw() } }, l, el('i'))))
     const k = this.li + st.join()
-    if (k !== this.pk && !this.drawing) { this.pk = k; const f = (S as any).previewRail; try { this.gain = f && st.length > 1 && !same ? f(g, this.li, st) - ui.income() : 0 } catch { this.gain = 0 } }
+    if (k !== this.pk && !this.drawing) { this.pk = k; const f = (S as any).previewRail; try { this.gain = f && st.length > 1 && !same ? f(g, this.li, st) : 0 } catch { this.gain = 0 } }
     put(this.big, st.length < 2 ? (old.length ? 'Draw it again' : 'Not dug yet') : cap(word(st.length)) + ' stations')
     put(this.low, st.length < 2 ? 'Slide through up to four places, anywhere in the city.' : same ? st.map(p => (g.s.own[p] < 0 ? ui.district(p) : ui.name(p))).join(', ') : this.gain ? signed(this.gain, short) + ' a second for you' : 'Lines work best between places that want each other as neighbours.')
     this.yes.disabled = false
     put(this.yes, same && st.length ? 'Running' : cost ? 'Move it for ' + price(cost) : 'Dig it, for free'); this.yes.setAttribute('aria-disabled', String(same || st.length === 1 || cost > ui.cash))
   }
-  private dig(): void { const { ui } = this; if (this.st.join() === this.old().join()) return; const c = this.old().length ? ui.income() * 300 : 0, e = ui.app.do.drawRail(this.li, this.st); if (e) ui.sorry(e, c - ui.cash); else { ui.buzz(24); ui.toast(LINE[this.li] + ' is running.'); this.load(); ui.redraw() } }
+  private dig(): void { const { ui } = this; if (this.st.join() === this.old().join()) return; const c = this.old().length ? ui.income() * 300 : 0, e = ui.app.do.drawRail(this.li, this.st); if (e) ui.sorry(e, c - ui.cash); else { ui.buzz(24); ui.toast('The ' + LINE[this.li] + ' line is running.'); this.load(); ui.redraw() } }
   overlay(): Overlay { const r = this.ui.g.s.mapX.rails || [], rails: Overlay['rails'] = []; r.forEach((x, i) => { if (i !== this.li && x.length > 1) rails!.push({ stops: x, line: i }) }); if (this.st.length) rails!.push({ stops: this.st, line: this.li, active: true }); return { rails, marks: this.st.map(p => ({ p, as: 'station' as const })), dim: 0.7 } }
   key(k: string): boolean { if (k >= '1' && k <= '3') { this.li = +k - 1; this.load(); this.ui.redraw(); return true } if (k === 'Enter') { this.dig(); return true } return false }
 }

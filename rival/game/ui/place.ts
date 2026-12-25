@@ -133,10 +133,11 @@ export class Deed implements Panel {
     const back = () => { this.changing = false; this.change = null; ui.fx.deltas = []; swap(this.sheet.body, this.main, el('div.stub.paper', this.pick, this.stub)); this.wk = ''; this.shot = ''; this.refresh(); ui.redraw(); ui.mode = 'city' }
     this.change = new TypeStrip(ui, p, true, () => ui.redraw(), back)
     ui.mode = 'build'
-    swap(this.sheet.body, el('div.change.paper', el('header', el('h2', 'Make ' + ui.name(p) + ' something else'), el('p.soft', 'Seven tenths of what you put in stays in the walls.')), this.change.el)); this.refresh(); ui.redraw()
+    swap(this.sheet.body, el('div.change.paper', el('header', el('h2', 'A new trade'), el('p.soft', ui.name(p) + ' keeps seven tenths of what went into it.')), this.change.el)); this.refresh(); ui.redraw()
   }
   overlay(): Overlay | null { return this.change ? this.change.overlay() : null }
   gone(): void { this.ui.fx.deltas = [] }
+  frame(): void { this.change?.frame() }
   key(k: string): boolean {
     if (this.changing) return this.change!.key(k)
     if (k === 'u') { this.raise(); return true }

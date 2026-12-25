@@ -1,7 +1,7 @@
 /* Moments: film titles and printed matter over the living city. Tokens come from ui/style.css. */
 .mo{position:fixed;inset:0;z-index:var(--z-moment);color:var(--cream);pointer-events:auto;overflow:hidden;font-family:var(--text);-webkit-user-select:none;user-select:none}
-.mo.quiet{pointer-events:none}.mo.quiet>*{pointer-events:auto}
-.mo.out{pointer-events:none}
+.mo.quiet{pointer-events:none!important}.mo.quiet>*{pointer-events:auto}
+.mo.out{pointer-events:none!important}
 .mo .word{min-height:48px;padding:10px 14px;font-family:var(--didone);font-style:italic;font-size:19px;color:var(--cream);text-shadow:0 1px 6px #04070e,0 0 18px #04070e;position:relative}
 .mo .word::after{content:"";position:absolute;left:14px;right:14px;bottom:9px;height:1px;background:currentColor;opacity:.5}
 .mo .word:active{color:var(--amber-hi)}
@@ -115,7 +115,7 @@
  .remark{top:44px;max-width:640px;gap:24px}.remark svg{width:120px;height:144px}.sub-title{font-size:27px}.remark .by{font-size:18px}.note p{font-size:17px}.call{font-size:18px}.call.sky{font-size:27px}}
 
 /* ---------- the first lessons ---------- */
-.coach{position:fixed;inset:0;z-index:var(--z-fx);pointer-events:none;overflow:hidden}
+.coach{position:fixed;inset:0;z-index:var(--z-fx);pointer-events:none!important;overflow:hidden}
 .spot{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .45s;--k:1}.spot.in{opacity:1}.spot.off{opacity:0;transition-duration:.25s}
 .spot svg{position:absolute;width:calc(130px*var(--k));height:calc(70px*var(--k));left:calc(-65px*var(--k));top:calc(-17px*var(--k));overflow:visible}
 .spot ellipse{fill:none;stroke:var(--amber-hi);vector-effect:non-scaling-stroke}.spot .a{stroke-width:2;filter:drop-shadow(0 0 5px rgba(255,170,70,.95));fill:rgba(255,186,96,.1)}
@@ -177,7 +177,7 @@
 .letter{width:100%;max-width:520px;margin:0 auto;padding:24px 24px 20px;transform:translateY(105vh) rotate(4deg);transition:transform .85s cubic-bezier(.17,.86,.25,1);box-shadow:0 26px 60px rgba(0,0,0,.62)}.letter.down{transform:rotate(-.4deg)}.letter>.oval{float:right;width:96px;margin:-2px -4px 6px 16px}
 .hand p{font-family:var(--didone);font-style:italic;font-size:20px;line-height:1.32;margin-bottom:10px}.letter h2{font-size:23px;clear:both;padding-top:10px;border-top:1px solid var(--rule)}.terms{padding:0 0 0 22px;margin:6px 0 10px}.terms li{font-size:16px;line-height:1.32;padding:3px 0}.terms li::marker{font-family:var(--didone);color:var(--ox)}
 .signed{text-align:right;font-family:var(--didone);font-style:italic;font-size:24px;margin:4px 6px 15px 0}.signed small{display:block;font-family:var(--text);font-size:14px;color:var(--ink-2)}.refused{color:var(--loss);font-style:italic;text-align:center;margin-bottom:10px}.begins .veil{background:rgba(3,5,11,.82)}
-.duelhud{position:fixed;inset:0;z-index:var(--z-hud);pointer-events:none;opacity:0;transition:opacity .5s;color:var(--cream)}.duelhud.in{opacity:1}
+.duelhud{position:fixed;inset:0;z-index:var(--z-hud);pointer-events:none!important;opacity:0;transition:opacity .5s;color:var(--cream)}.duelhud.in{opacity:1}
 .board,.score3{position:absolute;left:0;right:0;top:0;padding:calc(10px + var(--st)) 18px 22px;background:linear-gradient(rgba(5,9,18,.95),rgba(5,9,18,.8) 72%,transparent)}
 .dayline{text-align:center;font-family:var(--didone);font-size:21px;line-height:1.1}.dayline b{font-weight:400;font-size:33px;color:var(--amber-hi)}.dayline span{color:var(--cream-2);font-size:17px}
 .tide60{height:1px;background:rgba(243,230,205,.28);margin:7px 0 8px}.tide60 i{display:block;height:1px;background:var(--cream);box-shadow:0 0 5px var(--cream)}

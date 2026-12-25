@@ -31,7 +31,7 @@ export class TypeStrip {
       const open = S.unlocked(g, k), level = this.reno ? (k === 6 ? 1 : E.levelFor(k, 0.7 * s.inv[p])) : 1
       const it: Item = { k, open: open && level > 0, level, price: this.reno ? 0 : S.buildCost(g, p, k), net: 0, photo: el<HTMLCanvasElement>('canvas', { width: 168, height: 188 }), cost: el('span.cost.num'), gain: el('span.net.num'), el: el('button.snap', { role: 'radio', onclick: () => this.pick(k) }) }
       it.el.append(el('span.frame', it.photo), el('b', TITLE[k]), it.cost, it.gain)
-      if (it.open) { for (const [, d, o] of S.preview(g, p, k)) if (o === 0) it.net += d; put(it.cost, this.reno ? 'level ' + level : price(it.price)); put(it.gain, k === 6 ? 'holds more' : signed(it.net, tiny)); cls(it.gain, 'minus', it.net < 0) }
+      if (it.open) { for (const [, d, o] of S.preview(g, p, k)) if (o === 0) it.net += d; put(it.cost, this.reno ? level + ' floors' : price(it.price)); put(it.gain, k === 6 ? 'holds more' : signed(it.net, tiny)); cls(it.gain, 'minus', it.net < 0) }
       else { it.el.classList.add('locked'); put(it.cost, open ? 'not enough' : 'after ' + short(s.unlocks![k])); put(it.gain, open ? 'put in yet' : 'earned') }
       this.items.push(it)
       // one locked photograph is a promise, six are a wall
@@ -77,7 +77,7 @@ export class TypeStrip {
     const extra = it.k !== 6 && Math.abs(others) > it.net * 0.06 ? (others > 0 ? ' Your other places gain ' + short(others) + '.' : ' Your other places lose ' + short(-others) + '.') : ''
     put(this.say, w.line + extra)
     const can = it.price <= s.cash[0]
-    if (this.reno) { put(this.yesA, 'Make it ' + A[it.k]); put(this.yesB, signed(it.net, short) + ' a second'); this.yes.setAttribute('aria-disabled', 'false'); return }
+    if (this.reno) { put(this.yesA, 'Make it ' + A[it.k]); put(this.yesB, signed(it.net, short)); this.yes.setAttribute('aria-disabled', 'false'); return }
     put(this.yesA, 'Build ' + A[it.k]); put(this.yesB, can ? price(it.price) : 'ready in ' + span((it.price - s.cash[0]) / Math.max(1e-9, ui.income()))); this.yes.setAttribute('aria-disabled', String(!can))
   }
   go(): void {

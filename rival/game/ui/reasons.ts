@@ -38,7 +38,7 @@ export function why(g: Game, p: number, k = g.s.ty[p], L = Math.max(1, g.s.lv[p]
   if (k === 2 || k === 4) { const w = Math.min(2, next[3]); if (w) f.push({ text: door(next[3], 3), note: pct(0.3 * w), good: true, weight: 0.3 * w }) }
   if (k === 2 || k === 7) { const w = Math.min(2, next[5]), x = k === 2 ? 0.25 : 0.4; if (w) f.push({ text: door(next[5], 5), note: pct(x * w), good: true, weight: x * w }) }
   if (k === 5) { const c = kinds.size; if (c) f.push({ text: Word(c) + ' different neighbour' + (c > 1 ? 's' : ''), note: pct(0.2 * c), good: true, weight: 0.2 * c }); else f.push({ text: 'No different neighbours yet', note: 'each one adds 20%', good: false, weight: 0.3 }) }
-  if (k === 8) { const c = tall.size; f.push(c ? { text: Word(c) + ' tall neighbour' + (c > 1 ? 's' : '') + ' of different kinds', note: pct(0.35 * c - 0.6), good: c >= 2, weight: Math.abs(0.35 * c - 0.6) + 0.1 } : { text: 'No neighbour as tall as this', note: '\u221260%', good: false, weight: 0.6 }) }
+  if (k === 8) { const c = tall.size; f.push(c ? { text: Word(c) + ' tall neighbour' + (c > 1 ? 's of different kinds' : ''), note: pct(0.35 * c - 0.6), good: c >= 2, weight: Math.abs(0.35 * c - 0.6) + 0.1 } : { text: 'No neighbour as tall as this', note: '\u221260%', good: false, weight: 0.6 }) }
   if (E.NEED[k]) {
     // people: how full the room is, and who else is after them
     let fill: number
@@ -67,7 +67,7 @@ export function why(g: Game, p: number, k = g.s.ty[p], L = Math.max(1, g.s.lv[p]
   if (s.festival === m.dis[p]) f.push({ text: 'The festival is in this district', note: 'three times the people', good: true, weight: 1 })
   f.sort((a, b) => b.weight - a.weight)
   const g1 = f.find(x => x.good), b1 = f.find(x => !x.good), say: string[] = []
-  const good = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|Homes) ?/.test(x.text) && !/^Homes/.test(x.text) ? ' helps.' : ' help.') : /different neighbours?$/.test(x.text) ? x.text + (/s$/.test(x.text) ? ' draw a crowd.' : ' draws a crowd.') : x.text + '.')
+  const good = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|Homes) ?/.test(x.text) && !/^Homes/.test(x.text) ? ' helps.' : ' help.') : /different neighbours?$/.test(x.text) ? x.text + (/s$/.test(x.text) ? ' draw a crowd.' : ' draws a crowd.') : /different kinds$/.test(x.text) ? x.text + ' keep it company.' : x.text + '.')
   const bad = (x: Factor): string => { if (!/next door$/.test(x.text)) return x.text + '.'; const one = /^(A|An) /.test(x.text); if (x.text === door(same, k)) return (same === 1 ? 'Another ' + ONE[k] : cap(word(same)) + ' more ' + MANY[k]) + ' next door split' + (same === 1 && k !== 1 ? 's' : '') + ' the trade.'; return x.text + (one ? ' keeps people away.' : ' keep people away.') }
   if (b1 && b1.weight >= 0.6 && (!g1 || b1.weight > g1.weight)) { say.push(bad(b1)); if (g1) say.push(good(g1)) } else { if (g1) say.push(good(g1)); if (b1) say.push(bad(b1)) }
   if (!say.length) say.push(k === 1 || k === 3 ? USE[k] : USE[k])
@@ -76,7 +76,7 @@ export function why(g: Game, p: number, k = g.s.ty[p], L = Math.max(1, g.s.lv[p]
 function depot(g: Game, p: number): Factor[] { const s = g.s, m = s.map; let n = 0; for (let i = m.ballI[p]; i < m.ballI[p + 1]; i++) { const j = m.ball[i]; if (j !== p && s.own[j] === 0 && s.ty[j] >= 0 && s.ty[j] !== 6) n++ } return [{ text: n ? cap(word(n)) + ' of your tills hold more' : 'None of your tills is near enough', note: n ? 'six minutes instead of two' : '', good: n > 0, weight: 1 }] }
 
 export const RUNNER = ['Bess', 'Otto', 'Wren', 'Jory', 'Mabel']
-export const LINE = ['The Crosstown', 'The River line', 'The Night line']
+export const LINE = ['Crosstown', 'River', 'Night']
 /** Which runners come here and how much is lost while nobody does. */
 export function visits(g: Game, p: number): { who: number[]; lost: number; line: string; warn: boolean; every: number } {
   const s = g.s, who: number[] = []

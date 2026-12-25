@@ -178,8 +178,8 @@ export class UI {
     if (b !== this.beat) { this.beat = b; for (const [side, r, c] of E.fired) if (side === 0) { const a = this.tally[r] || (this.tally[r] = []); a[c] = (a[c] || 0) + 1 } }
     this.hud.refresh(); this.panel?.refresh(); this.marks(); this.hints()
     if (this.pend.length && !this.busy()) this.show(this.pend.shift()!)
-    if (g.event && g.event.choice < 0 && !g.event.done && this.app.mode === 'city') this.hud.notice('event', V.eventCard(g).title, V.eventCard(g).from, () => this.open('event')); else this.hud.unnotice('event')
-    if (this.app.mode === 'city' && S.canTurn(g)) this.hud.notice('turn', V.turnTitle(g), 'Turn the era', () => this.turn()); else this.hud.unnotice('turn')
+    if (g.event && g.event.choice < 0 && !g.event.done && this.app.mode === 'city' && this.panel?.kind !== 'event') this.hud.notice('event', V.eventCard(g).title, V.eventCard(g).from, () => this.open('event')); else this.hud.unnotice('event')
+    if (this.app.mode === 'city' && S.canTurn(g) && this.panel?.kind !== 'turn') this.hud.notice('turn', V.turnTitle(g), 'Turn the era', () => this.turn()); else this.hud.unnotice('turn')
   }
   /** Things written over the roofs. */
   private marks(): void {

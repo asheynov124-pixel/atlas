@@ -77,4 +77,5 @@ export class Stage {
   }
   dispose(): void { this.alive = false; this.hud?.dispose(); this.lessons?.stop() }
 }
-export function conduct(app: App, ui: UI | null = null, o: { title?: boolean } = {}): Stage { return new Stage(app, ui, o) }
+/** ui: the UI object, or what createUI() returned. */
+export function conduct(app: App, ui: UI | { ui: UI } | null = null, o: { title?: boolean } = {}): Stage { return new Stage(app, ui && 'ui' in ui ? ui.ui : (ui as UI | null), o) }

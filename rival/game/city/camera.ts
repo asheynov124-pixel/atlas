@@ -6,14 +6,14 @@ export function invert(m: Mat): Mat { const a = Array.from(m), Q = [0, 1, 2, 3].
 export interface Pad { t: number; r: number; b: number; l: number }
 export class Camera {
   x = 0; z = 0; d = 480; w = 390; h = 844; fov = 0.7; VP: Mat = new Float32Array(16); IV: Mat = new Float32Array(16); eye = [0, 0, 0]; K = 1; planes: number[][] = []
-  bounds = [-460, 460, -460, 460]; moved = true; vx = 0; vz = 0; dragging = 0; lastPan = 0; minD = 150; reduced = false
+  bounds = [-460, 460, -460, 460]; moved = true; vx = 0; vz = 0; dragging = 0; lastPan = 0; minD = 150; reduced = false; tilt = 0 // a fixed pitch for photographs
   fly: { x0: number; z0: number; d0: number; x1: number; z1: number; d1: number; t: number; ms: number; arc: number } | null = null
   size(w: number, h: number): void { this.w = w; this.h = h; this.fov = h > w ? 0.7 : 0.46; this.update() }
   get maxD(): number { const asp = this.w / this.h; return Math.min(2500, 520 / (Math.tan(this.fov / 2) * Math.max(asp, 0.42)) * (asp < 1 ? 0.92 : 1.25)) }
   /** Distance at which k = 1. */
   get base(): number { return this.h > this.w ? 640 : 760 }
   update(aspect = this.w / this.h): void {
-    const t = sstep(180, 1500, this.d), pitch = mix(0.60, 0.80, t), h = Math.sin(pitch) * this.d, g = Math.cos(pitch) * this.d, cp = Math.cos(pitch), sp = Math.sin(pitch); this.eye = [this.x - VIEW[0] * g, h, this.z - VIEW[1] * g]
+    const t = sstep(180, 1500, this.d), pitch = this.tilt || mix(0.60, 0.80, t), h = Math.sin(pitch) * this.d, g = Math.cos(pitch) * this.d, cp = Math.cos(pitch), sp = Math.sin(pitch); this.eye = [this.x - VIEW[0] * g, h, this.z - VIEW[1] * g]
     const f = [VIEW[0] * cp, -sp, VIEW[1] * cp], r = [-VIEW[1], 0, VIEW[0]], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], e = this.eye, dt = (a: number[]) => -(a[0] * e[0] + a[1] * e[1] + a[2] * e[2])
     const V = new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, dt(r), dt(u), -dt(f), 1]), n = Math.max(4, this.d * 0.12), F = Math.max(4200, this.d * 3), s = 1 / Math.tan(this.fov / 2); this.K = s
     this.VP = mul(new Float32Array([s / aspect, 0, 0, 0, 0, s, 0, 0, 0, 0, (F + n) / (n - F), -1, 0, 0, (2 * F * n) / (n - F), 0]), V); this.IV = invert(this.VP); this.moved = true

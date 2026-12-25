@@ -139,7 +139,7 @@ export class EventSheet implements Panel {
     this.yes = button([c.yes], () => say(1), 'ox', { class: 'tall' })
     this.sheet.body.append(el('div.ask1', c.who !== 'city' ? markup(portrait(c.who, 'mid')) : null, el('p.big', c.text)), this.when, el('div.pair', button(c.no, () => say(0), 'plain', { class: 'tall' }), this.yes)); this.refresh()
   }
-  refresh(): void { const { ui } = this, g = ui.g; if (g.event !== this.ev || this.ev.choice >= 0 || this.ev.done) { ui.close(); return } this.yes.setAttribute('aria-disabled', String(this.cost > ui.cash)); const left = this.ev.day * E.DAY - g.s.t; put(this.when, left > 0 ? 'It decides itself in ' + span(left) + '.' : 'It decides itself tonight.') }
+  refresh(): void { const { ui } = this, g = ui.g; if (g.event !== this.ev || this.ev.choice >= 0 || this.ev.done) { ui.close(); return } this.yes.setAttribute('aria-disabled', String(this.cost > ui.cash)); const left = this.ev.day * E.DAY - g.s.t; put(this.when, (this.cost > ui.cash ? 'You are ' + short(this.cost - ui.cash) + ' short of settling it. ' : '') + (left > 0 ? 'It decides itself in ' + span(left) + '.' : 'It decides itself tonight.')) }
   overlay(): Overlay | null { const e = this.ev, s = this.ui.g.s; if (e.kind === 0) { const marks: Overlay['marks'] = []; for (let p = 0; p < N; p++) if (s.map.dis[p] === e.target && s.own[p] >= 0) marks!.push({ p, as: s.own[p] ? 'his' : 'yours' }); return { marks, dim: 0.35 } } return e.kind < 4 || e.kind === 6 ? { marks: [e.target, e.other].filter(p => p >= 0).map(p => ({ p, as: 'warn' as const })), dim: 0.35 } : null }
 }
 
@@ -151,7 +151,7 @@ export class TurnSheet implements Panel {
     this.sheet = ui.sheet('turn', { title: S.ERAS[g.era], sub: 'The ' + ordinal(g.era + 1) + ' of four', label: 'Turn the era', onclose: () => ui.closed(this) })
     const snaps = best.map(p => { const c = el<HTMLCanvasElement>('canvas', { width: 168, height: 188 }); ui.app.view.photo(p, c); const b = el('button.snap' + (p === this.at ? '.on' : ''), { onclick: () => { this.at = p; snaps.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span.frame', c), el('b', ui.name(p)), el('span.cost', TITLE[s.ty[p]])); return b })
     const ch = S.CHARTERS.map((c, i) => { const b = el('button.pickrow' + (i ? '' : '.on'), { onclick: () => { this.ch = i; ch.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does))); return b })
-    this.sheet.body.append(el('p.big', V.eraText(g.era + 1).text), el('p.soft', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1) + ' times as much.'), el('h3', 'One place stays as it is'), el('div.strip', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
+    this.sheet.body.append(el('p.big', V.eraText(g.era + 1).text), el('p.row', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1).replace('.0', '') + ' times as much.'), el('h3', 'One place stays as it is'), el('div.strip', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
   }
   refresh(): void {}
 }

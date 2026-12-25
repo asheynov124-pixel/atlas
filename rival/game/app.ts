@@ -5,6 +5,7 @@ import { N, HOME } from '../core/map.ts'
 import { createFinale, advanceFinale } from '../core/finale.ts'
 import { City } from './city/city.ts'
 import { createUI } from './ui/ui.ts'
+import { conduct, type Stage } from './ui/moments/index.ts'
 import { CityAudio, type Mood } from './audio.ts'
 import { gather, type Rival } from './champions.ts'
 import { league } from 'virtual:league'
@@ -408,6 +409,7 @@ function pace(dt: number): void {
   meter = { ms: +avg.toFixed(1), work: +(spent / frames).toFixed(1), quality: +quality.toFixed(2) }
   frames = 0; slow = 0; spent = 0
 }
+let stage: Stage | null = null
 let ups = 0, meter = { ms: 0, work: 0, quality: 1 }
 
 /** The composer's names for things. Coins climb while the taps keep coming. */
@@ -441,8 +443,11 @@ async function start(): Promise<void> {
   await breathe()
   try { audio = new CityAudio() } catch (e) { report(e) }
   ui = createUI(app, dom('ui'))
+  const made = ui as any
   apply()
   if (city) seat(city)
+  // the big moments: title, first lessons, homecoming, eras, the last table. A duel that was interrupted opens straight onto the table.
+  if (made.ui) stage = conduct(app, made.ui, { title: mode === 'city' })
   if (cityVault.note && city) setTimeout(() => ui.note?.(cityVault.note), 2500)
   wire()
   view.resize()
@@ -479,7 +484,7 @@ start().catch(e => {
 
 // ---------- for tests, only with #dev in the address ----------
 if (dev) (window as any).__hc = {
-  app, S, get long() { return long }, get game() { return game }, get view() { return view }, get ui() { return ui }, get audio() { return audioState },
+  app, S, get long() { return long }, get game() { return game }, get view() { return view }, get ui() { return ui }, get stage() { return stage }, get audio() { return audioState },
   get stats() { return { ...meter, faults, saved, worked, mode, job: !!job, ...(view ? view.stats() : {}) } }, faults: seenFaults,
   /** As if the phone had been in a pocket for this long. */
   away(sec: number) { warp += sec; resumeFrom() },

@@ -1,10 +1,10 @@
 /* the pieces of the interface: what floats over the city, and each kind of paper */
 .touch{position:absolute;inset:0;touch-action:none;cursor:grab;z-index:0}.touch:active{cursor:grabbing}
-canvas.fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none!important;z-index:calc(var(--z-dock) + 1)}
+canvas.fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none!important;z-index:5}
 .hud{position:absolute;inset:0;pointer-events:none!important;z-index:var(--z-hud);transition:opacity .35s}
 .hud>*{pointer-events:auto}
 .in-moment .hud,.in-moment canvas.fx,.in-moment .tip{opacity:0;pointer-events:none!important}.in-moment .hud>*{pointer-events:none}
-.scrim{position:absolute;left:0;right:0;pointer-events:none!important}
+.scrim{position:absolute;left:0;right:0;z-index:1;pointer-events:none!important}
 .scrim.top{top:0;height:calc(210px + var(--st));background:linear-gradient(rgba(5,8,17,.9) 0,rgba(5,8,17,.8) 34%,rgba(5,8,17,.42) 66%,transparent)}
 .scrim.foot{bottom:0;height:calc(128px + var(--sb));background:linear-gradient(transparent,rgba(5,8,17,.55) 48%,rgba(5,8,17,.93));transition:opacity .3s}
 .portrait{display:block;flex:none}.portrait.small{width:50px;height:60px}.portrait.mid{width:84px;height:101px}.portrait.large{width:128px;height:154px}
@@ -91,7 +91,7 @@ canvas.photo{width:104px;height:132px;margin:-14px 0 0 11px;border:5px solid var
 .pair{display:flex;gap:10px;margin-top:10px}.pair .btn{flex:1;min-width:0;white-space:normal;font-size:18px;padding-left:10px;padding-right:10px}.pair .btn.yes{flex:2}.btn.tall{min-height:58px;font-size:17px;line-height:1.15}
 
 /* slips for rounds and rail lines */
-.sheet.slip{max-height:min(47%,400px);transition:transform var(--slow) var(--ease),opacity .2s}.sheet.slip.tucked{transform:translateY(calc(100% - 92px - var(--sb)))}
+.sheet.slip{max-height:min(47%,400px);transition:transform var(--slow) var(--ease),opacity .2s}.sheet.slip.tucked{transform:translateY(calc(100% - 146px - var(--sb)))}
 .slip .sheet-head{padding:18px 54px 2px var(--edge)}.slip .sheet-head h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .names{display:flex;gap:0;margin-left:-8px;overflow-x:auto;scrollbar-width:none}.names button{position:relative;min-height:44px;padding:0 9px;font-family:var(--didone);font-size:20px;color:var(--ink-2)}.names i{position:absolute;left:9px;right:9px;bottom:7px;height:3px;background:var(--c);opacity:.4}.names .on{color:var(--ink)}.names .on i{opacity:1}.names .idle:not(.on){opacity:.62;font-style:italic}
 .names .r0,.names .l0{--c:#b3591a}.names .r1,.names .l1{--c:#2f7a78}.names .r2,.names .l2{--c:#8f3550}.names .r3{--c:#5d6e24}.names .r4{--c:#5b4a8a}
@@ -108,7 +108,7 @@ canvas.photo{width:104px;height:132px;margin:-14px 0 0 11px;border:5px solid var
 .survey text{font-family:var(--didone);fill:var(--ink);paint-order:stroke;stroke:#f4e8cc;stroke-width:9px;stroke-linejoin:round;cursor:pointer}.survey .ward.h text{fill:#173a55}.survey .ward.y text{fill:#6e2208}
 .count{font-size:16px;margin-top:14px;text-align:center;font-style:italic}
 .comes{display:grid;grid-template-columns:86px 1fr;gap:16px;align-items:center}.comes .frame{transform:rotate(-1.500deg)}.comes h3{margin:0 0 3px}
-.sheet-body .btn.wide{margin-top:14px}
+.sheet-body>.btn.wide,.block .btn.wide{margin-top:14px}.sheet-body>.strip{margin:0 calc(-1*var(--edge))}
 .pickrow{display:grid;grid-template-columns:20px 1fr;gap:9px;width:100%;min-height:48px;padding:9px 0;border-bottom:1px solid rgba(125,97,64,.3);align-items:start}.pickrow>span:first-child{grid-column:1/3}.pickrow svg{margin-top:3px}.pickrow b{display:block;font-family:var(--didone);font-weight:400;font-size:18px}.pickrow small{display:block;font-size:14px;line-height:1.3;color:var(--ink-2)}.pickrow.on b{color:var(--ox)}
 .dossier .face{display:grid;grid-template-columns:128px 1fr;gap:16px;align-items:start}.dossier .portrait.large{filter:drop-shadow(0 6px 12px rgba(40,22,8,.5));transform:rotate(-1.500deg)}.about{font-size:15.500px;line-height:1.36;text-wrap:pretty}.dossier .soft{margin-top:7px}
 .lean{display:grid;grid-template-columns:92px 1fr auto;align-items:center;gap:12px;font-size:15px;padding:3px 0}.lean .meter{margin:0}.lean i{font-size:14px;color:var(--ink-2)}
