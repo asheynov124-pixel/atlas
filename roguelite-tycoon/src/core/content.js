@@ -17,7 +17,7 @@ export const TUNE = {
   milestones: [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000],
   handPay: 1,            // a Hand's sale = ware worth x its grip x this
   shelfPlaces: 3, shelfMs: 12000, shelfCap: 2,
-  debtOffer: 0.5, debtCosts: 0.75, debtGrowth: 1.5, debtMax: 4,
+  debtOffer: 0.5, debtCosts: 0.75, debtGrowth: 1.5, loansPerLeg: 3,
   lamps: 3, lampGrace: 40000, mercyMs: 15000, mercyCost: 3,
   pearlEveryMs: 10000, pearlMax: 6, skipPearls: 2, gildCost: 5,
   waitMs: 3000,
@@ -100,8 +100,8 @@ export const WEATHERS = [
 export const VESSELS = [
   { id: 'errand',  name: 'The Errand Girl',  text: 'A plain bottle and a coin. Six rings, no surprises.', sand: 0, rings: 6, base: 2, first: 1, msPerRing: 320 },
   { id: 'thimble', name: 'The Thimble Boy',  text: 'A glass with two rings that fills in a blink. They are worth 2 and 10.', sand: 60, rings: 2, base: 5, first: 2, msPerRing: 260 },
-  { id: 'clerk',   name: 'The Drowned Clerk', text: 'Starts owing the Moon, and may borrow from the first minute.', sand: 90, rings: 6, base: 2, first: 1, msPerRing: 320, start: { debt: 300, money: 120 } },
-  { id: 'diver',   name: 'The Bell-Diver',   text: 'A great urn with twelve slow rings. Each is worth half as much again as the last.', sand: 140, rings: 12, base: 1.55, first: 1, msPerRing: 400 },
+  { id: 'clerk',   name: 'The Drowned Clerk', text: 'Starts deep in debt, with a little of it still in his pocket, and may borrow from the first minute.', sand: 90, rings: 6, base: 2, first: 1, msPerRing: 320, start: { debt: 4e5, money: 120 } },
+  { id: 'diver',   name: 'The Bell-Diver',   text: 'A great urn with twelve slow rings, eight seconds to the brim. Each is worth half as much again as the last.', sand: 140, rings: 12, base: 1.5, first: 3, msPerRing: 620 },
   { id: 'glass',   name: 'The Glass-Eater',  text: 'The bottle is already cracked. It breaks just past the fifth ring, and a break pays half.', sand: 200, rings: 6, base: 2, first: 1, msPerRing: 300,
     hooks: { crackAt(c, e) { e.at = Math.min(e.at, e.rings - 0.45); },
       lineFor(c, e) { if (e.line > 5) e.line = 5; },

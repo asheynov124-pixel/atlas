@@ -56,7 +56,7 @@ export function view(s) {
   const L = s.leg, due = L ? E.tollDue(s) : LEGS[0].toll, left = L ? E.timeLeft(s) : LEGS[0].dur, last = s.recent.filter(r => r[0] > s.t / 1000 - 6);
   const lsum = Object.values(s.ledger).reduce((a, b) => a + b, 0) || 1;
   const c = s.cust, terms = E.debtTerms(s), cap = E.ageCap(s), dbl = E.agedMs(s), i = L ? L.i : 0;
-  const sight = s.tide >= 8 ? 1 : 2;
+  const sight = s.sight || (s.tide >= 8 ? 1 : 2);
   const bossView = k => { const b = s[k]; if (!b) return null; const d = BOSS_BY_ID[b.id], v = d.view(ctxOf(s, 'boss.' + b.id)); return { id: b.id, name: d.name, text: d.text, tips: d.tips, phases: d.phases, ...v }; };
   const fc = s.phase === 'over' || !L ? null : s.bossNamed || (i < 3 ? chooseBoss(s, 1) : null);
   const wd = s.weather && WEATHERS.find(w => w.id === s.weather.id);
@@ -91,7 +91,7 @@ export function view(s) {
       return clear ? { id: n.id, row: n.row, col: n.col, kind: n.kind, name: d.name, text: d.text, colour: d.colour, backer: n.backer, backer2: ['table', 'rivals'].includes(n.kind) ? n.backer2 : null, weather: n.weather ? (({ id, name, text }) => ({ id, name, text }))(WEATHERS.find(w => w.id === n.weather)) : null, clear, to: n.to }
         : { id: n.id, row: n.row, col: n.col, kind: null, name: null, text: null, colour: d.colour, backer: null, backer2: null, weather: null, clear, to: n.to };
     })) } : null,
-    stop: s.phase === 'stop' ? { kind: s.stop.kind, name: STOP_BY_ID[s.stop.kind].name, text: STOP_BY_ID[s.stop.kind].text, who: STOP_BY_ID[s.stop.kind].who || null, options: s.stop.options } : null,
+    stop: s.phase === 'stop' ? { kind: s.stop.kind, name: STOP_BY_ID[s.stop.kind].name, text: STOP_BY_ID[s.stop.kind].text, who: STOP_BY_ID[s.stop.kind].who || null, options: s.stop.options, data: s.stop.data } : null,
     result: s.phase === 'tollResult' ? s.result : null,
     over: over || null,
     stats: { pours: { honest: s.stats.honest, true: s.stats.true, greedy: s.stats.greedy, under: s.stats.under, crack: s.stats.crack }, sales: s.stats.sales, earned: s.earned, bySrc: { ...s.stats.bySrc }, legTimes: s.stats.legTimes.slice() },

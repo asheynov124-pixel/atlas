@@ -69,6 +69,7 @@ export function helpers(s, id) {
     age: (years, past = 0, slot = -1) => E.ageBottles(s, years, past, slot),
     sellShelf: (slot, o) => E.sellBottle(s, slot, o),
     setCopy: (ringN, verdict = 'honest') => E.setCopy(s, ringN, verdict),
+    gain: (ware, n) => E.gain(s, ware, n),
     handGo: ware => E.handSale(s, ware),
     debt: n => E.addDebt(s, n),
     pearls: (n, why = 'perk') => E.addPearls(s, n, why),

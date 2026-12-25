@@ -200,10 +200,11 @@ export function sell(s, o) {
       delta = Math.max(0, Math.round(g.n));
       s.streak++; s.lastHonest = s.t;
     } else if (e.verdict === 'greedy') {
-      const share = 1 - Math.pow(1 - TUNE.lossPerRing, e.over);
+      const per = TUNE.lossPerRing * Math.min(1, 6 / s.rings), share = 1 - Math.pow(1 - per, e.over);
+      const upToBrim = 1 - Math.pow(1 - per, Math.min(e.over, Math.max(0, s.rings - (e.line || 0))));
       const g = run(s, 'crowdLoss', { n: Math.max(e.over, Math.ceil(s.crowd * share)), share, why, over: e.over, sale: e });
       delta = -Math.round(g.n); s.streak = 0;
-      s.away += Math.floor(Math.min(-delta, s.crowd * share) * TUNE.comeBack);   // some only stamp off to complain, and trickle back
+      s.away += Math.floor(Math.min(-delta, s.crowd * upToBrim) * TUNE.comeBack);   // some only stamp off to complain, and trickle back
     } else {
       // nothing asked, nothing owed: a perk may still charge for going past the brim
       const g = run(s, 'crowdLoss', { n: 0, share: 0, why: 'under', over: 0, sale: e });
@@ -291,7 +292,12 @@ export function buy(s, i, want) {
   const cost = rawCost(s, i, n);
   if (cost > s.money) return no('Not enough money.');
   s.money -= cost;
-  const first = w.n === 0, before = w.n;
+  gain(s, i, n, cost);
+  return ok({ n, cost });
+}
+// Put `n` more of a ware on the stall, however it was come by.
+export function gain(s, i, n, cost = 0) {
+  const w = s.wares[i], first = w.n === 0, before = w.n;
   w.n += n;
   if (first && s.fillAuto) s.fill = i;
   emit(s, 'buy', { ware: i, n, cost, count: w.n, first });
@@ -302,7 +308,6 @@ export function buy(s, i, want) {
     emit(s, 'milestone', { ware: i, at: m, x: e.x });
     run(s, 'onMilestone', { ware: i, at: m, x: e.x });
   }
-  return ok({ n, cost });
 }
 export const hireCost = (s, i) => WARES[i].hire;
 function hire(s, i) {
@@ -315,7 +320,7 @@ function hire(s, i) {
   run(s, 'onHire', { ware: i, cost: hireCost(s, i) });
   return ok();
 }
-export const handMs = (s, i) => Math.max(50, run(s, 'handCycle', { ms: WARES[i].cycle, ware: i }).ms);
+export const handMs = (s, i) => Math.max(50, run(s, 'handCycle', { ms: WARES[i].cycle / (s.leg ? s.leg.handX : 1), ware: i }).ms);
 export function handSale(s, i) {
   if (!s.wares[i].n || s.depth >= 3) return null;
   return sell(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: handStall(s, i) });
@@ -373,12 +378,12 @@ export function debtTerms(s) {
   const base = LEGS[s.leg ? s.leg.i : 0].toll;
   return run(s, 'debtTerms', { offer: base * TUNE.debtOffer, costs: base * TUNE.debtCosts, growth: TUNE.debtGrowth });
 }
-export const canBorrow = s => s.debt.open && s.debt.owed < LEGS[s.leg.i].toll * TUNE.debtMax;
+export const canBorrow = s => s.debt.open && !!s.leg && s.leg.loans < TUNE.loansPerLeg;
 export function addDebt(s, n) { s.debt.open = true; s.debt.owed = fin(Math.max(0, s.debt.owed + n)); }
 function borrow(s) {
-  if (!canBorrow(s)) return no('The Moon has lent you enough.');
+  if (!canBorrow(s)) return no('She has lent you enough for one stretch.');
   const d = debtTerms(s);
-  s.debt.owed += d.costs; s.money = fin(s.money + d.offer);
+  s.leg.loans++; s.debt.owed = fin(s.debt.owed + d.costs); s.money = fin(s.money + d.offer);
   emit(s, 'borrow', { amount: d.offer, debt: s.debt.owed }); run(s, 'onBorrow', { amount: d.offer });
   return ok();
 }
@@ -443,7 +448,7 @@ export function beginRun(s, refused) {
 }
 export function startLeg(s, i) {
   const L = LEGS[i], n = s.nextLeg; s.nextLeg = {};
-  s.leg = { i, dur: L.dur, used: 0, waiting: true, waited: 0, tollX: n.tollX || 1, extraPerks: n.perks || 0, mercy: false, afford: false, soon: 99, start: s.t };
+  s.leg = { i, dur: L.dur, used: 0, waiting: true, waited: 0, handX: n.handX || 1, loans: 0, tollX: n.tollX || 1, extraPerks: n.perks || 0, mercy: false, afford: false, soon: 99, start: s.t };
   if (n.durX) s.leg.dur *= n.durX;
   s.weather = n.weather ? { id: n.weather, me: {} } : null;
   s.boss = s.boss2 = null; s.pour = null; s.field = [];
@@ -454,16 +459,13 @@ export function startLeg(s, i) {
     if (s.tide >= 11 && L.boss === 3 && s.firstBoss) s.boss2 = { id: s.firstBoss, me: {} };
     if (L.boss === 1) s.firstBoss = id;
   }
-  if (i >= 4 && !s.meta.first) openShelf(s);
   if (i >= 4) openShelf(s);
   touch(s);
   s.readyAt = s.readyFrom = s.t; s.lastHonest = s.t;
   s.nextCust = null; setPhase(s, 'stall');
   if (s.weather) emit(s, 'weather', { id: s.weather.id });
-  if (s.boss) { runOne(s, 'boss.' + s.boss.id, 'onLegStart', { leg: i }); emit(s, 'bossStart', { id: s.boss.id }); }
-  if (s.boss2) runOne(s, 'boss.' + s.boss2.id, 'onLegStart', { leg: i });
-  for (const p of s.perks.slice()) runOne(s, p.id, 'onLegStart', { leg: i });
-  if (s.weather) { const w = WEATHERS.find(x => x.id === s.weather.id); if (w.hooks && w.hooks.onLegStart) w.hooks.onLegStart(ctxOf(s, 'weather.' + w.id), { leg: i }); }
+  if (s.boss) emit(s, 'bossStart', { id: s.boss.id });
+  run(s, 'onLegStart', { leg: i });
   if (s.debt.owed > 0 && i > 0) { const g = debtTerms(s).growth; s.debt.owed = fin(s.debt.owed * g); emit(s, 'debtGrew', { amount: s.debt.owed * (1 - 1 / g), debt: s.debt.owed }); }
   nextCustomer(s);
   if (i % 4 === 0) { s.bossNamed = null; s.ledger = {}; }

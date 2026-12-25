@@ -6,7 +6,8 @@ import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { newRun, step, act, drainEvents, fmt, WARES, LEGS, PERK_BY_ID, TUNE } from '../src/core/index.js';
 import * as E from '../src/core/engine.js';
-import { run as hook } from '../src/core/sys.js';
+import { run as hook, ctxOf } from '../src/core/sys.js';
+import { BOSS_BY_ID } from '../src/core/bosses.js';
 
 export const TIMING = {
   clumsy:  { sd: 120, react: 420, tap: 700 },
@@ -116,7 +117,7 @@ function flow(s, bot, r, opt) {
   if (s.phase === 'lane') {
     bot.think += 7;
     const ids = E.laneChoices(s), nodes = ids.map(id => s.lane.rows.flat().find(n => n.id === id));
-    const v = { table: 9, rivals: 8, gilder: s.pearls >= 3 ? 7 : 2, pool: s.lamps < s.lampsMax ? 10 : 6, crooked: 3, weather: 5, gamble: 6, pawn: 2, swap: 3, crisis: 4, lost: 10 };
+    const v = { table: 9, rivals: 8, gilder: s.pearls >= 3 ? 7 : 2, pool: s.lamps < s.lampsMax ? 10 : 6, crooked: 3, weather: 5, gamble: 6, pawn: 2, swap: 3, crisis: 4, lost: 10, black: s.pearls >= 2 ? 7 : 2 };
     const n = bot.choice === 'random' || bot.choice === 'greedy' ? r.pick(nodes) : nodes.sort((a, b) => v[b.kind] - v[a.kind])[0];
     return act(s, { type: 'chooseStop', node: n.id });
   }
@@ -124,7 +125,7 @@ function flow(s, bot, r, opt) {
     bot.think += 8;
     const o = s.stop.options.filter(x => x.can !== false);
     if (bot.choice === 'random' || bot.choice === 'greedy') return act(s, { type: 'stopChoice', id: r.pick(o).id });
-    const want = { pawn: 'no', swap: 'no', gamble: 'safe', crisis: 'crowd', pool: s.lamps < s.lampsMax ? 'lamp' : 'gild' }[s.stop.kind];
+    const want = { pawn: 'no', swap: 'no', gamble: 'safe', crisis: 'crowd', black: s.pearls >= 3 ? 'crate' : 'hand', pool: s.lamps < s.lampsMax ? 'lamp' : 'gild' }[s.stop.kind];
     return act(s, { type: 'stopChoice', id: (o.find(x => x.id === want) || o[0]).id });
   }
 }
@@ -144,8 +145,12 @@ export function play(seed, spec, opt = {}) {
       if (left < eager || s.money > due * (bot.choice === 'expert' ? 60 : 60)) { act(s, { type: 'payToll' }); continue; }
     }
     if (bot.choice === 'expert' && left < 1500 && !s.leg.mercy && s.pearls >= 3 && s.money < due && s.money + rateNow(s) * 15 > due) act(s, { type: 'mercy' });
-    if (s.boss && s.boss.id === 'buyer' && bot.choice !== 'random') act(s, { type: 'bossAction', id: 'lantern' });
-    if (s.boss && s.boss.id === 'glut' && bot.choice !== 'random') { const i = s.boss.me.ware; if (i > 0 && s.fill === i) act(s, { type: 'fill', ware: i - 1 }); }
+    if (s.boss && bot.choice !== 'random') {
+      if (s.boss.id === 'glut') { const i = s.boss.me.ware; if (i > 0 && s.fill === i && !s.boss.me.wanted) act(s, { type: 'fill', ware: i - 1 }); }
+      if (s.boss.id === 'opposite' && bot.choice === 'expert' && !s.pour) { /* earns through it */ }
+      for (const x of BOSS_BY_ID[s.boss.id].view(ctxOf(s, 'boss.' + s.boss.id)).actions) if (x.cost > 0 && x.can && x.cost < s.money * 0.25) { act(s, { type: 'bossAction', id: x.id }); break; }
+    }
+    if (!s.boss && !s.fillAuto) { s.fillAuto = true; s.fill = s.wares.reduce((b, w, i) => (w.n ? i : b), 0); }
     // buy between pours, a few taps at a time
     if (s.t - lastShop > (bot.choice === 'random' ? 2500 : 1600)) {
       lastShop = s.t;
