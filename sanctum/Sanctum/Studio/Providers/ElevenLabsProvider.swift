@@ -26,6 +26,10 @@ struct ElevenLabsProvider: StudioProvider {
     let requiresAPIKey = true
     /// The vault whose saved API key this provider uses (`APIKeyStore` is per slot).
     let slot: VaultSlot
+    /// Tests answer requests without a network; nil uses `StudioHTTP`'s own sessions.
+    var customSession: URLSession? = nil
+    /// Remembers images and videos that were paid for but not collected yet.
+    var jobMemory: StudioJobMemory = .shared
 
     static let baseURL = "https://api.elevenlabs.io"
     static let defaultSpeechModel = "eleven_multilingual_v2"
@@ -50,9 +54,9 @@ struct ElevenLabsProvider: StudioProvider {
         StudioModel(id: "veo-3.1-generate-001", displayName: "Veo 3.1 (Pro plan)", capabilities: [.imageToVideo, .textToVideo]),
     ]
 
-    private var http: StudioHTTP { StudioHTTP(serviceName: displayName) }
+    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, customSession: customSession) }
     /// Music and long speech are single synchronous calls that can run for minutes.
-    private var longHTTP: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long) }
+    private var longHTTP: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long, customSession: customSession) }
 
     func isReady() -> Bool { StudioKeys.has(id, slot: slot) }
 
@@ -204,7 +208,7 @@ struct ElevenLabsProvider: StudioProvider {
 
     // MARK: - Image and video flows
 
-    private func images(_ request: StudioRequest, key: String, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
+    func images(_ request: StudioRequest, key: String, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
         let isEdit = request.capability == .editImage
         let prompt = try StudioPrompt.requireText(StudioPrompt.combined(request), what: isEdit ? "the change" : "what you'd like")
         var body: [String: Any] = [
@@ -220,15 +224,16 @@ struct ElevenLabsProvider: StudioProvider {
         let createRequest = try StudioHTTP.jsonRequest(try Self.url("v1/flows/image"), headers: Self.headers(key), body: body)
 
         let provider = self
+        let jobKey = StudioJobMemory.key(providerID: id, slot: slot, apiKey: key, request: request)
         return try await StudioFanOut.run(count: StudioRequestCheck.clamp(request.count, 1...4)) { _ in
             let output = try await provider.flow(
-                kind: "image", create: createRequest, key: key, every: 3, progress: progress
+                kind: "image", create: createRequest, key: key, jobKey: jobKey, every: 3, progress: progress
             )
             return [output]
         }
     }
 
-    private func video(_ request: StudioRequest, key: String, progress: @escaping StudioProgress) async throws -> StudioOutput {
+    func video(_ request: StudioRequest, key: String, progress: @escaping StudioProgress) async throws -> StudioOutput {
         let prompt = try StudioPrompt.requireText(StudioPrompt.trimmed(request.prompt), what: "the motion")
         let requested = request.durationSeconds ?? 8
         // Veo takes 4, 6 or 8 seconds: pick the nearest.
@@ -250,34 +255,65 @@ struct ElevenLabsProvider: StudioProvider {
             body["start_frame"] = Self.inlineImage(photo)
         }
         let createRequest = try StudioHTTP.jsonRequest(try Self.url("v1/flows/video"), headers: Self.headers(key), body: body)
-        return try await flow(kind: "video", create: createRequest, key: key, every: 10, progress: progress)
+        let jobKey = StudioJobMemory.key(providerID: id, slot: slot, apiKey: key, request: request)
+        return try await flow(kind: "video", create: createRequest, key: key, jobKey: jobKey, every: 10, progress: progress)
     }
 
-    /// Starts a flow, polls it, then downloads the signed result (without the key).
+    /// Starts a flow (or picks up the same one left waiting), polls it, then downloads the signed result
+    /// (without the key).
     private func flow(
         kind: String,
         create: URLRequest,
         key: String,
+        jobKey: StudioJobMemory.Key,
         every interval: TimeInterval,
         progress: @escaping StudioProgress
     ) async throws -> StudioOutput {
         progress(0, "Sending to ElevenLabs…")
-        let created = try await http.jsonObject(for: create)
-        guard let generationID = StudioJSON.string(created["id"]), !generationID.isEmpty else {
-            throw StudioError.invalidResponse("ElevenLabs didn't return a generation id.")
-        }
-        let pollURL = try Self.url("v1/flows/\(kind)/\(generationID)")
-        let pollRequest = StudioHTTP.request(pollURL, headers: Self.headers(key))
         let service = http
+        return try await StudioJobs.run(key: jobKey, memory: jobMemory) { () async throws -> String in
+            // Billed from here on: sent once, never repeated.
+            let created = try await service.jsonObject(for: create)
+            guard let generationID = StudioJSON.string(created["id"]), !generationID.isEmpty else {
+                throw StudioError.invalidResponse("ElevenLabs didn't return a generation id.")
+            }
+            return generationID
+        } collect: { (generationID: String) async throws -> StudioOutput in
+            var result = try await waitForFlow(kind: kind, id: generationID, key: key, every: interval, progress: progress)
+            progress(1, "Downloading…")
+            let file: (data: Data, mimeType: String?)
+            do {
+                file = try await service.download(result.url)
+            } catch {
+                if StudioPolling.isCancellation(error) { throw error }
+                // The signed link may have run out: every status answer carries a fresh one.
+                result = try await waitForFlow(kind: kind, id: generationID, key: key, every: interval, progress: progress)
+                file = try await service.download(result.url)
+            }
+            let mime = result.mimeType ?? file.mimeType
+            return kind == "video"
+                ? StudioMedia.videoOutput(file.data, mimeType: mime)
+                : StudioMedia.imageOutput(file.data, mimeType: mime)
+        }
+    }
 
-        let result = try await StudioPolling.run(every: interval, progress: progress) { () async throws -> StudioPollResult<(URL, String?)> in
-            let json = try await service.jsonObject(for: pollRequest)
+    private struct FlowFile {
+        let url: URL
+        let mimeType: String?
+    }
+
+    private func waitForFlow(kind: String, id generationID: String, key: String, every interval: TimeInterval,
+                             progress: @escaping StudioProgress) async throws -> FlowFile {
+        let pollRequest = StudioHTTP.request(try Self.url("v1/flows/\(kind)/\(generationID)"), headers: Self.headers(key))
+        let service = http
+        return try await StudioPolling.wait(every: interval, progress: progress) { () async throws -> StudioPollResult<FlowFile> in
+            let json = try await service.pollObject(for: pollRequest)
             switch StudioJSON.string(json["status"])?.lowercased() ?? "pending" {
             case "completed":
                 guard let link = StudioJSON.string(json["content_url"]), let url = URL(string: link) else {
                     throw StudioError.invalidResponse("ElevenLabs finished without a file.")
                 }
-                return .finished((url, StudioJSON.string(json["content_mime_type"])))
+                return .finished(FlowFile(url: url, mimeType: StudioJSON.string(json["content_mime_type"])))
             case "failed":
                 throw Self.flowFailure(json)
             case "generating":
@@ -286,13 +322,6 @@ struct ElevenLabsProvider: StudioProvider {
                 return .pending(fraction: -1, status: "Waiting in line…")
             }
         }
-
-        progress(1, "Downloading…")
-        let file = try await http.download(result.0)
-        let mime = result.1 ?? file.mimeType
-        return kind == "video"
-            ? StudioMedia.videoOutput(file.data, mimeType: mime)
-            : StudioMedia.imageOutput(file.data, mimeType: mime)
     }
 
     private static func flowFailure(_ json: [String: Any]) -> StudioError {
