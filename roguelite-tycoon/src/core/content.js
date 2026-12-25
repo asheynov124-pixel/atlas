@@ -64,18 +64,18 @@ export const BACKERS = [
 ];
 
 export const LEGS = [
-  { dur: 60000,  toll: 1000 },
-  { dur: 75000,  toll: 16000 },
-  { dur: 80000,  toll: 2e5 },
-  { dur: 90000,  toll: 2.5e6,    boss: 1 },
-  { dur: 85000,  toll: 4e7 },
+  { dur: 60000,  toll: 1600 },
+  { dur: 75000,  toll: 32000 },
+  { dur: 80000,  toll: 4e5 },
+  { dur: 90000,  toll: 5e6,    boss: 1 },
+  { dur: 85000,  toll: 5e7 },
   { dur: 90000,  toll: 6.3e8 },
-  { dur: 90000,  toll: 1.3e10 },
+  { dur: 90000,  toll: 1e10 },
   { dur: 100000, toll: 1e12,   boss: 2 },
-  { dur: 90000,  toll: 1e14 },
-  { dur: 95000,  toll: 4e16 },
-  { dur: 95000,  toll: 5e19 },
-  { dur: 110000, toll: 2.5e22,   boss: 3 },
+  { dur: 90000,  toll: 2e14 },
+  { dur: 95000,  toll: 1.6e17 },
+  { dur: 95000,  toll: 3.2e20 },
+  { dur: 110000, toll: 1.6e23,   boss: 3 },
 ];
 
 export const WEATHERS = [

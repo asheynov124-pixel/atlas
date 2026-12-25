@@ -113,7 +113,7 @@ export default [
   },
   {
     id: 'brack.half_full', backer: 'brack', name: 'Half Full', rarity: 1,
-    text: 'Every bottle arrives already filled to the third ring. What to do about small orders is your problem.',
+    text: 'Every bottle arrives already filled to the third ring, so small orders are now your problem.',
     gild: 'Nobody asks for less than three rings any more.',
     needs: s => s.rings >= 5,
     hooks: {

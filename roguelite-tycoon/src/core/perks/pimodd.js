@@ -101,21 +101,21 @@ export default [
   },
   {
     id: 'pimodd.bad_manners', backer: 'pimodd', name: 'Bad Manners', rarity: 1,
-    text: 'They come to be insulted: a greedy pour brings two people, and an honest one sends five home.',
-    gild: 'Every ring past the line brings two.',
+    text: 'They come to be insulted: a greedy pour brings five people, and an honest one sends five home.',
+    gild: 'Every ring past the line brings three.',
     hooks: {
       crowdGain(c, e) { if (e.sale) e.n = 0; },
       crowdLoss(c, e) { if (e.sale && e.why === 'greedy') e.n = 0; },
       afterSale(c, e) {
         if (!thumb(e)) return;
-        if (e.verdict === 'greedy') { c.h.crowd(c.g ? 2 * Math.max(1, e.over) : 2); c.h.fire('how dare you'); }
+        if (e.verdict === 'greedy') { c.h.crowd(c.g ? Math.max(5, 3 * e.over) : 5); c.h.fire('how dare you'); }
         else if (good(e)) { c.h.crowd(-5); c.h.fire('how polite'); }
       },
     },
   },
   {
     id: 'pimodd.the_parade', backer: 'pimodd', name: 'The Parade', rarity: 2,
-    text: 'With 40 in the crowd you may call a parade: for ten seconds any pour pays the brim, then everyone goes home.',
+    text: 'With 40 in the crowd you may call a parade: for ten seconds every pour pays three brims, then everyone goes home.',
     gild: 'Each parade in the same stretch pays one ring higher than the last.',
     init: { until: 0, n: 0 },
     counter: c => (marching(c) ? { n: Math.ceil((c.me.until - c.s.t) / 1000), max: 10, label: 'seconds of parade' } : { n: Math.min(40, c.s.crowd), max: 40, label: 'for a parade' }),
@@ -123,7 +123,8 @@ export default [
     hooks: {
       onAct(c) { c.me.n++; c.me.until = c.s.t + 10000; c.h.after(10000, {}); c.h.fire('here they come'); },
       saleRings(c, e) { if (thumb(e) && marching(c)) { e.data.parade = true; e.ringN = Math.max(e.ringN, c.s.rings + (c.g ? c.me.n - 1 : 0)); } },
-      afterSale(c, e) { if (e.data.parade) c.h.fire('brass band'); },
+      saleMult(c, e) { if (e.data.parade) e.mult(3, 'The Parade'); },
+      afterSale(c, e) { if (e.data.parade) c.h.fire('brass band', 3); },
       onTimer(c) { c.me.until = 0; c.h.crowd(1 - c.s.crowd); c.h.fire('all gone home'); },
       onLegEnd(c) { if (marching(c)) c.h.crowd(1 - c.s.crowd); c.me.until = 0; c.me.n = 0; },
     },

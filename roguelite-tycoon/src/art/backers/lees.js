@@ -108,6 +108,7 @@ function body(c){const p=spl(BODY);key(c,p,INK,4.5);
 // near arm and far arm, hands riding on the needles
 const HAND='32,-13! 18,-17 6,-21 -8,-20 -22,-15 -33,-6 -34,0 -27,1 -14,-5! -23,3 -25,10 -18,13 -7,5! -13,14 -11,21 -4,19 3,9! 1,18 5,23 11,19 15,9! 24,9 32,7!';
 function handA(c){key(c,spl('-20,-60! 4,-56 26,-34 34,-8 24,14! 14,10 8,-4 -6,-16 -26,-26!'),INK,3.4);gouge(c,BONE,'-8,-50 14,-34 22,-8 3.4 .5; -14,-40 4,-28 14,-6 2.8 .5')}
+function farArm(c){key(c,spl('-276,-132! -306,-118 -334,-96 -346,-84! -350,-70 -340,-60 -326,-62! -304,-78 -276,-92!'),INK,3.4);gouge(c,BONE,'-288,-118 -314,-102 -336,-82 3 .5; -340,-82 -344,-74 -340,-65 2.6 .5')}
 function handNear(c){key(c,spl(HAND),PALE,2.6,INK);gouge(c,INK,'28,-6 14,-12 -2,-14 2.6 .5; 28,-1 14,-5 2,-6 2.4 .5; 28,3 18,1 8,2 2 .5; -12,-15 -10,-11 -14,-8 2.2 .5; -24,-9 -22,-6 -25,-3 1.8 .5; -15,3 -13,6 -16,9 1.8 .5; -5,10 -3,13 -6,16 1.6 .5; 6,12 8,15 6,18 1.6 .5');
   key(c,spl('14,-8 2,-10 -10,-4 -18,4 -14,9 -6,4 6,2 16,2'),PALE,2.2,INK);gouge(c,INK,'-15,4 -12,3 -10,5 1.6 .5; 0,-6 3,-3 1,0 1.6 .5')}
 function needle(c){c.lineCap='round';c.lineWidth=8;c.strokeStyle=INK;c.beginPath();c.moveTo(-84,0);c.lineTo(62,0);c.stroke();c.lineWidth=4;c.strokeStyle=PALE;c.stroke();c.beginPath();c.arc(66,0,8,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(66,0,5,0,TAU);c.fillStyle=RED;c.fill()}
@@ -120,7 +121,8 @@ function head(c,m,j){
   c.lineCap='round';c.lineWidth=5.5;c.strokeStyle=INK;c.beginPath();c.moveTo(-296,-280);c.lineTo(-250,-230);c.stroke();c.lineWidth=2.2;c.strokeStyle=GOLD[3];c.beginPath();c.moveTo(-296,-280);c.lineTo(-288,-271);c.moveTo(-262,-243);c.lineTo(-250,-230);c.stroke();
   const jaw=spl(JAW[j]),f=spl(FACE+' -340,-176 -300,-190'),d=[0,10,22][j];
   c.lineJoin='round';c.lineWidth=6;c.strokeStyle=INK;c.stroke(jaw);c.stroke(f);fill(c,PALE,jaw);
-  if(j)fill(c,RED2,`-390,-158! -366,-162 -340,-156 -332,-148! -346,${-138+d*.7} -368,${-140+d} -382,${-143+d}!`);fill(c,PALE,f);if(j>1)fill(c,PALE,'-352,-157! -346,-157! -345,-149 -351,-149!');
+  if(j){const mo=spl(`-392,-160! -366,-163 -340,-157 -330,-148! -342,${-138+d*.6} -358,${-138+d*.9} -374,${-141+d} -384,${-143+d}! -378,${-150+d*.5}`);fill(c,RED2,mo);c.save();c.clip(mo);fill(c,RED,`-386,${-134+d}! -376,${-146+d*.95} -356,${-149+d*.85} -340,${-142+d*.6} -336,-128!`);c.restore()}
+  fill(c,PALE,f);if(j>1)fill(c,PALE,'-364,-160! -355,-160! -356,-147 -362,-146!');
   // a mouth with one thing left in it, and four hundred years
   if(!j)gouge(c,INK,m==='sour'?'-382,-154 -366,-153 -346,-136 6 .3; -376,-159 -372,-151 -377,-145 2.2 .5; -366,-158 -363,-151 -367,-143 2.2 .5; -356,-154 -353,-148 -357,-140 2.2 .5':m==='pleased'?'-383,-151 -362,-146 -338,-166 5.4 .4; -342,-174 -332,-164 -338,-152 2.6 .5':'-383,-153 -366,-148 -344,-150 5 .4; -347,-158 -339,-150 -343,-140 2.4 .5');
   gouge(c,INK,`-416,-148 -408,-154 -399,-151 4 .4; -412,-168 -406,-160 -410,-153 2 .5; ${-404+d*.4},${-121+d} ${-398+d*.4},${-114+d} ${-386+d*.4},${-115+d*.9} 2.6 .4; -378,${-138+d*.8} -372,${-128+d*.8} -360,${-124+d*.7} 2.4 .5;
@@ -144,9 +146,9 @@ function ball(c){const p=spl('-26,-22 -20,-40 -4,-48 14,-44 25,-30 25,-12 12,2 -
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',t:-9}, MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
 function bake(s){if(A.s===s)return;A.s=s;A.cab=sprite(450,540,s,c=>cabinet(c,s),-396,-690);A.knit=sprite(870,256,s,knitting,-404,-244);A.body=sprite(180,260,s,body,-352,-248);
-  A.front=LIVE.map(d=>frontSprite(d,s));A.life=LIVE.map(d=>lifeSprite(d.life,s));A.head={};for(const m of MOODS)A.head[m]=[0,1,2].map(j=>sprite(190,206,s,c=>head(c,m,j),-430,-290));
+  A.front=LIVE.map(d=>frontSprite(d,s));A.life=LIVE.map(d=>lifeSprite(d.life,s));A.head={};for(const m of MOODS)A.head[m]=[0,1,2].map(j=>sprite(196,230,s,c=>head(c,m,j),-436,-290));
   A.glass=sprite(130,112,s,lensGlass,-410,-264);A.ring=sprite(104,104,s,rings,-405,-260);A.rim=sprite(106,106,s,rim,-406,-261);
-  A.arm=sprite(80,90,s,handA,-36,-68);A.hand=sprite(76,54,s,handNear,-40,-27);A.needle=sprite(172,20,s,needle,-92,-10);A.ball=sprite(64,64,s,ball,-32,-54)}
+  A.far=sprite(110,70,s,farArm,-366,-140);A.arm=sprite(80,90,s,handA,-36,-68);A.hand=sprite(76,54,s,handNear,-40,-27);A.needle=sprite(172,20,s,needle,-92,-10);A.ball=sprite(64,64,s,ball,-32,-54)}
 const flap=[0,1,0,1,2,1,0,0,1,2,1,0,1,0,0,0];
 // slow drawers: each breathes at its own rate; a laugh rattles all of them
 const breathe=(i,t)=>{const p=(t*[.21,.16,.13,.18][i%4]+i*.37)%1;return p<.4?.5-.5*cos(p/.4*PI):p<.52?1:p<.9?.5+.5*cos((p-.52)/.38*PI):0};
@@ -171,13 +173,13 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,calm=false}=o,m=ok(o.mood);if(
     put(c,A.knit);
     // needles: click, click, rest
     const beat=m==='sour'?0:m==='laugh'?lau*.5:(floor(t*.23)%3===2||nap>.3?0:sin(t12*11)),X=-342,Y=-72;
-    const n1=.34+beat*.09+(m==='sour'?.5:0),n2=PI-.3-beat*.1-(m==='sour'?.5:0);
-    c.save();c.translate(-300,-80);c.rotate(beat*.04);put(c,A.arm);c.restore();
-    c.save();c.translate(X-8,Y+2);c.rotate(n2);put(c,A.needle);c.restore();c.save();c.translate(X+6,Y+2);c.rotate(-n1);put(c,A.needle);c.restore();
+    const n1=.38+beat*.1+(m==='sour'?.42:0),n2=PI-.42-beat*.1-(m==='sour'?.42:0);
+    put(c,A.far);c.save();c.translate(-300,-80);c.rotate(beat*.04);put(c,A.arm);c.restore();
+    c.save();c.translate(X-8,Y+2);c.rotate(n2);put(c,A.needle);c.restore();c.save();c.translate(X+6,Y+2);c.rotate(n1);put(c,A.needle);c.restore();
     // live loops on the needle
     c.lineWidth=5.4;c.strokeStyle=INK;c.beginPath();for(let i=0;i<7;i++){const x=X-28+i*9.4;c.moveTo(x,Y+15);c.quadraticCurveTo(x-1,Y-9-3*sin(i*1.3),x+6,Y+15)}c.stroke();c.lineWidth=3;c.strokeStyle=RED;c.stroke();
-    c.save();c.translate(X+38,Y-10+beat*2);c.rotate(-.3+beat*.08);put(c,A.hand);c.restore();
-    c.save();c.translate(X-46,Y-6-beat*2);c.scale(-1,1);c.rotate(-.25-beat*.08);put(c,A.hand);c.restore()}
+    c.save();c.translate(X-30,Y-3-beat*2);c.scale(.92,.92);c.rotate(.02-beat*.08);put(c,A.hand);c.restore();
+    c.save();c.translate(X+37,Y+2+beat*2);c.rotate(-.12+beat*.08);put(c,A.hand);c.restore()}
   if(layer!=='back'){const roll=calm?0:sin(t*.5)*.14+kick*.4,x=-418+roll*14;c.lineCap='round';const y=spl([[x+8,-30,1],[-398,-50+sin(t*2)*2,0],[-388,-56,0],[-372,-66,1]],false);c.lineWidth=7;c.strokeStyle=INK;c.stroke(y);c.lineWidth=3;c.strokeStyle=RED;c.stroke(y);c.save();c.translate(x,-4);c.translate(0,-22);c.rotate(roll);c.translate(0,22);put(c,A.ball);c.restore()}
   c.restore()}
 const ease2=q=>q*q*(3-2*q);

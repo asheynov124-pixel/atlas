@@ -108,15 +108,15 @@ test('One Breath', () => {
 });
 test('Bad Manners', () => {
   const id = 'pimodd.bad_manners';
-  let s = stall(id); assert.equal(pour(s, 2, 6.2).crowd, 22); assert.equal(fired(s, id), 1);
-  assert.equal(pour(s, 2, 2).crowd, 17); step(s, 3000); assert.equal(s.crowd, 17, 'nobody left, so nobody trickles back');
-  s = stall(id + '*'); assert.equal(pour(s, 2, 6.2).crowd, 28);
+  let s = stall(id); assert.equal(pour(s, 2, 6.2).crowd, 25); assert.equal(fired(s, id), 1);
+  assert.equal(pour(s, 2, 2).crowd, 20); step(s, 3000); assert.equal(s.crowd, 20, 'nobody left, so nobody trickles back');
+  s = stall(id + '*'); assert.equal(pour(s, 2, 6.2).crowd, 32); assert.equal(pour(s, 5, 6.2).crowd, 37, 'never fewer than five');
 });
 test('The Parade', () => {
   const id = 'pimodd.the_parade';
   let s = stall(id, { crowd: 39 }); assert.equal(button(s, id).ready, false); assert.equal(press(s, id).ok, false);
   s.crowd = 60; assert.ok(press(s, id).ok); assert.equal(press(s, id).ok, false, 'one at a time');
-  let r = pour(s, 1, 'tap'); assert.equal(r.sum.ringN, 6); assert.ok(fired(s, id) >= 2);
+  let r = pour(s, 1, 'tap'); assert.equal(r.sum.ringN, 6); assert.equal(mult(r, 'The Parade'), 3); assert.ok(fired(s, id) >= 2);
   step(s, 5000); step(s, 5000); assert.equal(s.crowd, 1, 'everyone went home'); assert.equal(pour(s, 1, 'tap').sum.ringN, 1);
   s = stall(id + '*', { crowd: 60 }); press(s, id); assert.equal(pour(s, 1, 'tap').sum.ringN, 6);
   step(s, 5000); step(s, 5000); s.crowd = 60; press(s, id); assert.equal(pour(s, 1, 'tap').sum.ringN, 7);
@@ -263,7 +263,8 @@ test('four from one table is a different game', () => {
     ride: x([H + 'let_it_ride', H + 'dust', H + 'wrong_bottle', H + 'under_a_cup'], (s, k) => { act(s, { type: 'press' }); until(s, s.cust.line || 6.2); act(s, { type: 'release' }); }),
   };
   if (process.env.SHOW) {
-    console.log(built);
+    console.log(built); const G = l => l.map(q => q + '*');
+    console.log('all gilded: drum', x(G([P + 'any_measure', P + 'word_gets_round', P + 'elbows', P + 'on_the_bell']), drum), 'march', x(G([P + 'any_measure', P + 'word_gets_round', P + 'the_parade', P + 'elbows']), drum), 'drum that rides', x([P + 'any_measure', P + 'word_gets_round', P + 'elbows', H + 'let_it_ride'], drum), 'cups on parade', x([P + 'any_measure', P + 'word_gets_round', P + 'the_parade', H + 'under_a_cup'], drum));
     const f = v => ('x' + v.toFixed(1)).padStart(8);
     console.log(' '.repeat(28) + '  steady  gilded    drum    brim  breath');
     for (const p of MINE) console.log(p.id.padEnd(28) + [x([p.id], steady), x([p.id + '*'], steady), x([P + 'any_measure', p.id].slice(p.id === P + 'any_measure' ? 1 : 0), drum), x([p.id], brims), x([P + 'one_breath', p.id].slice(p.id === P + 'one_breath' ? 1 : 0), breath)].map(f).join(''));

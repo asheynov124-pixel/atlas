@@ -42,7 +42,7 @@ export default [
   },
   {
     id: 'pact.human_pyramid', backers: ['brack', 'pimodd'], name: 'Human Pyramid', rarity: 2,
-    text: 'Past the brim the crowd stacks up to hold the glass, 3 for the first ring, 9 for the next, then 27. If it breaks, they all leave.',
+    text: 'Past the brim the crowd stacks up to hold the glass, 3 for one ring, 9 more for the next, then 27, and if it breaks they all leave.',
     gild: 'It takes only 2 for the first ring, 4 for the next, then 8.',
     counter: c => ({ n: stacked(c), label: 'storeys' }),
     hooks: {
@@ -106,7 +106,7 @@ export default [
   },
   {
     id: 'pact.heads_or_thunder', backers: ['brack', 'hare'], name: 'Heads or Thunder', rarity: 2,
-    text: 'At the brim, slide sideways to toss a coin: heads the pour pays x4 and settles, tails the glass breaks. Up to three times.',
+    text: 'At the brim, slide sideways to toss a coin, up to three times: heads the pour pays x4, tails the glass breaks.',
     gild: 'The first toss is always heads.',
     init: { n: 0 },
     counter: c => (c.me.n ? { n: Math.pow(4, c.me.n), max: 64, label: 'riding on it' } : null),
@@ -202,7 +202,7 @@ export default [
   },
   {
     id: 'pact.gold_or_vinegar', backers: ['lees', 'hare'], name: 'Gold or Vinegar', rarity: 2, opens: 'shelf',
-    text: 'A bottle at its oldest starts tossing a coin every year: heads its price goes x4, tails it is vinegar and gone. Up to five heads.',
+    text: 'Past its oldest a bottle tosses a coin every year, up to five times: heads its price goes x4, tails it is vinegar and gone.',
     gild: 'It tosses two coins and needs only one head.',
     counter(c) {
       const l = c.s.shelf.slots.filter(b => b && b.tms > 0 && (b.toss || 0) < 5); if (!l.length) return null;
@@ -230,7 +230,7 @@ export default [
   // ------------------------------------------------------------------ Pim and Odd and somebody
   {
     id: 'pact.encore', backers: ['pimodd', 'crake'], name: 'Encore', rarity: 2,
-    text: 'Break a glass and the crowd doubles to see it again, up to three times over. Ten pours without a break and the extra ones go.',
+    text: 'Break a glass and the crowd doubles to see it again, up to three times over, but ten pours without a break and the extra ones go home.',
     gild: 'Up to five times over.',
     init: { n: 0, extra: 0, wait: 0 },
     counter: c => (c.me.n ? { n: c.me.wait, max: 10, label: 'pours of patience' } : null),
@@ -282,7 +282,7 @@ export default [
   },
   {
     id: 'pact.money_on_you', backers: ['pimodd', 'hare'], name: 'Money on You', rarity: 2,
-    text: 'The crowd bets on every seventh customer: hit the line and it doubles, by up to 100 people. Miss and half of it leaves.',
+    text: 'The crowd bets on every seventh customer: hit the line and it doubles, by up to 100 people, miss and half of it leaves.',
     gild: 'It doubles by up to 400.',
     init: { won: 0 },
     counter: c => ({ n: c.s.cust ? (13 - c.s.cust.seq % 7) % 7 : 0, label: 'until the bet' }),
@@ -302,7 +302,7 @@ export default [
   {
     id: 'pact.insurance_job', backers: ['crake', 'tam'], name: 'Insurance Job', rarity: 2, opens: 'debt',
     text: 'Every glass is insured: break it and you are paid five times what was in it, and owe the Moon for one.',
-    gild: 'Paid twelve times. She has stopped asking.',
+    gild: 'You are paid twelve times.',
     hooks: {
       onCrack(c, e) {
         if (!(e.value > 0)) return;
