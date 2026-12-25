@@ -1,27 +1,31 @@
 import SwiftUI
 
-/// Panic triggers (face down, shake) and what they do (lock, or swap to the decoy). Primary vault only.
+/// Panic triggers (face down, shake) and what they do (lock, or swap to the decoy). What the rows read and change is
+/// `VaultControls`' business; only the primary vault ever touches the decoy's panic key.
 struct PanicSettingsView: View {
+    let store: VaultStore
+
     @Environment(AppModel.self) private var app
-    @AppStorage(PanicSettings.faceDownKey) private var faceDown = false
-    @AppStorage(PanicSettings.shakeKey) private var shake = false
-    @AppStorage(PanicSettings.actionKey) private var actionRaw = PanicAction.lock.rawValue
+    @State private var faceDown = false
+    @State private var shake = false
+    @State private var actionRaw = PanicAction.lock.rawValue
 
     @State private var isDecoyKeyReady = false
     @State private var errorText: String? = nil
 
     private var action: PanicAction { PanicAction(rawValue: actionRaw) ?? .lock }
     private var handler: (any PanicLockHandling)? { PanicController.lockHandler(for: app) }
-    private var canUseDecoy: Bool { app.lock.hasDecoy && handler != nil }
+    private var controls: VaultControls { VaultControls(lock: app.lock, store: store) }
+    private var canUseDecoy: Bool { controls.showsDecoy && handler != nil }
 
     var body: some View {
         List {
             Section {
-                Toggle(isOn: $faceDown) {
+                Toggle(isOn: Binding(get: { faceDown }, set: { setFaceDown($0) })) {
                     SettingsLabel("Put the phone face down", symbol: "iphone.slash")
                 }
                 .accessibilityIdentifier("panic.faceDown")
-                Toggle(isOn: $shake) {
+                Toggle(isOn: Binding(get: { shake }, set: { setShake($0) })) {
                     SettingsLabel("Shake the phone", symbol: "iphone.radiowaves.left.and.right")
                 }
                 .accessibilityIdentifier("panic.shake")
@@ -63,8 +67,6 @@ struct PanicSettingsView: View {
         .navigationTitle("Panic")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: refresh)
-        .onChange(of: faceDown) { _, _ in Haptics.tap() }
-        .onChange(of: shake) { _, _ in Haptics.tap() }
     }
 
     private func actionRow(_ option: PanicAction) -> some View {
@@ -115,8 +117,29 @@ struct PanicSettingsView: View {
         }
     }
 
+    private func setFaceDown(_ isOn: Bool) {
+        faceDown = isOn
+        Haptics.tap()
+        controls.changeDeviceSwitches { $0.faceDown = isOn }
+    }
+
+    private func setShake(_ isOn: Bool) {
+        shake = isOn
+        Haptics.tap()
+        controls.changeDeviceSwitches { $0.shake = isOn }
+    }
+
+    private func setAction(_ option: PanicAction) {
+        actionRaw = option.rawValue
+        controls.changeDeviceSwitches { $0.panicAction = option.rawValue }
+    }
+
     private func refresh() {
-        isDecoyKeyReady = handler?.isPanicDecoyEnabled ?? false
+        let switches = controls.deviceSwitches
+        faceDown = switches.faceDown
+        shake = switches.shake
+        actionRaw = switches.panicAction
+        isDecoyKeyReady = controls.isPrimary ? (handler?.isPanicDecoyEnabled ?? false) : canUseDecoy
         if action == .decoy && !canUseDecoy {
             errorText = "The decoy vault is gone, so a panic will only lock."
         }
@@ -126,19 +149,19 @@ struct PanicSettingsView: View {
         errorText = nil
         switch option {
         case .lock:
-            handler?.disablePanicDecoy()
-            actionRaw = PanicAction.lock.rawValue
+            if controls.isPrimary { handler?.disablePanicDecoy() }
+            setAction(.lock)
             isDecoyKeyReady = false
             Haptics.tap()
         case .decoy:
-            guard let handler, app.lock.hasDecoy else {
+            guard let handler, controls.showsDecoy else {
                 errorText = "Set up a decoy PIN in Security first."
                 Haptics.error()
                 return
             }
             do {
-                try handler.enablePanicDecoy()
-                actionRaw = PanicAction.decoy.rawValue
+                if controls.isPrimary { try handler.enablePanicDecoy() }
+                setAction(.decoy)
                 isDecoyKeyReady = true
                 Haptics.success()
             } catch {
