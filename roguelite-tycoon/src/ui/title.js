@@ -24,7 +24,7 @@ function plate(L, p) { // everything that does not move, printed once
   });
 }
 export default {
-  enter() { S.t0 = kit.t; S.spent = 0 },
+  enter(app) { S.t0 = kit.t; S.spent = 0; S.run = app.hasRun ? app.state : app.savedRun; if (S.run && S.run.phase === 'over') S.run = null },
   leave() {},
   draw(app, c, L, t, dt) {
     const p = place(L), { m: [mx, my], r } = p, k = L.land ? 1.7 : 1, u = kit.calm ? 9 : t - S.t0, T = Math.floor(t * 12) / 12; put(c, plate(L, p));
@@ -37,10 +37,10 @@ export default {
     this.coin(app, c, L, p, t, u);
   },
   coin(app, c, L, p, t, u) {
-    const run = app.hasRun || app.savedRun, [x, y0, z] = p.coin, k = L.land ? 1.6 : 1, pr = press('coin'), sp = S.spent ? t - S.spent : 0, y = y0 + pr * 5 - (sp ? sp * 900 * k - sp * sp * 700 * k : 0), a = sp ? sp * 26 : (kit.calm ? .35 : t * 1.5), show = clamp(u * 3 - 1);
+    const run = S.run, [x, y0, z] = p.coin, k = L.land ? 1.6 : 1, pr = press('coin'), sp = S.spent ? t - S.spent : 0, y = y0 + pr * 5 - (sp ? sp * 900 * k - sp * sp * 700 * k : 0), a = sp ? sp * 26 : (kit.calm ? .35 : t * 1.5), show = clamp(u * 3 - 1);
     if (!sp) { c.fillStyle = INK; const g = abs(cos(a)); const w = z * (.24 + .3 * g); c.fill(spl(`${x - w},${y0 + z * .515}! ${x},${y0 + z * .47} ${x + w * 1.5},${y0 + z * .52}! ${x},${y0 + z * .55}`)) }
     coin(c, x, y, z * (1 + (hover('coin') ? .04 : 0)), a, 1 - pr * .05);
-    const go = fresh => { if (S.spent) return; S.spent = kit.t; app.audio && app.audio.ui && app.audio.ui('coin'); setTimeout(() => app.go(run && !fresh ? 'continue' : 'begin'), kit.calm ? 60 : 520) };
+    const go = fresh => { if (S.spent) return; S.spent = kit.t; app.audio && app.audio.ui && app.audio.ui('coin'); setTimeout(() => app.go(run && !fresh ? 'continue' : app.profile.runs ? 'dawn' : 'begin'), kit.calm ? 60 : 520) };
     region('coin', x - z * .8, y0 - z * .7, z * 1.6, z * 1.5, { tap: () => go(false), key: ['Enter', 'Space'], label: run ? 'Carry on with the night' : 'Tap the coin to begin' });
     if (sp) return; const zt = 17 * k;
     if (L.land) { txt(c, run ? 'CARRY ON' : 'SPEND IT', x + z * .72, y0 + 44, 62, INK, { sy: 1.25 }); txt(c, run ? this.line(app) : 'One coin. One night. The sea is waiting.', x + z * .72, y0 + 80, 25, INK, { f: LAB, ls: .3 }) }
@@ -48,5 +48,5 @@ export default {
     const by = L.H - L.bot - (L.land ? 62 : 44); tag(c, 'settings', L.W - (L.land ? 40 : 14), by, 'SETTINGS', { a: 'right', size: L.land ? 19 : 15, tap: () => app.go('pause', { from: 'title' }), key: 'KeyP' });
     if (run) tag(c, 'fresh', L.land ? L.W - 210 : 14, by, 'NEW NIGHT', { a: L.land ? 'right' : 'left', size: L.land ? 19 : 15, tap: () => go(true), key: 'KeyN' });
   },
-  line(app) { const r = typeof app.savedRun === 'object' && app.savedRun; return r && r.leg ? `Toll ${r.leg.i + 1} of 12. ${r.lamps} ${r.lamps === 1 ? 'lamp' : 'lamps'} lit.` : 'Tonight is not over.' },
+  line(app) { const r = S.run; return r.leg ? `Toll ${r.leg.i + 1} of 12. ${r.lamps} ${r.lamps === 1 ? 'lamp' : 'lamps'} lit.` : 'Tonight is not over.' },
 };
