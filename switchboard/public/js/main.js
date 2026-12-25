@@ -1,6 +1,6 @@
 // Start-up, sign-in, the sidebar, and moving between screens.
 import { get, post } from './api.js';
-import { h, clear, fill, fail, icon } from './util.js';
+import { h, clear, fill, fail, toast, icon } from './util.js';
 import { forgetModels } from './models.js';
 import { chatView } from './chat.js';
 import { duetView } from './duet.js';
@@ -23,6 +23,8 @@ let researchThreads = [];
 // "No research yet" while the list is still on its way.
 let researchLoaded = false;
 let ui = null;
+// The message being written when the sign-in ran out, and its page address.
+let draft = null;
 
 const app = {
   me: null,
@@ -72,7 +74,16 @@ const app = {
     applyTheme();
   },
   async signOut(everywhere = false) {
-    await post(everywhere ? '/api/logout-all' : '/api/logout').catch(() => {});
+    try {
+      await post(everywhere ? '/api/logout-all' : '/api/logout');
+    } catch (err) {
+      // A 401 has already brought up the sign-in page. After anything else the
+      // sessions may still be open, and the sign-in page would say otherwise.
+      if (err.status === 401) draft = null;
+      else toast(`${everywhere ? 'Your devices may still be signed in.' : 'You may still be signed in.'} ${err.message}`, 'bad');
+      return;
+    }
+    draft = null;
     showLogin();
   },
 };
@@ -304,12 +315,22 @@ async function route() {
   view = next;
   ui.main.replaceWith(next.el);
   ui.main = next.el;
+  const box = draft?.at === location.hash && next.el.querySelector('.composer')?.box;
+  if (box) {
+    box.setText(draft.text);
+    draft = null;
+  }
   document.title = section === 'chat' || section === 'duet' ? 'Switchboard' : `${{ projects: 'Projects', tasks: 'Tasks', bots: 'Bots', terminal: 'Terminal', settings: 'Settings', research: 'Research' }[section]} · Switchboard`;
   return undefined;
 }
 
 window.addEventListener('hashchange', route);
-window.addEventListener('signed-out', () => app.me && showLogin('Your session ended. Please sign in again.'));
+window.addEventListener('signed-out', () => {
+  if (!app.me) return;
+  const text = view?.el.querySelector('.composer')?.box?.unsent();
+  if (text) draft = { at: location.hash, text };
+  showLogin('Your session ended. Please sign in again.');
+});
 
 // ---------------------------------------------------------------- boot
 
