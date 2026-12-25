@@ -170,7 +170,7 @@ export function createScore(desk, seed = 1) {
       const q = sec.vary === 1 && i % 8 > 3 && m === 'trade' ? sec.lead2 : sec.lead, lv = sec.quiet || m === 'title' ? 0.75 : 1;
       if (q === 'gut' || m === 'title') { if (on('gut')) sing('gut', hi, 0.66 * lv, sec.part, i); if (x > 4 && sec.answer && on('box') && i % 4 === 3) sing('box', hi + 12, 0.24, sec.part, i - 1); }
       else if (q === 'box') { if (on('box')) sing('box', hi + 12, 0.6 * lv, sec.part, i); if (on('gut')) sing('gut', hi, 0.26, sec.part, i); }
-      else if (q === 'bowed') { if (on('bowed')) sing('bowed', cycle % 2 || T === 67 ? hi : 0, 0.62 * lv, sec.part, i); if (x > 9 && on('box')) sing('box', hi + 12, 0.2, sec.part, i); }
+      else if (q === 'bowed') { if (on('bowed')) sing('bowed', cycle % 2 ? 0 : hi, 0.62 * lv, sec.part, i); if (x > 9 && on('box')) sing('box', hi + 12, 0.2, sec.part, i); }
       else if (q === 'strings') { if (on('strings')) { sing('strings', hi, 0.46 * lv, sec.part, i); sing('strings', hi - 12, 0.32 * lv, sec.part, i); } if (on('box')) sing('box', hi + 12, 0.26, sec.part, i); }
       else if (q === 'choir') { if (on('choir')) { sing('aah', T === 76 ? -12 : 0, 0.5, sec.part, i, { bus: 'choir' }); sing('aah', hi, 0.36, sec.part, i, { bus: 'choir' }); } if (on('strings')) sing('strings', hi, 0.3, sec.part, i); if (on('gut')) sing('gut', hi, 0.3, sec.part, i); }
       else if (q === 'conch') { if (on('conch')) sing('conch', -12 + (T === 67 ? 0 : 0), 0.6, sec.part, i); if (on('strings')) sing('strings', hi, 0.3, sec.part, i); if (on('box')) sing('box', hi + 12, 0.24, sec.part, i); }
