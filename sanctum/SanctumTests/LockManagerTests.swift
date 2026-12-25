@@ -593,6 +593,7 @@ final class LockManagerTests: XCTestCase {
         defer { try? manager.eraseEverything() }
         manager.intruderCaptureEnabled = false
         _ = try await setUpVault(manager)
+        _ = await manager.confirmOwner(pin: "1470", for: .changePIN)
 
         flaky.setFailReads(true)
         do {
