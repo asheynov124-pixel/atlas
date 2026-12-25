@@ -61,6 +61,13 @@ enum VaultKeyOps {
         return try? MasterKey(rawRepresentation: raw)
     }
 
+    /// A recovery envelope that no key opens, in the exact shape of a real one (random bytes look like AES-GCM
+    /// output). The decoy keeps one in its own key file, so every copy of a vault that leaves this iPhone has the
+    /// same parts and stays the same between exports.
+    static func standInRecoveryEnvelope() -> KeyEnvelope {
+        KeyEnvelope(salt: Data(), iterations: 0, sealedMasterKey: KeyDerivation.randomBytes(12 + 32 + 16))
+    }
+
     // MARK: Key files
 
     static func makeKeyFile(slot: VaultSlot, masterKey: MasterKey, pin: String, pepper: Data,

@@ -47,6 +47,8 @@ struct LockScreenView: View {
             await autoPromptBiometrics()
         }
         .onChange(of: scenePhase) { _, phase in
+            // A half-typed PIN is not kept for whoever opens the app next.
+            if phase == .background, !isChecking { entry = "" }
             guard phase == .active, !app.isDemo else { return }
             Task {
                 // Let the activation settle so UIApplication reports .active.

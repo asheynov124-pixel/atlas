@@ -38,7 +38,8 @@ extension BackupError: LocalizedError {
 /// Restorable on any device with the Recovery Key.
 ///
 /// A backup is a straight copy of the slot's ciphertext: keys.json, index.snc and blobs/. Nothing is
-/// re-encrypted and no plaintext is ever written.
+/// re-encrypted and no plaintext is ever written. keys.json goes through `VaultKeyFile.bytesForExport`, so a package
+/// has the same parts whichever vault made it.
 enum BackupService {
     static let packageExtension = "sanctumbackup"
 
@@ -52,10 +53,19 @@ enum BackupService {
         } catch {
             throw BackupError.io(String(localized: "The vault couldn't be saved before the backup, so nothing was exported. Try again."))
         }
-        let (slotDirectory, indexKey) = await MainActor.run { (store.session.directory, store.session.masterKey.indexKey) }
-        return try await Task.detached(priority: .userInitiated) {
-            try BackupService.copyPackage(from: slotDirectory, indexKey: indexKey, into: directory, progress: progress)
-        }.value
+        let (slot, slotDirectory, indexKey) = await MainActor.run {
+            (store.session.slot, store.session.directory, store.session.masterKey.indexKey)
+        }
+        let copying = Task.detached(priority: .userInitiated) {
+            try BackupService.copyPackage(from: slotDirectory, slot: slot, indexKey: indexKey, into: directory,
+                                          progress: progress)
+        }
+        // A cancelled export (Erase Everything) stops at the next file and leaves no partial package.
+        return try await withTaskCancellationHandler {
+            try await copying.value
+        } onCancel: {
+            copying.cancel()
+        }
     }
 
     /// Validates the package with the recovery key (key file, index and every listed blob), then installs it as the
@@ -77,8 +87,8 @@ enum BackupService {
 
     // MARK: Export
 
-    private static func copyPackage(from slotDirectory: URL, indexKey: SymmetricKey, into directory: URL,
-                                    progress: @Sendable (Double) -> Void) throws -> URL {
+    private static func copyPackage(from slotDirectory: URL, slot: VaultSlot, indexKey: SymmetricKey,
+                                    into directory: URL, progress: @Sendable (Double) -> Void) throws -> URL {
         let fm = FileManager.default
         let source = VaultPaths(root: slotDirectory)
         guard fm.fileExists(atPath: source.keysURL.path), fm.fileExists(atPath: source.indexURL.path) else {
@@ -120,12 +130,12 @@ enum BackupService {
 
         let package = uniquePackageURL(in: directory)
         let staging = directory.appendingPathComponent(".\(UUID().uuidString).partial", isDirectory: true)
-        let files: [(url: URL, relativePath: String, size: Int64)] =
-            [(url: source.keysURL, relativePath: "keys.json", size: VaultFiles.fileSize(at: source.keysURL) ?? 0)]
-            + blobFiles
         do {
+            let keyBytes = try VaultKeyFile.bytesForExport(at: source.keysURL, slot: slot)
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            try copy(files, into: staging, progress: progress)
+            try copy(blobFiles, into: staging, progress: progress)
+            let stagedKeys = staging.appendingPathComponent("keys.json", isDirectory: false)
+            try keyBytes.write(to: stagedKeys, options: [.atomic, .completeFileProtection])
             let stagedIndex = staging.appendingPathComponent("index.snc", isDirectory: false)
             try indexBytes.write(to: stagedIndex, options: [.atomic, .completeFileProtection])
             try fm.moveItem(at: staging, to: package)
@@ -258,6 +268,7 @@ enum BackupService {
         try fm.createDirectory(at: root, withIntermediateDirectories: true,
                                attributes: [.protectionKey: FileProtectionType.complete])
         for file in files {
+            try Task.checkCancellation()
             let target = root.appendingPathComponent(file.relativePath, isDirectory: false)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true,
                                    attributes: [.protectionKey: FileProtectionType.complete])
