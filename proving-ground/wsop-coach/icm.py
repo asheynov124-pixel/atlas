@@ -13,14 +13,22 @@ Run (on a Mac, the command is python3; from the repository root, prefix the path
 proving-ground/wsop-coach/):
   python3 icm.py equity --stacks 50,30,20 --payouts 70,30
   python3 icm.py call   --stacks 2000,9000,4500,4500 --payouts 50,30,20 --hero 2 --villain 1
+  python3 icm.py call   --stacks 9000,20000,7500,12000 --payouts 50,30,20 --hero 0 --villain 1 --posted 1000 --dead 500
   python3 icm.py drill  [--n 5] [--seed 7]
 
   equity  each stack's share of the prize pool in dollars
   call    the win rate you need to call an all-in: chip-EV versus ICM, side by side
   drill   five random final-table spots; you guess the ICM number, it scores you
 
-Stacks are chips BEHIND (not yet in the pot). --dead is chips already in the middle from players
-who are out of the hand (blinds, antes). Players are numbered from 0 in the order you list them.
+List every player left in the tournament, at every table, not only yours: leaving some out hides
+the bubble and sets the bar too low. If you do not know a stack, use the average. Payouts run from
+1st place down. Write amounts without thousands commas: 400000, not 400,000. Players are numbered
+from 0 in the order you list them.
+
+Stacks are chips BEHIND (not yet in the pot), except the shover's: list everything they shoved,
+including a blind they had posted. --posted is what you already have in the pot yourself: your
+blind, or your raise before the shove. --dead is everything else in the middle that nobody has to
+match: chips from players who are out of the hand, and all antes, yours too.
 
 Limits, said plainly: ICM ignores skill edges, future blinds, and position. It is the floor of
 the analysis, not the ceiling. And it is a study tool: see README.md on using it during play.
@@ -28,24 +36,49 @@ the analysis, not the ceiling. And it is a study tool: see README.md on using it
 
 from __future__ import annotations
 
+import argparse
+import math
 import random
+import re
 import sys
 from functools import lru_cache
+
+MOST_PLAYERS = 14  # exact ICM doubles in work with every extra player
+
+
+def _amount(x: float) -> bool:
+    return 0 <= x < math.inf  # also False for nan
+
+
+def _check(stacks: list[float], payouts: list[float]) -> None:
+    if not all(map(_amount, stacks)):
+        raise ValueError("stacks must be numbers, zero or more")
+    if not any(stacks):
+        raise ValueError("no player has chips")
+    if sum(s > 0 for s in stacks) > MOST_PLAYERS:
+        raise ValueError(f"too many players to price exactly (the limit is {MOST_PLAYERS}). Do not "
+                         "list only your own table instead: that hides the bubble and sets the "
+                         "bar too low")
+    if not all(map(_amount, payouts)):
+        raise ValueError("payouts must be numbers, zero or more")
+    if not any(payouts):
+        raise ValueError("enter the payouts, 1st place first")
+    if any(below > above for above, below in zip(payouts, payouts[1:])):
+        raise ValueError("payouts must run from 1st place down, and no place can pay more than "
+                         "the one above it. Write amounts without thousands commas: 400000, "
+                         "not 400,000")
 
 
 def equity(stacks: list[float], payouts: list[float]) -> list[float]:
     """Malmuth-Harville ICM: expected prize for each stack.
 
     Each remaining player finishes in the next open place with probability proportional to
-    stack size (for 1st), then recursively for the places below. Exact; fine up to ~12 players.
+    stack size (for 1st), then recursively for the places below. Exact, up to MOST_PLAYERS.
     Players with 0 chips are treated as already out and get 0 here.
     """
+    _check(stacks, payouts)
     n = len(stacks)
-    if any(s < 0 for s in stacks):
-        raise ValueError("stacks cannot be negative")
     live = [i for i in range(n) if stacks[i] > 0]
-    if len(live) > 14:
-        raise ValueError("more than 14 live stacks: exact ICM gets slow; trim to the table")
     pay = list(payouts[: len(live)]) + [0.0] * max(0, len(live) - len(payouts))
 
     @lru_cache(maxsize=None)
@@ -96,19 +129,37 @@ def _equity_at(stacks: list[float], payouts: list[float]) -> list[float]:
 
 
 def call_threshold(stacks: list[float], payouts: list[float], hero: int, villain: int,
-                   dead: float = 0.0) -> dict:
+                   dead: float = 0.0, posted: float = 0.0) -> dict:
     """Win rate hero needs to call villain's all-in: chip-EV and ICM, plus the bubble factor.
 
     fold: villain takes the dead money.   call+win: hero takes the effective stack and the dead
     money.   call+lose: villain does. Needed win rate p solves
         p * EV(win) + (1 - p) * EV(lose) = EV(fold).
+
+    `posted` is what hero already has in the pot (not in `stacks`); villain's stack is their whole
+    shove. Hero's posted chips and the part of the shove that matches them are no longer at risk,
+    so both count as dead money. Players with 0 chips are already out and change nothing.
     """
     if hero == villain:
         raise ValueError("hero and villain must be different players")
-    s = list(map(float, stacks))
-    eff = min(s[hero], s[villain])
-    if eff <= 0:
+    if not (0 <= hero < len(stacks) and 0 <= villain < len(stacks)):
+        raise IndexError("no such seat")
+    _check(stacks, payouts)
+    if not _amount(dead):
+        raise ValueError("dead money must be a number, zero or more")
+    if not _amount(posted):
+        raise ValueError("the chips you already have in the pot must be a number, zero or more")
+    if not (stacks[hero] > 0 and stacks[villain] > 0):
         raise ValueError("both players need chips")
+    if posted >= stacks[villain]:
+        raise ValueError("you already have the whole shove covered in the pot, so there is nothing "
+                         "to decide")
+    seats = [i for i in range(len(stacks)) if stacks[i] > 0]
+    s = [float(stacks[i]) for i in seats]
+    hero, villain = seats.index(hero), seats.index(villain)
+    s[villain] -= posted
+    dead += 2 * posted
+    eff = min(s[hero], s[villain])
 
     fold = s.copy(); fold[villain] += dead
     win = s.copy(); win[hero] += eff + dead; win[villain] -= eff
@@ -136,29 +187,70 @@ def call_threshold(stacks: list[float], payouts: list[float], hero: int, villain
 
 
 def _nums(text: str) -> list[float]:
-    return [float(x) for x in text.replace(" ", "").split(",") if x]
+    """Read a list split by commas, semicolons or spaces. Refuses thousands separators."""
+    parts = re.split(r"([\s,;]+)", text.strip())
+    words, gaps, kinds = parts[::2], parts[1::2], set()
+    cut = glued = False
+    for left, gap, right in zip(words, gaps, words[1:]):
+        if left and right:
+            blank = not re.search("[,;]", gap)
+            kinds.add(";" if ";" in gap else gap if blank or gap == "," else ", ")
+            if (blank or gap == ",") and re.fullmatch(r"[0-9]{1,3}", left) \
+                    and re.fullmatch(r"[0-9]{3}(\.[0-9]*)?", right):
+                cut = True
+                # A no-break or thin space holds one number together.
+                glued = glued or bool(re.search(r"[^,\x00-\x20]", gap))
+    # "400,000, 247,000" splits its numbers one way and its list another; "000" is half a number.
+    if glued or (cut and len(kinds) > 1) or any(re.match(r"0[0-9]", w) for w in words):
+        raise ValueError("write amounts without thousands commas or spaces (400000, not 400,000), "
+                         "and separate the whole list the same way: 500, 300, 200")
+    for w in words:
+        if w and not re.fullmatch(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?", w):
+            raise ValueError(f'"{w}" is not a number')
+    return [float(w) for w in words if w]
 
 
-def _opts(argv: list[str]) -> dict:
-    out, i = {}, 0
-    while i < len(argv):
-        if argv[i].startswith("--") and i + 1 < len(argv):
-            out[argv[i][2:]] = argv[i + 1]
-            i += 2
-        else:
-            i += 1
-    return out
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise argparse.ArgumentError(None, message)
+
+
+def _opts(cmd: str, argv: list[str]) -> argparse.Namespace:
+    p = _Parser(add_help=False, allow_abbrev=False)
+    if cmd == "drill":
+        p.add_argument("--n", type=int, default=5)
+        p.add_argument("--seed", type=int)
+    else:
+        p.add_argument("--stacks", required=True)
+        p.add_argument("--payouts", required=True)
+    if cmd == "call":
+        p.add_argument("--hero", type=int, required=True)
+        p.add_argument("--villain", type=int, required=True)
+        p.add_argument("--dead", type=float, default=0.0)
+        p.add_argument("--posted", type=float, default=0.0)
+    return p.parse_args(argv)
+
+
+def _list(xs) -> str:
+    return " / ".join(f"{x:,.10g}" for x in xs)
 
 
 def _show_equity(stacks, payouts) -> None:
     eq = equity(stacks, payouts)
-    total_chips, pool = sum(stacks), sum(payouts[: len(stacks)])
+    print(f"Payouts from 1st: {_list(payouts)}")
+    total_chips, pool = sum(stacks), sum(payouts[: sum(s > 0 for s in stacks)])
     print(f"{'player':>6} {'chips':>10} {'chip %':>7} {'$ equity':>10} {'$ %':>7}")
     for i, (s, e) in enumerate(zip(stacks, eq)):
         print(f"{i:>6} {s:>10,.0f} {s / total_chips:>7.1%} {e:>10,.2f} {e / pool:>7.1%}")
 
 
-def _show_call(r: dict, hero: int, villain: int) -> None:
+def _show_call(r: dict, o: argparse.Namespace, stacks, payouts) -> None:
+    hero, villain = o.hero, o.villain
+    print(f"Players left in the whole tournament: {sum(s > 0 for s in stacks)}. "
+          f"Chips: {_list(stacks)}")
+    print(f"Payouts from 1st: {_list(payouts)}")
+    print(f"In the pot before the call: dead money {_list([o.dead])}, "
+          f"posted by you {_list([o.posted])}")
     print(f"Hero (player {hero}) facing an all-in from player {villain}; "
           f"effective stack {r['effective_stack']:,.0f}")
     print(f"  chip-EV says call if you win  >= {r['chip_ev_needs']:.1%}")
@@ -207,25 +299,26 @@ def drill(n: int = 5, seed: int | None = None, ask=input) -> float:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] in ("-h", "--help"):
+    if not argv or "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
-    cmd, o = argv[0], _opts(argv[1:])
+    cmd = argv[0]
+    if cmd not in ("equity", "call", "drill"):
+        print(f"Unknown command '{cmd}'. Try: equity, call, drill")
+        return 2
     try:
+        o = _opts(cmd, argv[1:])
+        if cmd == "drill":
+            drill(o.n, o.seed)
+            return 0
+        stacks, payouts = _nums(o.stacks), _nums(o.payouts)
         if cmd == "equity":
-            _show_equity(_nums(o["stacks"]), _nums(o["payouts"]))
-        elif cmd == "call":
-            h, v = int(o["hero"]), int(o["villain"])
-            r = call_threshold(_nums(o["stacks"]), _nums(o["payouts"]), h, v,
-                               float(o.get("dead", 0)))
-            _show_call(r, h, v)
-        elif cmd == "drill":
-            drill(int(o.get("n", 5)), int(o["seed"]) if "seed" in o else None)
+            _show_equity(stacks, payouts)
         else:
-            print(f"Unknown command '{cmd}'. Try: equity, call, drill")
-            return 2
-    except KeyError as missing:
-        print(f"Missing --{missing.args[0]}. Run with --help for examples.")
+            _show_call(call_threshold(stacks, payouts, o.hero, o.villain, o.dead, o.posted),
+                       o, stacks, payouts)
+    except argparse.ArgumentError as why:
+        print(f"Can't read that command: {why}. Run with --help for examples.")
         return 2
     except IndexError:
         print("--hero and --villain are seat numbers counted from 0, so they must be smaller "
