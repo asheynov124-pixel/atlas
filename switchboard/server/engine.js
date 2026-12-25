@@ -16,6 +16,7 @@ const MAX_TOOL_ROUNDS = 15;
 const MAX_TEXT = 400_000;
 const MAX_DOC = 600_000;
 const DOC_HISTORY = 40;
+const DOC_MOVED = 'The document was changed somewhere else after this page loaded it.';
 const LIVE_OUTPUT_CAP = 200_000;
 
 export class HttpError extends Error {
@@ -389,6 +390,15 @@ export class Engine {
     return { provider, model: ref.id, ref };
   }
 
+  // A scheduled thread and a bot thread have no model picker. When the
+  // connection one was started with has been removed, it moves to the model a
+  // new one would start with.
+  async #resolveThread(conv) {
+    const known = this.store.config.providers.some((p) => p.id === conv.settings.model?.providerId);
+    if (!known && (conv.scheduler || conv.botId)) conv.settings.model = await resolveHomeVoice(this.store);
+    return this.#resolve(conv.settings.model);
+  }
+
   // ---- sending ----
 
   async send(conv, body) {
@@ -399,7 +409,7 @@ export class Engine {
 
     if (conv.kind === 'chat' && conv.scheduler) {
       if (!text) throw new HttpError(400, 'Type a message first.');
-      const target = await this.#resolve(conv.settings.model);
+      const target = await this.#resolveThread(conv);
       return this.#launch(conv, (run) => {
         if (!conv.messages.some((message) => message.role === 'user')) {
           const prompt = { id: newId('m'), role: 'user', content: 'Scheduled check.', scheduler: true, at: Date.now() };
@@ -413,7 +423,7 @@ export class Engine {
 
     if (conv.kind === 'chat' && conv.botId) {
       if (!text) throw new HttpError(400, 'Type a message first.');
-      const target = await this.#resolve(conv.settings.model);
+      const target = await this.#resolveThread(conv);
       return this.#launch(conv, (run) => {
         this.#addUserMessage(conv, run, text);
         return this.#toolLoop(conv, run, target, this.#botTools(conv));
@@ -536,7 +546,7 @@ export class Engine {
     const live = this.runs.activeFor(conv.id);
     if (live) return live;
     if (!unfinished(conv)) return null;
-    const target = await this.#resolve(conv.settings.model);
+    const target = await this.#resolveThread(conv);
     // A message can start a run while the model list is loading. That run
     // keeps the conversation. This one does not start a second.
     const begun = this.runs.activeFor(conv.id);
@@ -597,26 +607,45 @@ export class Engine {
     return run;
   }
 
+  // An approval card lives in memory, so a restart takes it down while the
+  // message still says it needs a yes. This puts the same card back on a
+  // thread that a scheduled check or a bot writes to. The check itself asked
+  // for nothing after the answer, so no model is called for one of those.
+  async reopenApproval(conv) {
+    const last = conv?.messages?.at(-1);
+    if (last?.role !== 'assistant' || last.stop !== 'tool' || this.runs.activeFor(conv.id)) return null;
+    if (!(last.toolCalls || []).some((call) => isAction(call.name) || call.name === 'run_terminal_command')) return null;
+    const asked = conv.messages.at(-2);
+    if (!asked?.scheduler && !asked?.bot) return this.continue(conv);
+    return this.#launch(conv, (run) => this.#answerCalls(conv, run, last));
+  }
+
+  // Carries out the calls of an assistant turn that a restart cut off, except
+  // the ones whose effect is already here.
+  async #answerCalls(conv, run, last) {
+    const results = [];
+    for (const call of last.toolCalls) {
+      if (run.signal.aborted) {
+        results.push({ callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true });
+        continue;
+      }
+      const landed = landedDocument(conv, call)
+        || (await this.projects?.alreadyLanded(conv, call))
+        || landedMedia(conv, last, call)
+        || (await landedApproval(this.store, conv, last, call))
+        || null;
+      results.push(landed || (await this.#runTool(conv, run, last, call)));
+    }
+    const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
+    conv.messages.push(toolMessage);
+    run.emit('tool_message', { message: toolMessage });
+    await this.store.saveConversation(conv);
+  }
+
   async #resumeChat(conv, run, target, nativeTools) {
     const last = conv.messages.at(-1);
     if (last?.role === 'assistant' && last.stop === 'tool' && Array.isArray(last.toolCalls) && last.toolCalls.length) {
-      const results = [];
-      for (const call of last.toolCalls) {
-        if (run.signal.aborted) {
-          results.push({ callId: call.id, name: call.name, output: 'The owner stopped the run before this was carried out.', isError: true });
-          continue;
-        }
-        const landed = landedDocument(conv, call)
-          || (await this.projects?.alreadyLanded(conv, call))
-          || landedMedia(conv, call)
-          || (await landedCommand(this.store, conv, call))
-          || null;
-        results.push(landed || (await this.#runTool(conv, run, last, call)));
-      }
-      const toolMessage = { id: newId('m'), role: 'tool', results, at: Date.now() };
-      conv.messages.push(toolMessage);
-      run.emit('tool_message', { message: toolMessage });
-      await this.store.saveConversation(conv);
+      await this.#answerCalls(conv, run, last);
       if (run.signal.aborted) return;
     }
     if (conv.botId) return this.#toolLoop(conv, run, target, this.#botTools(conv));
@@ -1046,7 +1075,7 @@ export class Engine {
     const conv = conversation || (await this.#schedulerConversation(voice, conversationId));
     if (!conv) return null;
     if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
-    const target = await this.#resolve(conv.settings.model);
+    const target = await this.#resolveThread(conv);
     const run = this.#launch(conv, async (inner) => {
       if (!conv.title) {
         const line = body.split('\n').find((item) => item.trim()) || 'Needs you';
@@ -1112,10 +1141,10 @@ export class Engine {
     const proposed = actionText(call);
     const reason = actionReason(call);
     const kind = call.name === 'request_payment' ? 'payment' : call.name === 'request_delete' ? 'delete' : 'send';
-    const audit = { kind: 'ai_action', action: kind, conversation: conv.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed, reason };
     const approvalId = newId('a');
+    const audit = { kind: 'ai_action', action: kind, conversation: conv.id, callId: call.id, approvalId, model: `${msg.model.provider} / ${msg.model.id}`, proposed, reason };
     run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command: proposed, reason, action: kind });
-    const answer = await this.runs.waitForApproval(run, approvalId);
+    const answer = notBlank(await this.runs.waitForApproval(run, approvalId));
     if (answer.decision !== 'approve') {
       run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied', action: kind });
       this.store.appendAudit({ ...audit, decision: 'denied', note: answer.note || '' });
@@ -1127,12 +1156,12 @@ export class Engine {
         meta: { action: kind, command: proposed, decision: 'denied', note: answer.note || '' },
       };
     }
-    const editedText = typeof answer.command === 'string' && answer.command.trim() ? answer.command.trim() : '';
-    const finalText = editedText || proposed;
-    const edited = Boolean(editedText) && editedText !== proposed;
+    const finalText = answer.command ?? proposed;
+    const edited = finalText !== proposed;
     run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'approved', command: finalText, edited, action: kind });
+    await this.store.appendAudit({ ...audit, decision: 'approved', phase: 'started', final: finalText, edited });
     const outcome = await this.#carryOut(kind, call, finalText, edited);
-    this.store.appendAudit({ ...audit, decision: 'approved', final: finalText, edited, carriedOut: outcome.carriedOut });
+    await this.store.appendAudit({ ...audit, decision: 'approved', final: finalText, edited, carriedOut: outcome.carriedOut, outcome: outcome.output });
     return {
       ...base,
       output: outcome.output,
@@ -1164,11 +1193,11 @@ export class Engine {
 
   async #runCommand(conv, run, msg, call, command, reason) {
     const base = { callId: call.id, name: call.name };
-    const audit = { kind: 'ai_command', conversation: conv.id, callId: call.id, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
-
     const approvalId = newId('a');
+    const audit = { kind: 'ai_command', conversation: conv.id, callId: call.id, approvalId, model: `${msg.model.provider} / ${msg.model.id}`, proposed: command, reason };
+
     run.emit('approval_request', { approvalId, messageId: msg.id, callId: call.id, command, reason });
-    const answer = await this.runs.waitForApproval(run, approvalId);
+    const answer = notBlank(await this.runs.waitForApproval(run, approvalId));
 
     if (answer.decision !== 'approve') {
       run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied' });
@@ -1183,12 +1212,16 @@ export class Engine {
     // The master switch may have been turned off while the request waited.
     if (!this.#terminalOn(conv)) {
       run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'denied' });
+      this.store.appendAudit({ ...audit, decision: 'blocked', note: 'Commands from models are switched off in Settings.' });
       return { ...base, output: 'Commands from models are switched off in Settings.', isError: true, meta: { command, decision: 'denied' } };
     }
 
-    const finalCommand = typeof answer.command === 'string' && answer.command.trim() ? answer.command.trim() : command;
+    const finalCommand = answer.command ?? command;
     const edited = finalCommand !== command;
     run.emit('approval_resolved', { approvalId, callId: call.id, decision: 'approved', command: finalCommand, edited });
+    // Written before it starts. If this process ends while the command runs,
+    // the log still says so, and a restarted turn does not offer it again.
+    await this.store.appendAudit({ ...audit, decision: 'approved', phase: 'started', ran: finalCommand, edited });
 
     let streamed = 0;
     const result = await this.terminal.runOnce(finalCommand, {
@@ -1199,7 +1232,7 @@ export class Engine {
         run.emit('tool_output', { callId: call.id, text });
       },
     });
-    this.store.appendAudit({
+    await this.store.appendAudit({
       ...audit,
       decision: 'approved',
       ran: finalCommand,
@@ -1240,18 +1273,31 @@ export class Engine {
 
   // ---- the shared document (co-write) ----
 
-  editDocument(conv, text) {
+  // `version` is the stored version the page's text started from. A save from
+  // an older one is refused, so two open pages cannot undo each other's work.
+  // `replace` is the owner choosing his text over a newer one. `keep` is for a
+  // page that is closing and cannot show a refusal: its text is kept as a file.
+  async editDocument(conv, text, { version, replace = false, keep = false } = {}) {
     if (conv.kind !== 'cowrite' && conv.kind !== 'chat') throw new HttpError(400, 'This conversation has no document.');
-    if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
     if (typeof text !== 'string' || text.length > MAX_DOC) throw new HttpError(400, 'That document is too long.');
+    const known = Number.isInteger(version);
+    const working = this.runs.activeFor(conv.id);
+    if (working || (known && version !== (conv.doc?.version || 0) && text !== conv.doc?.text)) {
+      if (keep && text !== (conv.doc?.text || '') && !conv.artifacts?.some((art) => art.unsaved && art.text === text)) {
+        this.#addFileArtifact(conv, { kind: 'file', title: 'Unsaved document text', filename: 'unsaved-text.md', text, unsaved: true });
+        await this.store.saveConversation(conv);
+      }
+      throw new HttpError(409, working ? 'The model is working on the document. Wait for it to finish, or stop it.' : DOC_MOVED);
+    }
     ensureDoc(conv);
-    setDocument(conv, text, { coalesce: true });
+    setDocument(conv, text, { by: 'owner', coalesce: known && !replace });
     return this.store.saveConversation(conv);
   }
 
-  undoDocument(conv) {
+  async undoDocument(conv, { version } = {}) {
     if ((conv.kind !== 'cowrite' && conv.kind !== 'chat') || !conv.doc) throw new HttpError(400, 'This conversation has no document.');
     if (this.runs.activeFor(conv.id)) throw new HttpError(409, 'The model is working on the document. Wait for it to finish, or stop it.');
+    if (Number.isInteger(version) && version !== conv.doc.version) throw new HttpError(409, DOC_MOVED);
     const previous = conv.doc.history.pop();
     if (!previous) throw new HttpError(400, 'There is nothing to undo.');
     conv.doc.text = previous.text;
@@ -1312,12 +1358,13 @@ function landedDocument(conv, call) {
   return null;
 }
 
-// The previous document text, with this one passage replaced, is the document now.
-// A missing passage, or new text that merely appears somewhere else, is not proof.
-function landedMedia(conv, call) {
+// Some models number their calls from zero in every reply, so a file from
+// before this message belongs to an earlier call with the same id.
+function landedMedia(conv, last, call) {
   if (!call?.id || (call.name !== 'generate_image' && call.name !== 'edit_image' && call.name !== 'generate_video')) return null;
   const art = (conv.artifacts || []).find((item) => item.callId === call.id || item.key === `call:${call.id}`);
   if (!art?.url || !art.mediaId) return null;
+  if ((art.updatedAt || art.createdAt || Infinity) < (last.at || 0)) return null;
   const base = { callId: call.id, name: call.name, isError: false };
   if (art.kind === 'video') {
     return {
@@ -1334,21 +1381,83 @@ function landedMedia(conv, call) {
   };
 }
 
-async function landedCommand(store, conv, call) {
-  if (call?.name !== 'run_terminal_command' || !call.id) return null;
-  const entries = await store.readAudit(500);
-  const hit = entries.find((entry) => entry.kind === 'ai_command' && entry.callId === call.id && entry.conversation === conv.id && entry.decision === 'approved');
+// What the owner already said yes to in this very message, from the log. The
+// same id is not enough: it has to be the same request, asked no earlier.
+async function landedApproval(store, conv, last, call) {
+  const asked = approvalOf(call);
+  if (!asked || !call.id) return null;
+  const rows = (await store.readAudit(500)).filter(
+    (entry) =>
+      entry.kind === asked.kind &&
+      entry.decision === 'approved' &&
+      entry.callId === call.id &&
+      entry.conversation === conv.id &&
+      entry.at >= (last.at || 0) &&
+      (asked.worker ? entry.worker === asked.worker && String(entry.proposed).endsWith(`: ${asked.text}`) : entry.proposed === asked.text),
+  );
+  const done = rows.find((entry) => entry.phase !== 'started');
+  const hit = done || rows[0];
   if (!hit) return null;
+  const base = { callId: call.id, name: call.name };
+  if (asked.kind === 'ai_worker') {
+    return {
+      ...base,
+      output: 'You approved this worker before a restart, so it was not started again. If it finished, its result is in the project\'s Workers list.',
+      isError: true,
+      meta: { command: hit.proposed, decision: 'approved', edited: false, unknown: true },
+    };
+  }
+  if (asked.kind === 'ai_action') {
+    return {
+      ...base,
+      output: done ? hit.outcome || 'You approved this before a restart.' : 'You approved this just before a restart. It may or may not have been carried out. Check before asking for it again.',
+      isError: !done || (hit.action === 'delete' && !hit.carriedOut),
+      meta: { action: hit.action, command: hit.final || hit.proposed, decision: 'approved', edited: Boolean(hit.edited), carriedOut: Boolean(hit.carriedOut) },
+    };
+  }
   const ran = hit.ran || hit.proposed || '';
   const status = hit.timedOut ? '[stopped: timed out]' : hit.stopped ? '[stopped by the owner]' : `[exit code ${hit.exitCode ?? 'unknown'}]`;
   return {
-    callId: call.id,
-    name: call.name,
-    isError: hit.exitCode !== 0,
-    output: `This command already ran.\n${ran}\n${status}`,
+    ...base,
+    isError: !done || hit.exitCode !== 0,
+    output: done
+      ? `This command already ran. Its output was not kept.\n${ran}\n${status}`
+      : `This command was approved and started, then Switchboard restarted before it finished. It may have run in full, in part, or still be running. Check before asking to run it again.\n${ran}`,
+    meta: {
+      command: ran,
+      proposed: hit.proposed,
+      decision: 'approved',
+      edited: Boolean(hit.edited),
+      exitCode: hit.exitCode ?? null,
+      timedOut: Boolean(hit.timedOut),
+      stopped: Boolean(hit.stopped),
+      durationMs: hit.durationMs,
+      cwd: hit.cwd,
+      ...(done ? {} : { unknown: true }),
+    },
   };
 }
 
+// Which log rows a call's approval is written to, and the text it was asked with.
+function approvalOf(call) {
+  if (call?.name === 'run_terminal_command') return typeof call.input?.command === 'string' ? { kind: 'ai_command', text: call.input.command.trim() } : null;
+  if (isAction(call?.name)) return validAction(call) ? { kind: 'ai_action', text: actionText(call) } : null;
+  if (call?.name === 'dispatch_worker' && typeof call.input?.worker === 'string' && typeof call.input?.task === 'string') {
+    return { kind: 'ai_worker', worker: call.input.worker.trim().toLowerCase(), text: call.input.task.trim() };
+  }
+  return null;
+}
+
+// A yes covers the text that came with it. A yes to an emptied box is not a
+// yes to what was there before.
+function notBlank(answer) {
+  if (answer.decision !== 'approve' || typeof answer.command !== 'string') return { ...answer, command: undefined };
+  const command = answer.command.trim();
+  return command ? { ...answer, command } : { decision: 'deny', note: 'The text was empty.' };
+}
+
+// The previous document text, with this one passage replaced, is the document now.
+// A missing passage, or new text that merely appears somewhere else, is not proof.
 function editAlreadyLanded(doc, oldText, newText) {
   const history = Array.isArray(doc?.history) ? doc.history : [];
   for (let i = history.length - 1; i >= 0; i -= 1) {
@@ -1373,7 +1482,7 @@ function unfinished(conv) {
 // Stores a new version of the document, keeping the previous one for undo.
 // Typing saves every second or two, so consecutive saves by the owner within
 // a minute share one undo step.
-function setDocument(conv, text, { coalesce = false } = {}) {
+function setDocument(conv, text, { by = 'model', coalesce = false } = {}) {
   const doc = conv.doc;
   if (text === doc.text) return;
   const now = Date.now();
@@ -1386,5 +1495,5 @@ function setDocument(conv, text, { coalesce = false } = {}) {
   doc.text = text;
   doc.version += 1;
   doc.savedAt = now;
-  doc.lastBy = coalesce ? 'owner' : 'model';
+  doc.lastBy = by;
 }

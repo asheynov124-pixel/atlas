@@ -170,7 +170,7 @@ export class Dispatch {
     // terminal command, including when this thread has the terminal off.
     // An edited card does not become a shell command. Muse Wonder is an API turn.
     if (WORKERS[name]?.kind === 'cli' && task && task.length <= MAX_TASK) {
-      const approval = await this.#approveHost(run, call, WORKERS[name], task);
+      const approval = await this.#approveHost(conv, run, call, WORKERS[name], task);
       if (!approval.ok) {
         const output = approval.output;
         await this.#save(blank({
@@ -201,7 +201,7 @@ export class Dispatch {
   }
 
   // Parks until the owner presses Approve or Don't run. Nothing is spawned here.
-  async #approveHost(run, call, spec, task) {
+  async #approveHost(conv, run, call, spec, task) {
     const command = `${spec.product}: ${task}`;
     if (!run || !this.runs?.waitForApproval) {
       return { ok: false, command, output: `${spec.product} did not start. It runs only after you approve it.` };
@@ -212,10 +212,14 @@ export class Dispatch {
     const answer = await this.runs.waitForApproval(run, approvalId);
     const approved = answer?.decision === 'approve';
     run.emit('approval_resolved', { approvalId, callId: call.id, decision: approved ? 'approved' : 'denied', command });
+    const worker = typeof call.input?.worker === 'string' ? call.input.worker.trim().toLowerCase() : '';
+    const audit = { kind: 'ai_worker', conversation: conv.id, callId: call.id, approvalId, worker, proposed: command };
     if (!approved) {
       const note = typeof answer?.note === 'string' ? answer.note.trim() : '';
+      await this.store.appendAudit({ ...audit, decision: 'denied', note });
       return { ok: false, command, note, output: `You declined to start ${spec.product}. Nothing ran.${note ? ` ${note}` : ''}` };
     }
+    await this.store.appendAudit({ ...audit, decision: 'approved' });
     return { ok: true, command };
   }
 
@@ -255,7 +259,7 @@ export class Dispatch {
       conv.messages.push(msg);
       await this.store.saveConversation(conv);
       run.emit('message_end', { message: msg });
-      const approval = await this.#approveHost(run, call, spec, prompt);
+      const approval = await this.#approveHost(conv, run, call, spec, prompt);
       const outcome = approval.ok
         ? await this.start({ projectId: conv.projectId, conversationId: conv.id, worker: name, task: prompt, signal: run.signal })
         : await this.#denied(conv, name, prompt, spec, approval);
