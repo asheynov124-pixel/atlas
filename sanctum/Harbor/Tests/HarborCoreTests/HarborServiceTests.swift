@@ -94,6 +94,32 @@ final class HarborServiceTests: XCTestCase {
         XCTAssertEqual(good.status, 200)
     }
 
+    func testOnlyRefusalsWaitOnceAnAddressIsThrottled() async throws {
+        let slow = HarborService(paths: paths, configStore: ConfigStore(paths: paths),
+                                 limiter: RateLimiter(threshold: 3, window: 600, delay: 2), machineName: "Fallback")
+        let peer = "100.64.0.9"
+        func answer(_ request: HTTPRequestHead) async -> (status: Int, seconds: Double) {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let plan = await slow.plan(for: request, peer: peer)
+            let seconds = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            guard case .respond(let response) = plan.action else { return (0, seconds) }
+            return (response.status, seconds)
+        }
+        for _ in 0..<3 { slow.limiter.recordFailure(peer) }
+        // Every kind of refusal waits, not only a wrong signature.
+        let wrong = await answer(head("GET", "/v1/nothing", signer: PairingToken.generate()))
+        XCTAssertEqual(wrong.status, 401)
+        XCTAssertGreaterThanOrEqual(wrong.seconds, 1.9)
+        let unsigned = await answer(head("GET", "/v1/nothing", signer: .some(nil)))
+        XCTAssertEqual(unsigned.status, 401)
+        XCTAssertGreaterThanOrEqual(unsigned.seconds, 1.9)
+        // A phone that has just been paired again gets its answer at once, and the address starts afresh.
+        let good = await answer(head("GET", "/v1/nothing"))
+        XCTAssertEqual(good.status, 404)
+        XCTAssertLessThan(good.seconds, 1.5)
+        XCTAssertEqual(slow.limiter.failureCount(peer), 0)
+    }
+
     func testCapturedRequestCantBeReplayedOrRetargeted() async throws {
         let captured = head("DELETE", "/v1/vaults/\(vault)/files/keys.json")
         let first = try await send(captured)
