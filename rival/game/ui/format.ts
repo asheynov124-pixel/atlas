@@ -14,7 +14,7 @@ export function fig(n: number): [string, string] {
   return [three(Math.floor(x * k + 1e-9) / k), NAMES[i]]
 }
 /** '48.3 million' */
-export function money(n: number): string { const f = fig(n); return f[1] ? f[0] + ' ' + f[1] : f[0] }
+export function money(n: number): string { const f = fig(n); return f[1] ? trim(f[0]) + ' ' + f[1] : f[0] }
 /** A price: rounds up, so what it says is always enough. */
 export function price(n: number): string {
   if (n < 1e6) return group(Math.ceil(n - 1e-6))
@@ -22,7 +22,7 @@ export function price(n: number): string {
   while (n >= u * 1000 && i < NAMES.length - 1) { u *= 1000; i++ }
   let x = n / u, k = x >= 100 ? 1 : x >= 10 ? 10 : 100
   x = Math.ceil(x * k - 1e-6) / k
-  return x >= 1000 ? price(u * 1000) : three(x) + ' ' + NAMES[i]
+  return x >= 1000 ? price(u * 1000) : trim(three(x)) + ' ' + NAMES[i]
 }
 /** For narrow places: '452 thousand', '3.3 million', '980'. */
 export function short(n: number): string {

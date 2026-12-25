@@ -47,7 +47,7 @@ export class City implements CityView {
   }
   /** After a world is in place: everything that depends on it is due. */
   private seat(): void { const W = this.W; this.L.traffic = W.traffic; this.L.water = W.water; this.version = -1; this.lightDue = this.smokeDue = this.stale = true; this.lightAt = this.litAt = -9; this.loopKey = ''; const b = W.L.bounds; this.cam.bounds = [b[0] + 30, b[1] - 30, b[2] + 30, b[3] - 20]; this.resize(); this.differ(true); this.streets() }
-  private home(): void { const p = this.g.s.own[HOME[0]] === 0 ? HOME[0] : Math.max(0, Array.from(this.g.s.own).indexOf(0)); this.cam.d = this.cam.base / 1.3; this.flyTo(p, { zoom: 1.3, ms: 0 }) }
+  private home(): void { const p = this.g.s.own[HOME[0]] === 0 ? HOME[0] : Math.max(0, Array.from(this.g.s.own).indexOf(0)); this.cam.d = this.cam.base / 1.3; this.flyTo(p, { zoom: this.g.s.cnt[0] < 4 ? 1.7 : 1.3, ms: 0 }) }
 
   /** Build a whole city a little at a time. */
   private *raise(g: Game): Generator<number, World> {
@@ -55,7 +55,7 @@ export class City implements CityView {
     const nil = () => ({ own: 0, pl: new Float32Array([0.1, 0, 1, 1]), an: new Float32Array([9999, -99, 0, 0]) }), items: Item[] = [], fixed: { t: 0 | 1; x: number; y: number; z: number; s: number }[] = []
     const put = (m: Mesh): Item => { const c = St.chunk(m), it: Item = { buf: G.mesh(m), box: c.box, plot: false, ...nil() }; items.push(it); return it }
     for (const m of St.buildGround(L, fixed)) { put(m); yield 0.12 }
-    const water = G.mesh(St.buildWater()); for (const m of St.buildOuter(L)) { put(m); yield 0.3 }
+    const wm = St.buildWater(), water = G.mesh(wm); put(wm); for (const m of St.buildOuter(L)) { put(m); yield 0.3 }
     const lamps = St.buildLamps(L); yield 0.35; const traf = St.buildTraffic(L), traffic = G.rib(traf.v, traf.ix, new Float32Array(traf.n * 2)); yield 0.42
     const plots: Plot[] = L.lots.map(l => ({ p: l.p, key: -2, spec: { ty: -1, stage: 0, up: -1, landmark: false, special: 0 }, item: { buf: null as unknown as Buf, box: [0, 0, 0, 0, 0], plot: true, ...nil() }, built: null, own: -1, lit: 0, want: 0, up: 0, dirty: true, pick: 12 }))
     const W: World = { seed: g.s.seed, L, items, plots, lamps, traf, traffic, water, lampBuf: null, stamps: null, dress: null, rail: null, emits: fixed, paths: new Map(), closed: new Set(), mapX: null, dressKey: '', rails: [] }

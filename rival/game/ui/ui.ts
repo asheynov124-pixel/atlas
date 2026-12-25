@@ -56,6 +56,8 @@ export class UI {
   // ---------- names ----------
   rivalName(): string { return V.rivalName(this.g, this.app) }
   rivalShort(): string { return V.rivalShort(this.g, this.app) }
+  /** The same inside a sentence: 'the Vales'. */
+  rivalIn(): string { return this.rivalShort().replace(/^The /, 'the ') }
   name(p: number): string { return V.placeName(this.g, p) }
   district(p: number): string { return V.district(this.g.s.map.dis[p]) }
   /** Who leads each district: 0 you, 1 the rival, -1 nobody. */
@@ -90,7 +92,7 @@ export class UI {
     if (wide) return { t: 90, r: q ? (this.panel!.sheet.el.classList.contains('deed') ? 0 : q.offsetWidth + 28) : 0, b: 40, l: 0 }
     return { t: 120, r: 0, b: q ? Math.min(innerHeight * 0.62, q.offsetHeight + 10) : 76, l: 0 }
   }
-  private safe(): void { const p = this.pad(); this.fx.safe = { t: isWide() ? 20 : 112, r: p.r, b: p.b, l: 0 } }
+  private safe(): void { const p = this.pad(); this.fx.safe = { t: isWide() ? 20 : this.g.s.cnt[1] > 0 ? 148 : 104, r: p.r, b: p.b, l: 0 } }
   /** Say again what the city should show on top of itself. */
   redraw(): void { const v = this.app.view, o = this.panel?.overlay?.() ?? null; v.overlay(o) }
   open(kind: 'runners' | 'city' | 'rival' | 'ledger' | 'keys' | 'event' | 'turn' | 'rail'): void {

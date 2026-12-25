@@ -115,7 +115,7 @@ export function events(seed: number): string[] {
       const cost = c ? S.eventPrice(g) : 0; s.cash[0] += cost; const e = s.earn[0]; if (S.answer(g, c)) { r.push('  -  '); continue }
       const gift = s.earn[0] - e; r.push(((worth(g, h) + gift - cost - base) / pay).toFixed(1).padStart(6))
     }
-    out.push(`${name.padEnd(13)} seed ${seed} over ${h} h: default ${r[0]} min, the other answer ${r[1]} min`)
+    out.push(`${name.padEnd(13)} seed ${seed} over ${h} h: answer 0 is worth ${r[0]} min, answer 1 ${r[1]} min`)
   }
   return out
 }

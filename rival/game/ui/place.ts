@@ -9,21 +9,21 @@ import * as S from '../../core/solo.ts'
 import type { UI, Panel } from './ui.ts'
 import type { Overlay } from '../types.ts'
 
-const TALL = [9, 12, 16, 22, 28, 34]
-/** The building through its storeys: the ones it has lit from below, the one it is growing into, the next one dashed. */
+/** The building through its storeys: those it has, filled with light; the one it is growing into, rising; the next, dashed. */
+const SHAPE = ['M0 0V-11L7-16.500L14-11V0', 'M0 0V-20H3V-23H12V-20H15V0', 'M0 0V-28H4V-32H7.500V-36H9.500V-32H13V-28H17V0', 'M0 0V-33H4V-38L9-44L14-38V-33H18V0']
+const WIDE = [14, 15, 17, 18], HIGH = [16.5, 23, 36, 44], WALL = [11, 20, 28, 33]
 export function stages(L: number, side = 0): string {
-  const T = (L / 10) | 0, f = (L % 10) / 10, first = Math.max(0, T - 2), col = side ? ['#6fb3e6', '#2b567c'] : ['#f0a03a', '#7a4a16']
+  const T = (L / 10) | 0, f = (L % 10) / 10, first = Math.max(0, T - 2), c = side ? ['#5d9fcf', '#1f3f5a', '#eaf6ff', '#d3dcde'] : ['#e8942f', '#6a3d12', '#fff0c4', '#ecd9b0'], id = 'st' + side + L
   let x = 1, out = ''
   for (let i = 0; i < 4; i++) {
-    const t = first + i, h = TALL[Math.min(5, i + (T > 1 ? 1 : 0))], w = 13 + (i === 3 ? 2 : 0), y = 38 - h, done = t < T, now = t === T
-    const d = i % 2 ? `M${x} 38V${y + 5}H${x + 3}V${y}H${x + w - 3}V${y + 5}H${x + w}V38` : `M${x} 38V${y + 3}L${x + w / 2} ${y - 1}L${x + w} ${y + 3}V38`
-    if (done) out += `<path d="${d}Z" fill="${col[0]}" stroke="${col[1]}"/>`
-    else if (now) out += `<clipPath id="st${side}"><rect x="${x - 1}" y="${(38 - (h + 1) * Math.max(0.06, f)).toFixed(1)}" width="${w + 2}" height="60"/></clipPath><path d="${d}Z" fill="#ead9b4" stroke="${col[1]}"/><path d="${d}Z" fill="${col[0]}" clip-path="url(#st${side})"/><path d="${d}" fill="none" stroke="${col[1]}"/>`
-    else out += `<path d="${d}" fill="none" stroke="${col[1]}" stroke-dasharray="2.200 2.200" opacity=".7"/>`
-    if (done || now) { let win = ''; for (let yy = y + 8; yy < 35; yy += 5) for (let xx = x + 3; xx < x + w - 3; xx += 4) win += `M${xx} ${yy}h1.800`; out += `<path d="${win}" stroke="${done || f > 0.5 ? '#fff0c4' : col[1]}" stroke-width="2" opacity="${done ? 1 : 0.55}"/>` }
-    x += w + 5
+    const t = first + i, d = SHAPE[i], w = WIDE[i], lit = t < T ? 1 : t === T ? Math.max(0.05, f) : 0
+    let win = ''
+    for (let y = 4.5; y < WALL[i] - 2; y += 5) for (let q = 3; q < w - 2; q += 4) if (t < T || (t === T && y < HIGH[i] * f)) win += `M${q + (w % 2 ? 0 : 0.5)} ${-y}v-2.200`
+    out += `<g transform="translate(${x} 46)">` + (t > T ? `<path d="${d}" fill="none" stroke="${c[1]}" stroke-width="1" stroke-dasharray="2.400 2.200" opacity=".75"/>`
+      : `<path d="${d}" fill="${c[3]}"/><clipPath id="${id}_${i}"><rect x="-1" y="${(-(HIGH[i] + 1) * lit).toFixed(1)}" width="22" height="60"/></clipPath><path d="${d}" fill="${c[0]}" clip-path="url(#${id}_${i})"/><path d="${win}" stroke="${c[2]}" stroke-width="1.700"/><path d="${d}" fill="none" stroke="${c[1]}" stroke-width="1.100" stroke-linejoin="round"/>`) + '</g>'
+    x += w + 6
   }
-  return `<svg class="stages" viewBox="0 0 78 40" aria-hidden="true" stroke-width="1.100" stroke-linejoin="round">${out}<path d="M0 38.500H78" stroke="#5b432c"/></svg>`
+  return `<svg class="stages" viewBox="0 0 84 48" aria-hidden="true">${out}<path d="M0 46.500H84" stroke="${c[1]}" stroke-width="1.100"/></svg>`
 }
 const AMOUNT = [1, 10, 0]
 let amount = 0, unfolded = false // which of x1, x10, most; kept while the game is open
@@ -90,7 +90,7 @@ export class Deed implements Panel {
   }
   private gain = 0; private gk = ''
   private words(): void {
-    const { ui, p } = this, g = ui.g, s = g.s, k = s.ty[p], L = s.lv[p], w = why(g, p, k, L, ui.rivalShort()), v = visits(g, p), left = 10 - (L % 10), T = (L / 10) | 0
+    const { ui, p } = this, g = ui.g, s = g.s, k = s.ty[p], L = s.lv[p], w = why(g, p, k, L, ui.rivalIn()), v = visits(g, p), left = 10 - (L % 10), T = (L / 10) | 0
     const ok = E.calmCost(s, p) <= s.cash[0], reno = s.unlocks ? s.earn[0] >= S.RENOVATE_AT : true
     const key = [unfolded, w.line, v.line, left, s.trb[p] >= 10, s.trb[p] >= 20, ok, reno, w.factors.map(f => f.note).join()].join('|')
     if (key === this.wk) return

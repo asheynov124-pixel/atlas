@@ -22,7 +22,7 @@ export class Survey {
     const p = plate(g), [x, y, w, h] = p.vb, fs = w / 24
     this.el = markup<SVGSVGElement>(`<svg class="survey" viewBox="${p.vb.map(v => v.toFixed(0)).join(' ')}" style="aspect-ratio:${(w / h).toFixed(3)}" role="img" aria-label="Plan of the city">
       <defs><pattern id="svh" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><path d="M0 0V9" stroke="#5b432c" stroke-width="1.400" opacity=".5"/></pattern></defs>
-      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#b9c3bd"/><g class="waves">${waves(x, y, w, h)}</g><g class="lots">${p.body}</g>
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#b9c3bd"/><g class="waves">${waves(x, y, w, h)}</g><g class="land">${p.body.replace(/ data-p="\d+"/g, '')}</g><g class="lots">${p.body}</g>
       <g class="names" font-size="${fs.toFixed(1)}">${p.at.map((a, d) => `<g data-d="${d}" class="ward"><text x="${a[0].toFixed(0)}" y="${a[1].toFixed(0)}" text-anchor="middle">${DISTRICTS[d]}</text></g>`).join('')}</g></svg>`)
     this.el.querySelectorAll<SVGElement>('[data-p]').forEach(e => { this.lots[+e.dataset.p!] = e })
     this.wards = Array.from(this.el.querySelectorAll<SVGElement>('.ward'))

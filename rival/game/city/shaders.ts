@@ -73,7 +73,7 @@ void main(){
  else if(m==14){float r=abs(fract(vU.x*.55)-.5)*2.;alb*=mix(.78+.5*smoothstep(.75,1.,r),.92,smoothstep(.2,.7,fw))*(.7+.6*fb(vP.xz*.7+vP.y));}
  else if(m==9){vec2 q=vP.xz*.5;float j=min(step(.05,fract(q.x)),step(.05,fract(q.y)));alb*=mix(.7+.3*j,.93,smoothstep(.05,.3,fwidth(q.x)))*(.75+.5*fb(vP.xz*.35));}
  else if(m==12){alb*=.6+.9*fb(vP.xz*.5);}
- else if(m==13){alb=mix(vec3(.028,.042,.022),vec3(.05,.055,.024),h1(vec2(sd,3.)))*(.55+1.1*ns(vP.xz*2.1+vP.y*1.7));}
+ else if(m==13){alb=mix(vec3(.045,.07,.035),vec3(.085,.085,.036),h1(vec2(sd,3.)))*(.55+1.1*ns(vP.xz*2.1+vP.y*1.7));}
  else if(m==22){float w2=.75+.25*sin(vU.x*9.);alb*=w2;vec3 L=lm(vP.xz);em=alb*(own==0?vec3(.1):oc*1.15*(.35+.65*lit)+vec3(.25))*(.55+.6*vU.y)+alb*L*.5;}
  else if(m==0)alb*=grain;
  /* blue hour sky, last ember in the west */
@@ -162,7 +162,7 @@ void main(){float dd=texture(uDp,q).a;vec4 c=texture(uD,q);vec4 pw=uIV*vec4(q*2.
  float n=fb(P.xz*.010+vec2(uT*.018,-uT*.006)),n2=fb(P.xz*.031-vec2(uT*.03,0.));float fg=exp(-rd*rd/(95.*95.))*smoothstep(.40,.70,n*.75+n2*.35)*lay*.80;fg+=lay*.05*smoothstep(.35,.8,n);
  vec3 fc=vec3(.050,.072,.112)*mix(1.,.6,uNight)+L*1.15+bw*.10;col=mix(col,fc,clamp(fg,0.,.8));
  /* aerial perspective */
- float hz=1.-exp(-pow(max(0.,d-uFoc*.95)/max(900.,uFoc*.75),1.25));vec3 hc=mix(vec3(.050,.066,.108),vec3(.115,.082,.092),smoothstep(-.55,-.12,ray.y))+bw*.12;hc=mix(hc,hc*vec3(.42,.5,.72),uNight);col=mix(col,hc,clamp(hz,0.,.93));
+ float hz=1.-exp(-pow(max(0.,d-uFoc*.95)/max(900.,uFoc*.75),1.25));vec3 hc=mix(vec3(.050,.066,.108),vec3(.115,.082,.092),smoothstep(-.55,-.12,ray.y))+bw*.12;hc=mix(hc,hc*vec3(.42,.5,.72),uNight);col=mix(col,hc,clamp(hz,0.,.93));{float rr=length((P.xz-vec2(0.,-10.))*vec2(1.,.94)),mi=smoothstep(560.,1180.,rr+90.*(n-.5));vec3 mc=mix(vec3(.040,.055,.092),vec3(.070,.082,.120),smoothstep(-.9,-.3,ray.y))*mix(1.,.5,uNight)+bw*.05;col=mix(col,mc,mi*.985);}
  col+=bw*.045+bl*.035;col+=vec3(1.,.28,.08)*max(0.,dot(bl,vec3(.5,.35,.1)))*.045; /* halation */
  vec2 v=q-.5;col*=1.-dot(v,v)*.85;col*=1.-uTop*smoothstep(.70,.98,q.y);
  col*=1.85;{float l0=dot(col,vec3(.3,.5,.2));col=mix(col,mix(col,col*vec3(.55,.66,.92),smoothstep(.35,.0,l0))*1.03,uNight);}float mx=max(col.r,max(col.g,col.b))+1e-4,tm=(mx*(2.51*mx+.03))/(mx*(2.43*mx+.59)+.14);vec3 hp=col/mx*tm;col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=mix(col,hp,.34);col=pow(clamp(col,0.,1.),vec3(1./2.2));col=mix(col,col*col*(3.-2.*col),.62);
@@ -182,7 +182,7 @@ void main(){vec2 p=q*2.2;float r=length(p),aa=fwidth(r)*1.2,full=smoothstep(.985
  /* struck face: a lit window */
  vec2 w=p*vec2(1.,.92)-vec2(0.,.02);float arch=max(abs(w.x)-.27,max(-w.y-.38,w.y-.12));arch=min(arch,length(w-vec2(0.,.12))-.27);float win=smoothstep(aa,-aa,arch);win*=1.-.8*smoothstep(.035+aa,.035,abs(w.x))-.8*smoothstep(.035+aa,.035,abs(w.y+.05))*step(abs(w.x),.27);
  vec3 dark=vec3(.030,.028,.034),gold=A*sh;vec3 c=mix(dark,gold*mix(.55,1.25,full),lv);c=mix(c,mix(c*.22,vec3(1.35,1.1,.72),mix(.25,1.,full)),win*face*mix(.55,1.,lv));c=mix(c,mix(vec3(.10,.085,.07),A*1.5,arc)*(.8+.2*sh),ring);
- float glow=exp(-max(r-.9,0.)*mix(3.6,1.9,full))*step(.9,r)*smoothstep(2.2,1.3,r);float pulse=.72+.28*sin(uT*5.2+vB.y*6.);vec3 g=A*glow*mix(.10+.18*vB.x,1.25*pulse,full);
+ float glow=exp(-max(r-.9,0.)*mix(3.6,1.9,full))*step(.9,r)*smoothstep(2.2,1.3,r);float pulse=.72+.28*sin(uT*5.2+vB.y*6.);vec3 g=A*glow*mix(.10+.18*vB.x,.95*pulse,full);
  o=vec4((c*disc*1.15+g*(1.-disc))*vB.w,disc*vB.w);}`;
 /* sparks: a: xyz,size  b: rgb, softness */
 export const FS_SPARK = HDR + `in vec2 q;flat in vec4 vB;in float vD,vL;flat in float vK;out vec4 o;void main(){float r=length(q);if(r>1.)discard;float c=smoothstep(.36,.08,r)*2.4+pow(1.-r,2.4)*.55;o=vec4(vB.rgb*mix(c,pow(1.-r,1.4),vB.a),0);}`;

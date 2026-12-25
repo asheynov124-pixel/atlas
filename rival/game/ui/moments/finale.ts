@@ -64,7 +64,7 @@ export class DuelHud {
     const l = leads(app.game), k = l.join()
     if (k !== this.key) { this.key = k; swap(this.lamps, l.map((x, i) => el('i.' + (x === 0 ? 'a' : x === 1 ? 'b' : 'n'), { title: DISTRICTS[i] }))) }
     const h0 = s.hold[0], h1 = s.hold[1], y = l.filter(x => x === 0).length, h = l.filter(x => x === 1).length, left = DUEL_DAYS - d
-    const w = h1 > 0 ? `Seven districts are cold. ${cap(many(3 - h1, 'more night'))} and it is over.` : h0 > 0 ? `Seven districts are yours. Hold them ${many(3 - h0, 'more night')}.` : left <= 5 ? (left ? `${cap(many(left, 'day'))} left.` : 'The last day.') : y >= 6 ? 'One more district and the end is in reach.' : h >= 6 ? 'One more district and the end is in reach, for the wrong side.' : ''
+    const w = h1 > 0 ? `Seven districts are cold. ${cap(many(3 - h1, 'more night'))} and it is over.` : h0 > 0 ? `Seven districts are yours. Hold them ${many(3 - h0, 'more night')}.` : left <= 5 ? (left ? `${cap(many(left, 'day'))} left.` : 'The last day.') : y >= 6 ? 'One more district and it could end here.' : h >= 6 ? 'One more cold district and it could end here.' : ''
     put(this.word, w); this.word.classList.toggle('bad', h1 > 0 || (h >= 6 && !h0))
     put(this.stop, app.paused ? 'Go on' : 'Pause'); this.stop.classList.toggle('on', app.paused)
     for (const e of this.speeds) e.classList.toggle('on', !app.paused && +e.dataset.x! === app.speed)
@@ -84,7 +84,7 @@ export class DuelHud {
 export type After = 'watch' | 'again' | 'city'
 /** The end of a duel: the other one speaks, then the score on paper. Resolves with what the player wants next; the caller does it. */
 export async function duelOver(app: App, r: Duel): Promise<After> {
-  const L = new Layer('over', { label: r.won === 0 ? 'The city is yours' : 'It is over' }), end = later<After>(), seat = faceOf(app, r.rival)
+  const L = new Layer('lastword', { label: r.won === 0 ? 'The city is yours' : 'It is over' }), end = later<After>(), seat = faceOf(app, r.rival)
   const key = r.won === 0 ? 'loses' : r.won === 1 ? 'wins' : 'draw', lines = seat === CHAMPION ? CLOSING[key] : [duelLine(key, r.day)]
   L.onescape = () => L.skip(); L.el.addEventListener('click', () => L.nudge())
   const skip = el('button.word.skip', { onclick: (e: Event) => { e.stopPropagation(); L.skip() } }, 'Skip')

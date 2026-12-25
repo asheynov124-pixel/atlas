@@ -27,7 +27,7 @@ export class CitySheet implements Panel {
   private visit(d: number): void { const s = this.ui.g.s; let b = -1; for (let p = 0; p < N; p++) if (s.map.dis[p] === d && (b < 0 || s.rate[p] > s.rate[b])) b = p; this.ui.close(); this.ui.app.view.flyTo(b, { zoom: 1.25, ms: 800, pad: this.ui.pad() }) }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, h = ui.holds(); this.map.refresh(g, h)
-    put(this.count, `${cap(word(s.cnt[0]))} yours, ${s.cnt[1] ? word(s.cnt[1]) + ' ' + ui.rivalShort() + '\u2019s, ' : ''}${N - s.cnt[0] - s.cnt[1]} to let`)
+    put(this.count, `${cap(word(s.cnt[0]))} yours, ${s.cnt[1] ? word(s.cnt[1]) + ' ' + ({ his: 'his', her: 'hers', their: 'theirs' } as any)[V.they(g.mogul).pos] + ', ' : ''}${N - s.cnt[0] - s.cnt[1]} to let`)
     // the era and what it still asks
     const gate = S.gateOf(g), can = S.canTurn(g), e = s.earn[0], need = g.era * 2, fin = S.canFinale(g)
     const ke = [g.era, can, fin, g.beaten, (road(e, gate, 100) * 200) | 0, short(e)].join()
@@ -81,7 +81,7 @@ export class RivalSheet implements Panel {
         el('p.row', 'and hold them for three days'), el('div.goal', wins(g.hold, 3, 'amber'), el('i', g.hold ? word(g.hold) + ' held' : 'none yet')),
         g.sale >= 0 ? button(['See what ', t.sub, t.plural ? ' have' : ' has', ' to sell'], () => ui.openPlace(g.sale, true), 'ice', { class: 'wide' }) : null,
         el('p.soft', c.beat)) : null,
-      g.phase === 1 && his >= 4 ? el('p.row.bad', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalShort() + ' can put a toll on the bridges.') : null,
+      g.phase === 1 && his >= 4 ? el('p.row.bad', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalIn() + ' can put a toll on the bridges.') : null,
       (g.flags.truce || 0) > day ? el('p.row', 'There is a truce for ' + word(g.flags.truce - day) + ' more days.') : g.defector === 1 ? el('p.row', 'The bookkeeper works for you now.') : null,
       g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.gone', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.inDistrict(m.district)}.`)))))) : null)
   }
@@ -94,7 +94,7 @@ export class LedgerSheet implements Panel {
     const st = ui.app.settings, vol = (label: string, k: 'sound' | 'music'): HTMLElement => { const i = el<HTMLInputElement>('input', { type: 'range', min: 0, max: 100, value: Math.round((st[k] as number) * 100), 'aria-label': label, oninput: () => ui.app.set({ [k]: +i.value / 100 } as any), onchange: () => ui.app.sound('tick') }); return el('label.vol', el('span', label), i) }
     const yn = (label: string, k: 'calm' | 'haptics', a: string, b: string): HTMLElement => el('div.vol', el('span', label), choice([a, b], st[k] ? 1 : 0, i => ui.app.set({ [k]: !!i } as any), label))
     const box = el<HTMLTextAreaElement>('textarea', { rows: 3, placeholder: 'Paste a city here', 'aria-label': 'A saved city' })
-    const paper = el('div.pair', button('Today\u2019s paper', () => { void openPaper(ui.app) }, 'plain'), button('The city through time', () => { ui.close(); ui.app.watchTime() }, 'plain'))
+    const paper = el('div.pair', button('Today\u2019s paper', () => { void openPaper(ui.app) }, 'plain'), button('Watch it grow', () => { ui.close(); ui.app.watchTime() }, 'plain'))
     const duels = ui.app.duels
     this.sheet.body.append(this.chart, this.stats, paper,
       duels.length ? el('div.block', el('h3', 'Last duels'), duels.slice(0, 6).map(d => el('button.pickrow', { onclick: () => { ui.close(); ui.app.watch(d.id) } }, markup(lamp(d.won === 0 ? 'amber' : 'ice', 11, 17)), el('span', el('b', (d.won === 0 ? 'Won against ' : 'Lost to ') + d.rivalName), el('small', `${money(d.score[0])} against ${money(d.score[1])}, day ${d.day}. Watch it again.`))))) : '',
@@ -105,7 +105,7 @@ export class LedgerSheet implements Panel {
   }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, v = ui.app.saved
-    const rows: [string, string][] = [['Earned in this age', money(s.earn[0])], ['Best ever', money(Math.max(g.peak, ui.income())) + ' a second'], ['Your eye on them', g.eye ? '\u00d7' + S.eyeOf(g).toFixed(1) + ' for ' + span(S.eyeLeft(g)) : 'They have slowed down'], ['Lost to full tills', money(s.waste[0])], ['Places', String(s.cnt[0])], ['Bought from rivals', String(s.takes[0])], ['Fires', String(s.fires[0])]]
+    const rows: [string, string][] = [['Earned in this age', money(s.earn[0])], ['Best ever', money(Math.max(g.peak, ui.income())) + ' a second'], ['While you are here', g.eye ? '\u00d7' + S.eyeOf(g).toFixed(1) : 'nobody hurries'], ['Lost to full tills', money(s.waste[0])], ['Places', String(s.cnt[0])], ['Bought from rivals', String(s.takes[0])], ['Fires', String(s.fires[0])]]
     if (g.legacy.length) rows.splice(1, 0, ['What earlier ages left you', '\u00d7' + S.legacyMult(g).toFixed(1)])
     const key = rows.map(r => r[1]).join(); if ((this.stats as any)._k !== key) { (this.stats as any)._k = key; swap(this.stats, rows.map(([a, b]) => el('div', el('dt', a), el('dd', b)))) }
     put(this.savedEl, v.ok ? (v.at ? 'Saved by itself, ' + span(Math.max(0, (Date.now() - v.at) / 1000)) + ' ago.' : 'Saves by itself.') : v.note || 'This browser will not keep the city. Copy it before you leave.')
@@ -122,7 +122,7 @@ export class LedgerSheet implements Panel {
     const path = (i: number) => { let d = '', on = false; for (const f of F) { if (f.inc[i] <= 0) { on = false; continue } d += (on ? 'L' : 'M') + X(f.t).toFixed(1) + ' ' + Y(f.inc[i]).toFixed(1); on = true } return d }
     let grid = ''; const step = Math.max(1, Math.ceil((hi - lo) / 4)); for (let k = Math.ceil(lo); k <= hi; k += step) { const y = Y(Math.pow(10, k)); if (y < H - b - 4) grid += `<path d="M${l} ${y.toFixed(1)}H${W - r}"/><text x="${l}" y="${(y - 4).toFixed(1)}">${short(Math.pow(10, k))}</text>` }
     const d0 = Math.floor(t0 / E.DAY) + 1, d1 = Math.floor(t1 / E.DAY) + 1, last = F[F.length - 1]
-    const mem = g.mem.map(m => { const x = X((m.day + 1) * E.DAY); return x > l + 6 && x < W - r ? `<g class="gonev"><path d="M${x.toFixed(1)} ${top}V${H - b}"/><text x="${(x < W * 0.6 ? x + 4 : x - 4).toFixed(1)}" y="${top + 8}" text-anchor="${x < W * 0.6 ? 'start' : 'end'}">${V.shortOf(m.mogul)} left</text></g>` : '' }).slice(-2).join('')
+    const mem = g.mem.map(m => { const x = X((m.day + 1) * E.DAY); return x > l + 6 && x < W - r ? `<g class="gonev"><path d="M${x.toFixed(1)} ${top}V${H - b}"/><text x="${(x < W * 0.6 ? x + 4 : x - 4).toFixed(1)}" y="${H - b - 6}" text-anchor="${x < W * 0.6 ? 'start' : 'end'}">${V.shortOf(m.mogul)} left</text></g>` : '' }).slice(-2).join('')
     const e = markup<SVGSVGElement>(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Income over time"><g class="grid">${grid}</g>${mem}<path class="his" d="${path(1)}"/><path class="you" d="${path(0)}"/><circle class="you" cx="${X(last.t).toFixed(1)}" cy="${Y(last.inc[0]).toFixed(1)}" r="3.400"/><path class="base" d="M${l} ${H - b}H${W - r}"/><text x="${l}" y="${H - 7}">Day ${d0}</text><text x="${W - r}" y="${H - 7}" text-anchor="end">Day ${d1}</text><g class="cur"><path/><circle r="3"/></g></svg>`)
     const cap0 = el('p.chartcap', el('b.y', 'You'), ' and ', el('b.h', ui.rivalShort()), ', income a second'), cur = e.querySelector('.cur')!, line = cur.querySelector('path')!, dot = cur.querySelector('circle')!
     const at = (ev: PointerEvent) => { const q = e.getBoundingClientRect(), x = ((ev.clientX - q.left) / q.width) * W; let bi = 0; F.forEach((f, i) => { if (Math.abs(X(f.t) - x) < Math.abs(X(F[bi].t) - x)) bi = i }); const f = F[bi]; cur.classList.add('on'); line.setAttribute('d', `M${X(f.t)} ${top}V${H - b}`); dot.setAttribute('cx', String(X(f.t))); dot.setAttribute('cy', String(Y(f.inc[0]))); swap(cap0, 'Day ' + (Math.floor(f.t / E.DAY) + 1) + ': ', el('b.y', short(f.inc[0])), f.inc[1] > 0 ? [' against ', el('b.h', short(f.inc[1]))] : '') }

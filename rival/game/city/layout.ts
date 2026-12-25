@@ -13,7 +13,7 @@ export interface Gap { P: Poly; a: number; b: number; kind: number; mid: V2; ax:
 export interface Lot { p: number; plan: Poly; poly: Poly; build: Poly; c: V2; front: number; door: V2; seg: number; t: number; side: number; A: number; seed: number }
 export interface Block { P: Poly; W: Poly; c: V2; far: number; park: number; h: number }
 export interface Square { c: V2; r: number; kind: number }
-export interface Layout { lots: Lot[]; segs: Seg[]; runs: Run[]; gaps: Gap[]; outer: Block[]; squares: Square[]; node: V2[]; adj: number[][]; bridges: { i: number; w: number; pts: Poly }[]; bounds: number[]; key: number }
+export interface Layout { lots: Lot[]; segs: Seg[]; runs: Run[]; gaps: Gap[]; outer: Block[]; squares: Square[]; node: V2[]; adj: number[][]; alleys: Seg[]; alleyAt: number[][]; bridges: { i: number; w: number; pts: Poly }[]; bounds: number[]; key: number }
 
 export const colOf = (p: number): number => p % W, rowOf = (p: number): number => (p / W) | 0
 const HL = W + 1 // dual lines
@@ -83,7 +83,6 @@ export function makeLayout(seed: number): Layout {
     { const s = segs[seg]; let bd = -2; for (let e = 0; e < wp.length; e++) { const o = outN(wp[e], wp[(e + 1) % wp.length]), n = [s.mid[0] - c[0], s.mid[1] - c[1]], l = Math.hypot(n[0], n[1]), f = (o[0] * n[0] + o[1] * n[1]) / l * Math.min(1, o[2] / 20); if (f > bd) { bd = f; front = e } } }
     const s = segs[seg], fa = wp[front], fb = wp[(front + 1) % wp.length]
     lots.push({ p, plan: P, poly: wp, build: bl, c, front, door: [(fa[0] + fb[0]) / 2, (fa[1] + fb[1]) / 2], seg, t: 0.5, side, A: Math.abs(area(wp)), seed: p * 31 + seed % 997 })
-    void s
   }
   // gaps between joined lots
   const edgeOf = (p: number, q: number): Poly => { const L = lots[p], c = lots[q].c; let b = 0, bd = -2; for (let e = 0; e < L.poly.length; e++) { const o = outN(L.poly[e], L.poly[(e + 1) % L.poly.length]), n = [c[0] - L.c[0], c[1] - L.c[1]], l = Math.hypot(n[0], n[1]), f = (o[0] * n[0] + o[1] * n[1]) / l * Math.min(1, o[2] / 24); if (f > bd) { bd = f; b = e } } return [L.poly[b], L.poly[(b + 1) % L.poly.length]] }
@@ -93,6 +92,9 @@ export function makeLayout(seed: number): Layout {
     const wide = Math.hypot((A[0][0] + A[1][0] - B[0][0] - B[1][0]) / 2, (A[0][1] + A[1][1] - B[0][1] - B[1][1]) / 2)
     gaps.push({ P, a: p, b: q, kind: wide > 13 ? 0 : wide > 6.5 ? 1 : 2, mid: m, ax: [d[0] / l, d[1] / l], len: l })
   }
+  // where no street runs a person can still slip through the garden or the arcade: only used when nothing else leads there
+  const alleys: Seg[] = [], alleyAt: number[][] = node.map(() => [])
+  for (let h = 0; h < 2; h++) for (let k = 0; k < 6; k++) for (let i = 0; i < HL; i++) for (const [a, b] of [[nodeId(h, i, k), i < W ? nodeId(h, i + 1, k) : -1], [nodeId(h, i, k), k < 5 ? nodeId(h, i, k + 1) : -1]]) { if (b < 0 || byKey.has(a * 1000 + b)) continue; const pts = poly(pl[a], pl[b]); let len = 0; for (let j = 1; j < pts.length; j++) len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]); alleyAt[a].push(alleys.length); alleyAt[b].push(alleys.length); alleys.push({ id: 10000 + alleys.length, a, b, pts, w: 5, len, kind: 0, edge: null, mid: pts[pts.length >> 1] }) }
   // continuous runs along every line, for cars and people
   const runs: Run[] = []
   const run = (list: (Seg | null)[], flips: boolean[], far = false) => {
@@ -112,9 +114,7 @@ export function makeLayout(seed: number): Layout {
       if (i >= 0 && i < W && k < 5) continue
       const C = [plan(h, i, k), plan(h, i + 1, k), plan(h, i + 1, k + 1), plan(h, i, k + 1)], m = cen(C); if (Math.abs(m[0]) > 1180 || Math.hypot(m[0], m[1] + 250) > 1500) continue
       const rim = (i === -1 || i === W) && k < 5 || (k === 5 && i >= 0 && i < W), Q = ccw(C); let P = Q
-      const gw = [i === W && k < 5 ? 9 : 5, i === -1 && k < 5 ? 9 : 5, k === 0 ? 7 : k === 5 && i >= 0 && i < W ? 9 : 5, 5]
-      for (let e = 0; e < Q.length; e++) { const a = Q[e], b = Q[(e + 1) % Q.length], o = outN(a, b); let d = 5.5; const mx = (a[0] + b[0]) / 2, mz = Math.abs((a[1] + b[1]) / 2); if (rim) d = 9; if (k === 0 && mz < RW + EMB + 12) d = 7; void mx; P = clip(P, -o[0], -o[1], -o[0] * a[0] - o[1] * a[1] + d) }
-      void gw
+      for (let e = 0; e < Q.length; e++) { const a = Q[e], b = Q[(e + 1) % Q.length], o = outN(a, b); let d = 5.5; const mz = Math.abs((a[1] + b[1]) / 2); if (rim) d = 9; if (k === 0 && mz < RW + EMB + 12) d = 7; P = clip(P, -o[0], -o[1], -o[0] * a[0] - o[1] * a[1] + d) }
       if (P.length < 3) continue
       const park = !h && k === 5 && (i === 3 || i === 4) ? 1 : !h && (i === -1 || i === -2) && (k === 1 || k === 2) ? 2 : 0
       outer.push({ P, W: ccw(warpP(P)), c: warp(m[0], m[1]), far: rim ? 0 : Math.hypot(m[0], m[1]) > 900 ? 2 : 1, park, h })
@@ -123,11 +123,11 @@ export function makeLayout(seed: number): Layout {
     for (let k = 0; k < kmax; k++) { if (k <= 5) { far(plan(h, -8, k), plan(h, 0, k), k === 0 ? 12 : 9); far(plan(h, W, k), plan(h, W + 8, k), k === 0 ? 12 : 9) } else { far(plan(h, -8, k), plan(h, 2, k), 9); far(plan(h, 2, k), plan(h, 10, k), 9); far(plan(h, 10, k), plan(h, W + 8, k), 9) } }
   }
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const n of node) { x0 = Math.min(x0, n[0]); x1 = Math.max(x1, n[0]); z0 = Math.min(z0, n[1]); z1 = Math.max(z1, n[1]) }
-  return { lots, segs, runs, gaps, outer, squares, node, adj, bridges, bounds: [x0, x1, z0, z1], key: seed }
+  return { lots, segs, runs, gaps, outer, squares, node, adj, alleys, alleyAt, bridges, bounds: [x0, x1, z0, z1], key: seed }
 }
 
 /** Shortest way along the streets between two doors, as a polyline on the ground. closed: segment ids nobody may use. */
-export function findPath(L: Layout, a: number, b: number, closed?: Set<number>, extra?: Poly[]): Poly {
+export function findPath(L: Layout, a: number, b: number, closed?: Set<number>): Poly {
   const A = L.lots[a], B = L.lots[b], sa = L.segs[A.seg], sb = L.segs[B.seg]
   if (a === b) return [mixP(sa, 0.5), mixP(sa, 0.5)]
   if (sa === sb) return [mixP(sa, 0.42), mixP(sa, 0.5), mixP(sa, 0.58)]
@@ -138,17 +138,17 @@ export function findPath(L: Layout, a: number, b: number, closed?: Set<number>, 
     if (u < 0) break
     done[u] = 1; if (done[sb.a] && done[sb.b]) break
     for (const e of L.adj[u]) { if (closed && closed.has(e)) continue; const s = L.segs[e], v = s.a === u ? s.b : s.a, d = D[u] + s.len + (s.w < 12 ? 6 : 0); if (d < D[v]) { D[v] = d; from[v] = e } }
+    for (const e of L.alleyAt[u]) { const s = L.alleys[e], v = s.a === u ? s.b : s.a, d = D[u] + s.len * 4 + 60; if (d < D[v]) { D[v] = d; from[v] = s.id } }
   }
   const end = D[sb.a] <= D[sb.b] ? sb.a : sb.b, out: Poly = []
   if (D[end] > 1e8) return [mixP(sa, 0.5), mixP(sb, 0.5)]
   // walk back
-  const part = (s: Seg, to: number, half: boolean): Poly => { const q = s.b === to ? s.pts : s.pts.slice().reverse(); if (!half) return q; const m = mixP(s, 0.5), h = q.length >> 1; return [m, ...q.slice(Math.max(1, Math.ceil((q.length - 1) / 2 + 0.01)))] ; void h }
+  const part = (s: Seg, to: number, half: boolean): Poly => { const q = s.b === to ? s.pts : s.pts.slice().reverse(); if (!half) return q; const m = mixP(s, 0.5); return [m, ...q.slice(Math.max(1, Math.ceil((q.length - 1) / 2 + 0.01)))] }
   const back: Poly[] = []; let u = end
   back.push(part(sb, end, true).slice().reverse())
-  while (from[u] >= 0) { const s = L.segs[from[u]]; back.push(part(s, u, false)); u = s.a === u ? s.b : s.a }
+  while (from[u] >= 0) { const s = from[u] >= 10000 ? L.alleys[from[u] - 10000] : L.segs[from[u]]; back.push(part(s, u, false)); u = s.a === u ? s.b : s.a }
   back.push(part(sa, u, true)); back.reverse()
   for (const q of back) for (const v of q) { const l = out[out.length - 1]; if (!l || Math.hypot(l[0] - v[0], l[1] - v[1]) > 0.5) out.push(v) }
-  void extra
   return smooth(out)
 }
 function mixP(s: Seg, t: number): V2 { let d = s.len * t; for (let i = 1; i < s.pts.length; i++) { const a = s.pts[i - 1], b = s.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d <= l) return [mix(a[0], b[0], d / l), mix(a[1], b[1], d / l)]; d -= l } return s.pts[s.pts.length - 1] }

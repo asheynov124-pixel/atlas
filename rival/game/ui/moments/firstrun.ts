@@ -108,7 +108,7 @@ export async function arrival(app: App, x: { who: number; key: string; a: number
   app.view.select(-1)
   app.view.overlay({ dim: 0.55, marks: [{ p: home, as: 'his' }] })
   app.view.flyTo(home, { zoom: isWide() ? 1.7 : 1.9, ms: isCalm() ? 0 : 2100, pad: { t: 60, r: isWide() ? innerWidth * 0.36 : 0, b: isWide() ? 60 : innerHeight * 0.42, l: 0 } })
-  const cap = el('p.over', subtitle('Across the river, a light goes on.')); L.el.appendChild(cap)
+  const cap = el('div.caption', subtitle('Across the river, a light goes on.')); L.el.appendChild(cap)
   await paint(); cap.classList.add('in')
   await L.wait(isCalm() ? 500 : 1500)
   app.view.burst('lamp', home); app.sound('arrive')

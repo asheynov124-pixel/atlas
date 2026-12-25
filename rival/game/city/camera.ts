@@ -9,7 +9,7 @@ export class Camera {
   bounds = [-460, 460, -460, 460]; moved = true; vx = 0; vz = 0; dragging = 0; lastPan = 0; minD = 150; reduced = false
   fly: { x0: number; z0: number; d0: number; x1: number; z1: number; d1: number; t: number; ms: number; arc: number } | null = null
   size(w: number, h: number): void { this.w = w; this.h = h; this.fov = h > w ? 0.7 : 0.46; this.update() }
-  get maxD(): number { const asp = this.w / this.h; return Math.min(2700, 560 / (Math.tan(this.fov / 2) * Math.max(asp, 0.42)) * (asp < 1 ? 0.92 : 1.25)) }
+  get maxD(): number { const asp = this.w / this.h; return Math.min(2500, 520 / (Math.tan(this.fov / 2) * Math.max(asp, 0.42)) * (asp < 1 ? 0.92 : 1.25)) }
   /** Distance at which k = 1. */
   get base(): number { return this.h > this.w ? 640 : 760 }
   update(aspect = this.w / this.h): void {

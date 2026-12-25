@@ -67,7 +67,7 @@ export function why(g: Game, p: number, k = g.s.ty[p], L = Math.max(1, g.s.lv[p]
   if (s.festival === m.dis[p]) f.push({ text: 'The festival is in this district', note: 'three times the people', good: true, weight: 1 })
   f.sort((a, b) => b.weight - a.weight)
   const g1 = f.find(x => x.good), b1 = f.find(x => !x.good), say: string[] = []
-  const good = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|Homes) ?/.test(x.text) && !/^Homes/.test(x.text) ? ' helps.' : ' help.') : x.text + '.')
+  const good = (x: Factor): string => (/next door$/.test(x.text) ? x.text + (/^(A|Homes) ?/.test(x.text) && !/^Homes/.test(x.text) ? ' helps.' : ' help.') : /different neighbours?$/.test(x.text) ? x.text + (/s$/.test(x.text) ? ' draw a crowd.' : ' draws a crowd.') : x.text + '.')
   const bad = (x: Factor): string => { if (!/next door$/.test(x.text)) return x.text + '.'; const one = /^(A|An) /.test(x.text); if (x.text === door(same, k)) return (same === 1 ? 'Another ' + ONE[k] : cap(word(same)) + ' more ' + MANY[k]) + ' next door split' + (same === 1 && k !== 1 ? 's' : '') + ' the trade.'; return x.text + (one ? ' keeps people away.' : ' keep people away.') }
   if (b1 && b1.weight >= 0.6 && (!g1 || b1.weight > g1.weight)) { say.push(bad(b1)); if (g1) say.push(good(g1)) } else { if (g1) say.push(good(g1)); if (b1) say.push(bad(b1)) }
   if (!say.length) say.push(k === 1 || k === 3 ? USE[k] : USE[k])

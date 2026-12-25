@@ -4,3 +4,4 @@ art/*/*.png
 art/*/test*
 *.cpuprofile
 *.wav
+dist/page/

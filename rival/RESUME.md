@@ -13,6 +13,12 @@ Build: `cd rival && npm i && node build.mjs` gives `dist/half-the-city.html`. Te
 ## Half done
 - Art: opening view is too dark and shows only one small light; the river is flat; roofs repeat. See `art/JURY.md`.
 - The great moments (`game/ui/moments/`) exist but are barely tested together. Pacing in `core/solo.ts` is still being tuned.
+## The live page
+Private artifact, slug `aa6e567d-b78f-4954-8cd7-0748e0fab822`. Update it (never a new one) after the smoke test passes:
+build, copy `dist/half-the-city.html` to `dist/page/index.html`, publish that file as `index.html` with the live version as base.
+Never rename the save keys (`hc.*` in localStorage, IndexedDB `half-the-city`) without converting old saves.
+League bots are in `rival/champions/` (owned by the league team; boss `mirror.ts` has a memory: one per game, saved with it).
+
 ## Next five steps
 1. Get `node build.mjs` playable end to end at phone and Mac size; fix console errors (`game/test/play.mjs`).
 2. Art pass against `art/JURY.md`: exposure, roofs, HUD contrast, fire, floor-by-floor raises, light through the day.
