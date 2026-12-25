@@ -16,7 +16,7 @@ export const metalOf = n => { const l = Math.log10(Math.max(1, n)); return METAL
 
 export function createSfx(desk, score, seed = 5) {
   const r = rng(seed), ctx = desk.ctx, B = desk.bigIn, now = () => ctx.currentTime;
-  const last = {}, heat = {}; let brimAt = -99, sayUntil = 0, homeAt = 72, copies = [];
+  const last = {}, heat = {}; let brimAt = -99, brimSize = 0, sayUntil = 0, homeAt = 72, copies = [];
   /** At most one every gap seconds. */
   const gate = (k, gap) => { const t = now(); if (t - (last[k] ?? -99) < gap) return false; last[k] = t; return true; };
   /** Things heard many times in a row step back, so a thousand taps never tire the ear. */
@@ -84,11 +84,12 @@ export function createSfx(desk, score, seed = 5) {
   }
 
   function brim(p) { // everything stops; then the deep bell; then the money
-    const t = now(), full = t - brimAt > 7 || p.full; brimAt = t; const gap = full ? 0.15 : 0.05, at = t + gap, metal = p.metal || metalOf(p.total || 1), T = score.tonic, maj = /lyd|ion/.test(score.mode);
-    if (full) desk.silence(gap); desk.duck(full ? 0.18 : 0.5, gap + (full ? 0.75 : 0.2), 0.6);
-    const lo = T > 65 ? T - 24 : T - 12; note('bell.' + (maj ? 'M' : 'm'), lo, at, full ? 0.62 : 0.3, { to: B, send: 0, prio: 1 }); if (full) desk.hit('boom', at, 0.7, { to: B, prio: 1 });
-    strum('glass', tones(T > 65 ? 74 : 72, 96).slice(0, 5), at + 0.05, 0.055, 0.22, { send: 0.6, prio: 1 });
-    coins(metal, full ? 34 : 16, { t: at + 0.05, vel: 1.05 }); for (let i = 0; i < 6; i++) hit('coin.' + metal, at + 0.07 + i * 0.06 + r() * 0.03, 0.3 - i * 0.02, { v: i, rate: 0.9 + r() * 0.2, pan: r() * 1.2 - 0.6, send: 0.3 }); rain(metal, 1, full ? 1.15 : 0.5, at + 0.04);
+    // The whole ceremony is kept for the ones that earn it: the first in a while, or one clearly bigger than the last.
+    const t = now(), size = Math.log10(Math.max(1, p.total || 1)), full = p.full || t - brimAt > 9 && (size > brimSize + 0.25 || t - brimAt > 26); if (full) { brimAt = t; brimSize = size; } const gap = full ? 0.15 : 0.02, at = t + gap, metal = p.metal || metalOf(p.total || 1), T = score.tonic, maj = /lyd|ion/.test(score.mode);
+    if (full) desk.silence(gap); if (!full) hit('boom', at, 0.3, { rate: 1.3 }); desk.duck(full ? 0.18 : 0.6, gap + (full ? 0.75 : 0.2), 0.6);
+    const lo = T > 65 ? T - 24 : T - 12; note('bell.' + (maj ? 'M' : 'm'), lo, at, full ? 0.62 : 0.24, { to: B, send: 0, prio: 1, damp: full ? 0 : 0.5 }); if (full) desk.hit('boom', at, 0.7, { to: B, prio: 1 });
+    strum('glass', tones(T > 65 ? 74 : 72, 96).slice(0, full ? 5 : 3), at + 0.05, 0.055, 0.22, { send: 0.6, prio: 1 });
+    coins(metal, full ? 34 : 14, { t: at + 0.05, vel: full ? 1.05 : 0.8 }); for (let i = 0; i < (full ? 6 : 3); i++) hit('coin.' + metal, at + 0.07 + i * 0.06 + r() * 0.03, 0.3 - i * 0.02, { v: i, rate: 0.9 + r() * 0.2, pan: r() * 1.2 - 0.6, send: 0.3 }); rain(metal, full ? 1 : 0.6, full ? 1.15 : 0.35, at + 0.04);
   }
 
   /* ---- people ---- */

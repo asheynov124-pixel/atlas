@@ -11,8 +11,8 @@ export const TUNE = {
   window: 0.27,          // honest, in rings either side of the line
   trueWindow: 0.095,
   tellMs: 420,
-  gainHonest: 1, gainTrue: 2, gainDare: 3,
-  lossPerRing: 0.12, comeBack: 0.85, brimX: 2, backEvery: 10, crackShare: 0.35,
+  gainHonest: 1, gainTrue: 2, gainDare: 2,
+  lossPerRing: 0.12, comeBack: 0.85, brimX: 3, backEvery: 10, crackShare: 0.35,
   stay: 0.25,             // one in four stays past each toll
   milestones: [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000],
   handPay: 1,            // a Hand's sale = ware worth x its grip x this

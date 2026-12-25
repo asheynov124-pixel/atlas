@@ -18,10 +18,10 @@ function layout(L, n) {
       rail: { x: 0, y: railY, w: W, h: rail, k: .54 }, btns: { y: foot - btn, h: btn, x: 10, w: W - 20 }, speech: { x: 16, y: L.top + 22, w: W - 32, z: 33, zmin: 24, max: 4 },
       fig: { x: W + 6, s: clamp((fence - L.top - 78) / 385, .62, 1), top: L.top + 104 } };
   }
-  const foot = H - 22, btn = 62, rail = 96, railY = foot - rail, by = 226, tall = railY - 26 - by, fence = 372;
+  const foot = H - 22, btn = 70, rail = 96, railY = foot - rail, by = 226, tall = railY - 26 - by, fence = 372;
   const area = min(980, W * .64), g = 22, bw = min(300, (area - 50 - g * 2) / 3), x0 = 48;
-  return { fence, bills: Array.from({ length: n }, (_, i) => ({ x: x0 + i * (bw + g), y: by + [8, 0, 12][i % 3], w: bw, h: tall - [8, 0, 12][i % 3], tilt: [-.012, .007, .015][i % 3] })),
-    rail: { x: 0, y: railY, w: W - 470, h: rail, k: .92 }, btns: { y: foot - btn - 8, h: btn, x: W - 456, w: 424 }, speech: { x: 48, y: 40, w: min(790, W * .56), z: 58, zmin: 38, max: 3 },
+  const right = x0 + bw * 3 + g * 2; return { fence, gapX: right - 20, lowF: 660, bills: Array.from({ length: n }, (_, i) => ({ x: x0 + i * (bw + g), y: by + [8, 0, 12][i % 3], w: bw, h: tall - [8, 0, 12][i % 3], tilt: [-.012, .007, .015][i % 3] })),
+    rail: { x: 0, y: railY, w: right + 6, h: rail, k: .92 }, btns: { y: foot - btn - 26, h: btn, x: right + 34, w: W - right - 64 }, speech: { x: 48, y: 40, w: min(790, W * .56), z: 58, zmin: 38, max: 3 },
     fig: { x: W + 10, s: clamp((W - x0 - bw * 3 - g * 2 + 150) / 430, 1.05, 1.42), top: 34 } };
 }
 
@@ -33,25 +33,26 @@ function plate(L, lay, act) {
     const fx = lay.fig.x - 395 * lay.fig.s, fy = lay.fig.top + 300 * lay.fig.s; // the mouth: the burst is the voice
     rays(c, fx, fy, 30 * m, 34, 2400, I.light, .27, .05);
     c.strokeStyle = I.shade; c.lineWidth = 1.3 * m; for (let i = 0; i < 8; i++) { c.beginPath(); c.arc(fx, fy, (70 + i * i * 6 + i * 30) * m, 0, TAU); c.stroke() }
+    const F = lay.fence;
+    halftone(c, null, [0, F - 230 * m, W, F], 7 * m * I.dot, .42, act === 3 ? I.shade2 : I.shade2, (x, y) => clamp((y - (F - 190 * m)) / (190 * m)) * .5 * clamp(1 - x / W * 1.25));
     // the sea, listening over the fence
-    const F = lay.fence, wv = new Path2D(), ln = new Path2D(), r = rng(5), sc = land ? 1.35 : .62;
+    const wv = new Path2D(), ln = new Path2D(), r = rng(5), sc = land ? 1.35 : .62;
     let p = [[-40, F + 40, 1], [-40, F - 26 * sc, 1]]; for (let x = -60 * sc, i = 0; x < W + 60; i++) { const st = (92 + 46 * sin(i * 2.7)) * sc, h = st * (.74 + .16 * sin(i * 1.9 + 1)), y = F - (16 + 12 * sin(i * 1.3)) * sc, X = u => x + u * st, Y = v => y - h * v;
       p.push([X(0), y + 6, 0], [X(.22), Y(.26), 0], [X(.42), Y(.66), 0], [X(.62), Y(.95), 0], [X(.84), Y(1.05), 0], [X(1.06), Y(.95), 0], [X(1.2), Y(.74), 0], [X(1.28), Y(.4), 1], [X(1.17), Y(.62), 0], [X(1.15), Y(.46), 1], [X(1.08), Y(.7), 0], [X(1.05), Y(.58), 1], [X(.96), Y(.75), 0], [X(.8), Y(.7), 0], [X(.7), Y(.48), 0], [X(.74), Y(.2), 0], [X(.92), Y(-.04), 0], [X(1.1), y + 5, 0]);
       wedge(ln, X(.06), Y(-.1), X(.4), Y(.34), X(.68), Y(.86), 2.8 * sc, .6); wedge(ln, X(.16), Y(-.2), X(.44), Y(.18), X(.6), Y(.6), 2.3 * sc, .6); wedge(ln, X(.72), Y(.92), X(1), Y(1), X(1.17), Y(.7), 2 * sc, .4); x += st * 1.24 }
     p.push([W + 60, F - 10, 1], [W + 60, F + 40, 1]); spl(p, true, wv, .42); c.fillStyle = I.ink; c.fill(wv); c.fillStyle = I.neg; c.fill(ln);
-    halftone(c, null, [0, F - 230 * m, W, F], 7 * m * I.dot, .42, act === 3 ? I.shade2 : I.shade2, (x, y) => clamp((y - (F - 190 * m)) / (190 * m)) * .5 * clamp(1 - x / W * 1.25));
   });
 }
 function fence(L, lay, act) {
   const I = inks(act), { W, H, land } = L, F = lay.fence;
   cached(kit.c, 'fence' + act + '|' + F + '|' + W, W, H - F + 40, 0, F - 40, c => {
-    c.translate(0, 40); const n = land ? 13 : 7, bw = W / n, r = rng(31), col = act === 3 ? '#0B0908' : INK, gr = act === 3 ? '#3c332b' : '#4d443a';
-    for (let i = 0; i < n; i++) { const x = i * bw, t = (r() - .5) * (land ? 26 : 15), s = (r() - .5) * 10, b = spl(`${x + .5},${t + s}! ${x + bw * .5},${t - 3} ${x + bw - 1.5},${t - s * .5}! ${x + bw - 1.5},${H - F + 10}! ${x + .5},${H - F + 10}!`);
+    c.translate(0, 40); const low = x => land && x > lay.gapX ? lay.lowF - F : 0, n = land ? 13 : 7, bw = W / n, r = rng(31), col = act === 3 ? '#0B0908' : INK, gr = act === 3 ? '#3c332b' : '#4d443a';
+    for (let i = 0; i < n; i++) { const x = i * bw, t = (r() - .5) * (land ? 26 : 15) + low(x), s = (r() - .5) * 10, b = spl(`${x + .5},${t + s}! ${x + bw * .5},${t - 3} ${x + bw - 1.5},${t - s * .5}! ${x + bw - 1.5},${H - F + 10}! ${x + .5},${H - F + 10}!`);
       key(c, b, col, land ? 3 : 2.2, act === 3 ? BONE : I.paper) }
-    for (let i = 0; i < n; i++) { const x = i * bw; c.save(); c.beginPath(); c.rect(x + 1, -20, bw - 2, H); c.clip(); c.fillStyle = gr; const g = new Path2D(), kx = x + bw * (.3 + r() * .4), ky = 60 + r() * (H - F - 160);
-      for (let j = 0; j < 7; j++) { const gx = x + bw * (.1 + j * .13); wedge(g, gx, 6 + r() * 30, gx + (r() - .5) * 8, (H - F) * .5, gx + (r() - .5) * 6, H - F - r() * 60, 1.3 + r() * 1.6, .3 + r() * .4) }
+    for (let i = 0; i < n; i++) { const x = i * bw; c.save(); c.beginPath(); c.rect(x + 1, -20, bw - 2, H); c.clip(); c.fillStyle = gr; const g = new Path2D(), kx = x + bw * (.3 + r() * .4), ky = low(x) + 60 + r() * (H - F - 160 - low(x));
+      for (let j = 0; j < 7; j++) { const gx = x + bw * (.1 + j * .13); wedge(g, gx, low(x) + 6 + r() * 30, gx + (r() - .5) * 8, (H - F) * .5, gx + (r() - .5) * 6, H - F - r() * 60, 1.3 + r() * 1.6, .3 + r() * .4) }
       for (let j = 0; j < 3; j++) { wedge(g, kx - 7 - j * 4, ky - 26 - j * 9, kx - 15 - j * 6, ky, kx - 6 - j * 4, ky + 26 + j * 9, 2, .5); wedge(g, kx + 7 + j * 4, ky - 26 - j * 9, kx + 15 + j * 6, ky, kx + 6 + j * 4, ky + 26 + j * 9, 2, .5) } c.fill(g); c.beginPath(); c.ellipse(kx, ky, 4, 7, .2, 0, TAU); c.fill(); c.restore();
-      c.fillStyle = I.paper; if (x) c.fillRect(x - 1.1, 2, land ? 2 : 1.3, H) }
+      c.fillStyle = I.paper; if (x) c.fill(cut(`${x - .6},${low(x) + 2} ${x - .6},${low(x) + 90} ${x - .4},${low(x) + (land ? 330 : 190)} ${land ? 4 : 2.6} .05`)); c.fillStyle = gr; if (x) c.fillRect(x - .9, low(x), land ? 1.8 : 1.2, H) }
     // ghosts of older bills
     c.fillStyle = gr; for (let i = 0; i < (land ? 9 : 5); i++) { c.save(); c.translate(r() * W, 30 + r() * (H - F - 120)); c.rotate((r() - .5) * .5); c.fill(sheet(16 + r() * 26, 10 + r() * 16, i + 40, 4, 6)); c.restore() }
   });
@@ -60,11 +61,11 @@ function fence(L, lay, act) {
 // ---------- a handbill. Print treatment tells you how rare it is.
 const LOOK = card => card.pact ? 'pact' : ['one', 'red', 'black'][clamp(card.rarity || 0, 0, 2)];
 function measureBill(card, w, h, land) {
-  const m = land ? 20 : 9, iw = w - m * 2, foot = land ? 34 : 21, sy = 1.32; let z = land ? 25 : 18, zmin = land ? 20 : 16.5, zmax = land ? 104 : 47, best;
-  for (let i = 0; i < 40; i++) {
+  const m = (land ? 20 : 9) + (LOOK(card) === 'black' ? (land ? 8 : 5) : 0), iw = w - m * 2, foot = land ? 34 : 21, sy = 1.32; let z = land ? 31 : 23, zmin = land ? 22 : 17, zmax = land ? 104 : 47, best;
+  for (let i = 0; i < 60; i++) {
     const lines = wrap(kit.c, card.text, z, iw, LAB, .1), lh = z * (land ? 1.08 : 1.05), th = lines.length * lh, L = woodLines(card.name, iw, zmax, sy), nh = woodH(L), left = h - m * 1.2 - foot - th - nh - (land ? 46 : 25), cs = left / 96;
     best = { m, iw, z, lh, lines, th, L, nh, sy, cs: clamp(cs, .42, land ? 2.35 : 1.18), foot }; if (cs >= (land ? 1.45 : .78)) break;
-    if (zmax > (land ? 62 : 27)) zmax *= .93; else if (z > zmin) z -= .5; else break;
+    if (z > (land ? 26 : 19)) z -= .5; else if (zmax > (land ? 62 : 27)) zmax *= .93; else if (z > zmin) z -= .5; else break;
   }
   return best;
 }

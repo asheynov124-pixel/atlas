@@ -120,10 +120,10 @@ export function board(c, id, x, y, w, h, o) {
   cached(c, kk, w + 12, h + 12, 0, 0, c => {
     const b = plank(w, h, id.length); c.save(); if (o.off) { c.fillStyle = DUSK2; c.fill(b); halftone(c, b, [0, 0, w, h], 5, .42, DUSK, () => .5) } else key(c, b, pal[0], look === 'black' ? 2.2 : 1.6, pal[2]);
     c.clip(b); c.fillStyle = o.off ? '#A4977F' : look === 'bone' ? DUSK : look === 'red' ? RED2 : '#4a4038'; c.fill(grainLines(w, h, round(w / 13), id.length, h / 46)); c.restore();
-    nail(c, 8 + h * .05, h * .5, h / 60); nail(c, w - 8 - h * .05, h * .5, h / 60);
-    const col = o.off ? '#6d6252' : pal[1], n = o.cost || o.gain, zz = min(z, (w - 44 - (n ? z * 1.7 : 0)) / measure(c, o.label, 1, o.f || LAB, .02)), tw = measure(c, o.label, zz, o.f || LAB, .6) + (n ? zz * 1.75 : 0), x0 = w / 2 - tw / 2, by = o.sub ? h * .5 : h / 2 + zz * .33;
+    nail(c, 7 + h * .03, h * .24, h / 74); nail(c, w - 7 - h * .03, h * .76, h / 74);
+    const col = o.off ? '#6d6252' : pal[1], n = o.cost || o.gain, us = (o.gain ? '+' : '') + n, nw = q => n ? q * .5 + measure(c, us, q * .98) + q * .84 : 0, zz = (() => { let q = z; while (q > 10 && measure(c, o.label, q, o.f || LAB, .6) + nw(q) > w - 30 - h * .1) q -= .5; return q })(), tw = measure(c, o.label, zz, o.f || LAB, .6) + nw(zz), x0 = w / 2 - tw / 2, by = o.sub ? h * .5 : h / 2 + zz * .33;
     txt(c, o.label, x0, by, zz, col, { f: o.f || LAB, ls: .6 });
-    if (n) { const s = (o.gain ? '+' : '') + n, nx = x0 + tw - zz * 1.5; txt(c, s, nx, by, zz * .98, col); pearl(c, nx + measure(c, s, zz * .98) + zz * .42, by - zz * .33, zz * .33) }
+    if (n) { const nx = x0 + tw - nw(zz) + zz * .42; txt(c, us, nx, by, zz * .98, col); pearl(c, nx + measure(c, us, zz * .98) + zz * .46, by - zz * .33, zz * .33) }
     if (o.sub) txt(c, o.sub, w / 2, h * .5 + zz * .74, max(13, zz * .62), col, { f: LAB, a: 'center' });
   }, -6, -6);
   if (hot) { c.lineWidth = 2.6; c.strokeStyle = look === 'red' ? INK : RED; c.stroke(plank(w, h, id.length)) }

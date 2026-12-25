@@ -49,3 +49,41 @@ export function smallStall(c, ink = INK, paper = BONE, lit = true) {
 export const jolt = (a, k, n = 9) => kit.calm || a > .42 || a < 0 ? [0, 0] : [Math.round(sin(a * 97 + 1) * k * (1 - a / .42)), Math.round(cos(a * 83) * k * (1 - a / .42))];
 export const slam = (a, d = .16, k = 1.7) => a <= 0 ? 0 : a >= d ? 1 + .05 * sin((a - d) * 34) * Math.exp(-(a - d) * 11) : lerp(k, 1, Math.pow(a / d, 2)); // scale of a thing landing
 export const out3 = q => 1 - Math.pow(1 - clamp(q), 3);
+// ---------- woodwork
+// one face of a crate: q = 4 corners (tl tr br bl); boards run along it, grain and nails are gouged in
+export function face(c, q, n, fill, line, seed = 1, { kw = 4, grain = 1, nails = true, vert = false, out = true } = {}) {
+  const r = rng(seed * 7 + 3), at = (u, v) => { const a = lerp(q[0][0], q[1][0], u), b = lerp(q[0][1], q[1][1], u), d = lerp(q[3][0], q[2][0], u), e = lerp(q[3][1], q[2][1], u); return [lerp(a, d, v), lerp(b, e, v)] }, A = vert ? (u, v) => at(v, u) : at;
+  const sh = new Path2D(); // boards end unevenly
+  const pts = []; const push = (u, v) => pts.push(at(u, v));
+  push(0, 0); push(1, 0); push(1, 1); push(0, 1); sh.moveTo(...pts[0]); for (const p of pts) sh.lineTo(...p); sh.closePath();
+  if (out) { c.lineJoin = 'round'; c.lineWidth = kw * 2; c.strokeStyle = line; c.stroke(sh) } c.fillStyle = fill; c.fill(sh);
+  const p = new Path2D(), S = hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) / 100;
+  for (let i = 1; i < n; i++) { const v = i / n, a = A(-.01, v), b = A(1.01, v + (r() - .5) * .02), m = A(.5, v + (r() - .5) * .03); wedge(p, a[0], a[1], m[0], m[1], b[0], b[1], kw * 1.5, .5); const m2 = A(.5, v); p.moveTo(...a); p.lineTo(...m2); p.lineTo(...b); p.lineTo(b[0] + .8, b[1] + 1.6); p.lineTo(m2[0], m2[1] + 1.6); p.lineTo(a[0], a[1] + 1.6); p.closePath() }
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3 * grain; k++) { const v = (i + .2 + r() * .6) / n, u = r() * .7, l = .12 + r() * .3, a = A(u, v), b = A(min(.98, u + l), v + .02), m = A(u + l / 2, v + (r() - .5) * .1); wedge(p, a[0], a[1], m[0], m[1], b[0], b[1], kw * (.4 + r() * .5), .4) }
+  c.fillStyle = line; c.fill(p);
+  if (nails) for (let i = 0; i < n; i++) for (const u of [.05, .95]) { const [x, y] = A(u, (i + .5) / n); c.beginPath(); c.arc(x, y, max(1.2, kw * .42), 0, TAU); c.fill() }
+  return sh;
+}
+// a crate on its own. about 140 x 120, stands on y = 0 at x 0..100 with its side running off to the right
+const CR = [ // authored set: front tl tr br bl, back tr, back tl, back br
+  [[-2, -84], [98, -88], [100, 0], [2, 2], [136, -116], [34, -110], [138, -30]],
+  [[0, -66], [104, -72], [108, 2], [-3, 0], [132, -104], [40, -98], [140, -28]],
+  [[3, -96], [82, -92], [80, 3], [0, -2], [128, -122], [48, -124], [122, -26]],
+];
+export function crate(c, i = 0, mark = '', o = {}) {
+  const k = CR[i % 3], A = o.a || BONE, B = o.b || INK, kw = o.kw || 2.6, s = i * 11 + 5;
+  const all = new Path2D(); for (const [j, p] of [k[5], k[4], k[6], k[2], k[3], k[0]].entries()) j ? all.lineTo(...p) : all.moveTo(...p); all.closePath(); c.lineJoin = 'round'; c.lineWidth = kw * 4.4; c.strokeStyle = B; c.stroke(all); if (o.rim) { c.globalCompositeOperation = 'destination-over'; c.lineWidth = kw * 7.6; c.strokeStyle = o.rim; c.stroke(all); c.globalCompositeOperation = 'source-over' }
+  face(c, [k[1], k[4], k[6], k[2]], i % 3 === 1 ? 2 : 3, B, A, s + 1, { kw: kw * .8, out: false });
+  face(c, [k[5], k[4], k[1], k[0]], 3, i % 2 ? A : DUSK, B, s + 2, { kw: kw * .8, nails: false });
+  face(c, [k[0], k[1], k[2], k[3]], i % 3 === 1 ? 3 : 4, A, B, s, { kw });
+  // battens
+  const L = (u, v) => [lerp(lerp(k[0][0], k[1][0], u), lerp(k[3][0], k[2][0], u), v), lerp(lerp(k[0][1], k[1][1], u), lerp(k[3][1], k[2][1], u), v)], bat = (u0, u1) => { const p = new Path2D(); p.moveTo(...L(u0, -.02)); p.lineTo(...L(u1, -.02)); p.lineTo(...L(u1, 1.02)); p.lineTo(...L(u0, 1.02)); p.closePath(); key(c, p, A, kw * .55, B) };
+  bat(-.01, .13); bat(.87, 1.01); c.fillStyle = B; for (const u of [.06, .94]) for (const v of [.1, .5, .9]) { const [x, y] = L(u, v); c.beginPath(); c.arc(x, y, 1.9, 0, TAU); c.fill() }
+  if (mark) { const [x, y] = L(.5, .5); c.save(); c.translate(x, y); c.rotate(Math.atan2(k[1][1] - k[0][1], k[1][0] - k[0][0])); if (typeof mark === 'function') mark(c); else { const w = min(62, 34 * ratio(c, mark, LAB)), h = w / ratio(c, mark, LAB); block(c, mark, -w / 2, -h / 2, w, h, o.m || RED, { f: LAB, key: 2.4, kc: A }) } c.restore() }
+}
+// a thing for sale, tumbling: a corked bottle, a jar, a sack. 60-odd wide, centred
+export function good(c, i, A = PALE, B = INK) {
+  if (i % 3 === 0) { key(c, spl('-9,-46! 9,-46! 9,-30 20,-16 24,2 22,38 16,44! -16,44! -22,38 -24,2 -20,-16 -9,-30'), A, 3.6, B); c.fillStyle = RED; c.fill(spl('-20,8! -8,2 6,10 20,4! 19,36 14,40! -14,40! -19,36')); c.fillStyle = B; c.fill(spl('-10,-52! 10,-52! 9,-42! -9,-42!')); c.fill(cut('10,-20 17,-4 17,20 4 .4; -13,-12 -17,0 -17,14 2.4 .5')) }
+  else if (i % 3 === 1) { key(c, spl('-24,-30! 24,-30! 24,-20! 29,-12 30,26 24,38! -24,38! -30,26 -29,-12 -24,-20!'), A, 3.6, B); c.fillStyle = RED; c.fill(spl('-27,-42! 27,-42! 28,-29! -28,-29!')); c.fillStyle = B; c.fill(cut('-22,6 0,-8 22,4 5 .5; -20,20 2,8 22,20 6 .5; -18,31 4,22 20,32 4 .5; -14,-10 0,-16 14,-10 3 .5')) }
+  else { key(c, spl('-8,-40! -16,-48 -6,-52 4,-48 14,-53 18,-44 8,-38! 26,-18 36,10 28,36 0,42 -28,36 -36,8 -24,-20'), B, 3.6, A); c.fillStyle = A; c.fill(cut('-6,-34 -22,-6 -24,24 5 .4; 2,-34 4,0 0,34 5 .4; 8,-34 24,-6 22,22 4 .4')); c.fillStyle = RED; c.fill(spl('-11,-41! 0,-37 11,-41! 10,-34! 0,-31 -10,-34!')) }
+}

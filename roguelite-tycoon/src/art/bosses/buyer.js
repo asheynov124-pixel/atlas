@@ -109,5 +109,5 @@ export function poster(c, L, a) {
   c.save(); c.translate(ox + (1 - q) * 420 * s + 0, oy - (1 - q) * 620 * s + dip * (land ? 26 : 16)); c.scale(s, s); whole(c, L, a * 1.4, dip * .8, s, .4 + dip * .4, land ? 716 : 640, land ? 1 : .8); c.restore();
   lay(c, plate('buyer.c', L, x => clouds(x, L)));
   if (a > .3) { const j = slam(a - .3, .15, 1.5), h = land ? 300 : H * .185, y = land ? H * .845 - h : H * .755, cx = land ? W * .76 : W / 2; c.save(); c.translate(cx, y + h / 2); c.scale(j, j); c.translate(-cx, -y - h / 2);
-    lay(c, plate('buyer.t', L, x => { if (land) { const X = W * .572; block(x, 'THE', X + 4, y - 66, 104, 48, RED, { f: LAB }); block(x, 'BUYER', X, y, W - X - 44, h, BONE, { gold: 9 }) } else { block(x, 'THE', 16, y - 2, 62, 30, RED, { f: LAB }); block(x, 'BUYER', 14, y + 38, W - 32, h - 6, INK, { gold: 5 }) } })); c.restore() }
+    lay(c, plate('buyer.t', L, x => { if (land) { const X = W * .588; block(x, "THE", X + 6, y - 66, 104, 48, RED, { f: LAB }); block(x, 'BUYER', X, y, W - X - 44, h, BONE, { gold: 9 }) } else { block(x, 'THE', 16, y - 2, 62, 30, RED, { f: LAB }); block(x, 'BUYER', 14, y + 38, W - 32, h - 6, INK, { gold: 5 }) } })); c.restore() }
 }

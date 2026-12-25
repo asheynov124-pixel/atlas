@@ -1,6 +1,6 @@
 // Renders the real audio engine (src/audio) through an OfflineAudioContext in headless Chromium, stepping it exactly as the game does,
 // then measures every scene and draws its spectrogram.
-//   node tools/audio-render.mjs [outDir] [scene,scene,...|all|audible|cpu] [--strict]
+//   node tools/audio-render.mjs [outDir] [scene,scene,...|all|audible] [--strict] [--sections] [--solo=gut] [--music=0.8] [--sfx=0.9]
 // Writes <scene>.wav and <scene>.png and prints a table. --strict exits 1 if a limit is broken.
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -96,7 +96,7 @@ const get = async (p, n, o) => { const x = await p.evaluate(([n, o]) => renderOu
 let bad = 0; const F = (x, n = 1) => x.toFixed(n).padStart(6);
 const p0 = await fresh(), names = await p0.evaluate(() => Object.keys(SCENES)), list = want.includes('all') ? names : want.filter(n => names.includes(n));
 if (list.length) console.log('scene          peak    rms   LUFS  Smax  Smin clip |   sub    low  lomid    mid   pres    air | corr  x-real voices  silences');
-const solo = (process.argv.find(a => a.startsWith('--solo=')) || '').slice(7) || null, done = await pool(list, (p, n) => get(p, n, { solo }));
+const solo = (process.argv.find(a => a.startsWith('--solo=')) || '').slice(7) || null, opt = (k, d) => { const a = process.argv.find(x => x.startsWith(`--${k}=`)); return a ? +a.slice(k.length + 3) : d; }, done = await pool(list, (p, n) => get(p, n, { solo, music: opt('music', 0.8), sfx: opt('sfx', 0.9) }));
 for (const [k, n] of list.entries()) {
   const x = await done[k]; if (x.error) { console.log(n, 'FAILED', x.error.message); bad++; continue; } const m = measure(x.L, x.R), sec = x.L.length / SR; wav(join(out, n + '.wav'), x.L, x.R); draw(join(out, n + '.png'), x.L, m);
   const why = []; if (m.peak > -0.2 || m.clip) why.push('CLIPS'); if (m.I > -13.5) why.push('TOO LOUD'); if (m.band.pres > -9) why.push('HARSH'); if (m.band.lomid > -2.5 && !/coin_bare|title/.test(n)) why.push('MUDDY'); if (m.gaps.some(g => g[1] > 0.6 && g[0] > 0.3)) why.push('DEAD AIR'); bad += why.length;

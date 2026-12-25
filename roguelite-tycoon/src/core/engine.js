@@ -197,7 +197,7 @@ function work(s, o, preview) {
   e.stall = o.stall != null ? o.stall : stallWorth(s);
   e.ring = ringValue(s, e.ringN); e.crowd = s.crowd;
   run(s, 'saleAdd', e);
-  if (e.src === 'thumb' && e.ringN >= s.rings) e.mult(TUNE.brimX, 'Brim');
+  if (e.src === 'thumb' && e.verdict === 'greedy' && e.ringN >= s.rings) e.mult(TUNE.brimX, 'Brim');
   if (o.x && o.x !== 1) e.mult(o.x, o.label || 'Extra');
   if (o.aged) e.mult(o.aged, 'Aged');
   run(s, 'saleMult', e);
