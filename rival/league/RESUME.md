@@ -6,17 +6,17 @@
 - `engine/`: sealed sandbox, chess clock, worker pool, Bradley-Terry ratings with intervals, ranked rounds on secret maps, reports for coaches, replays checked on the real core.
 - `fast/`: WebAssembly copy of core 1.0.0, proven identical by hash (`node fast/check.ts 100`), about 4 ms of CPU a match. **If `rival/core` changes, port the change to `city.c`, run `sh fast/build.sh`, and run the check before trusting anything.**
 - `train/evolve.ts`: the wild population, resumes from `evolved/state.json`. `train/export.ts` runs a playoff and writes `evolved/feral.js`; `train/ship.ts` writes `../champions/bots.json`.
-- `../champions/`: seven evolved rivals, tested, provisional.
+- `../champions/`: seven evolved rivals (`bots.json`) and Mirror, champion of round one (`mirror.ts`). `train/ship2.ts` rebuilds and measures them.
 - `practice/`: the practice season on a small stand-in city (576 games, won by Meridian). History only.
 
 ## Half done (see git log for the last saved state)
-- Coaches' first bots for the real city: `coaches/<id>/bot.js` and `NOTES.md`, where present. **No ranked round has been played on the real city yet.**
+- Coaches' first bots for the real city: `coaches/<id>/bot.js` and `NOTES.md`, where present. Round one was played at 04:57 (2,160 games): Mirror 2353, Feral 2008, Meridian 1995, Foresight 1954, Hearth 1750, Actuary 1661. Final 1: Mirror is really ahead of all three finalists. Famine and All In had not entered.
 - Audits: `test/` (security, ratings, fairness, balance), `engine/final.ts`, `../champions/BALANCE.md`, where present. Engine edits from the security audit may be unfinished: run the tests first.
 - The broadcast: engraved design chosen, being ported to the real city in `site/app/`; data compiler `site/compile.ts`; pages for history, family tree, story and the playable duel. It may not build. The two rejected designs were not kept.
 
 ## Next five steps
 1. `node --test test/*.test.ts` and `node fast/check.ts 100`; repair whatever the pause cut short.
-2. Finish the coaches' first bots (brief: GUIDE.md), then `THREADS=3 node engine/season.ts round 60`.
+2. Let Famine and All In enter (brief: GUIDE.md), then `THREADS=3 node engine/season.ts round 60`.
 3. Exploiters: agents whose only job is to beat the leader (`node engine/spar.ts mybot.js <leaderId> 100`), then coaches' rounds two and three from their REPORT.md, with the wild population breeding alongside.
 4. A fixed-size final on fresh maps; name a champion only if the lead is real; replace the provisional files in `../champions/`.
 5. Finish the site: `node site/compile.ts && node site/app/build.mjs`, watch every replay, open the pull request.

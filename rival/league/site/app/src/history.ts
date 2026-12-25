@@ -1,7 +1,6 @@
 // How every rating moved through the night, round by round, with its doubt.
 import type { Api } from './api.ts'; import { esc, n0, cap, words, said, sized, make } from './ink.ts';
 interface Pt { round: number; elo: number; lo: number; hi: number; version: number; note: string }
-const lxR = (X: (r: number) => number, _a: number, b: number) => X(b) + 10;
 export function mount(el: HTMLElement, D: any, api: Api) {
   const all = [...D.contenders].sort((a: any, b: any) => b.elo - a.elo).filter((c: any) => c.history?.length), rounds = [...new Set<number>(all.flatMap((c: any) => c.history.map((h: Pt) => h.round)))].sort((a, b) => a - b);
   const main = all.filter((c: any) => c.kind !== 'house'), field = main.length > 1 ? main : all, off = all.filter((c: any) => !field.includes(c)); const byId = new Map(all.map((c: any) => [c.id, c]));
@@ -13,12 +12,12 @@ export function mount(el: HTMLElement, D: any, api: Api) {
   el.classList.add('nt'); el.innerHTML = `<header><h1>The climb</h1><p>${intro}</p></header><div class="hs"><div class="hc"><svg id="hsv" role="group" aria-label="Ratings after each round"></svg></div><aside class="hp" aria-live="polite"></aside></div>`;
   const svg = el.querySelector('svg')!, box = el.querySelector('.hc') as HTMLElement, side = el.querySelector('.hp') as HTMLElement; let W = 0;
   function draw() {
-    if (!W) return; const wide = W > 620, H = Math.max(wide ? 560 : 520, field.length * 44 + 60), L = 6, Rm = wide ? 178 : 112, T = 22, B = 40, pw = W - L - Rm, ph = H - T - B; const pts = field.flatMap((c: any) => c.history as Pt[]); let lo = Math.min(...pts.map((p) => p.lo)), hi = Math.max(...pts.map((p) => p.hi)); const pad = Math.max(12, (hi - lo) * 0.02); lo -= pad; hi += pad;
+    if (!W) return; const wide = W > 620, H = Math.max(wide ? 560 : 520, field.length * 44 + 60), L = 6, Rm = wide ? 178 : 112, T = 22, B = wide ? 40 : 56, pw = W - L - Rm, ph = H - T - B; const pts = field.flatMap((c: any) => c.history as Pt[]); let lo = Math.min(...pts.map((p) => p.lo)), hi = Math.max(...pts.map((p) => p.hi)); const e0 = Math.min(...pts.map((p) => p.elo)), e1 = Math.max(...pts.map((p) => p.elo)), most = (e1 - e0) * 0.3 + 40; lo = Math.max(lo, e0 - most); hi = Math.min(hi, e1 + most); const pad = Math.max(12, (hi - lo) * 0.02); lo -= pad; hi += pad;
     const X = (r: number) => L + 10 + (R1 === R0 ? pw / 2 : ((r - R0) / (R1 - R0)) * (pw - 18)), Y = (e: number) => T + ph - ((Math.max(lo, Math.min(hi, e)) - lo) / (hi - lo)) * ph; const step = [25, 50, 100, 200, 250, 500, 1000].find((s) => (hi - lo) / s <= 7) ?? 2000; let o = '';
     // the ground: ruled like the note, closer together lower down
     for (let y = T, k = 0; y < T + ph; k++) { const p = (y - T) / ph; o += `<path d="M0 ${y.toFixed(1)}H${(X(R1) + 8).toFixed(1)}" stroke="#18332b" stroke-width=".5" opacity="${(0.05 + 0.13 * p).toFixed(3)}"/>`; y += 7 - 4 * p; }
     for (const r of rounds) o += `<path d="M${X(r)} ${T - 6}V${T + ph + 7}" stroke="#18332b" stroke-width="${r === R1 ? 1.4 : 0.8}" opacity=".5"/>`;
-    const every = Math.ceil(rounds.length / (wide ? 14 : 7)); rounds.forEach((r, i) => { if ((rounds.length - 1 - i) % every) return; o += `<text class="hx" x="${X(r)}" y="${T + ph + 26}" text-anchor="${i || rounds.length === 1 ? (i === rounds.length - 1 ? 'end' : 'middle') : 'start'}">${(i === 0 && wide) || rounds.length === 1 ? 'Round ' : ''}${r}</text>`; }); if (!wide && rounds.length > 1) o += `<text class="hx" x="${lxR(X, R0, R1)}" y="${T + ph + 26}">round</text>`; let ys = '';
+    const every = Math.ceil(rounds.length / (wide ? 14 : 7)); rounds.forEach((r, i) => { if ((rounds.length - 1 - i) % every) return; o += `<text class="hx" x="${X(r)}" y="${T + ph + 26}" text-anchor="${i || rounds.length === 1 ? (i === rounds.length - 1 ? 'end' : 'middle') : 'start'}">${(i === 0 && wide) || rounds.length === 1 ? 'Round ' : ''}${r}</text>`; }); if (!wide && rounds.length > 1) o += `<text class="hx" x="${(X(R0) + X(R1)) / 2}" text-anchor="middle" y="${T + ph + 44}">round</text>`; let ys = '';
     for (let e = Math.ceil(lo / step) * step; e < hi; e += step) if (Y(e) > T + 12) o += `<path d="M0 ${Y(e)}H${X(R1)}" stroke="#18332b" stroke-width=".8" stroke-dasharray="1.5 4" opacity=".7"/>`, ys += `<text class="hy" x="0" y="${Y(e) - 5}">${n0(e)}</text>`;
     const path = (c: any) => c.history.map((h: Pt, i: number) => `${i ? 'L' : 'M'}${X(h.round).toFixed(1)} ${Y(h.elo).toFixed(1)}`).join('');
     // the chosen one: strands that open out to the limits of its 95% range and gather on the rating
