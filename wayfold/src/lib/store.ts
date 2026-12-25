@@ -14,6 +14,7 @@ export type Msg = {
   note?: string;
   error?: string;
   streaming?: boolean;
+  partial?: boolean; // the app closed before this reply finished
   council?: CouncilPart[];
   skillId?: string;
   thinking?: string; // summary of Claude's reasoning
@@ -40,38 +41,12 @@ export type Chat = {
   messages: Msg[];
 };
 
-const CHATS_KEY = "wf_chats_v1";
 const FLUID_KEY = "wf_fluid_v1";
 
 export const TANK_USD = Number(process.env.NEXT_PUBLIC_WAYFOLD_TANK_USD || "5");
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-}
-
-export function loadChats(): Chat[] {
-  try {
-    const raw = localStorage.getItem(CHATS_KEY);
-    if (!raw) return [];
-    const list = JSON.parse(raw) as Chat[];
-    // A reload mid-stream leaves half-written messages: mark them finished.
-    return list.map((c) => ({
-      ...c,
-      messages: c.messages.map((m) =>
-        m.streaming ? { ...m, streaming: false, council: m.council?.map((p) => ({ ...p, done: true })) } : m,
-      ),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-export function saveChats(chats: Chat[]) {
-  try {
-    localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
-  } catch {
-    // storage full: keep running in memory
-  }
 }
 
 /** When a conversation began. A fork has its own date, so look across its whole family. */

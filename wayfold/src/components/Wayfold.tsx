@@ -1,20 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AGENTS, COUNCIL, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import {
   TANK_USD,
   addSpent,
   hoursToMidnight,
-  loadChats,
   loadSpent,
-  saveChats,
   toApiMessages,
   uid,
   type Chat,
   type Msg, startedAt as chatStart } from "@/lib/store";
-import { applyCheck, loadKept, runCheck, saveKept, type Kept } from "@/lib/kept";
+import { applyCheck, runCheck, type Kept } from "@/lib/kept";
+import { readBackup, settle } from "@/lib/merge";
+import * as vault from "@/lib/vault";
 import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
+import { ChatRow } from "./ChatRow";
 import { BOOKMARK, KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Markdown, Sources } from "./Markdown";
 
@@ -113,8 +114,23 @@ function greeting(): string {
   return "Good evening, Adelin";
 }
 
+const NO_CHATS: Chat[] = [];
+const NO_KEPT: Kept[] = [];
+const setChats = vault.chats.set;
+const setKept = vault.kept.set;
+type Toast = { text: string; undo?: () => void };
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
+  low: "Storage on this device is almost full. Back up your chats, then delete a few old ones.",
+  full: "There's no room left on this device, so your newest messages aren't saved. Back them up, then delete a few old chats.",
+  off: "This browser isn't saving your chats right now. Back them up before you close this page.",
+};
+
 export default function Wayfold() {
-  const [chats, setChats] = useState<Chat[]>([]);
+  const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
+  const kept = useSyncExternalStore(vault.subscribe, vault.kept.getList, () => NO_KEPT);
+  const saving = useSyncExternalStore(vault.subscribe, vault.getStatus, () => "ok" as const);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
@@ -137,10 +153,11 @@ export default function Wayfold() {
   const [skillCursor, setSkillCursor] = useState(0);
   const skillSearchRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<"chat" | "kept">("chat");
-  const [kept, setKept] = useState<Kept[]>([]);
   const [checking, setChecking] = useState<Checking>(null);
   const [checkNotes, setCheckNotes] = useState<Record<string, CheckNote>>({});
-  const [keptFull, setKeptFull] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const replyingIn = useRef<string | null>(null); // the chat a reply is arriving in
   const checkAbort = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -174,24 +191,15 @@ export default function Wayfold() {
   }, []);
 
   useEffect(() => {
-    setChats(loadChats());
-    setKept(loadKept());
     setSpent(loadSpent());
-    setLoaded(true);
+    void vault.start().then(() => setLoaded(true));
   }, []);
 
   useEffect(() => {
-    if (loaded) saveChats(chats);
-  }, [chats, loaded]);
-
-  useEffect(() => {
-    if (loaded) setKeptFull(!saveKept(kept));
-  }, [kept, loaded]);
-
-  // Once the device is full, try again whenever chats change: deleting one may have made room.
-  useEffect(() => {
-    if (keptFull && saveKept(kept)) setKeptFull(false);
-  }, [chats]);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.undo ? 9000 : 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const active = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
   const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
@@ -384,8 +392,8 @@ export default function Wayfold() {
   }
 
   function removeKept(id: string) {
-    if (!confirm("Stop following this question? Its updates will be deleted.")) return;
-    setKept((list) => list.filter((k) => k.id !== id));
+    const k = vault.kept.remove(id);
+    if (k) setToast({ text: "Stopped following that question.", undo: () => vault.kept.restore([k]) });
   }
 
   function newChat(withAgent?: AgentId) {
@@ -406,9 +414,10 @@ export default function Wayfold() {
   function commitUser(text: string): Chat {
     const now = Date.now();
     const userMsg: Msg | null = text ? { id: uid(), role: "user", content: text } : null;
-    if (active) {
-      const next = { ...active, updatedAt: now, messages: userMsg ? [...active.messages, userMsg] : active.messages };
-      setChats((list) => list.map((c) => (c.id === active.id ? next : c)));
+    const here = active && (vault.chats.get(active.id) ?? active); // another window may have just added to it
+    if (here) {
+      const next = { ...here, updatedAt: now, messages: userMsg ? [...here.messages, userMsg] : here.messages };
+      setChats((list) => list.map((c) => (c.id === here.id ? next : c)));
       return next;
     }
     const id = uid();
@@ -438,6 +447,7 @@ export default function Wayfold() {
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
     const r = await streamReply(
@@ -458,6 +468,7 @@ export default function Wayfold() {
     charge(r.cost);
     setBusy(false);
     abortRef.current = null;
+    replyingIn.current = null;
   }
 
   async function runCouncil(chat: Chat) {
@@ -466,6 +477,7 @@ export default function Wayfold() {
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, council }] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
     const history = toApiMessages(chat.messages, NAMES);
@@ -485,6 +497,7 @@ export default function Wayfold() {
     patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false }));
     setBusy(false);
     abortRef.current = null;
+    replyingIn.current = null;
   }
 
   function send() {
@@ -562,9 +575,42 @@ export default function Wayfold() {
   }
 
   function removeChat(id: string) {
-    if (!confirm("Delete this chat?")) return;
-    setChats((list) => list.filter((c) => c.id !== id));
+    if (replyingIn.current === id) stop();
+    const c = vault.chats.remove(id);
+    if (!c) return;
     if (activeId === id) setActiveId(null);
+    setToast({ text: `Deleted “${c.title}”.`, undo: () => vault.chats.restore([settle(c)]) });
+  }
+
+  /** Hand over every chat as one file: the share sheet on phones, a download elsewhere. */
+  async function backUp() {
+    const b = vault.makeBackup();
+    const name = `wayfold-backup-${new Date().toLocaleDateString("en-CA")}.json`;
+    const file = new File([JSON.stringify(b)], name, { type: "application/json" });
+    if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        setToast({ text: `Backed up ${count(b.chats.length, "chat")}.` });
+        return;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return; // closed the share sheet
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setToast({ text: `Backing up ${count(b.chats.length, "chat")} to your downloads.` });
+  }
+
+  async function restoreFrom(file: File) {
+    const b = readBackup(await file.text().catch(() => ""));
+    if (!b) return setToast({ text: "That file isn't a Wayfold backup." });
+    const n = vault.restoreBackup(b);
+    const parts = [n.chats && count(n.chats, "chat"), n.kept && count(n.kept, "kept question")].filter(Boolean);
+    setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
 
   async function copy(id: string, text: string) {
@@ -590,33 +636,6 @@ export default function Wayfold() {
   const todays = sorted.filter((c) => c.updatedAt >= dayStart);
   const older = sorted.filter((c) => c.updatedAt < dayStart);
   const fuelColor = fluidPct < 20 ? "#F2B33D" : "#8BE04E";
-
-  function ChatRow({ c }: { c: Chat }) {
-    return (
-      <div
-        className={`chatrow${view === "chat" && c.id === activeId ? " on" : ""}`}
-        role="button"
-        tabIndex={0}
-        onClick={() => {
-          openChat(c.id);
-        }}
-        onKeyDown={(e) => e.key === "Enter" && openChat(c.id)}
-      >
-        <span className="t">{c.title}</span>
-        {c.dim > 1 && <span className="dimtag">D{c.dim}</span>}
-        <button
-          className="del"
-          aria-label="Delete chat"
-          onClick={(e) => {
-            e.stopPropagation();
-            removeChat(c.id);
-          }}
-        >
-          ×
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="app">
@@ -672,7 +691,7 @@ export default function Wayfold() {
             <div className="side-sec">
               <span className="px-label">Today</span>
               {todays.map((c) => (
-                <ChatRow key={c.id} c={c} />
+                <ChatRow key={c.id} c={c} on={view === "chat" && c.id === activeId} onOpen={() => openChat(c.id)} onDelete={() => removeChat(c.id)} />
               ))}
             </div>
           )}
@@ -680,10 +699,29 @@ export default function Wayfold() {
             <div className="side-sec">
               <span className="px-label">Earlier</span>
               {older.map((c) => (
-                <ChatRow key={c.id} c={c} />
+                <ChatRow key={c.id} c={c} on={view === "chat" && c.id === activeId} onOpen={() => openChat(c.id)} onDelete={() => removeChat(c.id)} />
               ))}
             </div>
           )}
+        </div>
+        <div className="safe">
+          <button onClick={() => void backUp()} disabled={!loaded || (!chats.length && !kept.length)}>
+            Back up chats
+          </button>
+          <button onClick={() => fileRef.current?.click()} disabled={!loaded}>
+            Restore
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void restoreFrom(f);
+            }}
+          />
         </div>
         <div className="fuel">
           <div className="fuel-head">
@@ -712,6 +750,15 @@ export default function Wayfold() {
           )}
         </div>
 
+        {saving !== "ok" && (
+          <div className={`savewarn${saving === "low" ? "" : " bad"}`} role="alert">
+            <span>{SAVE_WARNING[saving]}</span>
+            <button className="px-btn" onClick={() => void backUp()}>
+              Back up
+            </button>
+          </div>
+        )}
+
         <div
           className={`scroll${warping ? " pn-warping" : ""}`}
           ref={scrollRef}
@@ -732,7 +779,6 @@ export default function Wayfold() {
               checking={checking}
               notes={checkNotes}
               chatIds={new Set(chats.map((c) => c.id))}
-              storageFull={keptFull}
               onCheck={(k) => void checkKept(k)}
               onStop={() => checkAbort.current?.abort()}
               onEdit={(id, question) => setKept((list) => list.map((k) => (k.id === id ? { ...k, question } : k)))}
@@ -893,6 +939,7 @@ export default function Wayfold() {
                     {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
                     {m.sources && <Sources list={m.sources} />}
                     {m.note && <div className="note">{m.note}</div>}
+                    {m.partial && <div className="note">Unfinished. Either the app closed before this reply was done, or it&apos;s still being written in another window.</div>}
                     {!m.streaming && !m.error && (
                       <div className="acts">
                         <button className="px-ib" title="Copy" onClick={() => copy(m.id, m.content)}>
@@ -907,11 +954,6 @@ export default function Wayfold() {
                         <button className="px-ib" title="Fork from here into a new dimension" onClick={() => fork(active, i)} disabled={busy}>
                           <Icon d={I.fork} />
                         </button>
-                      </div>
-                    )}
-                    {keptFull && kept.some((k) => k.msgId === m.id) && (
-                      <div className="err" role="status">
-                        This device&apos;s storage for Wayfold is full, so this may not stay kept after you close the app. Delete some old chats to make room.
                       </div>
                     )}
                   </div>
@@ -1110,6 +1152,23 @@ export default function Wayfold() {
           </div>
         )}
       </main>
+      <div className={`toast-box${sideOpen || view === "kept" ? "" : " up"}`} role="status">
+        {toast && (
+          <div className="toast">
+            <span>{toast.text}</span>
+            {toast.undo && (
+              <button
+                onClick={() => {
+                  toast.undo?.();
+                  setToast(null);
+                }}
+              >
+                Undo
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -153,7 +153,6 @@ export function KeptView(props: {
   checking: Checking;
   notes: Record<string, CheckNote>;
   chatIds: Set<string>;
-  storageFull: boolean;
   onCheck: (k: Kept) => void;
   onStop: () => void;
   onEdit: (id: string, q: string) => void;
@@ -169,7 +168,6 @@ export function KeptView(props: {
           client names or facts. Saved on this device.
         </p>
       </div>
-      {props.storageFull && <div className="err">This device&apos;s storage for Wayfold is full, so new changes here won&apos;t be saved. Delete some old chats to make room.</div>}
       {props.kept.length === 0 && (
         <div className="px-card kept-card">
           <p className="px-body">Nothing kept yet. Ask Dr. Voss (Research) a question, then tap Keep under the answer.</p>

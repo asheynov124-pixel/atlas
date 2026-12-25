@@ -42,7 +42,15 @@ Tap Keep under a Research answer to follow that question. In Kept (the sidebar),
 - `src/app/api/check/route.ts`: checks one kept question for changes
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
+- `src/lib/vault.ts`: saving chats, syncing open windows, backups
+- `src/lib/merge.ts`: how two copies of a chat become one (tested)
 - `src/components/Wayfold.tsx`: the whole app UI (sidebar, chat, Portal, fluid meter)
 - `src/proxy.ts`, `src/app/api/login`: the passcode lock
 
-Chats live in the browser (localStorage) for now; accounts and sync come next.
+## Where chats live
+
+Chats and kept questions are stored in the browser, in IndexedDB (`src/lib/vault.ts`), one record each. Every save merges with the stored copy (`src/lib/merge.ts`), so two open windows add to each other's work instead of erasing it. If the browser can't save, the app says so and tries again on the next change. Deleting can be undone for a few seconds.
+
+"Back up chats" in the sidebar saves everything as one readable JSON file, and "Restore" adds back whatever is missing. Until sync exists, that is also how to move chats to another device.
+
+Older versions kept chats in localStorage. They are moved over on first open, and the old copy is left in place as a safety net.

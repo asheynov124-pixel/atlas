@@ -80,11 +80,15 @@ button{font:inherit}
 .side-scroll{flex:1;min-height:0;overflow-y:auto;margin:6px -4px 0;padding:0 4px}
 .side-sec{margin-top:18px}
 .side-sec .px-label{display:block;margin-bottom:6px}
-.chatrow{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:#B2BAB4;font-size:14.5px;text-align:left;cursor:pointer}
+.chatrow{display:flex;align-items:center;border-radius:8px;color:#B2BAB4}
 .chatrow:hover,.chatrow.on{background:#171C19;color:#ECEEE9}
+.chatrow .open{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 4px 7px 10px;border:0;background:none;color:inherit;font:inherit;font-size:14.5px;text-align:left;cursor:pointer}
 .chatrow .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chatrow .del{opacity:0;border:0;background:none;color:#7A837D;cursor:pointer;padding:0 2px;font-size:16px;line-height:1}
-.chatrow:hover .del{opacity:1}
+.chatrow .del{flex:none;opacity:0;border:0;background:none;color:#A0A9A3;cursor:pointer;width:32px;height:32px;border-radius:8px;font-size:18px;line-height:1}
+.chatrow:hover .del,.chatrow .del:focus-visible{opacity:1}
+.chatrow .del:hover{color:#fff;background:#232A26}
+/* Touch screens can't hover, so the delete button has to be there from the start. */
+@media (hover:none){.chatrow .open{min-height:44px}.chatrow .del{opacity:1;width:44px;height:44px}}
 .dimtag{flex:none;font-size:12.5px;color:#8BE04E;border:1px solid #2C4422;border-radius:4px;padding:0 5px;line-height:18px}
 .crewrow{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:#C6CCC7;font-size:14.5px;text-align:left;cursor:pointer}
 .crewrow:hover{background:#171C19;color:#ECEEE9}
@@ -295,3 +299,19 @@ button{font:inherit}
 .kept-edit{display:flex;flex-direction:column;gap:10px}
 .kept-edit textarea{width:100%;resize:vertical;border:1px solid #2B332E;border-radius:10px;background:#141916;color:#ECEEE9;font:inherit;font-size:16.5px;line-height:1.5;padding:12px 14px;outline:none}
 .kept-edit textarea:focus{border-color:#8BE04E}
+
+/* ---- keeping chats safe ---- */
+.safe{display:flex;gap:8px;padding:10px 8px 2px}
+.safe button{flex:1;min-height:36px;border:1px solid #2B332E;border-radius:8px;background:none;color:#C6CCC7;font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.safe button:hover{background:#161B18;color:#fff}
+.safe button:disabled{opacity:.45;cursor:default}
+@media (hover:none){.safe button{min-height:44px}}
+.savewarn{display:flex;align-items:center;gap:12px;margin:8px 16px 0;padding:10px 12px;border:1px solid #5A4A1E;border-radius:10px;background:#1D190E;color:#F0DDA8;font-size:14.5px;line-height:1.4}
+.savewarn span{flex:1}
+.savewarn.bad{border-color:#6B2F2A;background:#231211;color:#F5C6C1}
+.savewarn .px-btn{flex:none;min-height:44px}
+.toast-box{position:fixed;left:12px;bottom:16px;z-index:80;width:246px;pointer-events:none}
+.toast{display:flex;align-items:center;gap:8px;padding:4px 6px 4px 14px;min-height:52px;border-radius:12px;background:#ECEEE9;color:#0B0D0C;font-size:14.5px;line-height:1.35;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.toast span{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.toast button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:8px;background:#0B0D0C;color:#fff;font:inherit;font-weight:500;cursor:pointer}
+@media (max-width:860px){.toast-box{width:min(420px,calc(100vw - 24px));bottom:calc(16px + env(safe-area-inset-bottom))}.toast-box.up{bottom:150px}}
