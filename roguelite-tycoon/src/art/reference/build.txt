@@ -1,0 +1,11 @@
+import fs from 'fs';const d=new URL('.',import.meta.url).pathname,F=p=>fs.readFileSync(d+'fonts/node_modules/@fontsource/'+p).toString('base64');
+const js=['a_core','b_brack','c_folk','d_things','e_main'].map(f=>fs.readFileSync(d+'src/'+f+'.js','utf8')).join('\n');
+fs.writeFileSync(d+'index.html',`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>Moonwrack</title><style>
+@font-face{font-family:Slab;font-weight:900;src:url(data:font/woff2;base64,${F('passion-one/files/passion-one-latin-900-normal.woff2')}) format("woff2")}
+@font-face{font-family:Label;font-weight:900;src:url(data:font/woff2;base64,${F('sofia-sans-extra-condensed/files/sofia-sans-extra-condensed-latin-900-normal.woff2')}) format("woff2")}
+:root{--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom)}
+html,body{margin:0;height:100%;background:#EEE7D7;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}#grain{pointer-events:none}</style></head><body><canvas id="bg"></canvas><canvas id="main" role="img" aria-label="Moonwrack: hold to fill the bottle, let go to sell"></canvas><canvas id="grain"></canvas><script>
+(()=>{'use strict';
+${js}
+})();</script></body></html>`);console.log(fs.statSync(d+'index.html').size)

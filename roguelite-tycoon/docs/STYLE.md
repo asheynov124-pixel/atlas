@@ -1,0 +1,14 @@
+# STYLE: the night printed in negative
+Look at docs/shots/style-phone.jpg and style-mac.jpg. That is the bar and the law. Source of that screen: src/art/reference/ (read it before drawing anything).
+
+Bone-white screenprint, mid-century poster mastery with menace. The night is pale and luminous; the ink is people, water and hunger.
+- **Four inks only.** Bone (`BONE PALE DUSK DUSK2` are the paper and its shades), `INK` black, one arterial `RED`, and metallic `GOLD`. Gold belongs to MONEY and light only (and the gold line on the glass). No blue, no amber glow, no gradients except in gold, no transparency haze, no drop shadows, no rounded-rectangle cards, no cream cards with serif type (our sibling game owns those and amber on deep blue).
+- Tone comes from **halftone dots** and **carved wedges** (`halftone`, `cut`), never from soft shading.
+- Shapes are authored: closed splines with many control points and hard corners (`spl('x,y x,y! ...')`), a bone key-line (`key(c, path, INK, 4)`) separating black from black. Never circles and rectangles stacked into a mascot. Faces: carved, asymmetrical, adult, a bit frightening, very funny. Hidden or replaced eyes.
+- Composition: ONE huge thing, one red mass, plenty of bare paper. Big black, big white. Silhouettes readable at thumbnail size.
+- Type: `NUM` (Slab, for money, names, exclamations; often stretched with sy 1.2-1.5) and `LAB` (Label, condensed, uppercase for labels with ls .6; weight 900 via txt; sentences in sentence case at 16+ design px on phone). Numbers are physical objects with a gold offset shadow. Minimum 13 design px on phone, 16+ for anything that must be read to play. Perk sentences 17-19 px on phone.
+- Interface objects are THINGS: banners nailed to the plank, tags on string, lanterns, charms on nails, stamped ink. Buttons are torn cloth, painted boards, a stamp, a coin; they sink and squash when pressed.
+- Motion: everything alive at rest (cloth, water, flame, people breathing at different rates), drawn on 2s and 3s where it helps the print feel (`Math.floor(t*12)/12`), plus fast, weighty beats: squash, overshoot, 2-3 frame full INVERSION of the print for the greatest moments, screen shake in whole pixels, ink slaps. Respect `kit.calm` (no inversion, no shake).
+- Each act changes the PRINT, not just a tint: Act 1 bone paper, red ink. Act 2 the paper goes cold grey-white, more black, the red retreats into goods and mouths, halftone coarser. Act 3 the plate inverts: black paper, bone ink, gold and red blazing; dawn arrives as bare white paper from the horizon at the end.
+- Performance: bake static art to `sprite`s (rebake when `kit.gen` or act changes), draw few live paths per frame. Target under 6 ms per frame of canvas work on a phone. Never call `halftone` or build big Path2Ds each frame.
+- No emoji, no icon fonts, no em dashes in any text.
