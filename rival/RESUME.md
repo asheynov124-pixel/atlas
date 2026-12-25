@@ -5,13 +5,14 @@ Read `game/CONTRACT.md` (how the pieces fit), `core/READY.md` (duel rules, froze
 
 Build: `cd rival && npm i && node build.mjs` gives `dist/half-the-city.html`. Tests: `node --test core/test/*.test.ts`.
 
-## Works
-- `core/`: the economy, the duel (mirrored bit for bit), the long game with four eras, seven rivals, events, secrets, saves;
-  time away equals time played, bit for bit. `core/sim/pace.ts` simulates players.
-- `art/night/index.html`: the approved look as a standalone demo.
-## In progress when this was written (look at git log for newer)
-- `game/city/` the WebGL city on the real map; `game/ui/` the interface; `game/ui/moments/` title, homecoming, eras, finale;
-  `game/app.ts` loop and saving; `game/voices.ts` dialogue; `game/audio.ts` score; pacing in `core/solo.ts`.
+## Works (04:59 UTC, 25 December)
+- `dist/half-the-city.html`: opens, draws the real city on the real map, tap, build, runners, saving. Seen at phone size in
+  headless Chromium only; never on a real iPhone. `dist/half-the-city-rough.html` (`node build-rough.mjs`) is a smaller fallback.
+- `core/`: economy, mirrored duel (frozen 1.0.0), long game with four eras, seven rivals, events, secrets, exact time away, saves.
+- `game/voices.ts` (dialogue), `game/audio.ts` (score), `game/fallback-champion.json` (stand-in last mogul).
+## Half done
+- Art: opening view is too dark and shows only one small light; the river is flat; roofs repeat. See `art/JURY.md`.
+- The great moments (`game/ui/moments/`) exist but are barely tested together. Pacing in `core/solo.ts` is still being tuned.
 ## Next five steps
 1. Get `node build.mjs` playable end to end at phone and Mac size; fix console errors (`game/test/play.mjs`).
 2. Art pass against `art/JURY.md`: exposure, roofs, HUD contrast, fire, floor-by-floor raises, light through the day.
