@@ -45,7 +45,7 @@ export function firstRun(app: App, ui?: UI): FirstRun {
   // the busiest and the quietest plot a kiosk would pay for
   function two(g: Game): number[] {
     const a = free(g).map(p => [p, peopleNear(g, p), S.buildCost(g, p, 0)]); if (a.length < 2) return [-1, -1]
-    const hi = a.slice().sort((x, y) => y[1] - x[1] || x[2] - y[2])[0], lo = a.filter(x => x[2] < hi[2] && x[0] !== hi[0]).sort((x, y) => x[2] - y[2] || x[1] - y[1])[0]
+    const hi = a.slice().sort((x, y) => y[1] - x[1] || x[2] - y[2])[0], far = (p: number): number => Math.hypot(p % 12 - hi[0] % 12, ((p / 12) | 0) - ((hi[0] / 12) | 0)), lo = a.filter(x => x[2] < hi[2] && x[0] !== hi[0]).sort((x, y) => x[2] - y[2] || far(x[0]) - far(y[0]))[0]
     return [hi[0], lo ? lo[0] : -1]
   }
   const grown = (): boolean => app.game.era > 1 || app.game.s.t > 3600
@@ -61,8 +61,11 @@ export function firstRun(app: App, ui?: UI): FirstRun {
         const e = el('div.spot', markup('<svg viewBox="-60 -32 120 64" aria-hidden="true"><ellipse class="a" rx="30" ry="15"/><ellipse class="b" rx="30" ry="15"/><ellipse class="b two" rx="30" ry="15"/></svg>'), l.text ? el('div.flag', el('b', l.text), l.sub ? el('i', l.sub) : null) : null)
         spots.push({ p: l.p, el: e }); root.appendChild(e); last.push(e)
       }
-      const off = x.some(l => { const a = app.view.anchor(l.p); return !a.on || a.y > innerHeight - 120 || a.y < 150 })
-      if (off || s.key === 'tap') app.view.flyTo(x[0].p, { ms: isCalm() ? 0 : 900, zoom: s.key === 'tap' ? 1.5 : undefined, pad: { t: 120, r: 0, b: isWide() ? 60 : 170, l: 0 } })
+      const kiosk = s.key === 'tap'
+      // stand where every lit place fits: over the plot nearest to their middle
+      const c = x.map(l => [l.p % 12, (l.p / 12) | 0]), mx = c.reduce((a, q) => a + q[0], 0) / c.length, my = c.reduce((a, q) => a + q[1], 0) / c.length
+      const wide = Math.max(...c.map(q => Math.hypot(q[0] - mx, q[1] - my)))
+      app.view.flyTo(Math.round(my) * 12 + Math.round(mx), { ms: isCalm() ? 0 : kiosk ? 900 : 750, zoom: kiosk ? 1.5 : isWide() ? 1.35 : Math.max(0.75, 1.3 - wide * 0.24), pad: { t: 130, r: 0, b: isWide() ? 60 : 190, l: 0 } })
     } else { door = x; const e = el('div.spot.door', el('i')); root.appendChild(e); last.push(e); spots.push({ p: -1, el: e }) }
     root.appendChild(say); last.push(say); void say.offsetHeight; for (const e of last) e.classList.add('in')
     app.sound('lamp')

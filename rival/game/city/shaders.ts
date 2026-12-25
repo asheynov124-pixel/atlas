@@ -35,7 +35,7 @@ void main(){
 #endif
  if(uFlip>.5&&vP.y<-.75)discard;
  int m=int(vA.x);if(m==13){float e=dot(normalize(vN),normalize(uEye-vP));if(ns(vP.xz*3.1+vP.y*2.3)*.75+ns(vP.zy*5.)*.35>e*1.5+.22)discard;}int own=int(vA.y);float lit=float(vA.z)/255.,pw=1.;bool mine=own==9||own==4;if(own==9){own=uOwn;lit*=uPl.x;pw=mix(.12,1.,smoothstep(.02,.4,uPl.x))*uPl.z;}else if(own==4){own=uOwn;lit=uPl.y;pw=mix(.2,1.,uPl.y);}else if(own==3){own=1;pw=.8;}
- float wave=0.;if(mine){if(vP.y>uAnim.x)discard;float wd=vP.y-uAnim.y;wave=uAnim.z*exp(-wd*wd/14.);if(uAnim.z>0.&&wd>0.)lit*=.35;else if(uAnim.z>0.)lit=mix(lit,1.,uAnim.z*.8);if(uAnim.x<900.)wave+=1.6*smoothstep(1.6,.0,uAnim.x-vP.y);}
+ float wave=0.;if(mine){if(vP.y>uAnim.x)discard;float wd=vP.y-uAnim.y;wave=uAnim.z*exp(-wd*wd/14.);if(uAnim.z>0.&&wd>0.)lit*=.35;else if(uAnim.z>0.)lit=mix(lit,1.,uAnim.z*.8);}
  float sd=float(vA.w);vec3 N=normalize(vN),V=normalize(uEye-vP);float dist=length(uEye-vP);
  vec3 alb=vT.rgb,em=vec3(0);vec3 oc=ownc(own);float power=own==0?.34:1.;
  vec2 w=fwidth(vU);float fw=max(w.x,w.y),far=smoothstep(.32,.95,fw);float gl=0.,wall=1.-abs(N.y);
@@ -97,7 +97,7 @@ void main(){
   if(m==19){float gleam=mix(.7,1.4,pud);col+=up*vec3(.050,.050,.052)*gleam;}
  }
  if(m==16){vec2 rip=vec2(ns(vP.xz*.3),ns(vP.xz*.35))-.5;vec3 rr=uFlip<.5?texture(uR,sc+rip*vec2(.004,.02)).rgb:vec3(0);col=vec3(.006,.011,.018)+rr*.6;}
- col+=em;col+=mix(oc,vec3(1.,.9,.7),.5)*wave*1.5;col*=uPl.w;
+ float cut=uAnim.x<900.&&mine?smoothstep(1.4,.0,uAnim.x-vP.y):0.;col+=em*(1.+wave*1.1);col+=alb*mix(oc,vec3(1.,.9,.7),.4)*wave*1.6+mix(oc,vec3(1.,.9,.7),.4)*(wave*.05+cut*1.3);col*=uPl.w;
  if(uPhoto>.5){float g=smoothstep(60.,-10.,vP.y);col=col*1.5;col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);o=vec4(pow(clamp(col,0.,1.),vec3(1./2.2)),1.);return;}
  o=vec4(min(col,vec3(24.)),dist*.001);
 }`;
@@ -134,7 +134,7 @@ void main(){float occ=smoothstep(.006,.0,vD-texture(uD,gl_FragCoord.xy/uRes).a);
   o=vec4((hot*coin*5.+c*tail*2.+c*vein*(.14+.5*fl))*occ*min(1.,vA.z*4.),0);return;}
  if(vB.z<2.5){float w=max(.30,px*.8);float g=exp(-y*y/(w*w))+.22*exp(-y*y/(1.1+px));float r=vB.y>0.?.62+.38*sin(vA.x*.28-uT*vB.y):1.;o=vec4(c*g*r*vA.z*2.2*mix(.18,1.,occ),0);return;}
  if(vB.z<3.5){float w=max(.42,px*1.1);float core=exp(-y*y/(w*w)),halo=.28*exp(-y*y/(2.2+px*2.));float t=(vA.x-uT*vB.y)/15.;float f=fract(t)*15.;float x=f-7.5,s=max(.8,px*1.5);float bead=exp(-(x*x+y*y)/(s*s));o=vec4((c*(core*1.5+halo)+mix(c,vec3(1.),.6)*bead*3.6)*vA.z*mix(.28,1.,occ),0);return;}
- float g=smoothstep(hw,0.,abs(y));o=vec4(c*g*g*vA.z*.5*mix(.3,1.,occ),0);}`;
+ float g=smoothstep(hw,0.,abs(y));o=vec4(c*g*g*vA.z*.42*occ,0);}`;
 export const VS_SPR = HDR + `layout(location=0)in vec4 a;layout(location=1)in vec4 b;uniform mat4 VP;uniform vec2 uRes;uniform vec3 uEye;uniform float uK,uT,uFoc,uSm;out vec2 q;flat out vec4 vB;out float vD,vL;flat out float vK;
 void main(){q=vec2(gl_VertexID&1,(gl_VertexID>>1)&1)*2.-1.;vec3 p=a.xyz;float s=a.w;vK=0.;vL=0.;vB=b;
  if(uSm>.5){float ph=b.x,ty=b.y;float life=fract(uT*(ty>1.5?.55:.055)+ph);vL=life;vK=ph;

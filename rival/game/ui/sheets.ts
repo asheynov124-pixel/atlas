@@ -45,7 +45,7 @@ export class CitySheet implements Panel {
     const kn = k + ':' + (k >= 0 ? short(e) : '')
     if (kn !== this.kn) {
       this.kn = kn; this.next.hidden = k < 0
-      if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.dark', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.softly', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
+      if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.shade', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.softly', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
     }
     this.charters()
     if (g.era === 4) { const c = S.crowdNext(g), a = S.crowdOn(g, S.dayOf(g)); put(this.walk, `The procession is in ${V.inDistrict(a)} for ${c.days} more days. ${cap(V.inDistrict(c.district))} is next.`); this.walk.hidden = false }
