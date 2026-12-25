@@ -21,7 +21,11 @@ export function createDesk(ctx, bank, solo = null) { // solo: hear one bus alone
   const big = G(1, rumble), all = G(1, rumble); // "big" is the one door that stays open when everything else falls silent
 
   const hall = ctx.createConvolver(); hall.normalize = false;
-  { const ir = impulse(ctx.sampleRate), b = ctx.createBuffer(2, ir[0].length, ctx.sampleRate); b.copyToChannel(ir[0], 0); b.copyToChannel(ir[1], 1); hall.buffer = b; }
+  function openHall() { // the room is worked out with the instruments; only an unusual sample rate is worked out here
+    if (hall.buffer) return; const sr = ctx.sampleRate, made = bank['ir.' + sr], ir = made ? made[0].ch : sr === 48000 || sr === 44100 ? null : impulse(sr); if (!ir) return;
+    const b = ctx.createBuffer(2, ir[0].length, sr); b.copyToChannel(ir[0], 0); b.copyToChannel(ir[1], 1); hall.buffer = b;
+  }
+  openHall();
   hall.connect(G(0.85, all));
   const mVol = G(1, all), mWet = G(1, hall), sVol = G(1, all), sWet = G(1, hall), bVol = G(1, big), bWet = G(1, hall);
   const duck = G(1, mVol), duckW = G(1, mWet), dip = F('peaking', 3100, 0.8, -1.5), sheen = F('highshelf', 5500, 0, 4), shade = F('lowpass', 16000, 0.5), warm = F('peaking', 260, 0.8, -2);
@@ -81,7 +85,7 @@ export function createDesk(ctx, bank, solo = null) { // solo: hear one bus alone
 
   let duckUntil = 0, trimmed = 1;
   return {
-    ctx, bus, air, startAir, startMurmur, note, hit, buffer, sfx, sfxSend, bigIn, bigSend, music, musicSend, shade, G, F, pan,
+    ctx, bus, air, openHall, startAir, startMurmur, note, hit, buffer, sfx, sfxSend, bigIn, bigSend, music, musicSend, shade, G, F, pan,
     get voices() { return peak.music + peak.sfx; },
     player(k, v, tau = 0.7) { const b = bus[k]; if (solo && solo !== k) v = 0; if (!b || Math.abs(b.v - v) < 0.01 && !(v === 0 && b.v > 0)) return; b.v = v; b.in.gain.setTargetAtTime(v, ctx.currentTime, tau); },
     volumes(m, s, now = false) { const t = ctx.currentTime, set = (n, v) => (now ? n.gain.setValueAtTime(v, t) : n.gain.setTargetAtTime(v, t, 0.05)); for (const n of [mVol, mWet]) set(n, m); for (const n of [sVol, sWet, bVol, bWet]) set(n, s); },

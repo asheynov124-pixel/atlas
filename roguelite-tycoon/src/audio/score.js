@@ -57,7 +57,7 @@ export function createScore(desk, seed = 1) {
     for (const q in P) desk.player(q, clamp(P[q], 0, 1.2), P[q] > desk.bus[q].v ? 0.8 : 0.55);
   }
   function weather() { // wind, sea, surf and people
-    const a = desk.air; if (!a.on) { desk.startAir(); if (!a.on) return; } if (!a.people) { const m = desk.buffer('murmur'); if (m) desk.startMurmur(m); }
+    const a = desk.air; if (desk.openHall) desk.openHall(); if (!a.on) { desk.startAir(); if (!a.on) return; } if (!a.people) { const m = desk.buffer('murmur'); if (m) desk.startMurmur(m); }
     const m = mode(), t = desk.ctx.currentTime, x = rich, tide = clamp(st.tide || 0, 0, 1), ten = st.tension || 0, slow = Math.sin(t * 0.37) * 0.5 + 0.5, gust = Math.sin(t * 0.23 + 1.3 * Math.sin(t * 0.11)) * 0.5 + 0.5, big = smooth(x, 18, 22), drowned = m === 'lost' ? 1 : 0, bare = m === 'coin' || m === 'title' ? 1 : 0;
     const to = (n, v, tau = 0.8) => n.setTargetAtTime(v, t, tau);
     to(a.wind.g.gain, (0.035 + 0.075 * gust) * (bare ? 1.35 : lerp(1, 0.55, smooth(x, 3, 10)))); to(a.wind.fl.frequency, 380 + 420 * gust);

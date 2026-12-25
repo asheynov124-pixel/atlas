@@ -7,7 +7,7 @@
 //   audio.events(drainEvents(state))            plays a batch of core events
 //   audio.fillStart(ware, line); audio.fill(pos, line, crackAt, wareId, tellStyle, tell); audio.fillStop()
 //   audio.play(name, payload)                   any event name in docs/CONTRACT.md, plus the extras listed in play()'s notes below
-import { jobs } from './bank.js';
+import { jobs, workshop } from './bank.js';
 import { rng, clamp } from './theory.js';
 import { createDesk } from './desk.js';
 import { createScore } from './score.js';
@@ -21,10 +21,21 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
   const bank = {}, todo = jobs(), offline = !!context, vol = { music: 0.8, sfx: 0.9 };
   let ctx = null, desk = null, score = null, sfx = null, muted = false, timer = 0, building = 0, lastT = 0, stuck = 0, seen = -1, dead = false, state = { phase: 'title' }, rig = 0;
 
-  /* The workshop: one instrument at a time, in the gaps between frames. */
-  function make() { const [name, fn] = todo.shift(); (bank[name] || (bank[name] = [])).push(fn(rng(seed * 7919 + todo.length * 131))); }
+  /* The workshop. A worker builds the instruments, most urgent first; if there is no worker to be had, they are built here in the gaps between frames. */
+  const total = todo.length, seedOf = left => seed * 7919 + left * 131, keep = (name, s) => (bank[name] || (bank[name] = [])).push(s); let hands = null;
+  function make() { const [name, fn] = todo.shift(); keep(name, fn(rng(seedOf(todo.length)))); }
   function work() { building = 0; if (!todo.length || dead) return; const t = performance.now(); do make(); while (todo.length && performance.now() - t < 5); building = setTimeout(work, todo.length > 70 ? 8 : 45); }
-  if (offline) while (todo.length) make(); else if (eager) building = setTimeout(work, 30);
+  function sendOut() {
+    try {
+      const src = `const W=(${workshop})(),J=W.jobs();J.forEach(([n,f],i)=>{const s=f(W.rng(${seed * 7919}+(J.length-1-i)*131));postMessage([i,n,s],s.ch.map(c=>c.buffer))});close()`;
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); hands = new Worker(url); let heard = performance.now();
+      const giveUp = () => { if (!hands) return; hands.terminate(); hands = null; clearInterval(watch); URL.revokeObjectURL(url); if (!dead && todo.length) building = setTimeout(work, 8); };
+      const watch = setInterval(() => { if (!todo.length || performance.now() - heard > 4000) giveUp(); }, 500);
+      hands.onerror = e => { if (e.preventDefault) e.preventDefault(); giveUp(); };
+      hands.onmessage = e => { heard = performance.now(); const [i, name, s] = e.data; if (!hands || i !== total - todo.length) return; todo.shift(); keep(name, s); };
+    } catch { hands = null; building = setTimeout(work, 30); }
+  }
+  if (offline) while (todo.length) make(); else if (eager) sendOut();
 
   function build(c) {
     ctx = c; desk = createDesk(ctx, bank, solo); score = createScore(desk, seed + rig); sfx = createSfx(desk, score, seed + 1 + rig); rig++;
@@ -37,9 +48,9 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
   function wake() { if (!ctx || offline || dead || !visible()) return; if (ctx.state !== 'running' && ctx.state !== 'closed') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } }
   function unlock() {
     if (dead || offline) return true; const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return false;
-    if (ctx && (ctx.state === 'closed' || stuck > 25)) { try { ctx.close(); } catch { /* already gone */ } ctx = null; stuck = 0; } // a dead context is replaced; the instruments are kept
+    if (ctx && (ctx.state === 'closed' || stuck > 25)) { if (ctx.state !== 'closed') ctx.close().catch(() => {}); ctx = null; stuck = 0; } // a dead context is replaced; the instruments are kept
     if (!ctx) { try { build(new AC({ latencyHint: 'interactive' })); } catch { ctx = null; return false; } ctx.onstatechange = () => { if (ctx && ctx.state === 'running') lastT = ctx.currentTime; };
-      const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); if (!timer) timer = setInterval(pump, 60); if (!building) work(); }
+      const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); if (!timer) timer = setInterval(pump, 60); if (!building && !hands) work(); }
     wake(); return ctx.state === 'running';
   }
   function pump() {
@@ -73,7 +84,7 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
       const b = v.bottle; if (b && sfx) sfx.rings = b.rings; if (b && b.holding) { const line = v.customer && !v.customer.hidden ? v.customer.line : null; if (!holding) { holding = true; api.fillStart(b.ware, line, b.rings); } api.fill(b.pos, line, b.crackPos, b.ware, b.tellStyle, b.tell); } else if (holding) { holding = false; api.fillStop(); }
     },
     names: () => (sfx ? sfx.names() : []),
-    dispose() { dead = true; clearInterval(timer); clearTimeout(building); if (typeof document !== 'undefined' && !offline) { document.removeEventListener('visibilitychange', onShow); removeEventListener('pagehide', onHide); removeEventListener('pageshow', onShow); removeEventListener('focus', onShow); for (const g of GEST) document.removeEventListener(g, onTouch, { capture: true }); } if (ctx && !offline) ctx.close().catch(() => {}); },
+    dispose() { dead = true; clearInterval(timer); clearTimeout(building); if (hands) hands.terminate(); hands = null; if (typeof document !== 'undefined' && !offline) { document.removeEventListener('visibilitychange', onShow); removeEventListener('pagehide', onHide); removeEventListener('pageshow', onShow); removeEventListener('focus', onShow); for (const g of GEST) document.removeEventListener(g, onTouch, { capture: true }); } if (ctx && !offline && ctx.state !== 'closed') ctx.close().catch(() => {}); },
   };
   if (offline) build(context);
   return api;

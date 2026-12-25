@@ -1,6 +1,9 @@
 // The instrument makers. Every sound is computed here into plain Float32Arrays (no samples, no context needed),
 // one small job at a time, so a phone can build the band between frames. Playing them back is then nearly free.
-import { mtof, rng } from './theory.js';
+// It is all one closed function on purpose: index.js hands its source text to a worker, so nothing inside may refer to anything outside.
+export function workshop() {
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const SR = 32000, HI = 44100, LO = 22050, TAU = Math.PI * 2;
 
 /* ---------- small DSP kit ---------- */
@@ -173,7 +176,7 @@ const METAL = { // [base Hz, partials, brightness of the strike]
   pearl: [1175, [[1, 1, 0.3], [2.0, 0.22, 0.16], [3.02, 0.06, 0.07]], 0.12],
   moonglass: [880, [[1, 1, 0.8], [1.006, 0.6, 0.75], [2.32, 0.3, 0.4], [4.25, 0.08, 0.14]], 0.06],
 };
-export const METALS = Object.keys(METAL);
+const METALS = Object.keys(METAL);
 function coin(metal, v, r) {
   const [f0, P, strike] = METAL[metal], f = f0 * [1, 1.122, 0.944][v], o = modes(metal === 'moonglass' ? 1.8 : 1.1, f, P.map(([a, b, c]) => [a * (1 + (r() - 0.5) * 0.012), b, c]), HI, r, { attack: metal === 'moonglass' ? 0.004 : 0.0008 });
   const c = biquad(noise(Math.floor(0.008 * HI), r), 'bp', 2600, 0.7, HI); for (let i = 0; i < c.length; i++) o[i] += c[i] * strike * 1.6 * (1 - i / c.length);
@@ -203,7 +206,7 @@ const WHO = { // pitch, spread, vowel formants, roughness, breath, length, glide
   oriel: [262, 0.18, [[380, 1500], [440, 1250], [340, 1700]], 0.04, 0.5, 0.16, 0.12], hare: [196, 0.34, [[600, 1600], [480, 1900], [680, 1400]], 0.2, 0.12, 0.08, 0.3],
   moon: [98, 0.06, [[300, 640], [330, 700], [280, 600]], 0.0, 0.35, 0.3, -0.03], other: [170, 0.2, [[500, 1300], [420, 1500], [600, 1200]], 0.2, 0.2, 0.1, 0],
 };
-export const VOICES = Object.keys(WHO);
+const VOICES = Object.keys(WHO);
 function syllable(who, v, r) {
   const [f0, spread, vows, rough, breath, len, glide] = WHO[who], n = Math.floor((len + 0.05) * SR), x = new Float32Array(n), f = f0 * (1 + (r() * 2 - 1) * spread); let p = 0, j = 0;
   for (let i = 0; i < n; i++) { const t = i / SR; if ((i & 63) === 0) j = (r() - 0.5) * rough * 0.12; p += f * (1 + glide * t / len + j) / SR; if (p >= 1) p -= 1; const e = Math.min(1, t / 0.012) * (t < len ? 1 : Math.max(0, 1 - (t - len) / 0.05)); x[i] = ((1 - breath) * (2 * p - 1) + breath * (r() * 2 - 1) * 0.8) * e * (1 + rough * 0.5 * Math.sin(TAU * f * 0.5 * t)); }
@@ -212,7 +215,7 @@ function syllable(who, v, r) {
   fades(y, SR, 0.002, 0.012); level([y], 0.6); return { sr: SR, ch: [y] };
 }
 
-export function impulse(sr, sec = 2.3) { // the held-back sea as a room: a wide dark hall with no walls to slap
+function impulse(sr, sec = 2.3) { // the held-back sea as a room: a wide dark hall with no walls to slap
   const r = rng(77), n = Math.floor(sec * sr), ch = [0, 1].map(() => {
     const o = new Float32Array(n); let l1 = 0, l2 = 0;
     for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / 0.035) * Math.exp(-t * 3.05); const k = 0.5 * Math.exp(-t * 1.7) + 0.045; const w = r() * 2 - 1; l1 += (w - l1) * k; l2 += (l1 - l2) * Math.min(1, k * 1.8); o[i] = l2 * e / Math.sqrt(k); }
@@ -224,9 +227,10 @@ export function impulse(sr, sec = 2.3) { // the held-back sea as a room: a wide 
 }
 
 /** The whole workshop, most urgent things first. Each job is [name, maker]. */
-export function jobs() {
+function jobs() {
   const J = [], add = (name, fn) => J.push([name, fn]), zones = (name, roots, fn) => roots.forEach(m => add(name, r => fn(m, r)));
   for (let v = 0; v < 3; v++) add('coin.copper', r => coin('copper', v, r));
+  for (const sr of [48000, 44100]) add('ir.' + sr, () => ({ sr, ch: impulse(sr) }));
   add('sea', r => water(6, r)); zones('gut', [62, 74], gut); zones('glass', [74], glassHit); for (let v = 0; v < 3; v++) add('coin.gold', r => coin('gold', v, r));
   add('bell.m', r => bell(50, r, 1.2)); add('crack', r => shards(r, true)); add('dum', r => skin(92, 0.7, 0.2, 0.5, r)); zones('reed', [50], reed);
   zones('gut', [50, 56, 68, 80, 86], gut); zones('bass', [40, 47, 34], bassNote); for (let v = 0; v < 3; v++) { add('snap', r => snap(r, v)); add('step', r => step(r, v)); }
@@ -241,3 +245,6 @@ export function jobs() {
   zones('ooh', [50, 57, 64, 71], (m, r) => choir(m, r, 'oo')); zones('aah', [50, 57, 64, 71, 77], (m, r) => choir(m, r, 'ah')); zones('mmm', [45, 57], (m, r) => choir(m, r, 'mm'));
   return J;
 }
+return { jobs, impulse, rng, METALS, VOICES };
+}
+export const { jobs, impulse, METALS, VOICES } = workshop();
