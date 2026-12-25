@@ -266,6 +266,34 @@ function mergeServerCall(list, call) {
   return calls;
 }
 
+// An approval, a card on the page, and the log all name a call by its id, so
+// one id has to stand for one call in the whole conversation. A call whose id
+// is missing or already taken gets a new one before it is stored or shown.
+function withOwnIds(conv, calls, serverTools = []) {
+  const taken = new Set((serverTools || []).map((call) => call.id));
+  for (const m of conv.messages) {
+    for (const call of [...(m.toolCalls || []), ...(m.serverTools || [])]) taken.add(call.id);
+  }
+  return calls.map((call) => {
+    const id = typeof call.id === 'string' && call.id && !taken.has(call.id) ? call.id : newId('t');
+    taken.add(id);
+    return id === call.id ? call : { ...call, id };
+  });
+}
+
+// Claude's own blocks are sent back as they came, so they carry the same ids.
+function withCallIds(raw, calls) {
+  if (raw?.kind !== 'anthropic' || !Array.isArray(raw.blocks)) return raw;
+  let at = 0;
+  return {
+    ...raw,
+    blocks: raw.blocks.map((block) => {
+      const id = block.type === 'tool_use' ? calls[at++]?.id : null;
+      return id && id !== block.id ? { ...block, id } : block;
+    }),
+  };
+}
+
 export function publicMessage(m) {
   const { raw, sent, ...rest } = m;
   return rest;
@@ -696,9 +724,9 @@ export class Engine {
           const d = ev.message;
           msg.content = d.text;
           msg.thinking = d.thinking || msg.thinking;
-          if (d.toolCalls.length) msg.toolCalls = d.toolCalls;
+          if (d.toolCalls.length) msg.toolCalls = withOwnIds(conv, d.toolCalls, d.serverTools);
           if (d.serverTools?.length) msg.serverTools = d.serverTools;
-          msg.raw = d.raw;
+          msg.raw = withCallIds(d.raw, msg.toolCalls || []);
           msg.stop = d.stop;
           msg.usage = d.usage;
           if (d.servedBy) msg.servedBy = d.servedBy;
@@ -1042,14 +1070,14 @@ export class Engine {
   }
 
   async deliverBrief({ voice, content, actions = [], conversationId = null, conversation = null }) {
-    const calls = (actions || []).filter((call) => validAction(call));
-    for (const call of calls) if (!call.id) call.id = newId('t');
+    let calls = (actions || []).filter((call) => validAction(call));
     const text = typeof content === 'string' ? content.trim() : '';
     const body = text || (calls.length ? 'This needs your approval.' : '');
     if (!body && !calls.length) return null;
     const conv = conversation || (await this.#schedulerConversation(voice, conversationId));
     if (!conv) return null;
     if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
+    calls = withOwnIds(conv, calls);
     const target = await this.#resolve(conv.settings.model);
     const run = this.#launch(conv, async (inner) => {
       if (!conv.title) {

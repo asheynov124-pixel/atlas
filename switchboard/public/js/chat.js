@@ -153,7 +153,7 @@ async function existingChat(app, id) {
         // of this run is in that copy and was never streamed, so draw it.
         // Leaving it only in `conv` makes the poller think nothing changed.
         try {
-          const fresh = await get(`/api/conversations/${id}`);
+          const fresh = ev.type === 'lost' ? ev.data : await get(`/api/conversations/${id}`);
           const next = fresh.conversation.messages;
           const missing = next.some((m) => m.role !== 'tool' && !thread.items.has(m.id));
           conv = fresh.conversation;

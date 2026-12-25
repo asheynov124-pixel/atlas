@@ -1,7 +1,7 @@
 // A conversation transcript: renders stored messages, follows a reply as it
 // streams in, and shows the cards for actions a model asks to take.
-import { h, renderMarkdown, copyText, duration, autosize, isCoarse, fail } from './util.js';
-import { post, followRun } from './api.js';
+import { h, fill, renderMarkdown, copyText, duration, autosize, isCoarse, fail, toast, showHidden, withoutHidden } from './util.js';
+import { get, post, followRun } from './api.js';
 
 const SHOWN_OUTPUT_LIMIT = 120_000;
 
@@ -207,7 +207,7 @@ export class Thread {
         this.#placeholder();
         break;
       case 'approval_request':
-        this.cards.get(data.callId)?.setAwaiting(data.approvalId);
+        this.cards.get(data.callId)?.setAwaiting(data.approvalId, data);
         break;
       case 'approval_resolved':
         this.cards.get(data.callId)?.setResolved(data);
@@ -382,14 +382,31 @@ function commandCard(call, { title, editable = true } = {}) {
   const spec = ACTION_SPEC[call.name] || null;
   const proposed = spec ? spec.text(call) : String(call.input?.command ?? '');
   const chip = h('span', { class: 'chip' }, 'Proposed');
-  const cmd = h('pre', { class: 'cmd' }, proposed);
+  const exact = call.name === 'run_terminal_command' ? ' exact' : '';
+  const cmd = h('pre', { class: `cmd${exact}`, dir: 'ltr' });
+  const why = h('p', { class: 'tool-reason', dir: 'ltr', hidden: true });
+  const marked = h('p', { class: 'msg-notice', hidden: true });
   const actions = h('div', { class: 'actions', hidden: true });
   const out = h('pre', { class: 'out', hidden: true });
   const meta = h('div', { class: 'meta', hidden: true });
-  const body = h('div', { class: 'tool-body' }, call.input?.reason ? h('p', { class: 'tool-reason' }, call.input.reason) : null, cmd, actions, out, meta);
+  const body = h('div', { class: 'tool-body' }, why, marked, cmd, actions, out, meta);
   const el = h('div', { class: spec ? 'tool action' : 'tool' }, h('div', { class: 'tool-head' }, h('span', null, title || (spec ? spec.title : 'Terminal command')), chip), body);
   let settled = false;
   let shown = 0;
+  let command = '';
+  let reason = '';
+
+  // Everything the card says about the request goes through here.
+  const paint = (nextCommand, nextReason = reason) => {
+    command = String(nextCommand ?? '');
+    reason = String(nextReason ?? '');
+    fill(cmd, showHidden(command));
+    fill(why, showHidden(reason));
+    why.hidden = !reason;
+    marked.textContent = 'This contains hidden characters. Each one is marked with its code, like <U+200B>.';
+    marked.hidden = withoutHidden(command) === command && withoutHidden(reason) === reason;
+  };
+  paint(proposed, call.input?.reason);
 
   const setChip = (text, kind = '') => {
     chip.textContent = text;
@@ -408,9 +425,12 @@ function commandCard(call, { title, editable = true } = {}) {
   const card = {
     el,
     approvalId: null,
-    setAwaiting(approvalId) {
+    // The button answers this one request, so the card shows the text that
+    // came with it.
+    setAwaiting(approvalId, asked = {}) {
       if (settled) return;
       card.approvalId = approvalId;
+      paint(asked.command ?? command, asked.reason ?? reason);
       el.classList.add('awaiting');
       setChip('Needs your approval', 'warn');
       let editor = null;
@@ -421,7 +441,9 @@ function commandCard(call, { title, editable = true } = {}) {
             type: 'button',
             onclick: () => {
               if (editor) return;
-              editor = h('textarea', { class: 'cmd', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: proposed });
+              const plain = withoutHidden(command);
+              if (plain !== command) marked.textContent = 'The hidden characters have been taken out of the text below.';
+              editor = h('textarea', { class: `cmd${exact}`, dir: 'ltr', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', value: plain });
               cmd.replaceWith(editor);
               approve.textContent = spec ? spec.approveEdited : 'Run my edited version';
               edit.remove();
@@ -433,14 +455,14 @@ function commandCard(call, { title, editable = true } = {}) {
       actions.replaceChildren(...[approve, edit, deny, h('span', { class: 'hint' }, spec ? spec.hint : 'This runs on the computer hosting Switchboard, with your user account’s permissions. Read it before you approve.')].filter(Boolean));
       actions.hidden = false;
     },
-    setResolved({ decision, command }) {
+    setResolved({ decision, command: ran }) {
       if (settled) return;
       el.classList.remove('awaiting');
       actions.hidden = true;
       const editor = body.querySelector('textarea.cmd');
       if (editor) editor.replaceWith(cmd);
       if (decision === 'approved') {
-        if (command) cmd.textContent = command;
+        if (ran) paint(ran);
         setChip(spec ? 'Approved' : 'Running…', spec ? 'ok' : 'accent');
         if (!spec) out.hidden = false;
       } else {
@@ -466,7 +488,7 @@ function commandCard(call, { title, editable = true } = {}) {
         out.textContent = r.output;
         return;
       }
-      if (m.command) cmd.textContent = m.command;
+      if (m.command) paint(m.command);
       if (m.action) {
         if (m.decision === 'denied') {
           setChip('You declined', 'bad');
@@ -676,12 +698,14 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
   const fit = autosize(area);
   const send = h('button', { class: 'btn primary', type: 'button' }, sendLabel);
   let busy = false;
+  let sending = '';
 
   const submit = async () => {
     if (busy) return onStop?.();
     const text = area.value.trim();
     if (!text && !allowEmpty) return area.focus();
     const kept = area.value;
+    sending = kept;
     area.value = '';
     fit();
     try {
@@ -691,6 +715,7 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
       fit();
       fail(err);
     }
+    sending = '';
     return undefined;
   };
   send.addEventListener('click', submit);
@@ -703,9 +728,11 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
   });
 
   const el = h('div', { class: 'composer' }, h('div', { class: 'composer-inner' }, area, h('div', { class: 'bar' }, left, h('span', { class: 'grow' }), send)), note ? h('div', { class: 'note' }, note) : null);
-  return {
+  const box = {
     el,
     area,
+    // What the owner has written and the server has not taken yet.
+    unsent: () => area.value || sending,
     setBusy(value) {
       busy = value;
       send.textContent = value ? 'Stop' : sendLabel;
@@ -722,6 +749,8 @@ export function composer({ placeholder, onSend, onStop, left = [], allowEmpty = 
     },
     focus: () => !isCoarse && area.focus(),
   };
+  el.box = box;
+  return box;
 }
 
 // Turns a stored conversation into Markdown for export.
@@ -755,17 +784,57 @@ export function toMarkdown(conv, speakers) {
 
 // Sends messages for one conversation and feeds the reply's events to its
 // transcript(s). `onEvent` also receives { type: 'finished' } when a run ends
-// normally and { type: 'lost' } when the stream ended any other way.
+// normally and { type: 'lost' } when the stream ended any other way. `lost`
+// comes once the server answers again, with the conversation as it now stands.
 export function runSession({ convId, threads, onEvent, onBusy }) {
   let stream = null;
   let runId = null;
   let sawDone = false;
+  let lost = false;
+  let gone = false;
+  let tries = 0;
+  let retry = null;
+
+  // The view stays busy until the server says whether the run is still going.
+  const recover = async () => {
+    let stored;
+    try {
+      stored = await get(`/api/conversations/${convId}`);
+    } catch (err) {
+      if (gone || !lost) return;
+      if (!err.status || err.status >= 500 || err.status === 429) {
+        recoverSoon();
+        return;
+      }
+      lost = false;
+      onBusy?.(false);
+      fail(err);
+      return;
+    }
+    if (gone || !lost) return;
+    lost = false;
+    onBusy?.(false);
+    onEvent?.({ type: 'lost', data: stored });
+  };
+  // At once the first time, then further apart, up to every ten seconds.
+  const recoverSoon = () => {
+    lost = true;
+    if (tries === 1) toast('The connection dropped. Trying again…');
+    const wait = tries ? Math.min(10_000, 500 * 2 ** tries) : 0;
+    tries += 1;
+    clearTimeout(retry);
+    if (wait) retry = setTimeout(recover, wait);
+    else recover();
+  };
+
   const session = {
     get busy() {
-      return Boolean(stream);
+      return Boolean(stream) || lost;
     },
     follow(id) {
       stream?.close();
+      clearTimeout(retry);
+      lost = false;
       runId = id;
       sawDone = false;
       onBusy?.(true);
@@ -776,10 +845,15 @@ export function runSession({ convId, threads, onEvent, onBusy }) {
         }
         if (ev.type === 'closed') {
           stream = null;
+          if (!sawDone) {
+            recoverSoon();
+            return;
+          }
           onBusy?.(false);
-          onEvent?.({ type: sawDone ? 'finished' : 'lost', data: {} });
+          onEvent?.({ type: 'finished', data: {} });
           return;
         }
+        tries = 0;
         for (const t of threads) t.handle(ev);
         onEvent?.(ev);
       });
@@ -789,9 +863,11 @@ export function runSession({ convId, threads, onEvent, onBusy }) {
       session.follow(res.runId);
     },
     stop() {
-      if (runId && stream) post(`/api/runs/${runId}/stop`).catch(() => {});
+      if (runId && session.busy) post(`/api/runs/${runId}/stop`).catch(() => {});
     },
     destroy() {
+      gone = true;
+      clearTimeout(retry);
       stream?.close();
       stream = null;
     },
