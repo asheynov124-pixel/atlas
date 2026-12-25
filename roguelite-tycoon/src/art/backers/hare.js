@@ -24,11 +24,9 @@ function earFar(c) {
   c.fillStyle = INK; c.fill(cut('134,24 94,22 48,42 4 .4; 128,31 94,36 62,45 2.6 .5; 146,28 156,44 157,66 3 .4; 126,14 136,28 126,42 4 .5; 118,16 124,28 116,40 2.4 .5'));
 }
 function earNear(c) {
-  key(c, spl('174,94! 172,56 182,24 200,4! 256,-2 318,2 368,16 400,36 416,60! 384,64 336,68 288,62 246,48! 230,64 224,104!'), INK, 4);
+  key(c, spl('172,100! 172,56 182,24 200,4! 256,-2 318,2 368,16 400,36 416,60! 384,65 342,68! 334,56! 324,67! 288,62 246,48! 230,64 224,108! 215,98! 207,112! 199,96! 190,108! 183,94!'), INK, 4);
   c.fillStyle = BONE; c.fill(spl('228,20! 272,13 330,17 386,46! 344,55 292,51 246,35! 228,46 212,66 206,86! 200,60 208,34 218,22'));
   c.fillStyle = INK; c.fill(cut('236,25 300,22 366,42 4.6 .35; 252,33 304,40 350,48 3 .5; 260,20 314,22 344,28 2.2 .5; 220,30 207,48 206,72 3.4 .4; 246,14 234,30 248,44 4.4 .5; 258,14 248,30 260,42 2.4 .5'));
-  // a bite out of it
-  key(c, spl('318,72! 324,58! 332,64! 338,72!'), BONE, 0);
 }
 // ---------- head: long, hung out to dry
 const SKULL = '222,96! 206,72 178,68 154,82 136,106 116,138 94,172 70,204 50,230 38,250! 34,264 40,276 50,281! 46,292 50,305 60,311! 78,312 100,304 120,288 134,268! 146,266 162,268 178,262 194,252 212,250! 222,262! 226,240 240,238! 234,212 236,180 234,136 230,112';
@@ -158,7 +156,7 @@ const ringArt = c => { c.lineWidth = 7.4; c.strokeStyle = INK; c.beginPath(); c.
 
 function bake(s = 2) {
   S = { s,
-    earF: sprite(196, 112, s, earFar, -6, -8), earN: sprite(256, 122, s, earNear, 168, -8), head: sprite(224, 260, s, headArt, 26, 58), teeth: sprite(52, 60, s, teethArt, 48, 296), lid: sprite(134, 84, s, lidArt, 98, 96),
+    earF: sprite(196, 112, s, earFar, -6, -8), earN: sprite(260, 132, s, earNear, 164, -8), head: sprite(224, 260, s, headArt, 26, 58), teeth: sprite(52, 60, s, teethArt, 48, 296), lid: sprite(134, 84, s, lidArt, 98, 96),
     jaw: sprite(150, 118, s, jawArt, 74, 216), throat: sprite(146, 100, s, throatArt, 76, 220), whisk: sprite(124, 136, s, whiskArt, -10, 228),
     neck: sprite(166, 206, s, neckArt, 190, 50), trou: sprite(220, 240, s, trousers, 208, 410), stripes: sprite(220, 240, s, stripes, 208, 410), torso: sprite(160, 330, s, torso, 214, 122), collar: sprite(140, 132, s, collarArt, 226, 130),
     upper: sprite(130, 190, s, upperArm, 288, 144), fore: sprite(80, 116, s, foreArm, 340, 296), moon: sprite(104, 138, s, moonArt, -58, -69), moonHand: sprite(66, 52, s, moonHand, -46, -30),
@@ -191,7 +189,7 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   c.save(); c.translate(0, br * 1.2 + sh * 1.2);
   c.save(); c.translate(0, 30);
   // behind his back: how far the thing he is hiding shows. It goes away while his words are up
-  const peek = clamp(say) * -74 + (sour ? -12 : glad || laugh ? 3 : sin(t * .7) * 3);
+  const peek = clamp(say) * -104 + (sour ? -12 : glad || laugh ? 3 : sin(t * .7) * 3);
   // far arm and its bank
   c.save(); c.translate(0, sin(t * 1.1) * 2 - (glad ? 6 : 0)); put(c, S.arm); c.save(); c.translate(98, 456); c.rotate(-.04 + sin(t * 1.1) * .04 + (tk ? sin(t * 4.1) * .06 : 0)); put(c, S.hand);
   COINS.forEach(([x, y], i) => { const u = (t * (glad || laugh ? 1.1 : .42) + i * .16) % 1, f = u < .34 ? u / .34 : 0; let dy = 0;

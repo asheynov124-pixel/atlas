@@ -128,7 +128,7 @@ const throatArt = c => { c.fillStyle = RED2; c.fill(spl('214,226! 170,238 120,25
 
 function capArt(c) {
   // the neb, pulled well down
-  key(c, spl('262,118! 214,98 176,98 146,114 124,140 114,164! 144,150 180,144 218,146 262,154!'), INK, 4);
+  key(c, spl('300,112! 214,98 176,98 146,114 124,140 114,164! 144,150 180,143 214,143 246,140 300,124!'), INK, 4);
   c.fillStyle = BONE; c.fill(cut('128,150 144,128 172,118 4.4 .5; 142,142 172,132 216,136 2.6 .5'));
   const cap = spl(CAP); key(c, cap, INK, 4);
   // windowpane check, which is what the cloth is really called
@@ -185,8 +185,8 @@ function bake(s = 2) {
     hand: sprite(180, 210, s, cutterHand, -140, -150), palm: sprite(80, 130, s, palm, -30, -92), tool: sprite(30, 130, s, c => tool(c, 0, 0, 0), -15, -72),
     quad: HANG.concat(CAPE).map(([, q]) => { const p = new Path2D(); q.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return p; }),
     // the blank pane for his words: black glass, one corner gone, a signwriter's gold line
-    near: spl(CLOAK), pane: spl('206,424! 236,418! 246,406! 262,416! 284,408! 300,420! 330,412! 380,416! 402,404! 414,416! 450,412! 456,600! 200,600!'),
-    paneLine: cut('224,440 330,424 432,428 2.6 .5; 222,436 218,500 222,566 2.4 .5'),
+    pane: spl('214,428! 236,418! 248,424! 262,406! 276,422! 318,414! 334,424! 350,410! 384,416! 404,402! 418,414! 446,410! 454,604! 330,608! 206,604!'),
+    paneLine: cut('226,440 330,430 440,432 2.4 .5; 224,440 216,520 218,596 2.4 .5; 214,596 330,600 446,594 2.4 .5'),
     arm: spl(sleeveNear), armLines: cut('290,308 240,336 170,378 4 .5; 300,336 250,368 176,390 4 .5; 296,364 250,386 190,398 3 .5'),
   };
 }
@@ -215,10 +215,8 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   const n = S.quad.length, rate = claps ? 6 : 1.1 + gust * 5, f0 = floor(t * rate), fu = (t * rate) % 1, hot = [];
   for (let i = 0; i < (claps ? 3 : 1); i++) if (claps || fu < .4 && (f0 % 2 || gust > .1)) hot.push((f0 * 5 + i * 2 + 2) % n);
   const flash = (a, b, s) => { for (const k of hot) if (k >= a && k < b) { c.save(); c.clip(S.quad[k]); put(c, s); c.restore(); } };
-  // the light that gets through, lying about on the sand
-  if (hot.length && say < 1) for (let i = 0; i < 3; i++) { const p = SPILL[(hot[0] + i * 3) % SPILL.length]; c.fillStyle = [RED, GOLD[3], PALE][(hot[0] + i) % 3]; c.fill(p); }
-  c.save(); c.translate(0, bob); hem(HEM, 0); put(c, S.cloak); if (say < 1) flash(0, HANG.length, S.lit);
-  if (say > 0) { c.save(); c.clip(S.near); c.translate(0, 210 * (1 - ease(clamp(say)))); c.fillStyle = INK; c.fill(S.pane); c.fillStyle = GOLD[3]; c.fill(S.paneLine); c.restore(); }
+  c.save(); c.translate(0, bob); hem(HEM, 0); put(c, S.cloak); flash(0, HANG.length, S.lit);
+  if (say > 0) { c.save(); c.beginPath(); c.rect(150, 300, 400, 320); c.clip(); c.translate(0, 230 * (1 - ease(clamp(say)))); key(c, S.pane, INK, 4); c.fillStyle = GOLD[3]; c.fill(S.paneLine); c.restore(); }
   // near arm, out from under the cape
   const lift = sin(t * .9) * .03, arm = () => { key(c, S.arm, INK, 4); c.fillStyle = BONE; c.fill(S.armLines) };
   if (!claps) { c.save(); c.translate(300, 370); c.rotate(lift + (sour ? -.12 : 0)); c.translate(-300, -370); arm();
@@ -234,7 +232,6 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   c.restore();
   c.restore();
 }
-const SPILL = ['-70,609! -22,604! -8,610! -64,616!', '-34,617! 16,611! 40,614! -4,621!', '4,606! 40,601! 52,606! 14,611!', '-104,617! -66,613! -48,618! -92,622!', '-14,602! 22,598! 34,602! 0,606!', '-60,601! -36,599! -26,603! -54,606!'].map(q => spl(q));
 const CLACK = cut('132,316 128,300 122,286 5 .3; 150,310 150,292 152,274 5 .3; 168,316 174,300 184,288 5 .3; 116,328 104,318 92,310 4.4 .3; 186,326 198,316 210,312 4.4 .3');
 const pow2 = x => x * x, seat = c => { c.translate(330, 236); c.scale(.89, .89); c.translate(-330, -270) };
 const still = m => ({ open: m === 'laugh' ? .8 : m === 'pleased' ? .16 : 0, blind: m === 'sour' ? .56 : m === 'laugh' ? .3 : 0, lit: 0 });
@@ -243,4 +240,4 @@ function drawSmall(c, m = 'idle') { if (!S) bake(); c.save(); c.scale(.243, .243
 function bust(c, m = 'idle') { if (!S) bake(); c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.535, .535); c.translate(-58, -28); put(c, S.cloak); put(c, S.cape); seat(c); drawHead(c, 0, still(m)); c.restore(); }
 // `speech` is the calm black shop pane that slides up over the cloak when draw() is given say: 0..1 (same place as Brack's)
 export default { id: 'crake', w: W, h: H, right: 0, bake, draw, bust, drawSmall,
-  speech: { x: -190, y: -190, w: 184, h: 170, col: PALE, by: GOLD[4] } };
+  speech: { x: -192, y: -186, w: 184, h: 160, col: PALE, by: GOLD[4] } };
