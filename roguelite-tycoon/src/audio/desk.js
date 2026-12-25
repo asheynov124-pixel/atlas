@@ -26,7 +26,7 @@ export function createDesk(ctx, bank, solo = null) { // solo: hear one bus alone
   const mVol = G(1, all), mWet = G(1, hall), sVol = G(1, all), sWet = G(1, hall), bVol = G(1, big), bWet = G(1, hall);
   const duck = G(1, mVol), duckW = G(1, mWet), dip = F('peaking', 3100, 0.8, -1.5), sheen = F('highshelf', 5500, 0, 4), shade = F('lowpass', 16000, 0.5), warm = F('peaking', 260, 0.8, -2);
   shade.connect(warm); warm.connect(dip); dip.connect(sheen); sheen.connect(duck);
-  const sfx = G(1, sVol), sfxSend = G(1, sWet), bigIn = G(1, bVol), bigSend = G(1, bWet), musicIn = G(1, shade), music = G(1, musicIn), musicSend = G(1, duckW);
+  const sfx = G(0.62, sVol), sfxSend = G(0.5, sWet), bigIn = G(0.72, bVol), bigSend = G(1, bWet), musicIn = G(1, shade), music = G(1, musicIn), musicSend = G(1, duckW);
   const pan = p => { if (!ctx.createStereoPanner) return G(1); const n = ctx.createStereoPanner(); n.pan.value = p; return n; };
   const bus = {};
   for (const k in BUS) { const [p, send, lv] = BUS[k], out = pan(p), fade = G(0, out); out.connect(G(lv, music)); out.connect(G(lv * send, musicSend)); bus[k] = { in: fade, v: 0 }; }

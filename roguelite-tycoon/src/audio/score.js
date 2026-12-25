@@ -25,7 +25,7 @@ export function bossKind(id) {
 
 export function createScore(desk, seed = 1) {
   const r = rng(seed), P = {}; let st = { phase: 'title', wealth: 0, stallTier: 0, crowd: 1, hands: 0, act: 1, boss: null, bossPhase: 0, tension: 0, tide: 0, whistle: 0 };
-  let rich = 0, key = '', nextBar = -1, sec = null, bar = 0, formAt = 0, cycle = 0, barNo = 0, padV = null, chV = null, arpV = null, ctrV = null, padEnd = null, lastX = 0, started = false, lostAt = -1, wonAt = -1, forced = null;
+  let rich = 0, key = '', nextBar = -1, sec = null, bar = 0, formAt = 0, cycle = 0, barNo = 0, tunes = 0, padV = null, chV = null, arpV = null, ctrV = null, padEnd = null, lastX = 0, started = false, lostAt = -1, wonAt = -1, forced = null;
   const chords = []; // what is sounding when: the pour listens to this
   const actOf = () => (mode() === 'won' ? ACTS[4] : mode() === 'title' ? ACTS[0] : ACTS[clamp(st.act | 0, 1, 3)]);
   function mode() { const p = String(st.phase); if (p === 'title' || p === 'tea' || p === 'menu') return 'title'; if (p === 'coin') return 'coin'; if (p === 'won' || p === 'lost') return p; if (p === 'over') return wonAt > lostAt ? 'won' : 'lost'; if (p === 'draft' || p === 'tollResult') return 'draft'; if (p === 'lane' || p === 'stop') return 'lane'; return st.boss ? 'boss' : 'trade'; }
@@ -67,10 +67,13 @@ export function createScore(desk, seed = 1) {
 
   /* ---- what is played next ---- */
   function begin(kind, A, part) {
+    tunes += kind === 'A' || kind === 'B' ? 1 : 0;
     const pick = a => a[Math.min(a.length - 1, r() < 0.4 && cycle + barNo > 24 ? 1 : 0)], ch = kind === 'A' || kind === 'B' || kind === 'C' ? pick(A[kind]) : A.V[r() < 0.5 ? 0 : A.V.length - 1];
     const x = rich, leads = x < 3 ? ['gut'] : x < 4.4 ? ['gut', 'box'] : x < 7.5 ? ['gut', 'bowed', 'box'] : x < 11.5 ? ['bowed', 'gut', 'strings', 'box'] : ['strings', 'bowed', 'choir', 'conch'];
     let lead = leads[(formAt + cycle) % leads.length]; if (sec && lead === sec.lead && kind !== 'B') lead = leads[(formAt + cycle + 1) % leads.length];
-    sec = { kind, ch, bars: BARS[kind] || 8, lead, part: part || (kind === 'A' || kind === 'B' ? kind : null), arp: Math.floor(r() * ARP.length), arp2: Math.floor(r() * ARP.length), drum: Math.min(3, Math.floor(smooth(x, 3, 9) * 2.2 + r() * 1.2)), walk: r() < 0.5, answer: r() < 0.6, dyn: { A: 1, B: 1.06, C: 0.94, vamp: 0.9, groove: 1, thin: 0.78, breath: 0.6 }[kind] || 1, sparse: Math.floor(r() * SPARSE.length) };
+    sec = { kind, ch, bars: BARS[kind] || 8, lead, part: part || (kind === 'A' || kind === 'B' ? kind : null), arp: Math.floor(r() * ARP.length), arp2: Math.floor(r() * ARP.length), drum: Math.min(3, Math.floor(smooth(x, 3, 9) * 2.2 + r() * 1.2)), walk: r() < 0.5, answer: r() < 0.6, dyn: { A: 1, B: 1.06, C: 0.94, vamp: 0.9, groove: 1, thin: 0.78, breath: 0.6 }[kind] || 1, sparse: Math.floor(r() * SPARSE.length),
+      vary: tunes < 3 ? 0 : Math.floor(r() * 4) }; // 0 plain, 1 two players share the phrase, 2 decorated, 3 only half said
+    sec.lead2 = leads[(leads.indexOf(lead) + 1) % leads.length];
     bar = 0; padV = padEnd = null;
   }
   function advance() {
@@ -158,10 +161,13 @@ export function createScore(desk, seed = 1) {
     }
 
     // the tune
-    const sing = (inst, oct, vel, part, at, o = {}) => { let s = 0; for (const [d, l] of melodyBar(part, at)) { if (d) { const p = T + oct + deg(A.mode, d) + (o.up || 0), struck = inst === 'gut' || inst === 'box' || inst === 'glass'; if (inst === 'gut' && l >= 3 && r() < 0.16) N('gut', p + (deg(A.mode, d > 0 ? d + 1 : -1) - deg(A.mode, d > 0 ? d : -2)), s - 0.22, vel * 0.4, { ...o, damp: 0.08 }); N(inst, p, s, vel * (s === 0 ? 1 : 0.86) * (l >= 3 ? 1 : 0.92), { attack: inst === 'choir' || inst === 'aah' || inst === 'strings' ? 0.13 : 0.075, release: 0.13, slide: !struck && s > 0 && r() < 0.2 ? -0.8 : 0, lay: 0.008, prio: 1, ...o, dur: l * 0.96 }); } s += l; } };
+    const line = (part, at) => { // the theme, told a little differently once it is known
+      const ln = melodyBar(part, at); if (!sec.vary || b || part !== sec.part || m === 'won') return ln; if (sec.vary === 3 && (at % 8 === 1 || at % 8 === 5 || at % 8 === 6)) return [];
+      if (sec.vary !== 2) return ln; const o = []; ln.forEach(([d, l], k) => { if (d && l === 3 && (at + k) % 2 === 0) { const n = d === -1 ? 1 : d + 1; o.push([d, 1], [n === 0 ? 1 : n, 1], [d, 1]); } else o.push([d, l]); }); return o; };
+    const sing = (inst, oct, vel, part, at, o = {}) => { let s = 0; for (const [d, l] of line(part, at)) { if (d) { const p = T + oct + deg(A.mode, d) + (o.up || 0), struck = inst === 'gut' || inst === 'box' || inst === 'glass'; if (inst === 'gut' && l >= 3 && r() < 0.16) N('gut', p + (deg(A.mode, d > 0 ? d + 1 : -1) - deg(A.mode, d > 0 ? d : -2)), s - 0.22, vel * 0.4, { ...o, damp: 0.08 }); N(inst, p, s, vel * (s === 0 ? 1 : 0.86) * (l >= 3 ? 1 : 0.92), { attack: inst === 'choir' || inst === 'aah' || inst === 'strings' ? 0.13 : 0.075, release: 0.13, slide: !struck && s > 0 && r() < 0.2 ? -0.8 : 0, lay: 0.008, prio: 1, ...o, dur: l * 0.96 }); } s += l; } };
     const hi = T === 67 ? 0 : 12;
     if (sec.part && !b && !(x < 1.9 && m === 'trade')) {
-      const q = sec.lead, lv = sec.quiet || m === 'title' ? 0.75 : 1;
+      const q = sec.vary === 1 && i % 8 > 3 && m === 'trade' ? sec.lead2 : sec.lead, lv = sec.quiet || m === 'title' ? 0.75 : 1;
       if (q === 'gut' || m === 'title') { if (on('gut')) sing('gut', hi, 0.66 * lv, sec.part, i); if (x > 4 && sec.answer && on('box') && i % 4 === 3) sing('box', hi + 12, 0.24, sec.part, i - 1); }
       else if (q === 'box') { if (on('box')) sing('box', hi + 12, 0.6 * lv, sec.part, i); if (on('gut')) sing('gut', hi, 0.26, sec.part, i); }
       else if (q === 'bowed') { if (on('bowed')) sing('bowed', cycle % 2 || T === 67 ? hi : 0, 0.62 * lv, sec.part, i); if (x > 9 && on('box')) sing('box', hi + 12, 0.2, sec.part, i); }

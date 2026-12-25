@@ -21,7 +21,7 @@ export function createSfx(desk, score, seed = 5) {
   /** Things heard many times in a row step back, so a thousand taps never tire the ear. */
   const worn = (k, tau = 1.6) => { const t = now(), h = heat[k] || (heat[k] = { v: 0, t }); h.v = h.v * Math.exp(-(t - h.t) / tau) + 1; h.t = t; return 1 / (1 + 0.16 * (h.v - 1)); };
   const tones = (lo, hi) => { const { c, T } = score.chord(), o = []; for (let m = lo; m <= hi; m++) if (c.t.includes((((m - T) % 12) + 12) % 12)) o.push(m); return o; };
-  const note = (i, m, t, v, o = {}) => desk.note(i, m, t, v, { kind: 'sfx', send: 0.25, ...o });
+  const note = (i, m, t, v, o = {}) => desk.note(i, m, t, i === 'glass' ? v * 0.62 : v, { kind: 'sfx', send: 0.25, ...(i === 'glass' ? { damp: 0.9 } : 0), ...o });
   const hit = (n, t, v, o) => desk.hit(n, t, v, o);
   const strum = (inst, ms, t, gap, v, o) => ms.forEach((m, k) => note(inst, m, t + k * gap, v * (1 - k * 0.05), o));
   const D = d => score.tonic + deg(score.mode, d);
@@ -46,7 +46,7 @@ export function createSfx(desk, score, seed = 5) {
     const bend = 0.1 * Math.min(over, 3) + 1.15 * k * k, hz = mtof(lerp(m0, m1, e * e * (3 - 2 * e)) + bend), set = (q, v, tau) => { q.cancelScheduledValues(t); q.setTargetAtTime(v, t, tau); };
     set(p.a.frequency, hz, 0.014); set(p.b.frequency, hz, 0.02); if (p.nf) set(p.nf.frequency, 700 + 380 * pos, 0.05);
     const near = Math.exp(-Math.pow((pos - L) / 0.34, 2)); // it swells as it comes home
-    set(p.g.gain, (0.07 + 0.007 * Math.min(pos, 7) + 0.035 * near) * (1 - (still ? 0.62 : 0.1) * k), 0.028); set(p.td.gain, WARE[p.k][4] + 0.6 * k, 0.03); set(p.trem.frequency, lerp(WARE[p.k][3], 17, k), 0.05); set(p.fizz.gain, 0.5 * WARE[p.k][2] + 0.1 + 0.5 * k, 0.05);
+    set(p.g.gain, (0.1 + 0.01 * Math.min(pos, 7) + 0.055 * near) * (1 - (still ? 0.62 : 0.1) * k), 0.028); set(p.td.gain, WARE[p.k][4] + 0.6 * k, 0.03); set(p.trem.frequency, lerp(WARE[p.k][3], 17, k), 0.05); set(p.fizz.gain, 0.5 * WARE[p.k][2] + 0.1 + 0.5 * k, 0.05);
     if (n > p.ring) { p.ring = n; const at = n - L, m = pourNote(T, c, at, p.home); p.path.push([t - p.t, m]); note('glass', m + 12, t, at === 0 ? 0.42 : 0.13 + 0.02 * n, { send: 0.4 }); if (at === 0) note('glass', m + 19, t + 0.03, 0.2, { send: 0.5 }); if (at !== 0) hit('tick', t, 0.14, { rate: 0.9 + 0.07 * n }); }
     if (k > 0.25) { const want = flash ? Math.min(3, Math.floor((k - 0.25) / 0.22) + 1) : Math.floor(k * 9); if (want > p.tellN) { p.tellN = want; if (flash) hit('boom', t, 0.5, { rate: 1.4 + 0.2 * want, dur: 0.16 }); hit('tick', t, 0.16 + 0.34 * k, { rate: 1.6 + r() * 0.9, pan: r() * 0.6 - 0.3 }); } }
   }
