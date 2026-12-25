@@ -28,7 +28,8 @@ async function connect(): Promise<Client> {
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS es_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS es_sessions (hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, seen_at TEXT NOT NULL, agent TEXT)`,
-  `CREATE TABLE IF NOT EXISTS es_attempts (at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS es_attempts (at INTEGER NOT NULL, who TEXT)`,
+  `CREATE TABLE IF NOT EXISTS es_devices (hash TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS es_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS es_notes (
     id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, status TEXT NOT NULL,
@@ -56,6 +57,7 @@ const SCHEMA = [
 
 /** Columns added after a table first shipped: added in place, never dropped. */
 const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
+  ['es_attempts', 'who', 'TEXT'],
   ['es_notes', 'audio_hold', 'INTEGER NOT NULL DEFAULT 0'],
   ['es_notes', 'audio_removed_at', 'TEXT'],
 ];

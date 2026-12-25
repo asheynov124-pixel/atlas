@@ -26,6 +26,8 @@ function toRequest(req: IncomingMessage): Request {
     if (Array.isArray(v)) v.forEach((x) => headers.append(k, x));
     else if (v !== undefined) headers.set(k, v);
   }
+  // As on Vercel, this header is always the server's own word on who is calling.
+  headers.set('x-real-ip', req.socket.remoteAddress ?? '');
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   return new Request(url, {
     method: req.method,
