@@ -52,8 +52,9 @@ class Queues:
         if item not in self.q[name]:
             self.q[name].append(item)
 
-    def clear(self, name: str) -> None:
-        self.q[name] = []
+    def remove(self, name: str, item: str) -> None:
+        if item in self.q[name]:
+            self.q[name].remove(item)
 
     def save(self) -> None:
         self.ws.queues_path.write_text(json.dumps(self.q, indent=2))

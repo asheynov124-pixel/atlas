@@ -1,8 +1,9 @@
 """The thing that self-improves: a versioned policy = system prompt + skills.
 
 Governance: the improver may only ever write `policy/skills/<name>.md`.
-`system.md` is human-owned. Every commit snapshots the prior state, so any
-change can be rolled back.
+`system.md` is human-owned. Every commit snapshots the skills as they are on
+disk, hand edits included, so any change can be rolled back. A rollback keeps a
+copy of the skills it replaces in `policy/history/undone-<n>.json`.
 """
 from __future__ import annotations
 
@@ -60,16 +61,16 @@ class Policy:
         (pdir / "skills").mkdir(parents=True, exist_ok=True)
         (pdir / "history").mkdir(exist_ok=True)
         current = Policy.load(root)
-        snap = pdir / "history" / f"v{current.version}.json"
-        if not snap.exists():
-            snap.write_text(json.dumps({"version": current.version, "skills": current.skills}, indent=2))
+        current._snapshot(pdir / "history" / f"v{current.version}.json")  # a person may have edited since
         for name, md in self.skills.items():
             (pdir / "skills" / f"{name}.md").write_text(md)
         new = Policy(self.system, self.skills, current.version + 1)
         (pdir / "VERSION").write_text(str(new.version))
-        (pdir / "history" / f"v{new.version}.json").write_text(
-            json.dumps({"version": new.version, "skills": new.skills}, indent=2))
+        new._snapshot(pdir / "history" / f"v{new.version}.json")
         return new
+
+    def _snapshot(self, path: Path) -> None:
+        path.write_text(json.dumps({"version": self.version, "skills": self.skills}, indent=2))
 
     @staticmethod
     def rollback(root: Path) -> "Policy":
@@ -79,6 +80,10 @@ class Policy:
         if cur.version == 0 or not prev.exists():
             raise RuntimeError("nothing to roll back to")
         snap = json.loads(prev.read_text())
+        n = 1
+        while (pdir / "history" / f"undone-{n}.json").exists():
+            n += 1
+        cur._snapshot(pdir / "history" / f"undone-{n}.json")
         for f in (pdir / "skills").glob("*.md"):
             f.unlink()
         for name, md in snap["skills"].items():

@@ -14,15 +14,30 @@ import re
 from .model import Evidence, Task
 
 
+# "ext 12", "x12" or "#12" after the number is an extension, not part of it. Punctuation around it and
+# words after it do not matter: the ten-digit rule below still guards what is left.
+_EXTENSION = re.compile(r"(?<=\d)[\W_]*(?:extension|extn|ext|x|#)[\W_]*(?:no[\W_]*)?\d{1,6}\D*$", re.I)
+_PLUS = re.compile("[+\uff0b]")  # ASCII and full-width
+_US = r"[2-9]\d{2}[2-9]\d{6}"  # neither the area code nor the exchange starts with 0 or 1
+
+
 def _phone(i: str, o: str) -> Evidence:
-    if not re.fullmatch(r"\+1\d{10}", o):
+    if not re.fullmatch(r"\+1[0-9]{10}", o):
         return Evidence(False, f"not +1 followed by 10 digits: {o!r}")
-    if re.sub(r"\D", "", i)[-10:] != o[2:]:
+    number = _EXTENSION.sub("", i)
+    digits = re.sub(r"\D", "", number)
+    # The country code 1 is optional, but required after a plus sign. Without a plus, a number is read as a US one.
+    m = re.fullmatch(rf"1({_US})" if _PLUS.search(number) else rf"1?({_US})", digits)
+    if not m:
+        return Evidence(False, "the input is not a US phone number")
+    if m.group(1) != o[2:]:
         return Evidence(False, "digits do not match the input")
     return Evidence(True, "E.164, digits match input")
 
 
 def _date(i: str, o: str) -> Evidence:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", o):  # fromisoformat also takes 20240304 and week dates
+        return Evidence(False, f"not YYYY-MM-DD: {o!r}")
     try:
         d = datetime.date.fromisoformat(o)
     except ValueError:
@@ -48,7 +63,7 @@ _MONTHS = ["january", "february", "march", "april", "may", "june", "july",
 
 
 def _money(i: str, o: str) -> Evidence:
-    if not re.fullmatch(r"-?\d+", o):
+    if not re.fullmatch(r"0|-?[1-9][0-9]*", o):
         return Evidence(False, f"not an integer number of cents: {o!r}")
     digits = re.sub(r"\D", "", i)
     if not digits:
