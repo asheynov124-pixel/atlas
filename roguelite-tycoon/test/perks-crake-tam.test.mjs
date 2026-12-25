@@ -186,11 +186,13 @@ both("Somebody Else's: they walk into the sea with it", g => {
 both('Nobody Pays: a missed toll becomes debt', g => {
   const run = leg => { const s = stall('tam.nobody_pays', g, { leg, money: 77 }); s.crowd = 1; s.leg.used = s.leg.dur - 100; s.wares.forEach(w => { w.hand = false; }); step(s, 400); return s; };
   const s = run(5); assert.equal(s.phase, 'tollResult'); assert.ok(s.result.paid); assert.equal(s.lamps, 3); assert.equal(s.money, 77, 'you keep what you hold');
-  near(s.debt.owed, LEGS[5].toll * (g ? 1 : 2)); assert.equal(s.pearls, g ? 3 : 0); assert.equal(fired(s, 'tam.nobody_pays').length, 1);
+  near(s.debt.owed, LEGS[5].toll * 2); assert.equal(s.pearls, g ? 3 : 0); assert.equal(fired(s, 'tam.nobody_pays').length, 1);
+  const again = i => { act(s, { type: 'next' }); E.startLeg(s, i); s.money = 0; s.leg.waiting = false; s.leg.used = s.leg.dur - 100; step(s, 400); return s.result.paid; };
+  assert.equal(again(6), g, g ? 'twice an act' : 'once an act'); if (g) assert.equal(again(6), false); assert.equal(again(8), true, 'a new act');
   const b = run(7); assert.equal(b.lamps, 2, 'the boss is watching'); assert.ok(!b.result.paid);
 });
 both('Under Water: owing more than you hold', g => {
-  const s = stall('tam.under_water', g, { money: 100 }), x = g ? 25 : 10;
+  const s = stall('tam.under_water', g, { money: 100 }), x = g ? 20 : 8;
   pour(s, 3); assert.equal(mult(s, 'Under Water'), 1);
   s.debt.owed = 1e12; pour(s, 3); assert.equal(mult(s, 'Under Water'), x); E.handSale(s, 0); assert.equal(mult(s, 'Under Water'), x);
   s.money = 2e12; pour(s, 3); assert.equal(mult(s, 'Under Water'), 1, 'hold more than you owe and it stops');
@@ -214,7 +216,7 @@ const breaker = s => {
 const debtor = s => { const ink = s.perks.find(p => p.id === 'tam.wet_ink'); if (!ink || ink.me.until <= s.t) act(s, { type: 'borrow' }); honestThenBrim(s); };
 test('four from one backer is a different game', () => {
   const base = minute([], false, honestThenBrim), show = {};
-  const go = (name, ids, g, play, least) => { const x = minute(ids, g, play) / base; show[name + (g ? ' gilded' : '')] = Math.round(x); if (process.env.SHOW) console.log(name, g, x); else assert.ok(x > least, `${name}: x${x.toFixed(1)}`); };
+  const go = (name, ids, g, play, least) => { const x = minute(ids, g, play) / base; show[name + (g ? ' gilded' : '')] = Math.round(x); assert.ok(x > least, `${name}: x${x.toFixed(1)}`); };
   for (const g of [false, true]) {
     go('shards, windows, thin glass, gold', ['crake.good_breakage', 'crake.thin_glass', 'crake.stained_glass', 'crake.mended_with_gold'], g, breaker, 15);
     go('butterfingers', ['crake.good_breakage', 'crake.thin_glass', 'crake.mended_with_gold', 'crake.butterfingers'], g, breaker, 15);

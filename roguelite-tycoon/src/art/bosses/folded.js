@@ -37,16 +37,16 @@ const card = (L, s, a, b) => shelf('folded.card' + a + s.toFixed(2), 310, 450, p
 const one = (c, L, [x, y, s, m, foot, arms], id, j = 0, tilt = 0) => { c.save(); c.translate(x, y + j); c.rotate(tilt); c.scale(m ? -s : s, s); c.translate(-210, -400); lay(c, spr(L, id, s, { foot, arms })); c.restore() };
 export function poster(c, L, a) {
   const { W, H, land } = L;
-  const lineY = land ? H * .60 : H * .535; // where they sit
+  const lineY = land ? H * .60 : H * .555; // where they sit
   lay(c, plate('folded.g', L, x => { x.fillStyle = RED; x.fillRect(-12, -12, W + 24, H + 24); const cx = W * .5, cy = lineY - (land ? 180 : 150); x.fillStyle = RED2; x.fill(rays(cx, cy, 60, 2000, 28)); halftone(x, null, [0, 0, W, H], land ? 12 : 7.5, .42, INK, (X, Y) => clamp(1 - Y / (H * .34)) * .85 + clamp((X - W * .9) / (W * .3)) * .4) }));
   // the row at the back, only cuffs and shoulders
   const row = land ? [[150, 0, .72, 0], [420, -6, .7, 1], [1080, -4, .7, 0], [1330, 0, .74, 1]] : [[36, 0, .4, 0], [360, 0, .42, 1]];
   row.forEach(([x, y, s, m], i) => { const q = out3((a - .1 - i * .07) / .22); if (q > 0) one(c, L, [land ? x / 1440 * W : x, lineY + y + 0, s, m, i % 2, 0], 'r' + i % 2, -(1 - q) * 90 * (land ? 2 : 1), 0) });
-  const big = land ? 1.16 : .8, bx = land ? W * .5 : W * .515, q = out3((a - .34) / .2);
+  const big = land ? 1.16 : .74, bx = land ? W * .5 : W * .515, q = out3((a - .34) / .2);
   // the bench: their own name
   if (a > .02) { const j = slam(a - .02, .14, 1.4), h = H - lineY; c.save(); c.translate(W / 2, lineY + h / 2); c.scale(j, j); c.translate(-W / 2, -lineY - h / 2);
     lay(c, plate('folded.t', L, x => { if (land) { x.fillStyle = INK; x.fillRect(-20, lineY - 4, W + 40, H); block(x, 'THE', 54, lineY + 30, 96, 46, RED, { f: LAB }); block(x, 'FOLDED', 50, lineY + 92, W * .5 - 200, 216, BONE, { back: RED, bx: -7, by: 7 }); block(x, 'HANDS', W * .5 + 170, lineY + 92, W * .5 - 220, 216, BONE, { back: RED, bx: -7, by: 7 }) }
       else { x.fillStyle = INK; x.fillRect(-20, lineY - 3, W + 40, H); block(x, 'THE', 17, H * .7, 62, 30, RED, { f: LAB }); block(x, 'FOLDED', 16, H * .75, W - 32, 90, BONE, { back: RED, bx: -4, by: 4 }); block(x, 'HANDS', 16, H * .75 + 100, W - 32, H * .25 - 100 - L.bot - 10, BONE, { back: RED, bx: -4, by: 4 }) } })); c.restore() }
-  if (q > 0) { const s = land ? 1 : .72, up = out3((a - .72) / .16); if (up > 0) { c.save(); c.translate(land ? W * .685 : W * .755, land ? lineY - 20 : lineY - 128); c.rotate(.13 + (1 - up) * 1.1 + sin(a * 5) * .02); c.scale(s, s); lay(c, card(L, s, 'YOU DO', 'ONE.')); c.restore() }
+  if (q > 0) { const s = land ? 1 : .8, up = out3((a - .72) / .16); if (up > 0) { c.save(); c.translate(land ? W * .685 : W * .66, land ? lineY - 20 : lineY - 150); c.rotate(.13 + (1 - up) * 1.1 + sin(a * 5) * .02); c.scale(s, s); lay(c, card(L, s, 'YOU DO', 'ONE.')); c.restore() }
     one(c, L, [bx, lineY + (land ? 8 : 4), big, 0, sin(a * 5) > 0 ? 1 : 0, 0], 'big' + (sin(a * 5) > 0 ? 1 : 0), -(1 - q) * (land ? 500 : 420), 0) }
 }

@@ -82,12 +82,12 @@ export default [
   },
   {
     id: 'lees.vinegar', backer: 'lees', name: 'Vinegar', rarity: 1, opens: 'shelf',
-    text: 'Bottles keep doubling up to six years, but ten seconds later they are vinegar and worth nothing.',
-    gild: 'Up to eight years.',
+    text: 'Bottles keep doubling up to five years, but ten seconds later they are vinegar and worth nothing.',
+    gild: 'Up to seven years.',
     init: { k: {} },
     counter: c => { const l = Object.values(c.me.k); return l.length ? { n: Math.ceil((10000 - Math.max(...l)) / 1000), max: 10, label: 'seconds to vinegar' } : null; },
     hooks: {
-      shelfCap(c, e) { e.cap = Math.max(e.cap, c.g ? 8 : 6); },
+      shelfCap(c, e) { e.cap = Math.max(e.cap, c.g ? 7 : 5); },
       onTick(c, e) {
         if (!slots(c).length) return;
         const cap = c.h.cap();

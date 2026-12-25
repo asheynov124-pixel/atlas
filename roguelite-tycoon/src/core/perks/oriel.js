@@ -85,14 +85,14 @@ export default [
   },
   {
     id: 'oriel.twice_told', backer: 'oriel', name: 'Twice Told', rarity: 0,
-    text: 'Stop at the same ring as your last pour and it sells again, once more for each in a row, up to three.',
-    gild: 'Up to six.',
+    text: 'Stop at the same ring as your last pour and it sells again, once more for each in a row, up to five.',
+    gild: 'Up to nine.',
     init: { ring: 0, n: 0 },
-    counter: c => ({ n: c.me.n, max: c.g ? 6 : 3, label: c.me.ring ? 'extra at ring ' + c.me.ring : 'extra' }),
+    counter: c => ({ n: c.me.n, max: c.g ? 9 : 5, label: c.me.ring ? 'extra at ring ' + c.me.ring : 'extra' }),
     hooks: {
       afterSale(c, e) {
         if (e.src !== 'thumb') return;
-        c.me.n = e.ringN === c.me.ring ? Math.min(c.g ? 6 : 3, c.me.n + 1) : 0; c.me.ring = e.ringN;
+        c.me.n = e.ringN === c.me.ring ? Math.min(c.g ? 9 : 5, c.me.n + 1) : 0; c.me.ring = e.ringN;
         for (let k = 0; k < c.me.n; k++) c.h.sell({ ware: e.ware, ringN: e.ringN, stall: e.stall, x: times(e), label: 'Twice Told' });
         if (c.me.n) c.h.fire('told again', c.me.n + 1);
       },
@@ -102,13 +102,13 @@ export default [
   {
     id: 'oriel.daydream', backer: 'oriel', name: 'Daydream', rarity: 0,
     text: 'For every four seconds you leave the glass alone the Hands pour one ring deeper, up to three. Touch it and they wake.',
-    gild: 'Up to five rings deeper.',
+    gild: 'Up to four rings, and one every three seconds.',
     init: { d: 0 },
-    counter: c => ({ n: c.me.d, max: c.g ? 5 : 3, label: 'rings deeper' }),
+    counter: c => ({ n: c.me.d, max: c.g ? 4 : 3, label: 'rings deeper' }),
     hooks: {
       saleRings(c, e) { if (e.src === 'hand') e.ringN += c.me.d; },
       onTick(c) {
-        const d = Math.min(c.g ? 5 : 3, Math.floor(c.h.idleMs() / 4000));
+        const d = Math.min(c.g ? 4 : 3, Math.floor(c.h.idleMs() / (c.g ? 3000 : 4000)));
         if (d > c.me.d) c.h.fire('drifting off');
         c.me.d = d;
       },

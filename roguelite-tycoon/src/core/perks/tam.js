@@ -103,13 +103,17 @@ export default [
   },
   {
     id: 'tam.nobody_pays', backer: 'tam', name: 'Nobody Pays', rarity: 1, opens: 'debt',
-    text: 'A toll you cannot pay goes on your debt at double and costs no lamp, unless a boss is watching.',
-    gild: 'It goes on at its own price, and Nobody tips you three pearls.',
+    text: 'Once an act, a toll you cannot pay goes on your debt at double and costs no lamp, unless a boss is watching.',
+    gild: 'Twice an act, and Nobody tips you three pearls each time.',
+    init: { act: -1, n: 0 },
+    counter: c => ({ n: (c.g ? 2 : 1) - (c.me.act === actOf(c.s) ? c.me.n : 0), max: c.g ? 2 : 1, label: 'tolls Nobody will pay' }),
     hooks: {
       onTollDue(c, e) {
         if (e.forgiven || LEGS[c.s.leg.i].boss) return;
-        e.forgiven = true;
-        c.h.debt(e.due * (c.g ? 1 : 2));
+        const act = actOf(c.s); if (c.me.act !== act) { c.me.act = act; c.me.n = 0; }
+        if (c.me.n >= (c.g ? 2 : 1)) return;
+        c.me.n++; e.forgiven = true;
+        c.h.debt(e.due * 2);
         if (c.g) c.h.pearls(3);
         c.h.fire('Nobody paid');
       },
@@ -117,15 +121,15 @@ export default [
   },
   {
     id: 'tam.under_water', backer: 'tam', name: 'Under Water', rarity: 2, opens: 'debt',
-    text: 'While you owe more than you are holding, every sale by anyone pays x10.',
-    gild: 'It pays x25.',
+    text: 'While you owe more than you are holding, every sale by anyone pays x8.',
+    gild: 'It pays x20.',
     init: { on: false },
-    counter: c => ({ n: underWater(c.s) ? (c.g ? 25 : 10) : 1, label: underWater(c.s) ? 'times, under water' : 'time, head above water' }),
+    counter: c => ({ n: underWater(c.s) ? (c.g ? 20 : 8) : 1, label: underWater(c.s) ? 'times, under water' : 'time, head above water' }),
     hooks: {
-      saleMult(c, e) { if (underWater(c.s)) e.mult(c.g ? 25 : 10, 'Under Water'); },
+      saleMult(c, e) { if (underWater(c.s)) e.mult(c.g ? 20 : 8, 'Under Water'); },
       onTick(c) {
         const on = underWater(c.s); if (on === c.me.on) return;
-        c.me.on = on; c.h.fire(on ? 'under water' : 'you surfaced', on ? (c.g ? 25 : 10) : undefined);
+        c.me.on = on; c.h.fire(on ? 'under water' : 'you surfaced', on ? (c.g ? 20 : 8) : undefined);
       },
     },
   },
