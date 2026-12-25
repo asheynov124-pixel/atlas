@@ -39,7 +39,7 @@ function worthAt(s, p, t, perHead) {
   const o = { src: 'thumb', ware: p.ware, ringN: j.ring, verdict: j.verdict, over: j.over, line: j.line, tap: j.tap, msToCrack: p.crackT - t };
   const q = E.quote(s, o); let d;
   if (j.verdict === 'honest' || j.verdict === 'true') d = hook(s, 'crowdGain', { n: j.line == null ? TUNE.gainDare : j.verdict === 'true' ? TUNE.gainTrue : TUNE.gainHonest, sale: q }).n;
-  else d = -hook(s, 'crowdLoss', { n: j.verdict === 'greedy' ? Math.max(j.over, Math.ceil(s.crowd * (1 - Math.pow(1 - TUNE.lossPerRing, j.over)))) : 0, over: j.over, sale: q }).n;
+  else d = -hook(s, 'crowdLoss', { n: j.verdict === 'greedy' ? Math.max(j.over, Math.ceil(s.crowd * (1 - Math.pow(1 - TUNE.lossPerRing, j.over)))) : 0, over: j.over, sale: q }).n * (j.verdict === 'greedy' && q.ringN <= s.rings ? 1.25 - TUNE.comeBack : 1);
   return q.total + d * perHead;
 }
 function aim(s, bot, r) {
@@ -52,10 +52,12 @@ function aim(s, bot, r) {
   if (pol === 'brim') return brim();
   if (line == null) return s.cust.hidden && pol !== 'brim' ? (r() < 0.5 ? brim() : E.timeTo(s, p, 3)) : brim();
   if (pol === 'honest') return onLine();
+  if (typeof pol === 'string' && pol.startsWith('spike')) {   // spike4: honest, but every 4th order of three rings or less is pushed to the brim. spike4b: only in the last 12 s
+    const k = parseInt(pol.slice(5)); if (line <= 3 && (!pol.endsWith('b') || left < 12000) && ++bot.n % k === 0) return brim(); return onLine();
+  }
   if (bot.choice === 'greedy') return r() < 0.6 ? brim() : onLine();
   if (bot.choice === 'sensible') {            // cash in when the bell is near or the order is nearly a brim anyway
-    if (left < 7000 && s.crowd > 5) return brim();
-    if (line >= 5 && r() < 0.5) return brim();
+    if (left < 12000 && s.crowd > 5) return brim();
     return onLine();
   }
   // expert: weigh every moment, blurred by its own hands
@@ -128,7 +130,7 @@ function flow(s, bot, r, opt) {
 }
 
 export function play(seed, spec, opt = {}) {
-  const bot = { ...spec, t: TIMING[spec.timing], think: 0, crowds: [], policy: opt.policy }, r = dice(seed + spec.timing + spec.choice);
+  const bot = { ...spec, t: TIMING[spec.timing], think: 0, n: 0, crowds: [], policy: opt.policy }, r = dice(seed + spec.timing + spec.choice);
   const s = newRun({ seed, tide: opt.tide || 0, vessel: opt.vessel || 'errand' });
   step(s, 1500); act(s, { type: 'coin' });
   const at60 = [0]; let guard = 0, lastShop = 0;

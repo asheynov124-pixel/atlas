@@ -23,7 +23,7 @@ export function newRun({ seed = 1, vessel = 'errand', tide = 0, meta = null } = 
     vessel: v.id, rings: v.rings, tide, tideMe: {}, vesselMe: {},
     meta: { first: false, backers: BACKERS.map(b => b.id), rules: [], lost: null, pawn: [], ...m },
     phase: 'coin', t: 0, acc: 0, ev: [], refused: false,
-    money: 0, best: 0, digits: 1, earned: 0, crowd: 1,
+    money: 0, best: 0, digits: 1, earned: 0, crowd: 1, away: 0,
     wares: WARES.map((w, i) => ({ n: i === 0 ? 1 : 0, x: 1, hand: false, cyc: 0 })),
     fill: 0, fillAuto: true, pour: null, readyAt: 0, readyFrom: 0, lastTouch: 0, lastHonest: 0,
     cust: null, nextCust: null, seq: 0, streak: 0, copy: null,
@@ -147,7 +147,7 @@ function crack(s) {
 }
 
 // ---------------------------------------------------------------- customers
-const LINE_W = [[5, 5, 4, 1, 0, 0], [3, 4, 5, 3, 1, 0], [2, 4, 5, 4, 2, 1], [2, 3, 4, 4, 3, 1]];
+const LINE_W = [[5, 5, 4, 1, 0, 0], [5, 5, 4, 2, 0, 0], [4, 5, 4, 2, 1, 0], [4, 5, 4, 3, 1, 0]];
 function rollCustomer(s) {
   const seq = s.seq++;
   const e = { line: 1, kind: 'plain', window: TUNE.window, trueWindow: TUNE.trueWindow, hidden: false, seq };
@@ -177,6 +177,7 @@ function work(s, o, preview) {
   e.stall = o.stall != null ? o.stall : stallWorth(s);
   e.ring = ringValue(s, e.ringN); e.crowd = s.crowd;
   run(s, 'saleAdd', e);
+  if (e.src === 'thumb' && e.ringN >= s.rings) e.mult(TUNE.brimX, 'Brim');
   if (o.x && o.x !== 1) e.mult(o.x, o.label || 'Extra');
   if (o.aged) e.mult(o.aged, 'Aged');
   run(s, 'saleMult', e);
@@ -202,6 +203,7 @@ export function sell(s, o) {
       const share = 1 - Math.pow(1 - TUNE.lossPerRing, e.over);
       const g = run(s, 'crowdLoss', { n: Math.max(e.over, Math.ceil(s.crowd * share)), share, why, over: e.over, sale: e });
       delta = -Math.round(g.n); s.streak = 0;
+      s.away += Math.floor(Math.min(-delta, s.crowd * share) * TUNE.comeBack);   // some only stamp off to complain, and trickle back
     } else {
       // nothing asked, nothing owed: a perk may still charge for going past the brim
       const g = run(s, 'crowdLoss', { n: 0, share: 0, why: 'under', over: 0, sale: e });
@@ -508,7 +510,7 @@ function timeUp(s) {
 }
 function endLeg(s, r) {
   const i = s.leg.i;
-  s.pour = null; s.acc = 0;
+  s.pour = null; s.acc = 0; s.away = 0;
   s.stats.legTimes.push(s.leg.used); s.stats.moneyAt.push(r.had);
   for (const k of ['boss', 'boss2']) if (s[k]) {
     if (r.paid) emit(s, 'bossBeaten', { id: s[k].id }); else emit(s, 'bossLost', { id: s[k].id });
@@ -611,6 +613,7 @@ function tick(s) {
     w.cyc += TUNE.tick / handMs(s, i);
     if (w.cyc >= 1) { w.cyc = w.cyc >= 2 ? 0 : w.cyc - 1; handSale(s, i); }
   }
+  if (s.away > 0 && s.tk % TUNE.backEvery === 0) { const n = Math.max(1, Math.ceil(s.away / 10)); s.away -= n; moveCrowd(s, n, 'back'); }
   if (s.shelf.open) tickShelf(s);
   if (s.field.length && s.field.some(f => f.until <= s.t)) {
     const gone = s.field.filter(f => f.until <= s.t).map(f => f.id);

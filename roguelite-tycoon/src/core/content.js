@@ -12,8 +12,8 @@ export const TUNE = {
   trueWindow: 0.095,
   tellMs: 420,
   gainHonest: 1, gainTrue: 2, gainDare: 3,
-  lossPerRing: 0.12, crackShare: 0.35,
-  stay: 0.5,             // half go home at each toll
+  lossPerRing: 0.12, comeBack: 0.85, brimX: 2, backEvery: 10, crackShare: 0.35,
+  stay: 0.25,             // half go home at each toll
   milestones: [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000],
   handPay: 1,            // a Hand's sale = ware worth x its grip x this
   shelfPlaces: 3, shelfMs: 12000, shelfCap: 2,
@@ -27,16 +27,16 @@ export const TUNE = {
 // value: what one is worth in the stall. cost: the first one. g: how fast the price climbs.
 // cycle: a Hand's round trip. grip: how much of the ware's worth one round trip sells. hire: price of its Hand. room: rings between the brim and the crack.
 export const WARES = [
-  { id: 'breath',   name: 'A Breath on a Window', cost: 100,      g: 1.5, value: 1,      cycle: 1500,  grip: 0.35, hire: 250,     climb: 'even',   room: 0.80, tell: 'hairline', blurb: 'Somebody leaned in close, once.' },
-  { id: 'frost',    name: 'First Frost',          cost: 4000,     g: 1.25, value: 3,      cycle: 1900,  grip: 0.45, hire: 12000,    climb: 'steps',  room: 0.75, tell: 'crackle',  blurb: 'Still sharp. Mind your fingers.' },
-  { id: 'fog',      name: 'A Jar of Fog',         cost: 80000,    g: 1.18, value: 13,     cycle: 2300,  grip: 0.6, hire: 4e5,    climb: 'late',   room: 0.70, tell: 'still',    blurb: 'You will not see it working.' },
-  { id: 'thunder',  name: 'Thunder',              cost: 1.5e6,  g: 1.16, value: 150,  cycle: 2700,  grip: 0.8, hire: 9e6,  climb: 'surge',  room: 0.62, tell: 'flash3',   blurb: 'Flashes three times. Then it goes.' },
-  { id: 'august',   name: 'A Whole August',       cost: 3e7,    g: 1.15, value: 3800,  cycle: 3100,  grip: 1.1, hire: 2.1e8,  climb: 'early',  room: 0.80, tell: 'shimmer',  blurb: 'Wasps included.' },
-  { id: 'kiss',     name: 'Somebody\'s First Kiss', cost: 1.2e9, g: 1.15, value: 1.8e5,   cycle: 3500,  grip: 1.4, hire: 9.6e9,  climb: 'heart',  room: 0.66, tell: 'heartbeat', blurb: 'They will not miss it. They will miss it.' },
-  { id: 'shadow',   name: 'A King\'s Shadow',     cost: 1e11,    g: 1.15, value: 2e7,    cycle: 3900,  grip: 1.7, hire: 8e11,    climb: 'linger', room: 0.60, tell: 'stretch',  blurb: 'He has not looked down yet.' },
-  { id: 'birthday', name: 'A Birthday',           cost: 2e13, g: 1.15, value: 5.7e9,  cycle: 4300,  grip: 2, hire: 1.6e14, climb: 'song',   room: 0.72, tell: 'tune',     blurb: 'Hums a tune. Breaks if it gets to the end.' },
-  { id: 'blue',     name: 'The Colour Blue',      cost: 1.2e16,   g: 1.15, value: 6e12, cycle: 4700,  grip: 2.3, hire: 9.6e16, climb: 'even',   room: 0.55, tell: 'drain',    blurb: 'The sky is going to notice.' },
-  { id: 'sea',      name: 'The Sea',              cost: 2e19,   g: 1.15, value: 2e16,   cycle: 5200, grip: 2.6, hire: 1.6e20, climb: 'swell',  room: 0.68, tell: 'pull',     blurb: 'All of it. She is holding it for you.' },
+  { id: 'breath',   name: 'A Breath on a Window', cost: 120,      g: 1.5, value: 1,      cycle: 1500,  grip: 0.35, hire: 240,     climb: 'even',   room: 0.80, tell: 'hairline', blurb: 'Somebody leaned in close, once.' },
+  { id: 'frost',    name: 'First Frost',          cost: 5000,     g: 1.25, value: 2.5,      cycle: 1900,  grip: 0.45, hire: 15000,    climb: 'steps',  room: 0.75, tell: 'crackle',  blurb: 'Still sharp. Mind your fingers.' },
+  { id: 'fog',      name: 'A Jar of Fog',         cost: 1e5,    g: 1.18, value: 10,     cycle: 2300,  grip: 0.6, hire: 5e5,    climb: 'late',   room: 0.70, tell: 'still',    blurb: 'You will not see it working.' },
+  { id: 'thunder',  name: 'Thunder',              cost: 2e6,  g: 1.16, value: 130,  cycle: 2700,  grip: 0.8, hire: 1.2e7,  climb: 'surge',  room: 0.62, tell: 'flash3',   blurb: 'Flashes three times. Then it goes.' },
+  { id: 'august',   name: 'A Whole August',       cost: 4e7,    g: 1.15, value: 3100,  cycle: 3100,  grip: 1.1, hire: 2.8e8,  climb: 'early',  room: 0.80, tell: 'shimmer',  blurb: 'Wasps included.' },
+  { id: 'kiss',     name: 'Somebody\'s First Kiss', cost: 1.5e9, g: 1.15, value: 1.5e5,   cycle: 3500,  grip: 1.4, hire: 1.2e10,  climb: 'heart',  room: 0.66, tell: 'heartbeat', blurb: 'They will not miss it. They will miss it.' },
+  { id: 'shadow',   name: 'A King\'s Shadow',     cost: 1.2e11,    g: 1.15, value: 1.6e7,    cycle: 3900,  grip: 1.7, hire: 9.6e11,    climb: 'linger', room: 0.60, tell: 'stretch',  blurb: 'He has not looked down yet.' },
+  { id: 'birthday', name: 'A Birthday',           cost: 2.2e13, g: 1.15, value: 4.4e9,  cycle: 4300,  grip: 2, hire: 1.8e14, climb: 'song',   room: 0.72, tell: 'tune',     blurb: 'Hums a tune. Breaks if it gets to the end.' },
+  { id: 'blue',     name: 'The Colour Blue',      cost: 1.4e16,   g: 1.15, value: 4.7e12, cycle: 4700,  grip: 2.3, hire: 1.1e17, climb: 'even',   room: 0.55, tell: 'drain',    blurb: 'The sky is going to notice.' },
+  { id: 'sea',      name: 'The Sea',              cost: 2.5e19,   g: 1.15, value: 1.7e16,   cycle: 5200, grip: 2.6, hire: 2e20, climb: 'swell',  room: 0.68, tell: 'pull',     blurb: 'All of it. She is holding it for you.' },
 ];
 
 // How the fill rises: u is time in ring-lengths, returns rings. Must rise all the way.
@@ -65,17 +65,17 @@ export const BACKERS = [
 
 export const LEGS = [
   { dur: 60000,  toll: 1000 },
-  { dur: 75000,  toll: 20000 },
-  { dur: 80000,  toll: 2.5e5 },
-  { dur: 90000,  toll: 3.2e6,    boss: 1 },
+  { dur: 75000,  toll: 16000 },
+  { dur: 80000,  toll: 2e5 },
+  { dur: 90000,  toll: 2.5e6,    boss: 1 },
   { dur: 85000,  toll: 4e7 },
   { dur: 90000,  toll: 6.3e8 },
   { dur: 90000,  toll: 1.3e10 },
-  { dur: 100000, toll: 1.6e12,   boss: 2 },
+  { dur: 100000, toll: 1e12,   boss: 2 },
   { dur: 90000,  toll: 1e14 },
-  { dur: 95000,  toll: 3.2e16 },
+  { dur: 95000,  toll: 4e16 },
   { dur: 95000,  toll: 5e19 },
-  { dur: 110000, toll: 1.6e22,   boss: 3 },
+  { dur: 110000, toll: 2.5e22,   boss: 3 },
 ];
 
 export const WEATHERS = [

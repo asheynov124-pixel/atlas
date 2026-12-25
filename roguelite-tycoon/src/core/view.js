@@ -64,7 +64,7 @@ export function view(s) {
   return {
     phase: s.phase, t: s.t, seed: s.seed, vessel: s.vessel, tide: s.tide, act: Math.floor(i / 4) + 1,
     money: s.money, best: s.best, rate: last.reduce((a, r) => a + r[1], 0) / Math.max(1, Math.min(5, s.t / 1000)),
-    stall: E.stallWorth(s), ringBase: E.ringValue(s, 1), crowd: s.crowd,
+    stall: E.stallWorth(s), ringBase: E.ringValue(s, 1), crowd: s.crowd, away: s.away,
     leg: { i, n: LEGS.length, boss: !!LEGS[i].boss, left, dur: L ? L.dur : LEGS[0].dur, waiting: L ? L.waiting : true },
     toll: { due, have: s.money, share: Math.min(1, s.money / due), canPay: s.phase === 'stall' && s.money >= due, left, pearlsIfNow: E.pearlsFor(left), mercyCost: TUNE.mercyCost, canMercy: s.phase === 'stall' && !L.mercy && s.pearls >= TUNE.mercyCost },
     lamps: s.lamps, lampsMax: s.lampsMax, pearls: s.pearls,
