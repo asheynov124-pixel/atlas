@@ -128,3 +128,48 @@ test('renovating at night cannot spend what went into the day floor', () => {
   const g = calmCity(2, 14400), p = first(g); g.s.ty[p] = 0; g.s.lv[p] = 5; g.s.inv[p] = 1e9; g.s.night = true
   assert.ok(C.putIn(g.s, p) < 1e4); g.s.night = false; assert.equal(C.putIn(g.s, p), 1e9)
 })
+
+// ---------- what an adversary found (core/sim/PACING.md) ----------
+test('leaving in the first minute: the tills are not lost, and time in pieces is still the same time', () => {
+  for (const seed of [1, 2, 3]) {
+    const g = autoplay(seed, 30, 2), txt = S.pack(g), r = S.fastForward(g, g.s.t + 8 * 3600)
+    assert.ok(r.earned > 1e5, `seed ${seed}: ${r.earned} taken`); assert.ok(r.wasted < r.earned, `seed ${seed}: ${r.wasted} lost`)
+    assert.ok(r.says.some(x => x.key === 'runner-alone'))
+    const x = S.unpack(txt); let e = 0, w = 0
+    while (x.s.t < g.s.t) { const q = S.fastForward(x, Math.min(g.s.t, x.s.t + 61), 1); e += q.earned; w += q.wasted }
+    assert.equal(h(x), h(g)); assert.ok(Math.abs(e / r.earned - 1) < 1e-9 && Math.abs(w / r.wasted - 1) < 1e-9)
+    // staying a little longer and building more is still worth more
+    const later = autoplay(seed, 240, 2); assert.ok(S.fastForward(later, later.s.t + 8 * 3600).earned > 2 * r.earned)
+  }
+})
+test('the neighbour helps only while you are out and no runner has walked', () => {
+  const g = S.createGame(1); S.touch(g); S.advance(g, 110); assert.equal(g.s.earn[0], 0); S.advance(g, 130); assert.ok(g.s.earn[0] > 0)
+  const b = S.createGame(1); b.s.earn[0] = 2000; S.setRunner(b, 0, [], []); S.advance(b, 1000); assert.equal(b.s.earn[0], 2000)
+  // every loop left empty: two hours later the runner finds his own way
+  S.advance(b, S.ALONE + 480); assert.ok(b.s.run[0][0].stops.length > 0); S.advance(b, b.s.t + 1000); assert.ok(b.s.earn[0] > 2000)
+})
+test('turning into the last era after dark does not swap day and night for good', () => {
+  const g = calmCity(2, 14400), s = g.s
+  s.earn[0] = 1e13; g.beaten = 2; assert.equal(S.turnEra(g, first(g), 0), null)
+  s.earn[0] = 1e16; g.beaten = 4; assert.equal(S.turnEra(g, first(g), 0), null)
+  S.advance(g, (Math.floor(s.t / 240) + 1) * 240 + 130); assert.equal(s.phase, 1)
+  const night = Array.from(s.ty), day = Array.from(s.ty2)
+  s.earn[0] = 1e17; g.beaten = 6; assert.equal(S.turnEra(g, first(g), 0), null)
+  assert.equal(s.phase, 1); assert.deepEqual(Array.from(s.ty), night); assert.deepEqual(Array.from(s.ty2), day)
+})
+test('sandbags cost a day\'s worth even when the night floor is empty', () => {
+  const g = calmCity(2, 14400), s = g.s
+  s.earn[0] = 1e13; g.beaten = 2; S.turnEra(g, first(g), 0); s.earn[0] = 1e16; g.beaten = 4; S.turnEra(g, first(g), 0)
+  S.advance(g, (Math.floor(s.t / 240) + 1) * 240 + 130); assert.equal(C.income(s, 0), 0); water(g)
+  assert.ok(S.eventPrice(g) > 0); assert.equal(S.eventPrice(g), S.dayIncome(g, 0) * 300)
+})
+test('nobody pays for an estate that is no longer his', () => {
+  const g = calmCity(2, 14400), s = g.s, d = S.dayOf(g); s.cash[0] = 1e12
+  g.event = { kind: 3, target: first(g), other: -1, day: d + 1, until: d + 2, choice: -1, done: 0 }
+  assert.equal(S.answer(g, 1), 'it is no longer his'); assert.equal(s.cash[0], 1e12); assert.equal(S.answer(g, 0), null)
+})
+test('the last penny and the free lot', () => {
+  for (let L = 1; L < 200; L++) { const g = S.createGame(1); g.s.lv[25] = L; g.s.cash[0] = S.levelsFor(g, 25, 7).cost; assert.equal(S.upgrade(g, 25, 7), null); assert.ok(g.s.cash[0] >= 0) }
+  const g = S.createGame(4); S.advance(g, S.FREE_LOT); g.s.own[g.lot] = 0; g.s.ty[g.lot] = 0; g.s.lv[g.lot] = 1; g.s.cnt[0]++
+  S.advance(g, g.s.t + 20); assert.equal(g.lot, -2)
+})

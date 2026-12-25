@@ -160,6 +160,35 @@ Minutes of ordinary income won or lost over the time given, nobody playing, six 
 6. **Events for ever.** A festival, roadworks or flood running when the era turned would never have ended. They end now.
 7. **Chatter.** Lines such as `he-bids` came up hundreds of times. They have rests now.
 
+## What an adversary found
+
+Player commands only, scripts instead of patience. The medians above moved by at most 0.2 days (commuter, finale 12.4), except the
+tapper, who is now faster: 6.0 / 13.0 / 21.7.
+
+Closed, each with a test in `core/test/solo.test.ts`:
+
+- **The empty first return.** Leaving after 30 or 60 seconds brought "0 taken" and 390,000 to 770,000 lost after eight hours. Until a runner
+  has walked, a neighbour now empties the tills every two minutes while you are out (`MINDED`), and after two hours the first runner sets out by himself
+  as before. Two seeds: leaving at 0.5 min brings 11-17 million, at 1 min 12-42, at 2 min 112-136, at 4 min 300-370, at 10 min 1,200-2,100.
+- **Loops left empty** earned nothing for ever. After two hours without a word the first runner now finds his own way.
+- **Turning into era 4 after dark** swapped the day and night floors for good. Cities that already did it keep their floors as they are.
+- **Free sandbags.** Prices of questions followed the floor now open: nothing at all on the first, empty night. They follow the whole day now.
+- **An estate already yours** could still be paid for, at twice its cost. Refused now, like a walkout at a place no longer yours.
+- **Small change.** Spending the last penny could leave -0.000000000000004; a free lot built on by a runner stayed on offer.
+
+Tried, and not worth it: turning late for a bigger name (waiting for 10x saves an evening player two days, 11.9 against 14.0; for 100x costs
+three or four); turning every place into a Tower just before the turn (two days slower); a clicker that buys on sight day and night (14.7 against 13.8
+for a planner with half an hour a day; the planner's own bot, awake day and night, needs 7-9). A city cut down to its home district with no money and
+everything on strike reaches the finale from every era (5 to 22 days). 12,000 random commands: nothing negative or infinite, time in pieces equal to time in one piece.
+
+Left open:
+
+- **Bait.** He pays 1.5 times what you put in, and in era 3 he may hold a day of your income. A script that builds what he will buy sold him
+  0 to 3 places in eight hours, 14 in one first-era city; cash ended between a third above and a tenth below plain tapping.
+- **Redrawing a rail line** still costs 300 s of the floor now open, so it is free on the first empty night. The screen works the price out by itself; change both together.
+- **Thirty days away** take 1.1 to 1.9 s of computing (2.5 s with the machine busy; no slower than before), nearly all in the frozen engine. The app does it in slices.
+- **Saves** stay near 45-57 KB; only the list of beaten rivals grows, by about one line a day.
+
 ## What is still weak
 
 - **Evening players reach era 4 on day 8-9**, a day later than planned; they can only turn an era once a day.

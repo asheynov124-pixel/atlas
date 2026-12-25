@@ -11,8 +11,10 @@ export const START_CASH = 40
 export const UNLOCKS = [0, 60, 600, 6e3, 3e4, 2e5, 11e4, 15e5, 8e6]
 /** Money taken in the first era before each runner asks for work; and before builders offer to renovate. Later eras start with all of them. */
 export const RUNNERS_AT = [2000, 13e3, 65e3, 6e5, 5e6], RENOVATE_AT = 3e5
-/** Seconds: if you have drawn no loop by then, your first runner makes up his own. */
+/** Seconds: if you have drawn no loop by then, or left every loop empty and gone for so long, your first runner makes up his own. */
 export const ALONE = 7200
+/** Seconds without a word from you after which a neighbour empties your tills, as long as no runner has ever walked for you. */
+export const MINDED = 120
 /** Money taken in an era before it can turn (the last one: before the finale). gateOf lowers it when an era drags on. */
 export const GATES = [1e10, 4e13, 1.5e15, 6e16]
 /** People move in with every era: each resident on the map counts for this many. */
@@ -204,7 +206,7 @@ export function turnEra(g: Game, landmark: number, charter: number): string | nu
   s.landmark = landmark; s.unlocks = null; s.earn = [0, 0]; s.bid = [null, null]; s.charter = charter
   s.mapX = { ...s.mapX, reach: charter === 1 ? 1 : 2 }
   rebuildMap(g)
-  if (g.era >= 3) { s.handEvery = 12; s.night = true; s.phase = Math.floor(s.t / 120) & 1; if (s.phase) { s.phase = 0; E.swapFloor(s) } }
+  if (g.era >= 3) { s.handEvery = 12; if (!s.night) { s.night = true; s.phase = 0; if (Math.floor(s.t / 120) & 1) E.swapFloor(s) } } // only once: a city that already has nights keeps its floors where they are
   if (g.era >= 4) s.crowd = crowdOn(g, dayOf(g))
   rivalMult(g)
   s.cash = [500 * s.mult[0], 500 * s.mult[1]]
@@ -248,7 +250,7 @@ export const CROWD_DAYS = 90
 export const crowdNext = (g: Game): { district: number; days: number } => { const d = dayOf(g), k = Math.floor(d / CROWD_DAYS) + 1; return { district: crowdOn(g, k * CROWD_DAYS), days: k * CROWD_DAYS - d } }
 
 // ---------- events ----------
-export const eventPrice = (g: Game): number => { const e = g.event; if (!e) return 0; const inc = E.income(g.s, 0); return e.kind === 1 || e.kind === 7 ? inc * 300 : e.kind === 2 ? inc * 180 : e.kind === 3 ? 2 * g.s.inv[e.target] : 0 }
+export const eventPrice = (g: Game): number => { const e = g.event; if (!e) return 0; const inc = dayIncome(g, 0); return e.kind === 1 || e.kind === 7 ? inc * 300 : e.kind === 2 ? inc * 180 : e.kind === 3 ? 2 * g.s.inv[e.target] : 0 }
 function announce(g: Game): void {
   const s = g.s, d = dayOf(g), h = hash01(s.seed, d, 11), h2 = hash01(s.seed, d, 12)
   let kind = g.flags.asked ? Math.floor(h * 4) : 0, // the first question is always a festival
@@ -297,11 +299,13 @@ function decide(g: Game, choice: number): string | null {
   const s = g.s, e = g.event
   if (!e || e.done || e.choice >= 0) return 'nothing to answer'
   if (choice === 1 && (e.kind < 4 || e.kind === 7)) {
+    if (e.kind === 3 && s.own[e.target] !== 1) return 'it is no longer his'
+    if (e.kind === 2 && s.own[e.target] !== 0) return 'it is no longer yours'
     const c = eventPrice(g)
     if (s.cash[0] < c) return 'not enough money'
     s.cash[0] -= c
     if (e.kind === 2) s.trb[e.target] = 0
-    if (e.kind === 3 && s.own[e.target] === 1) { s.cash[1] += c; change(g, e.target, c) }
+    if (e.kind === 3) { s.cash[1] += c; change(g, e.target, c) }
   }
   e.choice = choice
   if (e.kind === 0 && choice === 1) { gift(g, LICENCE); g.event = null; say(g, 'festival-sold', e.target) }
@@ -349,7 +353,8 @@ function daily(g: Game): void {
     say(g, still ? 'heirloom' : 'heirloom-lost', p)
   }
   if (g.dog < 0 && s.run[0].length) { let b = -1; for (let i = 0; i < s.run[0].length; i++) if (s.run[0][i].stops.length > 1 && s.t - (g.walked[i] ?? s.t) >= DOG_AFTER && (b < 0 || g.walked[i] < g.walked[b])) b = i; if (b >= 0) { g.dog = b; say(g, 'dog', b) } }
-  if (!s.run[0].length && runners(g) > 0 && s.t >= ALONE) { s.run[0].push({ stops: E.planRoutes(s, 0)[0] || [], i: 0, next: s.t, cards: DEFAULT_CARDS.map(c => ({ ...c })) }); g.walked[0] = s.t; say(g, 'runner-alone', 0, -1, -1) }
+  // nobody walks: no loop was ever drawn, or every loop was left empty and nobody has said a word for as long
+  if (!s.run[0].some(r => r.stops.length) && runners(g) > 0 && s.t >= (s.run[0].length ? g.seen + ALONE : ALONE)) { const b = s.run[0].length ? -1 : 1; s.run[0][0] = { stops: E.planRoutes(s, 0)[0] || [], i: 0, next: s.t, cards: DEFAULT_CARDS.map(c => ({ ...c })) }; g.walked[0] = s.t; say(g, 'runner-alone', 0, b, -1) } // b 1: a neighbour minded the tills until now
   if (g.letters < 1 && s.t > 86400) { g.letters = 1; say(g, 'letter', 1, -1, 7) }
   if (g.letters < 2 && g.era >= 3) { g.letters = 2; say(g, 'letter', 2, -1, 7) }
   if (!g.event) {
@@ -378,7 +383,7 @@ function gameBeat(g: Game): void {
     for (let p = 0; p < N; p++) if (s.own[p] < 0 && s.lock[p] <= s.t && E.inReach(s, 0, p) && (b < 0 || s.map.site[p] > s.map.site[b])) b = p
     g.lot = b; if (b >= 0) say(g, 'lot', b, -1, -1)
   }
-  if (g.lot >= 0 && s.own[g.lot] === 1) { say(g, 'lot-lost', g.lot); g.lot = -2 }
+  if (g.lot >= 0 && s.own[g.lot] >= 0) { say(g, s.own[g.lot] ? 'lot-lost' : 'lot-taken', g.lot); g.lot = -2 } // his, or built on by one of your runners
   if (!g.flags.asked && !g.event && s.t >= FIRST_QUESTION) announce(g)
   if (!g.heirloom && s.t >= OLD_MAN) { g.heirloom = s.own[HOME[0]] === 0 && s.ty[HOME[0]] === 0 ? 1 : 3; if (g.heirloom === 1) say(g, 'heirloom-hint', HOME[0], -1, -1) }
   for (let i = 0; i < at.length; i++) { const r = s.run[0][i]; if (at[i] !== undefined && crossesRiver(at[i], r.stops[r.i])) g.crossings++ }
@@ -391,6 +396,8 @@ function gameBeat(g: Game): void {
     if (s.fires[1] > f1 && s.t - (g.flags.hisFireSaid || -9e9) > 30 * DAY) { g.flags.hisFireSaid = s.t; say(g, 'his-fire') }
     if (s.bid[1] && s.bid[1] !== b0) sayNow(g, 'he-bids', s.bid[1]!.p, 30, s.bid[1]!.p)
   }
+  // nobody to empty the tills yet, and you are out: a neighbour does it, until the first runner walks
+  if (!s.run[0].length && s.t % MINDED === 0 && s.t - g.seen >= MINDED) for (let p = 0; p < N; p++) if (s.own[p] === 0) E.collect(s, 0, p)
   if (g.eye && s.t > g.seen + EYE_FOR) { g.eye = 0; rivalMult(g); s.dirty = true }
   if (g.phase !== 1 && s.t >= g.arrive) rivalArrives(g)
   if (s.t % DAY === 0) daily(g)
@@ -458,6 +465,7 @@ export function upgrade(g: Game, p: number, n = 1): string | null {
   const x = levelsFor(g, p, n)
   if (!x.n || x.cost > s.cash[0]) return 'not enough money'
   for (let i = 0; i < x.n; i++) E.upgrade(s, 0, p)
+  if (s.cash[0] < 0) s.cash[0] = 0 // rounding, when it took the last penny
   return done(g)
 }
 export function calm(g: Game, p: number): string | null { const s = g.s; if (!own(g, p) || s.trb[p] < 1) return 'nothing to calm'; if (s.cash[0] < E.calmCost(s, p)) return 'not enough money'; E.calm(s, 0, p); return done(g) }
