@@ -2,7 +2,7 @@
 
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
 
-export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; cost?: number };
+export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
 export type Msg = {
   id: string;

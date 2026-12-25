@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
-import { MODELS, costUSD, type ModelKey } from "@/lib/crew";
+import { MODELS, type ModelKey } from "@/lib/crew";
+import { meter } from "@/lib/meter";
 import { parseVerdict } from "@/lib/verdict";
 
 // Checks one kept question: searches the web for anything new since the last check and says
@@ -67,11 +68,10 @@ export async function POST(request: Request) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-      let billedIn = 0;
-      let outTok = 0;
-      let searches = 0;
-      const cost = () => costUSD(MODEL, billedIn, outTok) + searches * 0.01;
+      const bill = meter(MODEL);
+      const cost = bill.total;
+      // Every line carries what the check has cost so far, in case it is the last one the browser sees.
+      const send = (obj: object) => controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: cost() }) + "\n"));
       try {
         const convo: BetaMessageParam[] = [{ role: "user", content: prompt }];
         const webTools = webSearchTools();
@@ -97,8 +97,9 @@ export async function POST(request: Request) {
               { signal: request.signal },
             );
             for await (const event of s) {
-              if (event.type !== "content_block_start") continue;
-              if (event.content_block.type === "server_tool_use") send({ st: "Searching the web" });
+              bill.see(event);
+              if (event.type !== "content_block_start") send({});
+              else if (event.content_block.type === "server_tool_use") send({ st: "Searching the web" });
               else if (event.content_block.type === "web_search_tool_result") send({ st: "Reading sources" });
               else if (event.content_block.type === "thinking") send({ st: "Comparing with your answer" });
             }
@@ -113,10 +114,6 @@ export async function POST(request: Request) {
             }
             throw err;
           }
-          const u = final.usage;
-          billedIn += u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
-          outTok += u.output_tokens;
-          searches += u.server_tool_use?.web_search_requests ?? 0;
           collectSources(final.content, cited, found);
           text += final.content.map((b) => (b.type === "text" ? b.text : "")).join("");
           stop = final.stop_reason;
