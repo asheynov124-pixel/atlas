@@ -48,7 +48,7 @@ function wares(s) {
       can: { one: seen && cost.one <= s.money, ten: seen && cost.ten <= s.money, next: seen && cost.next <= s.money, max: maxN > 0 },
       milestone: { from: prev, at: next, share: (w.n - prev) / (next - prev), x: run(s, 'milestoneX', { x: 2, ware: i, at: next }).x },
       hand: { has, cost: E.hireCost(s, i), can: !has && w.n > 0 && s.money >= E.hireCost(s, i), cycle: E.handMs(s, i), share: Math.min(1, w.cyc),
-        pays: w.n ? E.quote(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: worth * TUNE.handPay }).total : 0 },
+        pays: w.n ? E.quote(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: E.handStall(s, i) }).total : 0 },
     };
   });
 }

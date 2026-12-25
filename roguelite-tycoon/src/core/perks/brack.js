@@ -36,17 +36,13 @@ export default [
   },
   {
     id: 'brack.forked', backer: 'brack', name: 'Forked', rarity: 1, opens: 'shelf',
-    text: 'Let go at the brim and lightning also sells every bottle on your shelf, each paid three times.',
-    gild: 'The struck bottles stay on the shelf and start again from young.',
+    text: 'Let go at the brim and lightning strikes your shelf: every bottle on it ages a year on the spot.',
+    gild: 'Struck bottles can grow two years older than the shelf allows.',
     hooks: {
       afterSale(c, e) {
         if (e.src !== 'thumb' || e.ringN < c.s.rings) return;
-        const slots = c.s.shelf.slots.map((b, i) => (b ? { i, b: { ...b } } : null)).filter(Boolean);
-        for (const { i, b } of slots) {
-          c.h.sellShelf(i, { x: 3, label: 'Forked' });
-          if (c.g) c.h.shelve({ ware: b.ware, ringN: b.ringN, stall: b.stall });
-        }
-        if (slots.length) c.h.fire('struck ' + slots.length);
+        const n = c.h.age(1, c.g ? 2 : 0);
+        if (n) c.h.fire('struck ' + n);
       },
     },
   },

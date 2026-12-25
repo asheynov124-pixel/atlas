@@ -1,4 +1,5 @@
-// Plays many nights very fast.  node tools/sim.mjs [--n 200] [--bots average,expert] [--tide 0] [--vessel errand] [--seed a] [--perks] [--policy honest|brim|mix] [--jobs 4]
+// Plays many nights very fast.  node tools/sim.mjs [--n 200] [--bots average,expert] [--tide 0] [--vessel errand] [--seed a] [--perks] [--policy honest|brim|mix] [--jobs 4] [--hold] [--noperks]
+// --hold never pays early (shows the natural money curve). --noperks skips every draft.
 // A bot is TIMING (how well the thumb lets go) x CHOICE (what it buys, picks, and where it walks).
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
@@ -53,12 +54,12 @@ function aim(s, bot, r) {
   if (pol === 'honest') return onLine();
   if (bot.choice === 'greedy') return r() < 0.6 ? brim() : onLine();
   if (bot.choice === 'sensible') {            // cash in when the bell is near or the order is nearly a brim anyway
-    if (left < 14000 && s.crowd > 5) return brim();
+    if (left < 7000 && s.crowd > 5) return brim();
     if (line >= 5 && r() < 0.5) return brim();
     return onLine();
   }
   // expert: weigh every moment, blurred by its own hands
-  const rate = rateNow(s), perHead = rate * Math.min(30, left / 1000 + 6) / Math.max(1, s.crowd);
+  const rate = rateNow(s), perHead = rate * Math.min(140, left / 1000 * 2 + 50) / Math.max(1, s.crowd);
   const end = Math.min(p.crackT + 40, p.t0 + 7000); let best = p.t0 + 100, bv = -Infinity;
   const over = bot.t.react + TUNE.slideMs, cache = new Map();
   const w = t => { const k = Math.round((t - p.t0) / 20); if (!cache.has(k)) cache.set(k, worthAt(s, p, p.t0 + Math.max(1, k * 20), perHead)); return cache.get(k); };
@@ -76,7 +77,7 @@ function shopping(s, bot, r) {      // returns an action or null
   for (let i = 0; i < n; i++) {
     if (!E.canSee(s, i)) break;
     const w = s.wares[i];
-    if (w.n && !w.hand && E.hireCost(s, i) <= s.money) opts.push({ a: { type: 'hire', ware: i }, cost: E.hireCost(s, i), gain: E.worthOf(s, i) * (E.ringValue(s, s.copy ? s.copy.ring : 1)) * s.crowd / (WARES[i].cycle / 1000) });
+    if (w.n && !w.hand && E.hireCost(s, i) <= s.money) opts.push({ a: { type: 'hire', ware: i }, cost: E.hireCost(s, i), gain: E.handStall(s, i) * (E.ringValue(s, s.copy ? s.copy.ring : 1)) * s.crowd / (WARES[i].cycle / 1000) });
     const perSec = rate / Math.max(1e-9, E.stallWorth(s));
     const add = (k, label) => { const cost = E.rawCost(s, i, k); if (cost > s.money) return; const m = E.nextMilestone(w.n), x = w.n + k >= m ? 2 : 1; opts.push({ a: { type: 'buy', ware: i, n: label }, cost, gain: (WARES[i].value * (w.n + k) * w.x * x - E.worthOf(s, i)) * perSec }); };
     add(1, 1); add(10, 10); add(E.nextMilestone(w.n) - w.n, 'next');
@@ -98,11 +99,13 @@ function shopping(s, bot, r) {      // returns an action or null
   return null;
 }
 
-function flow(s, bot, r) {
+function flow(s, bot, r, opt) {
   const smart = bot.choice === 'expert', pickBy = f => { const b = s.draft.cards.map((c, i) => [f(c), i]).sort((x, y) => y[0] - x[0])[0]; return b[1]; };
+  if (s.phase === 'tollResult') bot.crowds.push(s.crowd * 2);
   if (s.phase === 'tollResult') return act(s, { type: 'next' });
   if (s.phase === 'draft') {
     bot.think += 11;
+    if (opt.noPerks) return act(s, { type: 'skipDraft' });
     if (bot.choice === 'random' || bot.choice === 'greedy') return act(s, { type: 'pickPerk', i: Math.floor(r() * s.draft.cards.length) });
     if (smart && s.pearls >= TUNE.gildCost + 2 && s.perks.some(p => !p.gilded)) act(s, { type: 'gild', id: s.perks.filter(p => !p.gilded).sort((a, b) => (LIKES[b.id] || 5) - (LIKES[a.id] || 5))[0].id });
     const like = c => (LIKES[c] || 5) + (smart ? 0 : r() * 6) + (PERK_BY_ID[c] && s.perks.some(p => PERK_BY_ID[p.id].backer === PERK_BY_ID[c].backer) ? 1.5 : 0);
@@ -125,17 +128,18 @@ function flow(s, bot, r) {
 }
 
 export function play(seed, spec, opt = {}) {
-  const bot = { ...spec, t: TIMING[spec.timing], think: 0, policy: opt.policy }, r = dice(seed + spec.timing + spec.choice);
+  const bot = { ...spec, t: TIMING[spec.timing], think: 0, crowds: [], policy: opt.policy }, r = dice(seed + spec.timing + spec.choice);
   const s = newRun({ seed, tide: opt.tide || 0, vessel: opt.vessel || 'errand' });
   step(s, 1500); act(s, { type: 'coin' });
   const at60 = [0]; let guard = 0, lastShop = 0;
   while (s.phase !== 'over' && guard++ < 60000) {
-    if (s.phase !== 'stall') { flow(s, bot, r); s.ev.length = 0; continue; }
+    if (s.phase !== 'stall') { flow(s, bot, r, opt); s.ev.length = 0; continue; }
     if (s.t < 60000) at60[0] = s.earned;
+    if (opt.trace && s.leg.i === 0) console.log((s.t / 1000).toFixed(1), Math.round(s.money), 'crowd', s.crowd, s.sum && s.sum.verdict, s.sum && 'r' + s.sum.ringN + ' x' + s.sum.stall + ' = ' + s.sum.total, s.wares.map(w => w.n + (w.hand ? 'h' : '')).slice(0, 3).join(' '));
     const left = E.timeLeft(s), due = E.tollDue(s);
-    if (s.money >= due) {
+    if (s.money >= due && !opt.hold) {
       const eager = bot.choice === 'expert' ? 16000 : bot.choice === 'sensible' ? 22000 : bot.choice === 'random' ? (r() < 0.1 ? 1e9 : 0) : 1e9;
-      if (left < eager || s.money > due * (bot.choice === 'expert' ? 40 : 25)) { act(s, { type: 'payToll' }); continue; }
+      if (left < eager || s.money > due * (bot.choice === 'expert' ? 60 : 60)) { act(s, { type: 'payToll' }); continue; }
     }
     if (bot.choice === 'expert' && left < 1500 && !s.leg.mercy && s.pearls >= 3 && s.money < due && s.money + rateNow(s) * 15 > due) act(s, { type: 'mercy' });
     if (s.boss && s.boss.id === 'buyer' && bot.choice !== 'random') act(s, { type: 'bossAction', id: 'lantern' });
@@ -157,7 +161,7 @@ export function play(seed, spec, opt = {}) {
     if (s.pour === p) act(s, { type: by ? 'shelve' : 'release' });
     s.ev.length = 0;
   }
-  return { won: !!(s.over && s.over.won), leg: s.leg.i, min: (s.t / 1000 + bot.think + s.stats.legTimes.length * 5) / 60, at60: at60[0], moneyAt: s.stats.moneyAt, legT: s.stats.legTimes, missed: s.stats.missed, bySrc: s.stats.bySrc, best: s.best, picks: s.stats.picks, offers: s.stats.offers.flat(), pours: [s.stats.honest, s.stats.true, s.stats.greedy, s.stats.under, s.stats.crack], crowd: s.crowd, wares: s.wares.map(w => w.n), stuck: s.phase !== 'over' };
+  return { won: !!(s.over && s.over.won), leg: s.leg.i, min: (s.t / 1000 + bot.think + s.stats.legTimes.length * 5) / 60, at60: at60[0], moneyAt: s.stats.moneyAt, legT: s.stats.legTimes, missed: s.stats.missed, bySrc: s.stats.bySrc, best: s.best, picks: s.stats.picks, offers: s.stats.offers.flat(), pours: [s.stats.honest, s.stats.true, s.stats.greedy, s.stats.under, s.stats.crack], crowds: bot.crowds, wares: s.wares.map(w => w.n), stuck: s.phase !== 'over' };
 }
 
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(x => { const [k, ...v] = x.trim().split(' '); return [k, v.length ? v.join(' ') : true]; }));
@@ -167,7 +171,7 @@ if (!isMainThread) {
   parentPort.postMessage(out);
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const N = +(args.n || 200), names = args.bots ? args.bots.split(',') : Object.keys(BOTS), jobs = +(args.jobs || Math.max(1, cpus().length)), seed = args.seed || 'm';
-  const opt = { tide: +(args.tide || 0), vessel: args.vessel || 'errand', policy: args.policy };
+  const opt = { tide: +(args.tide || 0), vessel: args.vessel || 'errand', policy: args.policy, hold: !!args.hold, noPerks: !!args.noperks };
   const med = l => { const a = l.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
   const e = x => (x > 0 ? Math.log10(x).toFixed(1) : '-');
   console.log(`n=${N} tide=${opt.tide} vessel=${opt.vessel} policy=${opt.policy || 'own'}   (money as powers of ten, medians)`);
@@ -183,6 +187,8 @@ if (!isMainThread) {
     const P = [0, 1, 2, 3, 4].map(i => R.reduce((a, x) => a + x.pours[i], 0)), pt = P.reduce((a, b) => a + b, 0);
     console.log(`\n${name.padEnd(8)} win ${(100 * wins / N).toFixed(0)}%  min ${med(R.filter(x => x.won).map(x => x.min)).toFixed(1)}  misses ${(R.reduce((a, x) => a + x.missed, 0) / N).toFixed(1)}  at60s ${fmt(med(R.map(x => x.at60)))}  best e${e(med(R.map(x => x.best)))}  stuck ${R.filter(x => x.stuck).length}`);
     console.log('  held  ' + legN.map((l, i) => e(med(l.map(x => x.moneyAt[i]))).padStart(5)).join(''));
+    console.log('  low25 ' + legN.map((l, i) => { const a = l.map(x => x.moneyAt[i]).sort((x, y) => x - y); return e(a[a.length >> 2] || 0).padStart(5); }).join(''));
+    console.log('  crowd ' + legN.map((l, i) => String(med(l.map(x => x.crowds[i]))).padStart(5)).join(''));
     console.log('  secs  ' + legN.map((l, i) => (med(l.map(x => x.legT[i])) / 1000).toFixed(0).padStart(5)).join(''));
     console.log('  died  ' + died.map(d => String(d).padStart(5)).join(''));
     console.log('  from  ' + Object.entries(src).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + (100 * v).toFixed(0) + '%').join('  ') + '   pours ' + ['honest', 'true', 'greedy', 'under', 'crack'].map((k, i) => k + ' ' + (100 * P[i] / pt).toFixed(0) + '%').join(' '));

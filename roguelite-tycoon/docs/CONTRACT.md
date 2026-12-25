@@ -279,6 +279,7 @@ A sale is always worked out in this order, whoever makes it:
 | `money(n, src='perk')` | pay plain money (counted in the ledger) |
 | `crowd(n, why='perk')` | add or remove people (never below 1). Goes through `crowdGain`/`crowdLoss` |
 | `stall()` `ringValue(n)` `price(ringN)` | worth now; what ring n multiplies by; plain price of a pour at ring n now |
+| `age(years, past=0, slot=-1)` | age every bottle (or one) by whole years at once, up to the cap plus `past`. Returns how many changed |
 | `lose(slot)` `shelve({ware, ringN, stall?, age?})` `sellShelf(slot, {x?, label?})` | shelf work. `shelve` returns the slot or -1 |
 | `setCopy(ringN, verdict?)` | give the Hands something to copy |
 | `handGo(ware)` | that Hand sells right now |

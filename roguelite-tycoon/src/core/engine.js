@@ -124,7 +124,7 @@ function letGo(s, t, shelve) {
   s.pour = null; s.lastTouch = s.t;
   s.readyFrom = t; s.readyAt = t + TUNE.slideMs;
   if (shelve) {
-    shelveBottle(s, { ware: p.ware, ringN: j.ring });
+    shelveBottle(s, { ware: p.ware, ringN: Math.min(j.ring, s.rings) });   // a cork will not go in past the brim
     nextCustomer(s);
     return ok({ verdict: 'shelved' });
   }
@@ -316,8 +316,9 @@ function hire(s, i) {
 export const handMs = (s, i) => Math.max(50, run(s, 'handCycle', { ms: WARES[i].cycle, ware: i }).ms);
 export function handSale(s, i) {
   if (!s.wares[i].n || s.depth >= 3) return null;
-  return sell(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: worthOf(s, i) * TUNE.handPay });
+  return sell(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: handStall(s, i) });
 }
+export const handStall = (s, i) => worthOf(s, i) * WARES[i].grip * TUNE.handPay;
 
 // ---------------------------------------------------------------- shelf
 export const places = s => Math.max(0, run(s, 'shelfPlaces', { n: TUNE.shelfPlaces }).n);
@@ -344,6 +345,16 @@ export function sellBottle(s, i, { x = 1, label } = {}) {
   const e = run(s, 'onShelfSell', { slot: i, bottle: b, x: 1 });
   emit(s, 'shelfSold', { slot: i, age: b.age, total: bottleValue(s, b) * x * e.x });
   return sell(s, { src: 'shelf', ware: b.ware, ringN: b.ringN, stall: b.stall, aged: Math.pow(2, b.age), x: x * e.x, label: label || 'Cellar', data: { age: b.age } });
+}
+// Age bottles by whole years at once, up to the cap plus `past`. Returns how many changed.
+export function ageBottles(s, years, past = 0, slot = -1) {
+  const cap = ageCap(s) + past; let n = 0;
+  s.shelf.slots.forEach((b, i) => {
+    if (!b || (slot >= 0 && i !== slot) || (years > 0 && b.age >= cap)) return;
+    b.age = clamp(b.age + years, 0, Math.max(b.age, cap)); n++;
+    emit(s, 'shelfTick', { slot: i, age: b.age, value: bottleValue(s, b) });
+  });
+  return n;
 }
 function tickShelf(s) {
   const ms = agedMs(s), cap = ageCap(s);

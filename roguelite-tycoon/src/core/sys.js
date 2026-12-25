@@ -66,6 +66,7 @@ export function helpers(s, id) {
     price: n => E.stallWorth(s) * E.ringValue(s, n) * s.crowd,
     lose: slot => E.loseBottle(s, slot),
     shelve: o => E.shelveBottle(s, o),
+    age: (years, past = 0, slot = -1) => E.ageBottles(s, years, past, slot),
     sellShelf: (slot, o) => E.sellBottle(s, slot, o),
     setCopy: (ringN, verdict = 'honest') => E.setCopy(s, ringN, verdict),
     handGo: ware => E.handSale(s, ware),
