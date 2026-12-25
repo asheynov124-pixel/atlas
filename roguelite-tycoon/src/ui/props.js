@@ -32,6 +32,7 @@ export function drawBacker(c, id, t, s, mood = {}) {
   }
   stranger(c, id, t, mood);
 }
+export const tallOf = id => min(740, (BK[id] && BK[id].h) || 620) - ((BK[id] && BK[id].h) > 660 ? 20 : 0);
 // Head only, in a 100 x 100 box.
 export function drawHead(c, id) {
   const b = BK[id]; if (b && b.drawSmall) { c.save(); try { b.drawSmall(c); c.restore(); return } catch (e) { c.restore() } }

@@ -4,11 +4,11 @@ import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3, slot, shiver }
 import { kit, px } from '../../ui/kit.js';
 
 // the wet edge: a running list of drips [x, half width, length]. returns spline points from right to left along y0(x)
-export function wet(list, y0, x0, x1, top, t = 0, grow = 1) {
-  const p = [[x0, top, 1], [x1, top, 1], [x1, y0(x1), 0]], S = list.slice().sort((a, b) => b[0] - a[0]);
+export function wet(list, y0, x0, x1, top, t = 0, grow = 1, crown = null) { // crown: its upper edge, when it is not the ceiling
+  const p = [...(crown || [[x0, top, 1], [x1, top, 1]]), [x1, y0(x1), 0]], S = list.slice().sort((a, b) => b[0] - a[0]);
   for (const [x, w, l, ph = 0] of S) { const y = y0(x), L = l * grow * (1 + .06 * sin(t * .8 + x)), n = w * .55, b = w * (.82 + .1 * sin(t * 1.3 + x * .1)); // neck, then a bead
     p.push([x + w * 1.9, y - 4, 0], [x + w * 1.05, y + w * .8, 0], [x + n, y + L * .45, 0], [x + n * .96, y + L - b * 1.9, 0], [x + b, y + L - b * .6, 0], [x, y + L + b * .45, 0], [x - b, y + L - b * .6, 0], [x - n * .96, y + L - b * 1.9, 0], [x - n, y + L * .45, 0], [x - w * 1.05, y + w * .8, 0], [x - w * 1.9, y - 4, 0]) }
-  p.push([x0, y0(x0), 0]); return spl(p, true, new Path2D(), .4);
+  if (!crown) p.push([x0, y0(x0), 0]); return spl(p, true, new Path2D(), .4);
 }
 export const beads = (list, y0, t = 0, grow = 1) => { const q = new Path2D(); for (const [x, w, l] of list) { const y = y0(x), L = l * grow * (1 + .06 * sin(t * .8 + x)); wedge(q, x - w * .3, y + L * .2, x - w * .34, y + L * .5, x - w * .24, y + L * .78, w * .2, .5); wedge(q, x - w * .52, y + L - w * 1.1, x - w * .62, y + L - w * .4, x - w * .2, y + L + w * .1, w * .24, .5) } return q };
 // the face it has grown: a plaster mask the wall is losing. local box 700 x 860. gawp 0..1 opens the mouth
@@ -74,7 +74,7 @@ export function stage(c, L, t, b, m) {
   const S = slot(L), land = L.land, sh = m.ease('sh', b.share || 0, 3), g = m.in, s = land ? .54 : .262, fx = land ? 1440 / L.W : 1, warn = b.warn ? clamp(1 - b.warn.ms / 2000) : 0;
   const drop = lerp(land ? 60 : 26, land ? 236 : 118, sh) * g, top = land ? -30 : S.top, cx = S.x1 - (land ? 262 : 88), y0 = x => { x = land ? x / fx : x; const u = clamp((x - S.x0) / (S.x1 - S.x0)), d = (x - cx) / (land ? 230 : 88); return S.top + (land ? -20 : 14) + drop * (.3 + .7 * u) + (land ? 150 : 74) * g * Math.exp(-d * d * 1.4) * (.5 + sh * .5) + sin(x * .05 / S.k) * 4 * S.k };
   const l = SD[land ? 'l' : 'p'].map(q => land ? [q[0] * L.W / 1440, q[1], q[2]] : q).filter(q => q[0] > S.x0 + 6), gr = (.35 + .8 * sh + m.hit * .35) * g, F = floor(t * 12) / 12;
-  const p = wet(l, y0, S.x0 - (land ? 20 : 4), S.x1 + 30, land ? top : top - 4, F, gr); c.lineJoin = 'round'; c.lineWidth = 6 * S.k; c.strokeStyle = BONE; c.stroke(p); c.fillStyle = INK; c.fill(p); c.fillStyle = BONE; c.fill(beads(l, y0, F, gr));
+  const p = wet(l, y0, S.x0 - (land ? 20 : 4), S.x1 + 30, land ? top : top - 4, F, gr, land ? null : [[S.x0 - 4, y0(S.x0) + 2, 1], [S.x0 + 5, y0(S.x0) - 16, 0], [S.x0 + 22, top + 26, 0], [S.x0 + 46, top + 17, 0], [S.x0 + 60, top + 19, 1], [S.x0 + 78, top + 4, 0], [S.x0 + 112, top - 1, 0], [S.x0 + 134, top + 9, 1], [S.x0 + 156, top - 2, 0], [S.x1 + 30, top - 6, 1]]); c.lineJoin = 'round'; c.lineWidth = 6 * S.k; c.strokeStyle = BONE; c.stroke(p); c.fillStyle = INK; c.fill(p); c.fillStyle = BONE; c.fill(beads(l, y0, F, gr));
   // the face floats up through it and asks
-  const gw = m.hit > .2 ? 1 : warn > .3 ? .75 : sh > .3 ? .35 : 0, y = y0(cx * (land ? fx : 1)) - (land ? 420 : 196) + shiver(t, warn * 2); c.save(); if (!land) { c.beginPath(); c.rect(0, S.top - 2, L.W, L.H); c.clip() } c.translate(cx - 350 * s, y + (1 - g) * -200); c.scale(s, s); lay(c, shelf('damp.f' + gw + s, 700, 960, px(s), x => visage(x, gw, { tongue: 70 + gw * 130 }), 0, 0)); c.restore();
+  const gw = m.hit > .2 ? 1 : warn > .3 ? .75 : sh > .3 ? .35 : 0, y = y0(cx * (land ? fx : 1)) - (land ? 420 : 196) + shiver(t, warn * 2); c.save(); if (!land) { c.clip(p) } c.translate(cx - 350 * s, y + (1 - g) * -200); c.scale(s, s); lay(c, shelf('damp.f' + gw + s, 700, 960, px(s), x => visage(x, gw, { tongue: 70 + gw * 130 }), 0, 0)); c.restore();
 }

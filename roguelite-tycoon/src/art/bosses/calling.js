@@ -76,12 +76,12 @@ export function poster(c, L, a) {
 
 // ---------- on the stage: a row of coats. The count is on the hat. They leave from the back; he leaves last.
 const SQ = { p: [[218, 268, .2, 0], [262, 256, .19, 2], [306, 262, .19, 0, 1], [350, 256, .19, 2, 1], [384, 266, .2, 1], [228, 314, .26, 2, 1], [284, 304, .25, 0], [374, 312, .26, 0, 1], [240, 372, .33, 0], [386, 374, .34, 2, 1], [226, 442, .37, 2], [384, 446, .4, 0, 1], [262, 470, .4, 0]],
-  l: [[900, 176, .4, 0], [984, 164, .38, 2], [1070, 170, .38, 0, 1], [1290, 164, .38, 2, 1], [1390, 176, .4, 0], [930, 262, .52, 2, 1], [1050, 246, .5, 1], [1330, 250, .5, 0, 1], [1420, 270, .54, 2], [960, 372, .68, 0], [1396, 376, .7, 2, 1], [1090, 400, .7, 2], [1300, 410, .72, 0, 1]] };
+  l: [[900, 176, .4, 0], [984, 164, .38, 2], [1070, 170, .38, 0, 1], [1290, 164, .38, 2, 1], [1390, 176, .4, 0], [930, 262, .52, 2, 1], [1050, 246, .5, 1], [1330, 250, .5, 0, 1], [1420, 270, .54, 2], [960, 372, .68, 0], [1396, 376, .7, 2, 1], [1060, 392, .62, 2], [1310, 392, .62, 0, 1]] };
 export function stage(c, L, t, b, m) {
   const S = slot(L), land = L.land, n = (b.data && b.data.left) ?? 8, R = SQ[land ? 'l' : 'p'], fx = land ? L.W / 1440 : 1, oy = land ? 0 : S.py - 650 + (S.top - 156) * .5, warn = b.warn ? 1 : 0;
   c.save(); c.beginPath(); c.rect(S.x0 - 30 * S.k, land ? 0 : S.top, L.W, S.py); c.clip();
   const put1 = ([x, y, s, k, f], q, i) => { if (q <= .01) return; const lean = m.hit * (i % 2 ? .05 : -.05), j = floor((t * 1.3 + i * .41) % 3) === 0 ? 2 : 0; c.save(); c.translate(x * fx + (1 - q) * 320 * S.k, y + oy + j * s * 2); c.rotate(lean + (1 - q) * .1); c.scale(f ? -s : s, s); lay(c, man(L, k, s)); c.restore() };
   R.forEach((r, i) => put1(r, m.ease('q' + i, i >= R.length - (n - 1) ? m.in : 0, 5), i));
-  const big = land ? [1190, 330, .92, 1] : [322, 398, .46, 1]; if (n > 0) { put1(big, m.in, 99); const [x, y, s] = big, q = m.in, h = 118 * s * (1 + m.hit * .25), w = min(150 * s, ratio(c, String(n)) * h); if (q > .9) { c.save(); c.translate(x * fx + 2 * s, y + oy - 332 * s); c.scale(1 + m.hit * .2, 1 + m.hit * .2); const im = shelf('calling.n' + n, w + 24, h + 24, px(1.2), z => block(z, String(n), 0, 0, w, h, PALE), -12, -12); c.translate(-w / 2, -h / 2); lay(c, im); c.restore() } }
+  const big = land ? [1190, 344, .74, 1] : [322, 398, .46, 1]; if (n > 0) { put1(big, m.in, 99); const [x, y, s] = big, q = m.in, h = 118 * s * (1 + m.hit * .25), w = min(150 * s, ratio(c, String(n)) * h); if (q > .9) { c.save(); c.translate(x * fx + 2 * s, y + oy - 332 * s); c.scale(1 + m.hit * .2, 1 + m.hit * .2); const im = shelf('calling.n' + n, w + 24, h + 24, px(1.2), z => block(z, String(n), 0, 0, w, h, PALE), -12, -12); c.translate(-w / 2, -h / 2); lay(c, im); c.restore() } }
   c.restore();
 }

@@ -1,7 +1,7 @@
 // The draft: a backer leans over the hoarding and talks; three handbills are nailed to it. Tap one and it tears off.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, NUM, LAB, sin, cos, PI, min, max, abs, floor, round, clamp, lerp, ease as smooth, rng, exp, spl, cut, wedge, key, halftone, sprite, put, txt, measure, wrap, fit } from '../art/ink.js';
 import { kit, region, press, hover, focused, ease, setEase, bump, pulse, px } from './kit.js';
-import { inks, drawBacker, drawHead, charm, sheet, plank, grainLines, nail, pearl, rays, rule, star, woodLines, woodType, woodH, para, cached, board } from './props.js';
+import { inks, drawBacker, drawHead, charm, sheet, plank, grainLines, nail, pearl, rays, rule, star, woodLines, woodType, woodH, para, cached, board, tallOf } from './props.js';
 
 const S = { on: 0, ids: '', born: [], pick: -1, pt: 0, look: null, lt: 0, say: '', sayT: 0, who: '', sent: false, mood: 'idle', moodT: 0, old: null, oldT: 0, bg: null, bgk: '', bills: new Map(), slam: 0 };
 const NAME = { brack: 'BRACK, STORM-CATCHER', lees: 'GRANDMOTHER LEES', pimodd: 'PIM AND ODD', crake: 'CRAKE', tam: 'TAM NOBODY', oriel: 'ORIEL', hare: 'THE HARE' };
@@ -123,7 +123,7 @@ export default {
 
     // the backer, leaning in from behind the boards
     const f = lay.fig, talking = clamp((t - S.sayT) * 26 / max(1, S.say.length)) < 1 && t > S.sayT, mood = S.pick >= 0 ? 'pleased' : t < S.moodT ? S.mood : 'idle';
-    c.save(); c.translate(f.x, f.top + 620 * f.s + (1 - up) * 330 * f.s); c.scale(f.s, f.s * over); drawBacker(c, d.backer, t, f.s, { mood, talk: talking ? .5 + .5 * sin(t * 21) * sin(t * 13) : 0, gust: S.pick >= 0 ? .8 : 0 }); c.restore();
+    c.save(); c.translate(f.x, f.top + tallOf(d.backer) * f.s + (1 - up) * 330 * f.s); c.scale(f.s, f.s * over); drawBacker(c, d.backer, t, f.s, { mood, talk: talking ? .5 + .5 * sin(t * 21) * sin(t * 13) : 0, gust: S.pick >= 0 ? .8 : 0 }); c.restore();
     c.restore(); c.save(); fence(L, lay, act); c.restore(); c.save(); if (shake > .3) c.translate(0, round(sin(t * 80) * shake));
 
     this.speech(c, L, lay, t, d, I, act);

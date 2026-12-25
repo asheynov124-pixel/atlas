@@ -64,7 +64,7 @@ export function stage(c, L, t, b, m) {
   const S = slot(L), land = L.land, d = b.data || {}, sh = m.ease('sh', b.share ?? .5, 2.5), look = !!b.warn, k = S.k;
   const far = L.W + 20, near = S.x0 - (land ? 10 : 2), ex = lerp(far, lerp(land ? S.x0 + 170 : S.x0 + 46, near, sh), m.in), top = land ? -20 : S.top, F = floor(t * 8);
   const edge = new Path2D(), r = rng(5 + F % 3), P = []; for (let i = 0; i <= 18; i++) { const y = lerp(top, S.py + 4, i / 18); P.push([ex + (r() - .5) * 7 * k + (i % 4 === 1 ? 7 * k : 0) + (land ? (y - 300) * -.05 : 0), y]) }
-  edge.moveTo(L.W + 30, top); for (const q of P) edge.lineTo(...q); edge.lineTo(L.W + 30, S.py + 4); edge.closePath();
+  if (land) edge.moveTo(L.W + 30, top); else { edge.moveTo(L.W + 30, top - 7); const N = 9; for (let i = 1; i < N; i++) { const x = lerp(L.W + 30, ex, i / N); edge.lineTo(x, top + (r() - .5) * 6 + (i % 3 === 1 ? 6 : 0)) } } for (const q of P) edge.lineTo(...q); edge.lineTo(L.W + 30, S.py + 4); edge.closePath();
   c.lineWidth = 7 * k; c.lineJoin = 'round'; c.strokeStyle = RED; c.stroke(edge); c.fillStyle = INK; c.fill(edge); c.save(); c.clip(edge);
   const cx = land ? S.x1 - 268 : S.x1 - 84, cy = land ? S.yard - 60 : S.yard - 70; c.save(); c.translate(cx, cy); lay(c, shelf('opp.sr', 900 * k, 900 * k, px(), x => { x.fillStyle = '#2A231E'; x.fill(rays(0, 0, 30 * k, 640 * k, 26)) }, -450 * k, -450 * k)); c.restore();
   const s = land ? .66 : .345, py = S.yard - (land ? 4 : 2), q = d.queue && d.queue[0], fill = q ? clamp(.12 + (1 - (q.ms % 8000) / 8000) * .8) : .5, f = Math.round(fill * 8) / 8, sw = d.sweeping, gx = look ? -1 : m.hit > .2 ? -.6 : 0, md = sw ? 's' : look ? 'l' : 'g';

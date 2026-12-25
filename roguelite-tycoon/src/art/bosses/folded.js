@@ -28,7 +28,7 @@ export function sitter(c, { foot = 0, tap = 0, arms = 0, ink = INK, bone = BONE,
 export function placard(c, l1 = 'YOU DO', l2 = 'ONE.') {
   const st = spl('-9,60! 9,60! 8,-190! -8,-190!'); key(c, st, BONE, 5, INK);
   const p = spl('-140,-352! 20,-362 144,-346! 138,-240 146,-168! 0,-160 -136,-172! -132,-260'); key(c, p, PALE, 6, INK); c.fillStyle = INK; for (const [x, y] of [[0, -346], [0, -180]]) { c.beginPath(); c.arc(x, y, 4.5, 0, TAU); c.fill() }
-  c.save(); c.rotate(-.02); block(c, l1, -112, -330, 222, 70, INK); block(c, l2, -112, -250, 222, 62, RED); c.restore();
+  c.save(); c.rotate(-.02); const w = min(222, ratio(c, l1) * 78 * 1.3); block(c, l1, -w / 2, -332, w, w < 200 ? 78 : 70, INK); block(c, l2, -112, -250, 222, 62, RED); c.restore();
 }
 
 // ---------- the row. [x, y, scale, mirrored, foot, arms]
@@ -57,9 +57,9 @@ export function stage(c, L, t, b, m) {
   // the wire
   const X0 = S.x0 - 4, X1 = S.x1 + 10, Y0 = S.top + (land ? 118 : 62), Y1 = S.top + (land ? 24 : 26), wy = u => lerp(Y0, Y1, u) + sin(u * PI) * (land ? 46 : 20) + (kit.calm ? 0 : sin(t * 2 + u * 6) * 1.2 * k);
   c.lineCap = 'round'; const w = new Path2D(); for (let i = 0; i <= 14; i++) { const u = i / 14, x = lerp(X0, X1, u); i ? w.lineTo(x, wy(u)) : w.moveTo(x, wy(u)) } c.lineWidth = 5.5 * k; c.strokeStyle = BONE; c.stroke(w); c.lineWidth = 2.2 * k; c.strokeStyle = INK; c.stroke(w);
-  const z = land ? .245 : .128, N = land ? 8 : 6, m1 = min(n, N); for (let i = 0; i < m1; i++) { const u = (i + .55) / N, x = lerp(X0, X1, u), q = clamp(m.ease('on' + i, 1, 7)); one(c, L, [x, wy(u) + 2, z, i % 2, floor(t * 1.4 + i * .37) % 2, 0], 's' + (floor(t * 1.4 + i * .37) % 2), -(1 - q) * 90 * k, sin(t * 1.7 + i) * .04) } for (let i = m1; i < N; i++) m.set('on' + i, 0);
+  const z = land ? .165 : .128, N = 6, XR = land ? S.x1 - 330 : X1, m1 = min(n, N); for (let i = 0; i < m1; i++) { const u = (i + .55) / N, x = lerp(X0, XR, u), q = clamp(m.ease('on' + i, 1, 7)); one(c, L, [x, wy((x - X0) / (X1 - X0)) + 2, z, i % 2, floor(t * 1.4 + i * .37) % 2, 0], 's' + (floor(t * 1.4 + i * .37) % 2), -(1 - q) * 90 * k, sin(t * 1.7 + i) * .04) } for (let i = m1; i < N; i++) m.set('on' + i, 0);
   // the one who does the talking
-  const s = land ? .60 : .335, ex = 1 - m.in, x = land ? S.x1 - 190 : S.x1 - 60, y = S.yard + 4, tap = floor(t * (warn ? 7 : 1.6)) % 2, arms = warn > .4 || m.hit > .3 ? 1 : 0;
-  const cs = land ? .60 : .36; c.save(); c.translate(land ? x - 170 : x - 74, y - (land ? 44 : 22)); c.rotate(-.12 + (1 - m.in) * -1.2 + (arms ? sin(t * 16) * .06 : 0)); c.scale(cs, cs); lay(c, card(L, cs, String(n), n === 1 ? 'IS OUT' : 'ARE OUT')); c.restore();
+  const s = land ? .60 : .335, ex = 1 - m.in, x = land ? S.x1 - 134 : S.x1 - 60, y = S.yard + 4, tap = floor(t * (warn ? 7 : 1.6)) % 2, arms = warn > .4 || m.hit > .3 ? 1 : 0;
+  const cs = land ? .52 : .36; c.save(); c.translate(land ? x - 146 : x - 74, y - (land ? 44 : 22)); c.rotate(-.12 + (1 - m.in) * -1.2 + (arms ? sin(t * 16) * .06 : 0)); c.scale(cs, cs); lay(c, card(L, cs, String(n), n === 1 ? 'IS OUT' : 'ARE OUT')); c.restore();
   one(c, L, [x, y - m.hit * 14 * k, s, 0, tap, arms], 'f' + tap + arms, -ex * 460 * s, shiver(t, warn * 1.5) * .008);
 }
