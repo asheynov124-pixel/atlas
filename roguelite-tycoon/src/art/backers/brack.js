@@ -125,7 +125,7 @@ const HOUND={
   eye:'-107,-131! -94,-128! -104,-125!',in:[[-118,-118,-144,-72],[-144,-72,-174,-22]],arc:[[-158,-92,-190,-116],[-180,-50,-214,-70]]}};
 for(const k in HOUND)HOUND[k].q=HOUND[k].p.split(' ').map(q=>{const[a,j]=q.split('~'),[x,y]=a.split(',');return[+x,+y,+(j||0)]});
 const D={next:-1,k:'',body:null,arcs:null,inn:null,eye:null};
-function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;D.k=k;const H=HOUND[k],HP=H.q,r=Math.random,br=sin(t*6)*(k==='sit'?.8:1.6),Q=p=>[p[0],p[1]+br*min(1,p[1]/-70)];
+function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;D.n=(D.n||0)+1;D.k=k;const H=HOUND[k],HP=H.q,r=Math.random,br=sin(t*6)*(k==='sit'?.8:1.6),Q=p=>[p[0],p[1]+br*min(1,p[1]/-70)];
   const body=new Path2D();HP.forEach((p,i)=>{const a=Q(p),b=Q(HP[(i+1)%HP.length]);i?body.lineTo(a[0],a[1]):body.moveTo(a[0],a[1]);if(p[2]){const L=hypot(b[0]-a[0],b[1]-a[1]),n=max(1,round(L/17)),nx=(b[1]-a[1])/L,ny=-(b[0]-a[0])/L;for(let k=1;k<n*2;k++){const u=(k+(r()-.5)*.6)/(n*2),o=k%2?p[2]*(.5+r()*1.7*wild):-p[2]*r()*.5;body.lineTo(lerp(a[0],b[0],u)+nx*o,lerp(a[1],b[1],u)+ny*o)}}});body.closePath();
   const arcs=new Path2D();for(const[a,b,x,y]of H.arc)if(r()<.62*wild)blade(boltPts(a,b+br,x+(r()-.5)*14,y+br+(r()-.5)*18,15,r,3),3.8,.8,arcs);
   const inn=new Path2D();for(const[a,b,x,y]of H.in)blade(boltPts(a,b+br,x,y+br,11,r,3),4,1,inn);
@@ -133,6 +133,8 @@ function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;
 // the dog alone, feet on y=0, nose about x=-50, tail about x=-226. pose 'rear' or 'sit'
 export function drawDog(c,t,pose='rear',wild=1){dogTick(t,pose,wild);const{body,arcs,inn,eye}=D;c.lineJoin='miter';c.miterLimit=2.4;c.strokeStyle=INK;c.lineWidth=9;c.stroke(body);c.stroke(arcs);c.save();c.translate(-3,2.5);c.fillStyle=RED;c.strokeStyle=RED;c.lineWidth=3;c.stroke(body);c.fill(body);c.stroke(arcs);c.restore();c.fillStyle=PALE;c.fill(body);c.fill(arcs);c.fillStyle=RED;c.fill(inn);c.fill(eye)}
 
+// redrawn only when the lightning strikes again, eleven times a second
+function dogPlate(c,t,pose,wild){dogTick(t,pose,wild);if(!A.dog||A.dog.k!==A.s){A.dog=sprite(270,290,A.s,()=>{},-262,-272);A.dog.k=A.s;A.dogN=-1}if(A.dogN!==D.n){A.dogN=D.n;const x=A.dog.getContext('2d');x.save();x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,A.dog.width,A.dog.height);x.restore();drawDog(x,t,pose,wild)}put(c,A.dog)}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',t:-9};
 const MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
@@ -158,7 +160,7 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,dog=true,calm=false}=o,m=ok(o.
   if(layer!=='back'){put(c,A.fist);
     if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-196:-128+dx*2,ey=s?556:524+br*2;c.lineCap='round';
       const rope=spl(s?[[-122,602,1],[-134,622,0],[-166,618,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
-      c.save();c.translate(s?-78:0,OY);drawDog(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
+      c.save();c.translate(s?-78:0,OY);dogPlate(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
   c.restore()}
 // still head for portraits
 function still(c,m='idle'){const S=vaneSprites(2);drawVanes(c,.6,S,0);face(c);beard(c);MOUTH[m][0](c);tash(c,m);gogglesAndHat(c);EYES[m](c);hat(c)}

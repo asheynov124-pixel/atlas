@@ -256,7 +256,7 @@ export function chooseBoss(s, act) {
   if (act === 2) return 'opposite';
   if (act === 3) return 'buyer';
   const l = s.ledger, sum = Object.values(l).reduce((a, b) => a + b, 0) || 1;
-  if (s.debt.owed > E.tollBase(s) * 0.8) return 'calling';
+  if (s.debt.owed > E.tollBase(s) * 0.05) return 'calling';
   if ((l.shelf || 0) / sum > 0.25) return 'damp';
   if ((l.hand || 0) / sum > 0.25) return 'folded';
   return 'glut';

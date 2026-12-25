@@ -108,32 +108,33 @@ function hat(c){
   gouge(c,BONE,'-118,-16 -84,2 -30,8 3.6 .5; 118,-16 86,2 34,8 3.6 .5; -108,6 -88,20 -60,28 3 .5; 106,6 88,20 58,29 3 .5; -40,33 0,37 40,33 2.4 .5');
   const hole=spl('-62,14 -48,6 -20,1 6,1 36,3 58,9 64,16 52,24 22,29 -8,30 -40,27 -58,21');fill(c,INK,hole);c.save();c.clip(hole);fill(c,RED,'-66,14! -40,24 0,22 40,23 68,14! 66,34! -66,34!');gouge(c,INK,'-44,18 -42,24 -46,32 3 .4; -18,18 -17,25 -18,33 3 .4; 34,18 33,24 36,32 3 .4');fill(c,PALE,'2,23! 16,22! 17,28! 3,29!');c.restore();c.lineWidth=2;c.strokeStyle=BONE;c.stroke(hole)}
 const SX=-54;
-const HX=-238, HY=-489;
-function moonlet(c){const m=spl('15,-29! -4,-30 -21,-20 -29,0 -21,20 -4,30 15,29! 1,22 -7,11 -10,0 -7,-11 1,-22');key(c,m,INK,3);gouge(c,BONE,'-25,-4 -21,-18 -6,-26 2.4 .5');halftone(c,m,[-32,-32,18,32],3.6,.42,BONE,(x,y)=>.9*clamp(1-hypot((x+17)/7,(y-10)/9)))}
+const HX=-238, HY=-500;
+// it is a light, so it is gold. small and thin, with clear air all round it: a full disc in that place would be a head
+function moonlet(c){key(c,spl('14,-26! -4,-27 -19,-18 -26,0 -19,18 -4,27 14,26! 3,18 -3,9 -5,0 -3,-9 3,-18'),GOLD[3],2.8,INK);gouge(c,GOLD[5],'-21,4 -20,-14 -4,-23 3.6 .5');gouge(c,GOLD[1],'-9,12 -4,20 6,24 2.4 .5')}
 function coinFace(c){c.beginPath();c.arc(0,0,15,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(0,0,12.6,0,TAU);c.fillStyle=GOLD[2];c.fill();c.beginPath();c.arc(-.8,-.8,10.8,0,TAU);c.fillStyle=GOLD[3];c.fill();c.beginPath();c.arc(-.4,-.4,8,0,TAU);c.lineWidth=1.6;c.strokeStyle=GOLD[1];c.stroke();fill(c,GOLD[1],'-3,-6 3,-5 4,0 1,5 -3,6! 0,0');gouge(c,GOLD[5],'-9,2 -8,-7 1,-10 2.4 .5')}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',p:'idle',t:-9}, MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
 function bake(s){if(A.s===s)return;A.s=s;A.cape=sprite(900,380,s,cape,-416,-362);A.body=sprite(290,480,s,c=>{wings(c);coat(c)},-374,-460);A.nb=sprite(120,66,s,neckBack,-296,-396);A.nf=sprite(132,130,s,neckFront,-304,-368);A.cane=sprite(190,350,s,caneArm,-296,-340);
   A.hat=sprite(270,216,s,hat,-134,-172);A.moon=sprite(72,96,s,moonlet,-48,-48);A.coin=sprite(32,32,s,coinFace,-16,-16);A.arm={};for(const m of MOODS)A.arm[m]=sprite(320,390,s,c=>arm(c,m),-530,-540)}
 const back=q=>{q=clamp(q)-1;return 1+q*q*(2.4*q+1.4)}; // overshoot
-const HAT={idle:[-.07,0,0],pleased:[.17,10,-4],sour:[-.16,-6,58],laugh:[.06,4,-16]}; // tilt, dx, dy
+const HAT={idle:[-.07,0,0],pleased:[.17,10,-4],sour:[-.16,-6,68],laugh:[.06,4,-16]}; // tilt, dx, dy
 function draw(c,t,o={}){const{talk=0,gust=0,layer,moon=true,calm=false}=o,m=ok(o.mood);if(!A.s)bake(c.getTransform().a||2);
   if(layer==='front')return;
   if(M.m!==m){M.p=M.m;M.m=m;M.t=t}const dt=max(0,t-M.t),e=back(dt*4),kick=calm?0:exp(-dt*6)*sin(dt*20),t12=floor(t*12)/12;
   const br=sin(t*.95),lau=m==='laugh'&&!calm?abs(sin(t12*13)):0,say=talk?(talk===true?1:talk)*max(0,sin(t12*17)*.6+sin(t12*11)*.4):0;
   c.save();if(!layer){c.beginPath();c.rect(-620,-760,1160,760);c.clip()}c.translate(SX,0);
   put(c,A.cape);
-  if(moon){c.save();c.translate(-230,-424);c.rotate(.5);put(c,A.moon);c.restore()} // it does not sway when he does
+  if(moon){c.save();c.translate(-230,-426);c.rotate(-.42);put(c,A.moon);c.restore()} // it does not sway when he does
   c.save();c.translate(br*1.6+lau*1.5,br*1.2-lau*4);put(c,A.body);put(c,A.nb);put(c,A.nf);put(c,A.cane);c.restore();
   // hat: held up by manners alone
   const a=HAT[M.p],b=HAT[m],q=i=>lerp(a[i],b[i],e);c.save();c.translate(HX+q(1)+br*3,HY+q(2)+sin(t*1.3)*2.4-lau*15-say*7);c.rotate(q(0)+sin(t*.6)*.03+kick*.08+gust*.05*sin(t*7)-say*.05+(m==='laugh'?sin(t12*13)*.09:0));put(c,A.hat);c.restore();
   // arm: swings in from the shoulder and arrives a little too far
-  c.save();c.translate(-314,-308);const wag=m==='sour'?sin(floor(t*8)/8*5)*.05:m==='idle'?sin(t*.8)*.02:0;c.rotate((1-e)*(m==='idle'?-.7:.7)+wag-say*.05);c.translate(314+br*1.6+lau*1.5,308+br*1.2-lau*4);put(c,A.arm[m]);
+  c.save();c.translate(-314,-308);const wag=m==='sour'?sin(floor(t*8)/8*5)*.05:m==='idle'?sin(t*.8)*.02:0;c.rotate((1-e)*(m==='idle'?-.34:.34)+wag-say*.05);c.translate(314+br*1.6+lau*1.5,308+br*1.2-lau*4);put(c,A.arm[m]);
   if(m==='idle'){const u=(t%6)/6,to=u<.16?sin(u/.16*PI):0,w=cos(t*(to?14:2.6));c.save();c.translate(-462,-262-to*96+sin(t*1.9)*3);c.scale(abs(w)<.14?.14*(w<0?-1:1):w,1);c.rotate(.2);put(c,A.coin);c.restore()}
   c.restore();c.restore()}
-function whole(c,m,mo=1){cape(c);if(mo){c.save();c.translate(-230,-424);c.rotate(.5);moonlet(c);c.restore()}wings(c);coat(c);neckBack(c);neckFront(c)}
+function whole(c,m,mo=1){cape(c);if(mo){c.save();c.translate(-230,-426);c.rotate(-.42);moonlet(c);c.restore()}wings(c);coat(c);neckBack(c);neckFront(c)}
 const hatAt=(c,m)=>{const h=HAT[m];c.save();c.translate(HX+h[1],HY+h[2]);c.rotate(h[0]);hat(c);c.restore()};
 function bust(c,m='idle'){m=ok(m);c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.scale(.5,.5);c.translate(442,652);whole(c,m);hatAt(c,m);if(m!=='idle')arm(c,m);c.restore()}
-function drawSmall(c,m='idle'){m=ok(m);c.save();c.scale(.35,.35);c.translate(380,650);wings(c);c.save();c.beginPath();c.rect(-380,-420,300,56);c.restore();neckBack(c);neckFront(c);c.save();c.translate(-230,-424);c.rotate(.5);moonlet(c);c.restore();hatAt(c,m);c.restore()}
+function drawSmall(c,m='idle'){m=ok(m);c.save();c.scale(.262,.262);c.translate(424,666);wings(c);neckBack(c);neckFront(c);c.save();c.translate(-232,-428);c.rotate(-.42);moonlet(c);c.restore();hatAt(c,m);c.restore()}
 export default { id:'tam', w:520, h:650, right:415, bake, draw, bust, drawSmall,
   speech:{ x:-182, y:-176, w:178, h:150, col:PALE, by:GOLD[4] }, wide:{ x:-164, y:-180, w:400, h:150, col:PALE, by:GOLD[4] } };
