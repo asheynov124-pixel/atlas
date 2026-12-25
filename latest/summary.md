@@ -1,6 +1,6 @@
 # Sanctum CI
-commit: e776279b0bc2b4a552e2cf3b15f707133d0e1cf1
-ref: claude/adoring-newton-yjnm9j
+commit: 80116690c0fd4a6a2fcffc76c0d3d3ca98cdfce8
+ref: claude/youthful-goldberg-r401cv
 build: success
 tests: see test.log
 Xcode 26.6
