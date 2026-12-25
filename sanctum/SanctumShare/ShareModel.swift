@@ -23,10 +23,8 @@ final class ShareModel {
     let total: Int
     let summary: String
     private(set) var processed = 0
-    private(set) var sealedCount = 0
-    private(set) var tooLargeCount = 0
-    private(set) var unsupportedCount = 0
-    private(set) var failedCount = 0
+    private(set) var tally = ShareTally()
+    var sealedCount: Int { tally.sealed }
 
     var progress: Double { total == 0 ? 0 : Double(processed) / Double(total) }
     /// 1-based position of the item being sealed, for "Sealing 2 of 5".
@@ -48,10 +46,13 @@ final class ShareModel {
     /// Every attachment of every input item, classified from its registered types.
     static func jobs(from context: NSExtensionContext?) -> [ShareJob] {
         let items = (context?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
-        return items.flatMap { $0.attachments ?? [] }.map { provider in
-            ShareJob(
+        return items.flatMap { $0.attachments ?? [] }.map { provider -> ShareJob in
+            let types = provider.registeredTypeIdentifiers
+            let choice = ShareItemClassifier.choose(registeredTypeIdentifiers: types)
+            return ShareJob(
                 provider: provider,
-                choice: ShareItemClassifier.choose(registeredTypeIdentifiers: provider.registeredTypeIdentifiers),
+                choice: choice,
+                leftOut: ShareItemClassifier.leftOut(registeredTypeIdentifiers: types, choice: choice),
                 suggestedName: provider.suggestedName
             )
         }
@@ -70,9 +71,12 @@ final class ShareModel {
         onComplete()
     }
 
-    /// "Cancel" while sealing. Items already sealed stay in the inbox (each write is atomic).
+    /// "Cancel" while sealing. Items already sealed stay in the inbox (each write is atomic). The plaintext copies
+    /// go before the host app takes over, because iOS may end the extension at any moment after that. A copy still
+    /// being made sees the cancelled task and deletes itself.
     func cancel() {
         work?.cancel()
+        ShareSealer.removeAllScratch()
         onCancel()
     }
 
@@ -88,13 +92,15 @@ final class ShareModel {
             return
         }
         guard jobs.contains(where: { $0.choice != nil }) else {
-            unsupportedCount = total
+            tally.unsupported = total
             phase = .nothingToSeal
             ShareHaptics.warning()
             return
         }
+        let scratch: URL
         do {
             try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+            scratch = try ShareSealer.makeScratchDirectory()
         } catch {
             phase = .failed("Sanctum's inbox isn't available right now. Nothing was copied.")
             ShareHaptics.error()
@@ -102,15 +108,17 @@ final class ShareModel {
         }
 
         phase = .sealing
-        let scratch = ShareSealer.makeScratchDirectory()
         for job in jobs {
             if Task.isCancelled { break }
             let outcome = await ShareSealer.process(job, recipientPublicKey: publicKey, inbox: inbox, scratch: scratch)
             switch outcome {
-            case .sealed: sealedCount += 1
-            case .tooLarge: tooLargeCount += 1
-            case .unsupported: unsupportedCount += 1
-            case .failed: failedCount += 1
+            case .sealed(_, let leftOut):
+                tally.sealed += 1
+                tally.countLeftOut(leftOut)
+            case .tooLarge: tally.tooLarge += 1
+            case .unsupported: tally.unsupported += 1
+            case .unreadable: tally.unreadable += 1
+            case .failed: tally.failed += 1
             }
             processed += 1
         }

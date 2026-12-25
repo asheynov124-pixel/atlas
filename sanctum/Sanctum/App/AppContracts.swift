@@ -337,10 +337,10 @@ final class AppModel {
         if attachesToSystem, !isDemo {
             inboxTask = Task { [weak self] in
                 guard let self, self.isCurrentStore(store, generation) else { return }
-                let collected = await InboxImporter.runAfterUnlock(store: store)
+                await InboxImporter.runAfterUnlock(store: store)
                 guard !Task.isCancelled, self.isCurrentStore(store, generation) else { return }
-                if collected > 0 {
-                    self.showToast(collected == 1 ? "1 item arrived in your vault" : "\(collected) items arrived in your vault")
+                if let message = InboxImporter.report(for: store).message {
+                    self.showToast(message)
                 }
                 await MirrorEngine.shared.mirrorIfDue(store: store)
             }

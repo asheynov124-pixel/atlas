@@ -1,7 +1,8 @@
-// Off-main work for one shared item: copy the host's file representation into the extension's
+// Off-main work for one shared item: copy the host's file representation into the
 // scratch folder, work out kind / date / name, seal it to the vault's inbox public key (SNX1, see
 // docs/HARBOR_PROTOCOL.md) and write "<uuid>.snx" atomically into the App Group inbox.
-// The plaintext copy lives only in the extension's own tmp folder and is deleted right after.
+// The plaintext copy lives in the App Group's scratch folder (`ShareScratch`) and is deleted right after; the app
+// wipes that folder too, in case the extension is killed first.
 
 import Foundation
 import UniformTypeIdentifiers
@@ -13,13 +14,17 @@ import os
 struct ShareJob {
     let provider: NSItemProvider
     let choice: ShareItemChoice?
+    /// A part of the original the provider offers beside `choice`.
+    let leftOut: ShareLeftOut?
     let suggestedName: String?
 }
 
 enum ShareOutcome: Equatable, Sendable {
-    case sealed(kind: String)
+    case sealed(kind: String, leftOut: ShareLeftOut?)
     case tooLarge
     case unsupported
+    /// A photo, video or recording by name that iOS can't open. Not sealed: the vault couldn't show it either.
+    case unreadable
     case failed
 }
 
@@ -36,22 +41,38 @@ private struct LoadedFile: Sendable {
     let byteSize: Int64
 }
 
+/// Tells the provider's callback, which runs outside the task, that the task was cancelled.
+private final class ShareCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}
+
 enum ShareSealer {
     private static let logger = Logger(subsystem: "app.sanctum.share", category: "seal")
 
-    /// A fresh folder under the extension's own tmp directory for plaintext copies.
-    static func makeScratchDirectory() -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("sanctum-share", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+    /// A fresh folder for this run's plaintext copies.
+    static func makeScratchDirectory() throws -> URL {
+        guard let root = AppGroup.shareScratchDirectory else { throw ShareSealError.noFile }
+        return try ShareScratch.makeRunDirectory(in: root)
     }
 
     /// Removes every plaintext copy, including ones left by an earlier run that was killed.
     static func removeAllScratch() {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-share", isDirectory: true)
-        try? FileManager.default.removeItem(at: root)
+        if let root = AppGroup.shareScratchDirectory { ShareScratch.wipe(root) }
+        // Where versions before the App Group scratch folder kept their copies.
+        ShareScratch.wipe(FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-share", isDirectory: true))
     }
 
     /// Loads, seals and writes one item. Never throws: every failure becomes an outcome.
@@ -89,6 +110,7 @@ enum ShareSealer {
             return .tooLarge
         }
 
+        guard await canOpen(loaded.url, kind: kind) else { return .unreadable }
         let captured = await captureDate(of: loaded.url, kind: kind)
         let header = InboxHeader(
             kind: kind,
@@ -99,6 +121,9 @@ enum ShareSealer {
                                                    loadedName: loaded.originalName, uti: uti)
         )
 
+        guard !Task.isCancelled else { return .failed }
+
+        let leftOut = job.leftOut ?? (kind == "photo" && isLivePhotoStill(loaded.url) ? .motion : nil)
         do {
             // Detached so the heavy synchronous work never lands on the main actor, whatever the
             // target's default isolation settings are.
@@ -106,7 +131,7 @@ enum ShareSealer {
             try await Task.detached(priority: .userInitiated) {
                 try ShareSealer.sealAndWrite(fileAt: fileURL, header: header, recipientPublicKey: recipientPublicKey, inbox: inbox)
             }.value
-            return .sealed(kind: kind)
+            return .sealed(kind: kind, leftOut: leftOut)
         } catch {
             logger.error("Could not seal a shared item (\(String(describing: type(of: error)), privacy: .public))")
             return .failed
@@ -119,36 +144,70 @@ enum ShareSealer {
     /// its file as soon as the handler returns). Refuses files above `maxBytes` before copying.
     private static func loadCopy(from provider: NSItemProvider, typeIdentifier: String,
                                  maxBytes: Int64, into scratch: URL) async throws -> LoadedFile {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<LoadedFile, Error>) in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
-                guard let url else {
-                    continuation.resume(throwing: error ?? (ShareSealError.noFile as Error))
-                    return
-                }
-                let values = try? url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
-                let byteSize = Int64(values?.fileSize ?? 0)
-                if byteSize > maxBytes {
-                    continuation.resume(throwing: ShareSealError.tooLarge)
-                    return
-                }
-                do {
-                    let folder = scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    let name = url.lastPathComponent
-                    let target = folder.appendingPathComponent(name.isEmpty ? "shared-item" : name, isDirectory: false)
-                    try FileManager.default.copyItem(at: url, to: target)
-                    let copiedSize = (try? target.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-                    continuation.resume(returning: LoadedFile(
-                        url: target,
-                        originalName: name,
-                        fileDate: values?.creationDate ?? values?.contentModificationDate,
-                        byteSize: copiedSize.map { Int64($0) } ?? byteSize
-                    ))
-                } catch {
-                    continuation.resume(throwing: error)
+        let cancellation = ShareCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<LoadedFile, Error>) in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+                    guard let url else {
+                        continuation.resume(throwing: error ?? (ShareSealError.noFile as Error))
+                        return
+                    }
+                    let values = try? url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
+                    let byteSize = Int64(values?.fileSize ?? 0)
+                    if byteSize > maxBytes {
+                        continuation.resume(throwing: ShareSealError.tooLarge)
+                        return
+                    }
+                    do {
+                        // `ShareModel.cancel` has already emptied the scratch folder, so a cancelled load must not
+                        // leave a copy behind it.
+                        if cancellation.isCancelled { throw CancellationError() }
+                        let name = url.lastPathComponent
+                        let target = try ShareScratch.copy(url, named: name, into: scratch)
+                        if cancellation.isCancelled {
+                            try? FileManager.default.removeItem(at: target.deletingLastPathComponent())
+                            throw CancellationError()
+                        }
+                        let copiedSize = (try? target.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+                        continuation.resume(returning: LoadedFile(
+                            url: target,
+                            originalName: name,
+                            fileDate: values?.creationDate ?? values?.contentModificationDate,
+                            byteSize: copiedSize.map { Int64($0) } ?? byteSize
+                        ))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
+    }
+
+    // MARK: Checks
+
+    /// The first things the vault asks of a file when it imports it: ImageIO lists a picture, or AVFoundation reads a
+    /// duration. Nothing is decoded, so it stays inside the extension's memory limit.
+    private static func canOpen(_ url: URL, kind: String) async -> Bool {
+        switch kind {
+        case "photo", "gif":
+            let options = [kCGImageSourceShouldCache as String: false] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return false }
+            return CGImageSourceGetCount(source) > 0
+        default:
+            return (try? await AVURLAsset(url: url).load(.duration)) != nil
+        }
+    }
+
+    /// The camera marks a Live Photo's still with an identifier shared with its motion (Apple maker note 17). Photos
+    /// may hand over just that still, without naming the Live Photo type.
+    private static func isLivePhotoStill(_ url: URL) -> Bool {
+        let options = [kCGImageSourceShouldCache as String: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [String: Any],
+              let maker = properties[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any] else { return false }
+        return maker["17"] != nil
     }
 
     // MARK: Capture date

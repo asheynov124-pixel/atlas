@@ -188,9 +188,7 @@ struct ShareView: View {
         case .sealing:
             return model.total == 1 ? "Sealing…" : "Sealing \(model.currentPosition) of \(model.total)…"
         case .finished:
-            return model.sealedCount > 0
-                ? "✓ Sealed into Sanctum — it appears next time you unlock"
-                : "Nothing was sealed"
+            return ShareCopy.finishedTitle(model.tally)
         case .failed(let message):
             return message
         }
@@ -203,9 +201,9 @@ struct ShareView: View {
         case .needsSetup:
             return "Unlock Sanctum on this iPhone one time, then share again. Nothing was copied."
         case .nothingToSeal:
-            return "Sanctum keeps photos, videos and audio."
+            return "The share sheet takes photo, video and audio files. For a Live Photo, use Import in Sanctum."
         case .sealing:
-            return "Encrypted on this iPhone before it's saved. Only your unlocked vault can open it."
+            return "Encrypted on this iPhone before it's saved."
         case .finished:
             guard model.sealedCount > 0 else { return nil }
             return model.sealedCount == 1 ? "1 item sealed." : "\(model.sealedCount) items sealed."
@@ -221,34 +219,15 @@ struct ShareView: View {
     }
 
     private var noteLines: [NoteLine] {
-        var lines: [NoteLine] = []
-        guard model.phase == .finished || model.phase == .nothingToSeal else { return lines }
-        if model.tooLargeCount > 0 {
-            let text = model.tooLargeCount == 1
-                ? "Too large for the share sheet — use Import in Sanctum"
-                : "\(model.tooLargeCount) items: too large for the share sheet — use Import in Sanctum"
-            lines.append(NoteLine(symbol: "arrow.down.doc", text: text, tint: ShareTheme.accent))
+        guard model.phase == .finished else { return [] }
+        return ShareCopy.notes(model.tally).map { note in
+            switch note.tone {
+            case .info: return NoteLine(symbol: "doc.on.doc", text: note.text, tint: ShareTheme.accent)
+            case .skipped: return NoteLine(symbol: "minus.circle", text: note.text, tint: ShareTheme.textTertiary)
+            case .incomplete: return NoteLine(symbol: "circle.lefthalf.filled", text: note.text, tint: ShareTheme.accent)
+            case .problem: return NoteLine(symbol: "exclamationmark.triangle", text: note.text, tint: ShareTheme.danger)
+            }
         }
-        if model.unsupportedCount > 0 && model.phase == .finished {
-            let text = model.unsupportedCount == 1
-                ? "1 item isn't a photo, video or recording, so it was skipped."
-                : "\(model.unsupportedCount) items aren't photos, videos or recordings, so they were skipped."
-            lines.append(NoteLine(symbol: "minus.circle", text: text, tint: ShareTheme.textTertiary))
-        }
-        if model.failedCount > 0 {
-            let text = model.failedCount == 1
-                ? "1 item couldn't be read from the app you shared from."
-                : "\(model.failedCount) items couldn't be read from the app you shared from."
-            lines.append(NoteLine(symbol: "exclamationmark.triangle", text: text, tint: ShareTheme.danger))
-        }
-        if model.phase == .finished && model.sealedCount > 0 {
-            lines.append(NoteLine(
-                symbol: "doc.on.doc",
-                text: "The originals stay where they were. Delete them there if you don't want a copy outside the vault.",
-                tint: ShareTheme.textTertiary
-            ))
-        }
-        return lines
     }
 
     private var emblemAccessibilityLabel: String {

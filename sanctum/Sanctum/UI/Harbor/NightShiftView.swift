@@ -469,6 +469,8 @@ struct NightShiftView: View {
         if count > 0 {
             Haptics.success()
             app.showToast(count == 1 ? "1 restyle is in your vault" : "\(count) restyles are in your vault")
+        } else if let message = InboxImporter.report(for: store).message {
+            app.showToast(message)
         } else {
             app.showToast("Nothing new yet")
         }
