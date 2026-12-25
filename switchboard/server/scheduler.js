@@ -1,18 +1,24 @@
 // A check on the host process: once in the morning, then again every few
 // hours until evening. The timer only wakes to see whether a slot has
 // arrived. Claude is called at a slot, not on a poll. A slot that was missed
-// while the process was down is run once, not once per missed hour.
+// while the process was down is run once, not once per missed hour. A slot
+// whose call failed is tried twice more, an hour apart, and then he is told.
 import fs from 'node:fs';
 import path from 'node:path';
-import { streamModel } from './providers.js';
+import { friendlyError, streamModel } from './providers.js';
 import { resolveHomeVoice } from './engine.js';
-import { ACTION_TOOLS, REPORT_TOOL, ROUTINE_TOOL, validAction } from './actions.js';
+import { ACTION_TOOLS, REPORT_TOOL, ROUTINE_TOOL, actionText, isAction, validAction } from './actions.js';
 import { SpendCeilingError, textTokens } from './spend.js';
 
 export const DAY_LAST_HOUR = 20;
 const MIN_EVERY_HOURS = 3;
 const MAX_EVERY_HOURS = 12;
 const WAKE_CAP_MS = 60 * 60 * 1000;
+const RETRY_MS = 60 * 60 * 1000;
+const MAX_ATTEMPTS = 3;
+// One call that never answers would hold every later check and routine.
+const CALL_TIMEOUT_MS = 15 * 60 * 1000;
+const NO_CLAUDE = 'There is no Claude connection to run it with. Add one in Connections.';
 
 const CHECK_SYSTEM = `You are Claude, checking in on the owner's own computer. This is a scheduled check. He did not just ask you something.
 
@@ -41,7 +47,7 @@ export function latestSlot(now, timeZone, schedule) {
 }
 
 export class Scheduler {
-  constructor({ store, engine, tasks, projects, spend, bots = null, now = () => Date.now() }) {
+  constructor({ store, engine, tasks, projects, spend, bots = null, now = () => Date.now(), callTimeoutMs = CALL_TIMEOUT_MS }) {
     this.store = store;
     this.engine = engine;
     this.tasks = tasks;
@@ -49,11 +55,12 @@ export class Scheduler {
     this.spend = spend;
     this.bots = bots;
     this.now = now;
+    this.callTimeoutMs = callTimeoutMs;
     this.timer = null;
     this.armedFor = 0;
     this.armedHostAt = 0;
     this.checking = false;
-    this.state = { lastCheckAt: null, conversationId: null, ceilingNotedOn: '', pending: null };
+    this.state = { lastCheckAt: null, conversationId: null, ceilingNotedOn: '', pending: null, retry: null, lastError: null, failureNotedOn: '' };
     try {
       const parsed = JSON.parse(fs.readFileSync(path.join(store.dir, 'scheduler.json'), 'utf8'));
       if (parsed && typeof parsed === 'object') {
@@ -61,6 +68,9 @@ export class Scheduler {
         this.state.conversationId = typeof parsed.conversationId === 'string' ? parsed.conversationId : null;
         this.state.ceilingNotedOn = typeof parsed.ceilingNotedOn === 'string' ? parsed.ceilingNotedOn : '';
         this.state.pending = pendingOf(parsed.pending);
+        this.state.retry = retryOf(parsed.retry);
+        this.state.lastError = typeof parsed.lastError?.message === 'string' ? { at: Number(parsed.lastError.at) || 0, message: parsed.lastError.message } : null;
+        this.state.failureNotedOn = typeof parsed.failureNotedOn === 'string' ? parsed.failureNotedOn : '';
       }
     } catch (err) {
       if (err.code !== 'ENOENT') console.error('[scheduler] could not read its state:', err.message);
@@ -85,12 +95,32 @@ export class Scheduler {
     return slot != null && slot > this.state.lastCheckAt;
   }
 
-  start() {
+  // A check or routine that failed, whose next try has come.
+  retryDue(now = this.now()) {
+    return Boolean(this.state.retry && now >= this.state.retry.at);
+  }
+
+  async start() {
+    await this.reopenApprovals();
     const now = this.now();
-    const host = this.catchUpDue(now);
+    const host = this.catchUpDue(now) || this.retryDue(now);
     if (host || this.routineDue(now)) return this.tick({ host });
     this.arm();
-    return Promise.resolve(false);
+    return false;
+  }
+
+  // Cards that were open when the last process stopped.
+  async reopenApprovals() {
+    const ids = [this.state.conversationId, ...(this.bots?.list() || []).map((bot) => bot.conversationId)];
+    for (const id of ids) {
+      if (!id) continue;
+      try {
+        const conv = await this.store.getConversation(id);
+        if (conv) await this.engine.reopenApproval(conv);
+      } catch (err) {
+        console.error('[scheduler] approval', err.message || err);
+      }
+    }
   }
 
   stop() {
@@ -103,7 +133,7 @@ export class Scheduler {
   reschedule() {
     if (this.checking) return Promise.resolve(false);
     const now = this.now();
-    if (this.routineDue(now)) return this.tick({ host: this.catchUpDue(now) });
+    if (this.routineDue(now)) return this.tick({ host: this.catchUpDue(now) || this.retryDue(now) });
     this.arm();
     return Promise.resolve(false);
   }
@@ -118,7 +148,7 @@ export class Scheduler {
   onWake() {
     const now = this.now();
     const early = this.armedFor && now + 2000 < this.armedFor;
-    const hostDue = this.catchUpDue(now) || (!early && this.armedHostAt && now + 2000 >= this.armedHostAt);
+    const hostDue = this.catchUpDue(now) || this.retryDue(now) || (!early && this.armedHostAt && now + 2000 >= this.armedHostAt);
     const routineDue = this.routineDue(now) || this.hasRoutinePending();
     if (!hostDue && !routineDue) {
       this.arm();
@@ -130,7 +160,8 @@ export class Scheduler {
   arm() {
     clearTimeout(this.timer);
     const now = this.now();
-    const hostAt = this.nextCheckAt(now);
+    const slot = this.nextCheckAt(now);
+    const hostAt = this.state.retry && this.state.retry.at < slot ? this.state.retry.at : slot;
     const routineAt = this.bots?.nextAt(now, this.zone()) ?? null;
     const at = routineAt != null && routineAt < hostAt ? routineAt : hostAt;
     this.armedFor = at;
@@ -164,11 +195,15 @@ export class Scheduler {
     return Boolean(id && this.engine.runs.activeFor(id));
   }
 
+  // The slot is used before the call is made, so a crash during a paid call
+  // does not pay for it again. A call that fails books its own next try.
   async check() {
+    const attempt = this.catchUpDue() ? 1 : (this.state.retry?.attempts || 0) + 1;
     this.state.lastCheckAt = this.now();
+    this.state.retry = null;
     await this.saveState();
     const voice = await this.voice();
-    if (!voice) return { status: 'no-claude' };
+    if (!voice) return this.checkFailed(null, attempt, NO_CLAUDE, 'no-claude');
     if (this.threadBusy()) return { status: 'waiting' };
     if (this.state.pending) {
       const posted = await this.deliverPending(voice);
@@ -187,17 +222,15 @@ export class Scheduler {
         return { status: 'ceiling' };
       }
       console.error('[scheduler]', err.message || err);
-      return { status: 'error' };
+      return this.checkFailed(voice, attempt, friendlyError(err), 'error');
+    }
+    if (this.state.lastError) {
+      this.state.lastError = null;
+      await this.saveState();
     }
     const decision = decisionFrom(done);
     if (!decision.message && !decision.actions.length) return { status: 'quiet' };
-    if (this.threadBusy()) {
-      this.state.pending = { message: decision.message, actions: decision.actions };
-      await this.saveState();
-      return { status: 'waiting' };
-    }
-    const delivered = await this.deliver(voice, decision.message, decision.actions);
-    if (delivered?.busy) {
+    if (this.threadBusy() || !(await this.post(voice, decision.message, decision.actions))) {
       this.state.pending = { message: decision.message, actions: decision.actions };
       await this.saveState();
       return { status: 'waiting' };
@@ -205,11 +238,38 @@ export class Scheduler {
     return { status: 'sent', message: decision.message, actions: decision.actions.length };
   }
 
+  async checkFailed(voice, attempt, message, status) {
+    const now = this.now();
+    this.state.lastError = { at: now, message };
+    if (attempt < MAX_ATTEMPTS) this.state.retry = { attempts: attempt, at: now + RETRY_MS };
+    await this.saveState();
+    const day = this.spend.dayKey(now);
+    if (voice && !this.state.retry && this.state.failureNotedOn !== day && !this.threadBusy()) {
+      const told = await this.post(voice, `I could not run the scheduled check. I tried ${attempt} times. ${message}`, []);
+      if (told) {
+        this.state.failureNotedOn = day;
+        await this.saveState();
+      }
+    }
+    return { status };
+  }
+
+  // True once the message is on the thread. Anything else is worth keeping:
+  // the answer it carries has been paid for.
+  async post(voice, message, actions) {
+    try {
+      const delivered = await this.deliver(voice, message, actions);
+      return Boolean(delivered?.conversation && !delivered.busy);
+    } catch (err) {
+      console.error('[scheduler] delivery', err.message || err);
+      return false;
+    }
+  }
+
   async deliverPending(voice) {
     const pending = this.state.pending;
     if (!pending) return true;
-    const delivered = await this.deliver(voice, pending.message, pending.actions);
-    if (!delivered || delivered.busy) return false;
+    if (!(await this.post(voice, pending.message, pending.actions))) return false;
     this.state.pending = null;
     await this.saveState();
     return true;
@@ -223,8 +283,6 @@ export class Scheduler {
     return false;
   }
 
-  // One routine per bot on a wake. A second routine that is also due waits
-  // for the next wake, so two approval cards are not started on one thread.
   // A message that could not be posted is kept and delivered later, the same
   // way a check is, instead of asking the model again.
   async flushRoutinePending() {
@@ -238,39 +296,62 @@ export class Scheduler {
     }
   }
 
+  // Every routine that is due runs on this wake, the one that has waited
+  // longest first. An open card keeps its thread busy, and the bot's other
+  // routines stay due until it is answered, so one thread never has two cards.
   async runDueRoutines() {
     if (!this.bots) return [];
-    const due = this.bots.due(this.now(), this.zone());
-    const ran = new Set();
+    const waited = ({ routine }) => routine.lastRunAt || routine.createdAt || 0;
+    const due = this.bots.due(this.now(), this.zone()).sort((a, b) => waited(a) - waited(b));
     const results = [];
     for (const item of due) {
-      if (ran.has(item.bot.id)) continue;
-      ran.add(item.bot.id);
       if (item.routine.pending) continue;
       if (item.bot.conversationId && this.engine.runs?.activeFor(item.bot.conversationId)) continue;
+      const attempt = item.retry ? (item.routine.retry?.attempts || 0) + 1 : 1;
       await this.bots.markRan(item.bot, item.routine, this.now());
+      let result;
       try {
-        results.push(await this.runRoutine(item.bot, item.routine));
+        result = await this.runRoutine(item.bot, item.routine);
       } catch (err) {
         console.error('[scheduler] routine', err.message || err);
-        results.push({ status: 'error', botId: item.bot.id });
+        result = { status: 'error', botId: item.bot.id, error: friendlyError(err) };
       }
+      await this.recordRoutine(item.bot, item.routine, attempt, result);
+      results.push(result);
     }
     return results;
+  }
+
+  // How the last try went, shown beside the routine. When no more tries are
+  // coming, it is also said on the bot's thread, at most once a day.
+  async recordRoutine(bot, routine, attempt, { status, error = '' }) {
+    if (!this.bots.get(bot.id) || (!error && !routine.lastError)) return;
+    const now = this.now();
+    routine.lastError = error;
+    if (error && status !== 'ceiling' && attempt < MAX_ATTEMPTS) routine.retry = { attempts: attempt, at: now + RETRY_MS };
+    await this.bots.save(bot);
+    const day = this.spend.dayKey(now);
+    if (!error || routine.retry || bot.notedOn === day || this.engine.runs?.activeFor(bot.conversationId)) return;
+    const note = `I could not run the routine “${routine.title}”. ${error}`;
+    const delivered = await this.engine.deliverToBot({ content: note, conversationId: bot.conversationId });
+    if (!delivered || delivered.busy) return;
+    await finished(delivered.run);
+    bot.notedOn = day;
+    await this.bots.save(bot);
   }
 
   async runRoutine(bot, routine) {
     if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
     const voice = await this.voiceFor(bot);
-    if (!voice) return { status: 'no-claude', botId: bot.id };
-    if (this.spend.blocked()) return { status: 'ceiling', botId: bot.id };
+    if (!voice) return { status: 'no-claude', botId: bot.id, error: NO_CLAUDE };
+    if (this.spend.blocked()) return { status: 'ceiling', botId: bot.id, error: this.ceilingText() };
     let done;
     try {
       done = await this.askBot(voice, bot, routine);
     } catch (err) {
-      if (err instanceof SpendCeilingError) return { status: 'ceiling', botId: bot.id };
+      if (err instanceof SpendCeilingError) return { status: 'ceiling', botId: bot.id, error: this.ceilingText() };
       console.error('[scheduler] routine', err.message || err);
-      return { status: 'error', botId: bot.id };
+      return { status: 'error', botId: bot.id, error: friendlyError(err) };
     }
     if (!this.bots.get(bot.id)) return { status: 'gone', botId: bot.id };
     const decision = routineDecision(done);
@@ -302,6 +383,9 @@ export class Scheduler {
       return keep();
     }
     if (!delivered || delivered.busy) return keep();
+    // With nothing to approve the thread is free again in a moment, and the
+    // bot's next routine can use it on this same wake.
+    if (!actions?.length) await finished(delivered.run);
     if (routine.pending) {
       routine.pending = null;
       await this.bots.save(bot);
@@ -341,6 +425,7 @@ export class Scheduler {
       inputTokens: textTokens({ system: CHECK_SYSTEM, messages, tools }),
       at: this.now(),
     });
+    const signal = AbortSignal.timeout(this.callTimeoutMs);
     let done = null;
     try {
       for await (const ev of streamModel({
@@ -350,14 +435,15 @@ export class Scheduler {
         messages,
         tools,
         nativeTools: false,
-        signal: undefined,
+        signal,
         settings: this.store.settings,
       })) {
         if (ev.type === 'done') done = ev.message;
       }
+      if (!done) throw new Error('Claude did not answer.');
     } catch (err) {
       this.spend.release(hold);
-      throw err;
+      throw signal.aborted ? new Error('Claude did not answer in time.') : err;
     }
     if (done?.usage) {
       await this.spend.settle(hold, {
@@ -377,7 +463,7 @@ export class Scheduler {
   async voiceFor(bot) {
     const conv = bot?.conversationId ? await this.store.getConversation(bot.conversationId) : null;
     const model = conv?.settings?.model;
-    if (model?.providerId && model?.id) return model;
+    if (model?.id && this.store.config.providers.some((item) => item.id === model.providerId)) return model;
     return this.voice();
   }
 
@@ -392,6 +478,7 @@ export class Scheduler {
       inputTokens: textTokens({ system: prompt.system, messages, tools }),
       at: this.now(),
     });
+    const signal = AbortSignal.timeout(this.callTimeoutMs);
     let done = null;
     try {
       for await (const ev of streamModel({
@@ -401,14 +488,15 @@ export class Scheduler {
         messages,
         tools,
         nativeTools: false,
-        signal: undefined,
+        signal,
         settings: this.store.settings,
       })) {
         if (ev.type === 'done') done = ev.message;
       }
+      if (!done) throw new Error('Claude did not answer.');
     } catch (err) {
       this.spend.release(hold);
-      throw err;
+      throw signal.aborted ? new Error('Claude did not answer in time.') : err;
     }
     if (done?.usage) {
       await this.spend.settle(hold, {
@@ -459,7 +547,17 @@ export class Scheduler {
     if (!this.state.conversationId) return '';
     const conv = await this.store.getConversation(this.state.conversationId);
     const last = [...(conv?.messages || [])].reverse().find((message) => message.role === 'assistant' && typeof message.content === 'string' && message.content.trim());
-    return last ? last.content.trim().slice(0, 500) : '';
+    if (!last) return '';
+    const results = conv.messages.slice(conv.messages.indexOf(last) + 1).find((message) => message.role === 'tool')?.results || [];
+    const asked = (last.toolCalls || []).filter((call) => isAction(call.name)).map((call) => {
+      const answer = results.find((result) => result.callId === call.id)?.output || 'He has not answered yet.';
+      return `You asked for his yes to ${call.name.replace('request_', '')}: ${actionText(call).slice(0, 300)}\n${answer.slice(0, 300)}`;
+    });
+    return [last.content.trim().slice(0, 500), ...asked].join('\n');
+  }
+
+  ceilingText() {
+    return `Today's API spend has reached the ceiling ($${this.spend.ceiling().toFixed(2)}). You can raise it in Settings.`;
   }
 
   async noteCeiling(voice) {
@@ -467,12 +565,12 @@ export class Scheduler {
     if (this.state.ceilingNotedOn === day) return;
     if (this.threadBusy()) return;
     const ceiling = this.spend.ceiling();
-    const delivered = await this.deliver(
+    const told = await this.post(
       voice,
       `Today's API spend has reached the ceiling ($${ceiling.toFixed(2)}), so I did not run this check. You can raise it in Settings.`,
       [],
     );
-    if (!delivered?.conversation || delivered.busy) return;
+    if (!told) return;
     this.state.ceilingNotedOn = day;
     await this.saveState();
   }
@@ -480,6 +578,17 @@ export class Scheduler {
   saveState() {
     return this.store.write('scheduler.json', this.state);
   }
+}
+
+function finished(run) {
+  if (!run || run.done) return Promise.resolve();
+  return new Promise((resolve) => run.subscribe((event) => event.type === 'done' && resolve()));
+}
+
+export function retryOf(value) {
+  const attempts = Number(value?.attempts);
+  const at = Number(value?.at);
+  return attempts > 0 && at > 0 ? { attempts, at } : null;
 }
 
 function pendingOf(value) {

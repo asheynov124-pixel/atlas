@@ -226,7 +226,7 @@ async function spendCard(app) {
 }
 
 function spendLine(spend) {
-  const next = spend.nextCheckAt ? `Next check ${when(spend.nextCheckAt)}.` : '';
+  const next = [spend.lastCheckError ? `The last check did not run. ${spend.lastCheckError}` : '', spend.nextCheckAt ? `Next check ${when(spend.nextCheckAt)}.` : ''].filter(Boolean).join(' ');
   const calls = spend.calls ? ` · ${spend.calls} ${spend.calls === 1 ? 'call' : 'calls'}` : '';
   return `Estimated spend today: $${Number(spend.usd || 0).toFixed(2)} of $${Number(spend.ceiling || 0).toFixed(2)}${calls}. ${next}`;
 }
