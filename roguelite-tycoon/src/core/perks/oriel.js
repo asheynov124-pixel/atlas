@@ -101,7 +101,7 @@ export default [
   },
   {
     id: 'oriel.daydream', backer: 'oriel', name: 'Daydream', rarity: 0,
-    text: 'For every four seconds you leave the glass alone the Hands pour one ring deeper, up to three. Touch it and they wake.',
+    text: 'For every four seconds you leave the glass alone the Hands pour one ring deeper, up to three, until you touch it.',
     gild: 'Up to four rings, and one every three seconds.',
     init: { d: 0 },
     counter: c => ({ n: c.me.d, max: c.g ? 4 : 3, label: 'rings deeper' }),

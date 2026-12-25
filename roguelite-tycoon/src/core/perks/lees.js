@@ -23,7 +23,7 @@ export default [
   },
   {
     id: 'lees.do_not_disturb', backer: 'lees', name: 'Do Not Disturb', rarity: 0, opens: 'shelf',
-    text: 'While you leave the glass alone the shelf ages six times faster. While you pour, it stops.',
+    text: 'The shelf ages six times faster while you leave the glass alone, and not at all while you pour.',
     gild: 'Twelve times faster.',
     counter: c => ({ n: c.s.pour ? 0 : c.g ? 12 : 6, label: c.s.pour ? 'disturbed' : 'times faster' }),
     hooks: {
@@ -34,7 +34,7 @@ export default [
   {
     id: 'lees.same_glass', backer: 'lees', name: 'Same Glass', rarity: 0, opens: 'shelf',
     text: 'The next pour after a shelf sale is as old as the bottle you just sold: x2 for every year, up to x64.',
-    gild: 'The next three pours are.',
+    gild: 'The next three pours are all that old.',
     init: { y: 0, n: 0 },
     counter: c => (c.me.n && c.me.y ? { n: Math.pow(2, c.me.y), max: 64, label: 'times, next pour' } : null),
     hooks: {

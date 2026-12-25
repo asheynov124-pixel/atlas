@@ -41,7 +41,7 @@ test('the sentences keep the house style', () => {
     assert.equal(l.length, 8); assert.deepEqual([0, 1, 2].map(r => l.filter(p => p.rarity === r).length), [4, 3, 1]);
     for (const p of l) {
       assert.ok(p.id.startsWith(b + '.')); assert.ok(p.text.length <= 130, `${p.id} is ${p.text.length} long`);
-      for (const t of [p.text, p.gild]) { assert.ok(t.endsWith('.') && !/[\u2014%]/.test(t) && !/slightly|court|judge|appeal|verdict/i.test(t), t); }
+      for (const t of [p.text, p.gild]) { assert.ok(/^[^.]+\.$/.test(t) && !/[\u2014%]/.test(t) && !/slightly|court|judge|appeal|verdict/i.test(t), t); }
       if (b === 'lees') assert.equal(p.opens, 'shelf');
       const s = stall([p.id]); assert.ok(view(s).perks[0]); assert.ok(p.counter);
     }
