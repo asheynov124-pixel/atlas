@@ -57,7 +57,8 @@ const settled = p => p.waitForFunction(() => !__hc.stats.job, null, { timeout: 1
 { // the last duel, interrupted, finished, watched
   const ctx = await b.newContext(small); let p = await open(ctx, '#dev', 'duel')
   c.ok((await p.evaluate(() => __hc.app.startFinale())) === null, 'the last duel starts')
-  await p.evaluate(() => { for (let i = 0; i < 40; i++) { __hc.jump(37); __hc.app.do.tap(25); __hc.app.do.upgrade(25); __hc.app.do.tap(25); if (i % 4 === 0) for (let q = 0; q < 120; q++) __hc.app.do.tap(q); const s = __hc.game.s; for (let q = 0; q < 60; q++) __hc.app.do.build(q, i % 5 === 1 ? 6 : i % 3) } })
+  await p.evaluate(() => { for (let i = 0; i < 40; i++) { __hc.jump(37); const s = __hc.game.s, D = [26, 24, 13, 37]; __hc.app.do.tap(25); if (i < 14) __hc.app.do.upgrade(25); let dep = D.some(q => s.own[q] === 0 && s.ty[q] === 6); if (i >= 14 && !dep) dep = D.some(q => !__hc.app.do.build(q, 6)); if (i % 4 === 0) for (let q = 0; q < 120; q++) __hc.app.do.tap(q); if (i < 14 || dep) for (let q = 0; q < 60; q++) __hc.app.do.build(q, i % 3) } })
+  c.ok(await p.evaluate(() => __hc.game.s.ty.some((k, q) => k === 6 && __hc.game.s.own[q] === 0)), 'with a depot in it, which takes no money when tapped')
   await p.waitForTimeout(300); await p.evaluate(() => __hc.app.pause(true)); await p.waitForTimeout(100)
   const h = await p.evaluate(() => { __hc.save(true); const s = __hc.game.s; return [s.t, s.cnt[0], s.cash[0], s.earn[1]].join() }); await p.close()
   p = await open(ctx, '#dev', 'duel again')

@@ -22,23 +22,23 @@ export class CitySheet implements Panel {
   constructor(ui: UI) {
     this.ui = ui; this.sheet = ui.sheet('plan', { title: 'The city', label: 'The city', onclose: () => ui.closed(this) })
     this.map = new Survey(ui.g, d => this.visit(d))
-    this.sheet.body.append(this.map.el, this.count, this.era, this.next, this.charter); this.refresh()
+    this.sheet.body.append(this.map.el, this.count, this.walk, this.era, this.next, this.charter); this.refresh()
   }
   private visit(d: number): void { const s = this.ui.g.s; let b = -1; for (let p = 0; p < N; p++) if (s.map.dis[p] === d && (b < 0 || s.rate[p] > s.rate[b])) b = p; this.ui.close(); this.ui.app.view.flyTo(b, { zoom: 1.25, ms: 800, pad: this.ui.pad() }) }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, h = ui.holds(); this.map.refresh(g, h)
     put(this.count, `${cap(word(s.cnt[0]))} yours, ${s.cnt[1] ? word(s.cnt[1]) + ' ' + ui.rivalShort() + '\u2019s, ' : ''}${N - s.cnt[0] - s.cnt[1]} to let`)
     // the era and what it still asks
-    const gate = S.GATES[g.era - 1], can = S.canTurn(g), e = s.earn[0], need = g.era * 2, fin = S.canFinale(g)
+    const gate = S.gateOf(g), can = S.canTurn(g), e = s.earn[0], need = g.era * 2, fin = S.canFinale(g)
     const ke = [g.era, can, fin, g.beaten, (road(e, gate, 100) * 200) | 0, short(e)].join()
     if (ke !== this.ke) {
       this.ke = ke
-      swap(this.era, el('h3', S.ERAS[g.era - 1]), el('p.soft', V.ERA_TEXT[g.era]),
+      swap(this.era, el('h3', S.ERAS[g.era - 1]), el('p.soft', V.eraText(g.era).short),
         g.era < 4 ? [el('p.row', 'To begin ' + S.ERAS[g.era].replace('The', 'the') + ':'),
           el('ul.rules', el('li' + (e >= gate ? '.ok' : ''), markup(e >= gate ? tick() : lamp('dark', 11, 17)), el('span', `Earn ${money(gate)}. You have earned ${money(e)}.`, e < gate ? meter(road(e, gate, 100)) : null)),
-            el('li' + (g.beaten >= need ? '.ok' : ''), markup(g.beaten >= need ? tick() : lamp('dark', 11, 17)), el('span', g.beaten >= need ? 'Both rivals have left the city.' : `Outlast ${word(need)} rivals. ${g.beaten ? Word(g.beaten) + ' gone.' : 'None gone yet.'}`)))] : null,
+            el('li' + (g.beaten >= need ? '.ok' : ''), markup(g.beaten >= need ? tick() : lamp('dark', 11, 17)), el('span', g.beaten >= need ? need === 2 ? 'Both rivals have left the city.' : Word(need) + ' rivals have left the city.' : `See off ${word(need)} rivals. ${g.beaten ? Word(g.beaten) + ' gone.' : 'None gone yet.'}`)))] : null,
         can ? button('Turn the era', () => ui.turn(), 'ox', { class: 'wide' }) : null,
-        fin ? el('div', el('p.row', 'The last table is set. One duel, sixty days, against somebody who has watched all of this.'), button('Take a seat', () => { const r = ui.app.startFinale(); if (r) ui.sorry(r); else ui.close() }, 'ice', { class: 'wide' })) : null)
+        fin ? el('div', el('p.row', 'Somebody is at the door with a small suitcase. One duel, sixty days, one kiosk each.'), button('Open the door', () => { const r = ui.app.startFinale(); if (r) ui.sorry(r); else ui.close() }, 'ice', { class: 'wide' })) : null)
     }
     // the next kind of business
     let k = -1; if (s.unlocks) for (let i = 0; i < 9; i++) if (!S.unlocked(g, i) && (k < 0 || s.unlocks[i] < s.unlocks[k])) k = i
@@ -48,38 +48,42 @@ export class CitySheet implements Panel {
       if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.dark', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.soft', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
     }
     this.charters()
+    if (g.era === 4) { const c = S.crowdNext(g), a = S.crowdOn(g, S.dayOf(g)); put(this.walk, `The procession is in ${V.inDistrict(a)} for ${c.days} more days. ${cap(V.inDistrict(c.district))} is next.`); this.walk.hidden = false }
   }
+  private walk = el('p.row', { hidden: true })
   private kc = ''
   private charters(): void {
     const { ui } = this, g = ui.g, kc = g.era + ':' + g.s.charter + ':' + S.dayOf(g); if (kc === this.kc) return; this.kc = kc; this.charter.hidden = g.era < 2; if (g.era < 2) return
     const left = 30 - (S.dayOf(g) - (g.flags.charterDay || -99))
-    swap(this.charter, el('h3', 'Charter'), S.CHARTERS.map((c, i) => el('button.pickrow' + (i === g.s.charter ? '.on' : ''), { onclick: () => { if (i === g.s.charter) return; ui.confirm(i ? 'Become ' + (i === 2 ? 'a Carnival' : i === 1 ? 'a Guild City' : 'a city of Deep Tills') + '?' : 'Tear up the charter?', V.CHARTER_TEXT[i] + ' A charter stands for thirty days.', 'Sign it', () => { const e = ui.app.do.setCharter(i); if (e) ui.sorry(e); else ui.toast('Signed.') }) } }, markup(lamp(i === g.s.charter ? 'amber' : 'dark', 11, 17)), el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i])))), left > 0 && left <= 30 ? el('p.soft', 'It can change in ' + word(left) + ' days.') : null)
+    swap(this.charter, el('h3', 'Charter'), S.CHARTERS.map((c, i) => el('button.pickrow' + (i === g.s.charter ? '.on' : ''), { onclick: () => { if (i === g.s.charter) return; ui.confirm(i ? 'Become ' + (i === 2 ? 'a Carnival' : i === 1 ? 'a Guild City' : 'a city of Deep Tills') + '?' : 'Tear up the charter?', V.CHARTER_TEXT[i].does + ' A charter stands for thirty days.', 'Sign it', () => { const e = ui.app.do.setCharter(i); if (e) ui.sorry(e); else ui.toast('Signed.') }) } }, markup(lamp(i === g.s.charter ? 'amber' : 'dark', 11, 17)), el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does)))), left > 0 && left <= 30 ? el('p.soft', 'It can change in ' + word(left) + ' days.') : null)
   }
 }
 
 export class RivalSheet implements Panel {
   kind = 'rival'; sheet: Sheet; private ui: UI; private box = el('div'); private key = ''
-  constructor(ui: UI) { this.ui = ui; this.sheet = ui.sheet('dossier', { title: ui.rivalName(), sub: V.cast(ui.g.mogul).role, label: 'The rival', onclose: () => ui.closed(this) }); this.sheet.body.append(this.box); this.refresh() }
+  constructor(ui: UI) { this.ui = ui; this.sheet = ui.sheet('dossier', { title: ui.rivalName(), sub: V.cast(ui.g.mogul).epithet, label: 'The rival', onclose: () => ui.closed(this) }); this.sheet.body.append(this.box); this.refresh() }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, day = S.dayOf(g), h = ui.holds(), my = h.filter(x => x === 0).length, his = h.filter(x => x === 1).length, inc = short(E.income(s, 1))
-    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten].join(); if (key === this.key) return; this.key = key
+    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten, Math.ceil(S.leaseLeft(g)), g.sale, g.grip > 0.1].join(); if (key === this.key) return; this.key = key
     const c = V.cast(g.mogul), mo = S.MOGULS[g.mogul], fin = !!g.flags.finale, who = V.ID[g.mogul] || 'champion'
     const inv = new Array(9).fill(0); let tot = 0; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.ty[p] >= 0) { inv[s.ty[p]] += s.inv[p]; tot += s.inv[p] }
     const lean = inv.map((x, k) => ({ x, k })).filter(q => q.x > tot * 0.12).sort((a, b) => b.x - a.x).slice(0, 3)
     const need = mo?.need || 5, wins = (n: number, of: number, k: 'amber' | 'ice') => el('span.lamps', Array.from({ length: of }, (_, i) => markup(lamp(i < n ? k : 'dark', 12, 19))))
-    const settle = 15 - Math.floor((s.t - g.rivalSince) / E.DAY)
+    const settle = Math.ceil(S.leaseLeft(g)), t = V.they(g.mogul)
     swap(this.box,
-      el('div.face', markup(portrait(who, 'large')), el('div', el('p.about', c.about), g.phase === 1 || fin ? el('p.row.num', 'Earns ' + inc + ' a second from ' + word(s.cnt[1]) + ' place' + (s.cnt[1] === 1 ? '' : 's') + '.') : null)),
+      el('div.face', markup(portrait(who, 'large')), el('div', el('p.about', c.about), el('p.soft', c.builds), g.phase === 1 || fin ? el('p.row.num', 'Earns ' + inc + ' a second from ' + word(s.cnt[1]) + ' place' + (s.cnt[1] === 1 ? '' : 's') + '.') : null)),
       g.phase === 2 && !fin ? el('p.big', ui.rivalName() + ' has not arrived yet. The houses across the river stand empty for ' + word(Math.max(1, Math.ceil((g.arrive - s.t) / E.DAY))) + ' more days.') : null,
       lean.length ? el('div.block', el('h3', 'Leans on'), ...lean.map(q => el('div.lean', el('span', cap(MANY[q.k])), meter(q.x / tot, '.ice'), el('i', share(q.x / tot))))) : null,
       fin ? el('div.block', el('h3', 'How this ends'), el('p.row', 'Whoever has collected the most money after sixty days. Or whoever leads seven of the eight districts for three days, from the fifteenth on.')) :
-      g.phase === 1 ? el('div.block', el('h3', 'How to be rid of ' + (['pia', 'odile', 'ida'].includes(who) ? 'her' : who === 'vale' ? 'them' : 'him')),
-        el('p.row', `Lead ${word(need)} of the eight districts`), el('div.goal', wins(my, 8, 'amber'), el('i', word(my) + ' now')),
-        el('p.row', settle > 0 ? `and hold them for three evenings. The count starts in ${word(settle)} day${settle === 1 ? '' : 's'}.` : 'and hold them for three evenings'), el('div.goal', wins(g.hold, 3, 'amber'), el('i', g.hold ? word(g.hold) + ' held' : 'none yet')),
-        c.beat ? el('p.soft', c.beat) : null) : null,
+      g.phase === 1 ? el('div.block', el('h3', 'How to be rid of ' + t.obj),
+        el('p.row', settle > 0 ? `The lease runs for ${settle > 10 ? settle : word(settle)} more days. Every place you take from ${t.obj} shortens it by ${word(S.HEART)}.` : 'The lease has run out, and the bank wants its money back.'),
+        el('p.row', `${settle > 0 ? 'After that, lead' : 'Lead'} ${word(need)} of the eight districts`), el('div.goal', wins(my, 8, 'amber'), el('i', word(my) + ' now')),
+        el('p.row', 'and hold them for three days'), el('div.goal', wins(g.hold, 3, 'amber'), el('i', g.hold ? word(g.hold) + ' held' : 'none yet')),
+        g.sale >= 0 ? button(['See what ', t.sub, t.plural ? ' have' : ' has', ' to sell'], () => ui.openPlace(g.sale, true), 'ice', { class: 'wide' }) : null,
+        el('p.soft', c.beat)) : null,
       g.phase === 1 && his >= 4 ? el('p.row.bad', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalShort() + ' can put a toll on the bridges.') : null,
       (g.flags.truce || 0) > day ? el('p.row', 'There is a truce for ' + word(g.flags.truce - day) + ' more days.') : g.defector === 1 ? el('p.row', 'The bookkeeper works for you now.') : null,
-      g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.gone', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.district(m.district)}.`)))))) : null)
+      g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.gone', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.inDistrict(m.district)}.`)))))) : null)
   }
 }
 
@@ -101,8 +105,8 @@ export class LedgerSheet implements Panel {
   }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, v = ui.app.saved
-    const rows: [string, string][] = [['Earned in this era', money(s.earn[0])], ['Best evening', money(Math.max(g.peak, ui.income())) + ' a second'], ['Lost to full tills', money(s.waste[0])], ['Places', String(s.cnt[0])], ['Bought from rivals', String(s.takes[0])], ['Fires', String(s.fires[0])]]
-    if (g.legacy.length) rows.splice(1, 0, ['What the last eras left you', '\u00d7' + S.legacyMult(g).toFixed(1)])
+    const rows: [string, string][] = [['Earned in this age', money(s.earn[0])], ['Best ever', money(Math.max(g.peak, ui.income())) + ' a second'], ['Your eye on them', g.eye ? '\u00d7' + S.eyeOf(g).toFixed(1) + ' for ' + span(S.eyeLeft(g)) : 'They have slowed down'], ['Lost to full tills', money(s.waste[0])], ['Places', String(s.cnt[0])], ['Bought from rivals', String(s.takes[0])], ['Fires', String(s.fires[0])]]
+    if (g.legacy.length) rows.splice(1, 0, ['What earlier ages left you', '\u00d7' + S.legacyMult(g).toFixed(1)])
     const key = rows.map(r => r[1]).join(); if ((this.stats as any)._k !== key) { (this.stats as any)._k = key; swap(this.stats, rows.map(([a, b]) => el('div', el('dt', a), el('dd', b)))) }
     put(this.savedEl, v.ok ? (v.at ? 'Saved by itself, ' + span(Math.max(0, (Date.now() - v.at) / 1000)) + ' ago.' : 'Saves by itself.') : v.note || 'This browser will not keep the city. Copy it before you leave.')
     if (++this.t % 25 === 0) this.draw()
@@ -132,11 +136,11 @@ export class EventSheet implements Panel {
     this.ui = ui; const g = ui.g, e = (this.ev = g.event!), c = V.eventCard(g), pay = S.eventPrice(g); this.cost = pay
     this.sheet = ui.sheet('question', { title: c.title, sub: c.from, label: c.title, onclose: () => ui.closed(this) })
     const say = (i: number) => { const r = ui.app.do.answer(i); if (r) ui.sorry(r, pay - ui.cash); else { ui.buzz(12); ui.close() } }
-    this.yes = button([c.yes, pay ? el('small.num', price(pay)) : null], () => say(1), 'ox', { class: 'tall' })
+    this.yes = button([c.yes], () => say(1), 'ox', { class: 'tall' })
     this.sheet.body.append(el('div.ask1', c.who !== 'city' ? markup(portrait(c.who, 'mid')) : null, el('p.big', c.text)), this.when, el('div.pair', button(c.no, () => say(0), 'plain', { class: 'tall' }), this.yes)); this.refresh()
   }
-  refresh(): void { const { ui } = this, g = ui.g; if (g.event !== this.ev || this.ev.choice >= 0 || this.ev.done) { ui.close(); return } this.yes.setAttribute('aria-disabled', String(this.cost > ui.cash)); const left = (this.ev.kind >= 4 ? this.ev.day + 30 : this.ev.day) * E.DAY - g.s.t; put(this.when, left > 0 ? 'It decides itself in ' + span(left) + '.' : 'It decides itself tonight.') }
-  overlay(): Overlay | null { const e = this.ev, s = this.ui.g.s; if (e.kind === 0) { const marks: Overlay['marks'] = []; for (let p = 0; p < N; p++) if (s.map.dis[p] === e.target && s.own[p] >= 0) marks!.push({ p, as: s.own[p] ? 'his' : 'yours' }); return { marks, dim: 0.35 } } return e.kind < 4 ? { marks: [e.target, e.other].filter(p => p >= 0).map(p => ({ p, as: 'warn' as const })), dim: 0.35 } : null }
+  refresh(): void { const { ui } = this, g = ui.g; if (g.event !== this.ev || this.ev.choice >= 0 || this.ev.done) { ui.close(); return } this.yes.setAttribute('aria-disabled', String(this.cost > ui.cash)); const left = this.ev.day * E.DAY - g.s.t; put(this.when, left > 0 ? 'It decides itself in ' + span(left) + '.' : 'It decides itself tonight.') }
+  overlay(): Overlay | null { const e = this.ev, s = this.ui.g.s; if (e.kind === 0) { const marks: Overlay['marks'] = []; for (let p = 0; p < N; p++) if (s.map.dis[p] === e.target && s.own[p] >= 0) marks!.push({ p, as: s.own[p] ? 'his' : 'yours' }); return { marks, dim: 0.35 } } return e.kind < 4 || e.kind === 6 ? { marks: [e.target, e.other].filter(p => p >= 0).map(p => ({ p, as: 'warn' as const })), dim: 0.35 } : null }
 }
 
 /** A plain way to turn the era when no moment has taken it over: a landmark, a charter, a yes. */
@@ -146,8 +150,8 @@ export class TurnSheet implements Panel {
     this.ui = ui; const g = ui.g, s = g.s, best = mine(g).filter(p => s.ty[p] !== 6).sort((a, b) => s.rate[b] - s.rate[a]).slice(0, 8); this.at = best[0]
     this.sheet = ui.sheet('turn', { title: S.ERAS[g.era], sub: 'The ' + ordinal(g.era + 1) + ' of four', label: 'Turn the era', onclose: () => ui.closed(this) })
     const snaps = best.map(p => { const c = el<HTMLCanvasElement>('canvas', { width: 168, height: 188 }); ui.app.view.photo(p, c); const b = el('button.snap' + (p === this.at ? '.on' : ''), { onclick: () => { this.at = p; snaps.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span.frame', c), el('b', ui.name(p)), el('span.cost', TITLE[s.ty[p]])); return b })
-    const ch = S.CHARTERS.map((c, i) => { const b = el('button.pickrow' + (i ? '' : '.on'), { onclick: () => { this.ch = i; ch.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i]))); return b })
-    this.sheet.body.append(el('p.big', V.ERA_TEXT[g.era + 1]), el('p.soft', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1) + ' times as much.'), el('h3', 'One place stays as it is'), el('div.strip', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
+    const ch = S.CHARTERS.map((c, i) => { const b = el('button.pickrow' + (i ? '' : '.on'), { onclick: () => { this.ch = i; ch.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does))); return b })
+    this.sheet.body.append(el('p.big', V.eraText(g.era + 1).text), el('p.soft', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1) + ' times as much.'), el('h3', 'One place stays as it is'), el('div.strip', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
   }
   refresh(): void {}
 }

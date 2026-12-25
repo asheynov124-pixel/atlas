@@ -30,7 +30,7 @@ export class UI {
   app: App; root: HTMLElement; touch: HTMLElement; hud: Hud; fx: Fx; panel: Panel | null = null; mode: Mode = 'city'; sel = -1; hover = -1
   /** the moments lead adds takers here; the first that returns true (or a promise) has the event */
   takers: Taker[] = []
-  private tip: HTMLElement; private due = 0; private since = 0; private chain = 0; private chainT = 0; private vx = 0; private vy = 0; private keys = new Set<string>(); private beat = 0
+  private tip: HTMLElement; private due = 0; private since = 0; private vx = 0; private vy = 0; private keys = new Set<string>(); private beat = 0
   /** what each runner's orders did since the game was opened: tally[runner][order] */
   tally: number[][] = []
   private pend: Happening[] = []; private hinted: Record<string, number>
@@ -111,7 +111,7 @@ export class UI {
     const g = this.g
     if (k === 'runners') { const n = S.runners(g); for (let i = 0; i < n; i++) if (!g.s.run[0][i] || !g.s.run[0][i].stops.length) return true; return g.era >= 2 && !(g.s.mapX.rails || []).some(r => r.length > 1) }
     if (k === 'city') return S.canTurn(g) || S.canFinale(g) && !g.flags.won
-    if (k === 'rival') return g.hisHold > 0
+    if (k === 'rival') return g.hisHold > 0 || g.sale >= 0
     return false
   }
   /** Select a place and show its paper. */
@@ -132,7 +132,8 @@ export class UI {
   }
   toast(t: string): void { this.hud.toast(t) }
   /** A core command refused: say why, kindly. */
-  sorry(e: string, need = 0): void { this.app.sound('deny'); this.buzz(4); this.toast(sorry(e, need, this.income())) }
+  sorry(e: string, need = 0): void { this.app.sound('deny'); this.buzz(4); this.toast(this.no(e, need)) }
+  no(e: string, need = 0): string { return e === 'not enough money' ? sorry(e, need, this.income()) : V.refusal(this.g, e) }
   buzz(ms = 8): void { if (this.app.settings.haptics && navigator.vibrate) try { navigator.vibrate(ms) } catch {} }
   speak(say: { t?: number; who: number; key: string; a: number; b: number }): void {
     const l = V.sayLine(this.g, say, this.app)
@@ -151,8 +152,6 @@ export class UI {
   collect(p: number): number {
     const x = this.app.do.tap(p)
     if (!(x > 0)) return 0
-    const t = performance.now()
-    this.chain = t - this.chainT < 1100 ? this.chain + 1 : 0; this.chainT = t
     const a = this.app.view.anchor(p), part = x / Math.max(1, this.income() * 20)
     this.fx.pay(a.x, a.y, clamp(Math.round(2 + part * 6), 3, 8)); this.fx.float(p, '+' + tiny(x))
     this.buzz(6)
@@ -193,6 +192,8 @@ export class UI {
       if (s.bid[1]) caps.push({ p: s.bid[1].p, text: this.rivalShort() + ' is buying this', col: '#cbe7fb', italic: true })
       if (s.bid[0]) caps.push({ p: s.bid[0].p, text: 'Your offer', col: '#ffdca2', italic: true })
       if (s.landmark >= 0 && s.own[s.landmark] === 0) caps.push({ p: s.landmark, text: this.name(s.landmark), col: '#ffdca2' })
+      if (g.guest >= 0 && s.own[g.guest] === 0) caps.push({ p: g.guest, text: 'A customer is waiting', col: '#fff0c8', italic: true })
+      if (g.sale >= 0 && s.own[g.sale] === 1) caps.push({ p: g.sale, text: 'For sale', col: '#dcecf8' })
       const taken = new Set(caps.map(c => c.p)); this.fx.tills = tills.filter(t => !taken.has(t.p))
     } else this.fx.tills = []
     this.fx.captions = caps
@@ -210,7 +211,7 @@ export class UI {
     else if (h.kind === 'unlock') { this.toast(V.unlockLine(h.type)); this.hint('unlock') }
     else if (h.kind === 'runners') { this.hint(h.count === 1 ? 'runners' : 'runner-more') }
     else if (h.kind === 'defeat') this.toast(V.defeatLine(h.mogul, h.how))
-    else if (h.kind === 'canFinale') this.toast('The last table is set. Look under City.')
+    else if (h.kind === 'canFinale') this.toast('Somebody is at the door. Look under City.')
     else if (h.kind === 'era') this.toast(S.ERAS[h.era - 1] + ' begins.')
     else if (h.kind === 'return') this.toast('While you were away the city earned you ' + money(h.report.earned) + '.')
     else if (h.kind === 'finaleOver') this.toast(h.record.won === 0 ? 'The city is yours.' : 'Not tonight.')
@@ -241,6 +242,11 @@ export class UI {
     if (!hit && S.runners(g) > 0) hit = this.hint('runners')
     if (!hit && mine(g).some(p => s.trb[p] >= 10)) hit = this.hint('trouble')
     if (!hit && g.phase === 1 && s.t > s.takeoverFrom) hit = this.hint('takeover')
+    if (!hit && g.guest >= 0) hit = this.hint('guest')
+    if (!hit && g.sale >= 0) hit = this.hint('sale')
+    if (!hit && g.phase === 1 && S.leaseLeft(g) <= 0) hit = this.hint('rival')
+    if (!hit && g.era >= 2) hit = this.hint('rails')
+    if (!hit && s.earn[0] > 4000) hit = this.hint('eye')
     if (!hit && isWide() && s.cnt[0] > 2) hit = this.hint('keys')
     if (hit) this.hintT = this.since + 16000
   }
@@ -320,7 +326,7 @@ export class UI {
       this.hover = p
       const g = this.g, s = g.s, k = s.ty[p], o = s.own[p], no = S.canBuy(g, p)
       const a = o >= 0 && k >= 0 ? this.name(p) : p === g.lamp ? 'The lamp' : 'Empty lot'
-      const b = o === 0 && k >= 0 ? `${TITLE[k]}, level ${s.lv[p]}. ${k === 6 ? 'Keeps tills open' : money(s.rate[p]) + ' a second'}` : o === 1 ? `${this.rivalShort()}. ${money(s.rate[p])} a second` : no ? sorry(no) : 'Land for ' + money(E.landCost(s, 0, p))
+      const b = o === 0 && k >= 0 ? `${TITLE[k]}, level ${s.lv[p]}. ${k === 6 ? 'Keeps tills open' : money(s.rate[p]) + ' a second'}` : o === 1 ? `${this.rivalShort()}. ${money(s.rate[p])} a second` : no ? this.no(no) : 'Land for ' + money(E.landCost(s, 0, p))
       this.tip.className = 'tip ' + (o === 0 ? 'y' : o === 1 ? 'h' : '')
       this.tip.replaceChildren(el('b', a), el('span', b))
       this.tip.hidden = false

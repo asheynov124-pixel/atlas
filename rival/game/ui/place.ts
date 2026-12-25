@@ -91,7 +91,7 @@ export class Deed implements Panel {
   private gain = 0; private gk = ''
   private words(): void {
     const { ui, p } = this, g = ui.g, s = g.s, k = s.ty[p], L = s.lv[p], w = why(g, p, k, L, ui.rivalShort()), v = visits(g, p), left = 10 - (L % 10), T = (L / 10) | 0
-    const ok = E.calmCost(s, p) <= s.cash[0], reno = s.unlocks ? s.earn[0] >= 15e4 : true
+    const ok = E.calmCost(s, p) <= s.cash[0], reno = s.unlocks ? s.earn[0] >= S.RENOVATE_AT : true
     const key = [unfolded, w.line, v.line, left, s.trb[p] >= 10, s.trb[p] >= 20, ok, reno, w.factors.map(f => f.note).join()].join('|')
     if (key === this.wk) return
     this.wk = key

@@ -10,15 +10,16 @@ export const SAVE_VERSION = 1
 export const START_CASH = 40
 export const UNLOCKS = [0, 60, 600, 6e3, 3e4, 2e5, 11e4, 15e5, 8e6]
 /** Money taken in the first era before each runner asks for work; and before builders offer to renovate. Later eras start with all of them. */
-/** If you have drawn no loop by then, your first runner makes up his own. */
+export const RUNNERS_AT = [2000, 13e3, 65e3, 6e5, 5e6], RENOVATE_AT = 3e5
+/** Seconds: if you have drawn no loop by then, your first runner makes up his own. */
 export const ALONE = 7200
-export const RUNNERS_AT = [2000, 13e3, 65e3, 8e5, 5e6], RENOVATE_AT = 4e5
+/** Money taken in an era before it can turn (the last one: before the finale). gateOf lowers it when an era drags on. */
 export const GATES = [1e10, 4e13, 1.5e15, 6e16]
 /** People move in with every era: each resident on the map counts for this many. */
 export const FOLK = [0, 1, 3, 6, 10]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
 export const CHARTERS = ['None', 'Guild City', 'Carnival', 'Deep Tills']
-export const FIRST_GUEST = 390, OLD_MAN = 255, GUEST_PAYS = 60 // seconds; seconds; seconds of income
+export const FIRST_GUEST = 390, OLD_MAN = 255, FIRST_QUESTION = 550, GUEST_PAYS = 60 // seconds; seconds; seconds; seconds of income
 export const FIRST_CONTACT = 300, TAKEOVERS = 1800
 /** hand: how much his places earn next to yours. might: the size, next to yours, that the bank will lend him up to.
  *  stay: game days his lease runs; before that he cannot be driven out, after it the bank wants its money back. */
@@ -164,9 +165,9 @@ function rivalFalls(g: Game): void {
 }
 /** Quiet days between two rivals, by era. */
 export const REST = [0, 5, 15, 30, 30]
-/** Real days an era may take before the bar comes down, by a quarter every further day. Nobody is ever stuck. */
-export const WAIT = [0, 1.5, 4, 5.5, 7]
-export const gateOf = (g: Game): number => { const x = (g.s.t - g.eraStart) / 86400 - WAIT[g.era]; return GATES[g.era - 1] * (x > 0 ? exp(-0.2876820724517809 * x) : 1) }
+/** Real days an era may take before the bar comes down, by two fifths every further day. Nobody is ever stuck. */
+export const WAIT = [0, 1.5, 3.5, 5, 6]
+export const gateOf = (g: Game): number => { const x = (g.s.t - g.eraStart) / 86400 - WAIT[g.era]; return GATES[g.era - 1] * (x > 0 ? exp(-0.5108256237659907 * x) : 1) }
 /** Both of this era's moguls have fallen, or you have simply grown past the city. */
 export function canTurn(g: Game): boolean {
   if (g.era > 3) return false
@@ -212,15 +213,18 @@ function addSite(g: Game, ps: number[], n: number): void {
   for (const p of ps) { const x = (m.get(p) || 0) + n; if (x) m.set(p, x); else m.delete(p) }
   g.s.mapX = { ...g.s.mapX, sites: [...m].sort((a, b) => a[0] - b[0]) }; rebuildMap(g)
 }
-/** The two rows of plots along the water. */
+/** The two rows of plots along the water: under water in the flood, busy after dark. */
 export const RIVERSIDE = Array.from({ length: 24 }, (_, i) => 48 + i)
-/** A festival or a dug-up street lasts three hours. */
-export const EVENT_DAYS = 45, LICENCE = 300 // seconds of income City Hall pays if you let a festival go elsewhere
+/** EVENT_DAYS: a festival or a dug-up street lasts three hours. LICENCE: seconds of income City Hall pays if you let a festival go elsewhere. */
+export const EVENT_DAYS = 45, LICENCE = 300
+/** The flood: game days it lasts, and people each plot along the water keeps for good afterwards. */
+export const FLOOD_DAYS = 45, SILT_PEOPLE = 1
 const FLOOD_SINK = 1000
-/** A runner whose loop stays the same this long is joined by a stray. */
+/** The vault: people it draws for good if opened, seconds of income if emptied. The old kiosk: people it draws if you kept it. */
+export const VAULT_PEOPLE = 40, VAULT_CASH = 1200, KIOSK_PEOPLE = 40
+/** Seconds after which a stray joins a runner whose loop has not changed. */
 export const DOG_AFTER = 43200
-export const VAULT_PEOPLE = 40, KIOSK_PEOPLE = 40, SILT_PEOPLE = 1, VAULT_CASH = 1200, FLOOD_DAYS = 45
-function rebuildMap(g: Game): void { const s = g.s; s.map = makeMap(s.seed, s.mapX); if (g.lamp >= 0 || s.extraSite >= 0) { /* the lamp keeps its plot */ } s.dirty = true; s.version++ }
+function rebuildMap(g: Game): void { const s = g.s; s.map = makeMap(s.seed, s.mapX); s.dirty = true; s.version++ }
 export function setCharter(g: Game, c: number): string | null {
   const s = g.s
   if (g.era < 2) return 'charters begin with the second era'
@@ -361,6 +365,7 @@ function gameBeat(g: Game): void {
   if (g.dog >= 0 && g.dog < at.length) { const r = s.run[0][g.dog], p = at[g.dog]; if (p !== undefined && r.stops[r.i] !== p && s.own[p] === 0 && s.trb[p] > 0) { s.trb[p]--; if (s.trb[p] % 10 === 9) s.dirty = true } }
   if (g.guest >= 0 && s.own[g.guest] !== 0) g.guest = -1
   if (g.guest < 0 && s.t >= g.nextGuest) { const mine: number[] = []; for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.rate[p] > 0) mine.push(p); if (mine.length) { g.guest = mine[Math.floor(hash01(s.seed, s.t / BEAT, 41) * mine.length)]; if (!g.flags.guestSaid) { g.flags.guestSaid = 1; say(g, 'guest', g.guest, -1, -1) } } }
+  if (!g.flags.asked && !g.event && s.t >= FIRST_QUESTION) announce(g)
   if (!g.heirloom && s.t >= OLD_MAN) { g.heirloom = s.own[HOME[0]] === 0 && s.ty[HOME[0]] === 0 ? 1 : 3; if (g.heirloom === 1) say(g, 'heirloom-hint', HOME[0], -1, -1) }
   for (let i = 0; i < at.length; i++) { const r = s.run[0][i]; if (at[i] !== undefined && crossesRiver(at[i], r.stops[r.i])) g.crossings++ }
   for (const [side, , c] of E.fired) if (side === 0) g.cardUse[c] = (g.cardUse[c] || 0) + 1

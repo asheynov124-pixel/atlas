@@ -271,6 +271,8 @@ interface Voice { t0: number; off: number; t1: number; log: NoteLog | null; g: G
 interface Strip { dry: GainNode; send: GainNode }
 interface Plan { lead: string; tune: 'full' | 'front' | 'back' | 'riff' | 'none'; trade: string; octave: number; comp: string; pattern: number; arc: number; shine: boolean }
 const MUSIC_VOICES = 15, SFX_VOICES = 9
+// The mix, by role: the tune sits a few decibels clear of everything.
+const LEVEL: Record<string, number> = { tune: 1.32, motif: 1.15, bass: 0.86, comp: 0.84, counter: 1, pad: 0.62, drum: 1.4, glint: 1 }
 const RANK: Record<string, number> = { tune: 5, motif: 6, bass: 4, comp: 2, counter: 3, pad: 1, drum: 2, glint: 1 }
 export const DEFAULT_MOOD: Mood = { era: 1, mogul: 0, lead: 0, heat: 0, wealth: 0, night: 0, duel: false, title: false }
 
@@ -448,7 +450,7 @@ export class Band {
     if (i) this.queue.splice(0, i)
   }
   private add(inst: string, m: number, t: number, d: number, v: number, role: string, pcs: number[] = []): void {
-    this.queue.push({ inst, m, t: Math.max(this.now + 0.02, t + (this.rnd() - 0.5) * 0.012), d, v: v * (0.93 + 0.14 * this.rnd()), role, pcs }); this.want(inst, m)
+    this.queue.push({ inst, m, t: Math.max(this.now + 0.02, t + (this.rnd() - 0.5) * 0.012), d, v: v * LEVEL[role] * (0.93 + 0.14 * this.rnd()), role, pcs }); this.want(inst, m)
   }
   private pick<T>(a: T[]): T { return a[(this.rnd() * a.length) | 0] }
   private secs(beats: number): number { return beats * 60 / (this.song.bpm * (1 - 0.05 * this.mood.night)) }
@@ -588,7 +590,7 @@ export class Band {
     const hit = (b: number, d: number, v: number, roll: number, notes = hand) => notes.forEach((n, i) => this.add(who, n, T + this.at(b) + i * roll, this.secs(d), v * amp * (i === notes.length - 1 ? 1.08 : 0.92), 'comp', pcs))
     const b = c.beat, full = c.beats === 4
     if (m.heat > 0.55) { if (this.bar % 2 === 0 && b === 0) hit(0, 3, 0.36, 0.03, hand.slice(0, 2)); return }
-    if (feel === 'free') { hand.forEach((n, i) => { this.add(who, n, T + this.at(b + 0.5 * i + (this.bar % 2 ? 0 : 0.5)), this.secs(3.4), 0.36 * amp, 'comp', pcs) }); return }
+    if (feel === 'free') { hand.forEach((n, i) => { this.add(who, n, T + this.at(b + 0.5 * i + (this.bar % 2 ? 0 : 0.5)), this.secs(2.8), 0.36 * amp, 'comp', pcs) }); return }
     if (W < 0.28) { if (this.bar % 2 === 0 || !full) hit(b, full ? 3.2 : 1.8, 0.38, 0.018, hand.slice(0, 2)); return } // two fingers
     if (feel === 'two') {
       const p = full ? [[[0, 1.4], [2.5, 0.9]], [[1.5, 1.6]], [[0, 0.4], [1.5, 1.8]], [[1, 0.35], [3, 0.35]]][plan.pattern] : [[b + 0.5, 1.2]]

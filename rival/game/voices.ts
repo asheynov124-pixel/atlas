@@ -1,7 +1,7 @@
 // Every word a character says, every name on a door, every headline. Pure text and pure functions: same state, same words.
 import type { Game, Say, Report } from '../core/solo.ts'
 import type { LogEntry } from '../core/engine.ts'
-import { MOGULS } from '../core/solo.ts'
+import { MOGULS, LICENCE, VAULT_CASH, dayIncome, eventPrice } from '../core/solo.ts'
 import { DISTRICTS } from '../core/map.ts'
 
 const N = 120, DAY = 240
@@ -10,7 +10,10 @@ const N = 120, DAY = 240
 export interface Cast {
   id: string; name: string; epithet: string
   they: { sub: string; obj: string; pos: string; plural: boolean }
-  story: string; builds: string
+  about: string // the one-sentence backstory
+  builds: string; home: string
+  beat: string // plain advice
+  line: string // for under the portrait
   accent: { hex: string; idea: string }
   portrait: { silhouette: string; hat: string; posture: string; prop: string }
 }
@@ -22,57 +25,73 @@ export const CHAMPION_NAME = 'The Lodger'
 export const CAST: Cast[] = [
   {
     id: 'pia', name: MOGULS[0].name, epithet: 'Who Fed the Harbour', they: SHE,
-    story: 'She fed the docks through one window for forty years, and still lays Sunday places for three sons who sailed.',
+    about: 'She fed the docks through one window for forty years, and still lays Sunday places for three sons who sailed.',
     builds: 'Cafés, kept clean and calm. She never buys anyone out; she waits for them to get hungry.',
+    home: 'A serving hatch at the edge of the Lights', beat: 'Workshops lift your cafés as well as hers. Build close, and she runs out of corners.',
+    line: 'Sit. Eat. Then we will see whose street it is.',
     accent: { hex: '#5E7F4B', idea: 'basil green on flour white' },
     portrait: { silhouette: 'Small and square as a stove, sleeves rolled past the elbow', hat: 'A headscarf knotted under the chin', posture: 'Leaning out of a lit serving window, chin first', prop: 'A ladle, held like a sceptre' },
   },
   {
     id: 'bruno', name: MOGULS[1].name, epithet: 'The Loudest Man on the River', they: HE,
-    story: "His father’s foundry was sold while the old man slept, so Bruno has never owned anything quiet since.",
+    about: "His father’s foundry was sold while the old man slept, so Bruno has never owned anything quiet since.",
     builds: 'Workshops and markets, side by side and smoking. He does not calm trouble. He outshouts it.',
+    home: 'A yard with no gate, because he broke it', beat: 'His places catch fire, and a place in trouble can be bought. Stand next door and wait.',
+    line: 'If it is not smoking, it is not working.',
     accent: { hex: '#A4552F', idea: 'furnace rust and soot' },
     portrait: { silhouette: 'A barrel with shoulders, leather apron to the shins', hat: 'A flat cap scorched on one side', posture: 'Feet planted wide, head thrown back mid-shout', prop: 'A long-handled hammer worn as if it were a cane' },
   },
   {
     id: 'vale', name: MOGULS[2].name, epithet: 'The Show Goes On, and On', they: THEY,
-    story: 'Hero and Leander were nine when a touring company left them here in a costume trunk; they have been waiting for applause ever since.',
+    about: 'Hero and Leander were nine when a touring company left them here in a costume trunk; they have been waiting for applause ever since.',
     builds: 'Theatres and cafés, always huddled next to each other. They cannot bear to be apart.',
+    home: 'The attic over a stage door', beat: 'They huddle. Take the streets around them and they have nowhere to grow.',
+    line: 'We were left here once. We have been staying on purpose ever since.',
     accent: { hex: '#B66A7A', idea: 'faded stage rose and gilt' },
     portrait: { silhouette: 'Two tall thin figures in one enormous fur collar', hat: 'One top hat, shared, tipped between them', posture: 'Back to back, each looking at you over a shoulder', prop: 'A single opera glass on a ribbon, one eye each' },
   },
   {
     id: 'odile', name: MOGULS[3].name, epithet: 'Keeper of Every Key', they: SHE,
-    story: 'She scrubbed the front stairs of the grandest hotel in the city beside her mother, and then she bought it, stairs first.',
+    about: 'She scrubbed the front stairs of the grandest hotel in the city beside her mother, and then she bought it, stairs first.',
     builds: 'Homes and hotels, aired daily, with money always left in the drawer.',
+    home: 'Room One, with the view of the stairs', beat: 'She saves, and she is careful. Outgrow her while the money is still in the drawer.',
+    line: 'Everyone leaves something behind in a room. I keep a list.',
     accent: { hex: '#6FA097', idea: 'verdigris and starched linen' },
     portrait: { silhouette: 'Straight as a banister, high collar, narrow waist', hat: 'A small pillbox hat pinned dead level', posture: 'Hands folded, standing exactly in the middle of a doorway', prop: 'A great iron ring of keys at the hip' },
   },
   {
     id: 'cass', name: MOGULS[4].name, epithet: 'The Girl Next Door. All of Them', they: SHE,
-    story: 'Eleven addresses in nine years, always leaving by night, and never a key of her own until she took one.',
+    about: 'Eleven addresses in nine years, always leaving by night, and never a key of her own until she took one.',
     builds: 'Whatever fits beside whatever is yours. Then she makes an offer for yours.',
+    home: 'Next door', beat: 'She can only take what is troubled or unvisited. Keep your runners walking.',
+    line: 'It wasn’t locked. Well. It isn’t now.',
     accent: { hex: '#C23B36', idea: 'signal red on a black coat' },
     portrait: { silhouette: 'Lean, long coat flying, one boot already over the sill', hat: "A sailor’s cap pushed to the back of the head", posture: 'Halfway through a window, grinning at having been seen', prop: 'A string of mismatched door keys round the neck' },
   },
   {
     id: 'sable', name: MOGULS[5].name, epithet: 'The Long Shadow', they: HE,
-    story: 'He hurried a building once and a man fell from it, and he has not hurried anything since.',
+    about: 'He hurried a building once and a man fell from it, and he has not hurried anything since.',
     builds: 'Towers, floor by floor, out of money that has been waiting for years.',
+    home: 'The top floor, lamps out', beat: 'He is slow to spend. Take district after district before his towers go up.',
+    line: 'There is no hurry.',
     accent: { hex: '#8E97A3', idea: 'graphite, rain on slate' },
     portrait: { silhouette: 'Immensely tall and narrow, coat to the ankles, like a tower in mourning', hat: 'A black homburg, brim hiding the eyes', posture: 'Perfectly still, seated, both hands on one knee', prop: 'A stopped pocket watch, open' },
   },
   {
     id: 'ida', name: MOGULS[6].name, epithet: 'Who Was Watching', they: SHE,
-    story: 'She asked you for a job once, on your busiest day, and has filled a notebook with everything you did instead.',
+    about: 'She asked you for a job once, on your busiest day, and has filled a notebook with everything you did instead.',
     builds: 'Whatever you build, a little later and a little better.',
+    home: 'Across the street from your kiosk', beat: 'She builds what you build most of. Change your mind often.',
+    line: 'I learned it from you.',
     accent: { hex: '#3E6A9E', idea: 'fountain-pen blue on squared paper' },
     portrait: { silhouette: 'Slight, in a coat cut like yours and a size too big', hat: "A newsgirl’s cap with a pencil through it", posture: 'Leaning forward over a railing, looking straight at you', prop: 'A swollen notebook held shut with string' },
   },
   {
     id: 'champion', name: CHAMPION_NAME, epithet: 'Who Learned the City Overnight', they: IT,
-    story: 'It learned this city in one night by living in it many thousands of times, and every one of those cities stopped on day sixty.',
+    about: 'It learned this city in one night by living in it many thousands of times, and every one of those cities stopped on day sixty.',
     builds: 'Whatever is right. It has tried everything else.',
+    home: 'Wherever there is a room to let', beat: 'It has seen every opening you know. Show it one you do not.',
+    line: 'I have lived here many thousands of times. May I stay?',
     accent: { hex: '#C9DCE8', idea: 'mercury white, the light under a door' },
     portrait: { silhouette: 'A person-shaped gap in the dark, outlined by lit windows', hat: 'A plain felt hat held at the chest, as one does indoors', posture: 'Standing politely on the threshold, waiting to be asked in', prop: 'A small suitcase, never opened' },
   },
@@ -90,21 +109,25 @@ function hash(...xs: (number | string)[]): number {
   h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12
   return h >>> 0
 }
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
-const count = (n: number): string => WORDS[n] || String(n)
-const SCALE = ['million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion']
-/** Money the way the whole game reads it: "48.3 million". */
-export function money(x: number): string {
+const count = (n: number): string => WORDS[n] || (n > 0 && n < 100 && n % 1 === 0 ? TENS[(n / 10) | 0] + (n % 10 ? '-' + WORDS[n % 10] : '') : String(n))
+const SCALE = ['million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion', 'undecillion', 'duodecillion', 'tredecillion', 'quattuordecillion', 'quindecillion', 'sexdecillion', 'septendecillion', 'octodecillion', 'novemdecillion', 'vigintillion']
+/** Money as the whole game reads it: "48.3 million". up: a price, rounded so that what it says is always enough. */
+export function money(x: number, up = false): string {
+  const r = up ? (y: number) => Math.ceil(y - 1e-6) : (y: number) => Math.floor(y + 1e-9)
   if (!(x > 0)) return '0'
-  if (x < 999999.5) return String(Math.round(x)).replace(/\B(?=(\d{3})+$)/g, ',')
-  let i = 0, y = x / 1e6
-  while (y >= 999.95 && i < SCALE.length - 1) { y /= 1000; i++ }
-  return y >= 1000 ? Math.floor(y) + ' ' + SCALE[i] : (y >= 100 ? y.toFixed(0) : y.toFixed(1).replace(/\.0$/, '')) + ' ' + SCALE[i]
+  if (r(x) < 1e6) return String(r(x)).replace(/\B(?=(\d{3})+$)/g, ',')
+  let i = 0, u = 1e6
+  while (x >= u * 1000 && i < SCALE.length - 1) { u *= 1000; i++ }
+  const y = x / u, k = y >= 100 ? 1 : y >= 10 ? 10 : 100, v = r(y * k) / k
+  return v >= 1000 && i < SCALE.length - 1 ? '1.00 ' + SCALE[i + 1] : (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + ' ' + SCALE[i]
 }
+const price = (x: number): string => money(x, true)
 const ONE = ['kiosk', 'row of homes', 'café', 'workshop', 'market', 'theatre', 'depot', 'hotel', 'tower']
 const MANY = ['kiosks', 'homes', 'cafés', 'workshops', 'markets', 'theatres', 'depots', 'hotels', 'towers']
 export const districtName = (d: number): string => (DISTRICTS[d] ? (d === 1 || d === 3 || d === 5 ? '' : 'the ') + DISTRICTS[d] : '')
-const cap = (s: string) => s.replace(/(^|[.!?:]\s+)([a-z])/g, (_, a, b) => a + b.toUpperCase())
+const cap = (s: string) => s.replace(/(^|[.!?]\s+)([a-z])/g, (_, a, b) => a + b.toUpperCase())
 const dayAt = (t: number) => Math.floor(t / DAY)
 
 // ---------------------------------------------------------------- names of places
@@ -149,7 +172,7 @@ const SECOND = [
 ]
 const STEPS = [17, 19, 23, 29, 31, 37, 41, 43, 47, 53]
 /** The name over the door. The same city, plot and trade always give the same name, and no two places of a trade share one. */
-export function placeName(g: Game | number, plot: number, type: number): string {
+export function placeName(g: Game | number, plot: number, type: number = typeof g === 'number' ? -1 : typeAt(g, plot)): string {
   const seed = typeof g === 'number' ? g : g.s.seed, a = FIRST[type], b = SECOND[type]
   if (!a || !b) return cap(plotNickname(plot))
   const h = hash(seed, type, 'door'), M = a.length * b.length, i = (plot * STEPS[h % STEPS.length] + (h >>> 8)) % M
@@ -217,12 +240,12 @@ const SAID: Lines[] = [
       'Nonna Pia. I fed this harbour before you had teeth. Now I feed the rest of it.',
       'I brought soup. The soup is a gift. The street is a competition.',
     ],
-    again: ["I sat down for five days. Horrible. I’m back, and I’ve tasted your {types}.", "You thought I’d retire? And do what, rest? Move over."],
+    again: ["I sat down for a month. Horrible. I’m back, and I’ve tasted your {types}.", "You thought I’d retire? And do what, rest? Move over."],
     m0: ['You out-earned {prev}. Did you eat, at least, while you did it?', '{prev} lost to {types}. Nobody ever lost to a good breakfast.'],
     m1: ['You bought {prev} out, door by door. My door has a bell on it. I hear everything.', 'You take things from people. We will discuss that over lunch.'],
     m2: ["{prev} let the pots burn. I don’t let pots burn.", 'You watched {prev} go up in smoke. Shame on you both. Sit.'],
     defeat: [
-      'Five districts, and me with the soup still on. Take the ladle, little one. I was tired.',
+      'That is the soup off, then. Take the ladle, little one. I was tired.',
       'You win. Eat something. Winning on an empty stomach makes people cruel.',
       'My boys left me a café and a view of the water. You may have the café.',
     ],
@@ -270,7 +293,6 @@ const SAID: Lines[] = [
       'Tomorrow I buy {plot}. Today you could still sweep it.',
       "They tell me nobody visits {plot}. I know that feeling. I’ve made an offer.",
     ],
-    sold: ['{plot}, sold, at three times the cost. Nonna is not sentimental about bricks.', 'You overpaid for {plot}. I left a cake in the oven there. Now we are even.'],
     era: ["They’ve dug up my street. Fine. I’ve made lunch for the diggers.", 'New age, same stomachs. I will be along.'],
     lamp: ['Have you seen the lamp at {plot}? Nobody lights it. Every night it is lit.', 'My grandmother said the lamp at {plot} wants company. All different company.'],
     square: ['So the lamp only wanted neighbours. {plot} is a square now. People are dancing on it.', 'A square, at {plot}! Put benches. Old women remember who put benches.'],
@@ -282,7 +304,7 @@ const SAID: Lines[] = [
       "You sell papers? I made the press they’re printed on. We’ll get along badly.",
       "Come over the river and put your hand on my wall. Warm, eh? That’s work, that is.",
     ],
-    again: ["Me again! I’ve straightened the chimney and had a good look at your {types}.", 'You thought I was finished? I was reloading the furnace.', "Five days off. I tried fishing. The fish left. Let’s go again."],
+    again: ["Me again! I’ve straightened the chimney and had a good look at your {types}.", 'You thought I was finished? I was reloading the furnace.', "A month off! I tried fishing. The fish left. Let’s go again."],
     m0: ['You out-earned {prev} with {types}. Now try out-earning a furnace.', "{prev} lost in {dis}, counting coins. I don’t count. I weigh.", '?prev=pia|{prev} fed me when I had nothing. So this is not personal. It is slightly personal.'],
     m1: ["You bought {prev} out, place by place. Buy mine. They bite.", 'I heard how you took {prev} apart, door by door. My doors are iron.'],
     m2: ['{prev} caught fire and you stood there. Mine catch fire every week. Bring a chair.', "You won by letting {prev} burn? Won’t work on me. I’m already on fire."],
@@ -334,7 +356,6 @@ const SAID: Lines[] = [
       '{plot} is gathering dust. Tomorrow I gather {plot}.',
       "Offer’s in on {plot}. You want it? Go and stand in it.",
     ],
-    sold: ['Three times the price, for {plot}? Take it, quick, before I laugh.', "Sold, {plot}. Don’t clean anything. The dirt’s holding it up."],
     era: ["They’re digging! With MY shovels! At last, a city that looks like work.", "New foundations. I’ll bring the iron. You bring the arguing."],
     lamp: ["There’s a lamp at {plot} nobody can buy. I offered it a boiler. Nothing.", 'I leaned a ladder on the lamp at {plot}. By morning, no ladder. Good lamp.'],
     square: ["All sorts of trades round that lamp, and now it’s a square! I’d have used more iron.", 'People are sitting down at {plot}. In the daytime. On purpose.'],
@@ -399,7 +420,6 @@ const SAID: Lines[] = [
       '{plot} looks so lonely. Tomorrow it joins a company.',
       "We’ve sent {plot} some flowers and an offer. The flowers are from Leander.",
     ],
-    sold: ["Three times over, for {plot}! We’d have swapped it for one good review.", '{plot} is yours. Treat it like a star. Feed it late and never mention its age.'],
     era: [
       "They’re digging up the whole stage! We’ve waited years for a proper trapdoor.",
       "Railways, under the street. Leander says it’s a metaphor. Hero says it’s a queue.",
@@ -467,7 +487,6 @@ const SAID: Lines[] = [
       'I left my card at {plot}. The dust was deep enough to write in.',
       'Tomorrow {plot} gets clean sheets and a new owner. Unless you go home to it tonight.',
     ],
-    sold: ["{plot}, at three times its cost. I’ve left you the good umbrella stand.", "Sold. Be kind to {plot}. It’s used to being asked how it slept."],
     era: ['The whole city, down to the bare boards. For once somebody else is doing the floors.', "A new age. I’ve ordered new keys. I expect you’ve ordered new excuses."],
     lamp: ['Someone lights the lamp at {plot} every night. I have checked. It is no one.', 'I made an offer for {plot}. City Hall says it belongs to the lamp. The lamp!'],
     square: ["{plot} is a square. I’d have liked to be asked. I’d have said yes.", "The lamp only wanted varied company. Don’t we all. It’s a lovely square."],
@@ -532,7 +551,6 @@ const SAID: Lines[] = [
       "Offer’s in on {plot}. Run over there. Sweep. Look busy. I’ll wait.",
       "Guess which one I want. Go on. It’s {plot}. You never visit {plot}.",
     ],
-    sold: ["Three times what I paid for {plot}! I’d have sold you the stairs separately.", 'Take {plot}. I get itchy when I own a place too long.'],
     era: [
       'Two cities on one set of doors, day and night. Twice the locks. I could cry.',
       'Everything changes its face at dusk now? Somebody built an age just for me.',
@@ -548,7 +566,7 @@ const SAID: Lines[] = [
       'I have bought a quiet plot and a very long pencil. Do carry on.',
       'You will notice me on the skyline in time. People notice me in time.',
     ],
-    again: ['I said there was no hurry. I took five days. I read about your {types}.', 'You may have taken my absence for an ending. People do.', 'I went to the country. It was all very low. I have come back.'],
+    again: ['I said there was no hurry. I took a month. I read about your {types}.', 'You may have taken my absence for an ending. People do.', 'I went to the country. It was all very low. I have come back.'],
     m0: ['You out-earned {prev}. So does a savings book, given a chair and a window.', '{prev} ran all over {dis}, and you ran faster. I intend to sit.', '?prev=cass|{prev} sent me a key, with a note: good luck. I have had it framed.'],
     m1: ["You took {prevs} places, one by one. I lock up at six. I check at seven.", 'I read how you bought {prev} out. Brisk. I found it tiring to read.'],
     m2: ['{prev} burned while you waited. Patience. I had hoped to have that to myself.', 'You let {prev} fail unassisted. We may understand each other, which is a pity.'],
@@ -600,7 +618,6 @@ const SAID: Lines[] = [
       'I have been looking at {plot} for some time. Tomorrow I shall stop looking.',
       'An offer is standing at {plot}. It has excellent posture. You have one day.',
     ],
-    sold: ['Three times its cost, for {plot}. You were in a hurry. I was not.', '{plot} is yours. I had been meaning to use it, in eleven years or so.'],
     era: ['They have dug down to the first stones. I recognise some of them.', 'A new age. I shall wait for it to become an old one. Then we can talk.'],
     lamp: ['I have been waiting for the lamp at {plot} to go out. We are at an impasse.', '{plot} is not for sale, at any price, to anyone. I have great respect for {plot}.'],
     square: ['You gave the lamp a few strangers, and it made a square. I sat there. Briefly.', '{plot} is a square. No roof, no rent, no purpose. I find that I approve.'],
@@ -612,7 +629,7 @@ const SAID: Lines[] = [
       'Ida Quill. I asked you for a job once. You were busy. So I learned it by watching.',
       "I’ve a notebook of everything you ever built. Page one is a kiosk. It’s a good page.",
     ],
-    again: ["I’ve started a second notebook. It opens with your {types}.", "I lost, so I went looking for what you do when you lose. I couldn’t find the page.", "Hello again. I sat outside your kiosk for five days. You’re quite hard to leave."],
+    again: ["I’ve started a second notebook. It opens with your {types}.", "I lost, so I went looking for what you do when you lose. I couldn’t find the page.", "Hello again. I sat outside your kiosk for a month. You’re quite hard to leave."],
     m0: ["{prev} fell to {types}, in {dis}. I’d guessed that. I’m usually right about you.", 'You out-earned {prev}, exactly as you do on page forty. I brought the page.', '?prev=sable|{prev} gave me his pencil when he left. He says you rush. I said, no, you decide.'],
     m1: ["You took {prevs} places in the order I’d have taken them. Of course you did.", 'I know how you bought {prev} out. I practised it, on a map of you.'],
     m2: ['You stood by and let {prev} burn. I crossed out a line about you that night.', "{prev} went up in smoke and you waited. I keep mine calm. I didn’t learn that from you."],
@@ -664,7 +681,6 @@ const SAID: Lines[] = [
       "You left {plot} alone. I’ve a whole chapter on what you leave alone.",
       "Tomorrow, {plot}. I’m telling you first because somebody ought to have told me things.",
     ],
-    sold: ["Three times over, for {plot}. It’s what you’d have charged me.", "{plot} is yours. My initials are under the counter. Don’t paint over them."],
     era: [
       "The whole city’s out walking, one district at a time. I’ve mapped it. Try to keep up.",
       'Everyone in the street at once. I used to dream this, with a map under my pillow.',
@@ -686,9 +702,150 @@ const SAID: Lines[] = [
   },
 ]
 
+// The slower stories: the bank, the first kiosk, the stray, the vault, the river. {plot} and {place} as above.
+// he-sells: the bank makes them sell {plot} for what they put in. sold: ?dear well above that, ?fair just that.
+const LATER: Lines[] = [
+  { // ---- Nonna Pia
+    walkout: ['You have a walkout in every one of your {types}. Bring soup. Not a speech. Soup.', 'Your people put down their tools at {plot}. Mine would too, but I have the ladle.'],
+    'festival-sold': ['You sent the party to {district}? You took money for it? Little one. You will be lonely.', 'No dancing in {district}, then. I had already plucked the chickens.'],
+    'bank-lends': ['The bank asked what the loan was for. I said, onions. They gave me a street.', 'I owe the bank now. At my age! I took the manager some soup and he cried.', 'Somebody believes in me. He has a rubber stamp and a very small moustache.'],
+    'bank-calls': ['The bank wants its money back. They took it out of the biscuit tin.', "My tills are lighter every night. The man from the bank doesn’t even eat.", 'I told the bank, after lunch. They said, it is after lunch.'],
+    'he-sells': ['I have to sell {plot}. Come and get it before I change my mind, or my apron.', '{plot} is for sale. What I put in, no more. Be kind to the stove.', 'The bank says something has to go. Let it be {plot}. Let it be to you.'],
+    sold: ['?dear|{plot}, for twice what it cost me. Nonna is not sentimental about bricks.', '?dear|You overpaid for {plot}. I left a cake in the oven there. Now we are even.', '?fair|{plot} is yours, for what I put in. I put in more than that, but it was soup.', '?fair|Take {plot}. Feed whoever comes to the back door. They know to knock twice.'],
+    heirloom: ['They come by tram to see your first kiosk. It still smells of pencils. You kept it.', 'You never rebuilt that little kiosk. People queue just to look. I blew my nose.'],
+    'heirloom-lost': ['You rebuilt your first kiosk. An old man came, looked, and put his hat back on.', 'Where is the little kiosk? An old man was asking. He did not stay for coffee.'],
+    dog: ['A dog follows your runner now. Same road every day, so he learned it. Feed him.', 'That stray sits at every door on the round. Nobody shouts when he is there.'],
+    'dog-gone': ['You changed the route, and the dog waited at the old corner all evening.', "The dog doesn’t know the new road. I put out a bowl. I’m not crying. Onions."],
+  },
+  { // ---- Bruno Kladd
+    walkout: ['Your {types} have walked out! All of them! You can hear a pin drop. I HATE it.', 'A walkout at {plot}? Shout with them. Not at them. Took me years, that.'],
+    'festival-sold': ['You SOLD a party? I had my good boots on for {district}!', '{district} gets no drums. Fine. I’ll hit something myself.'],
+    'bank-lends': ['The bank gave me money! I shouted, and they gave me MORE money!', 'I borrowed a fortune this morning. Spent it by lunch. What a day.', 'The bank asked what security I had. I showed them the hammer.'],
+    'bank-calls': ["The bank wants it back. ALL of it. I’d built a chimney. You can’t post a chimney.", "There’s a little man by my tills with a briefcase. I’ve been breathing on him.", "They take my money while it’s still warm!"],
+    'he-sells': ["I’m selling {plot}. What I paid, today. Don’t make me say it twice. It hurts.", "Go on, then. {plot}. It’s a good one. That’s why I’m shouting.", 'The bank says sell something. So, {plot}. Mind the third step. It bites.'],
+    sold: ['?dear|Twice the price, for {plot}? Take it, quick, before I laugh.', "?dear|Sold, {plot}. Don’t clean anything. The dirt’s holding it up.", '?fair|{plot} is yours, at cost. I kept one bolt. For my pocket.', '?fair|There. {plot}. Shake on it. Harder. Good. Now go away for a minute.'],
+    heirloom: ["People pay a tram fare to look at your old kiosk! It doesn’t even DO anything!", "You kept your first one. My dad kept his first nail. Don’t look at me. I get it."],
+    'heirloom-lost': ['You knocked your first kiosk about? There was an old fellow crying. QUIETLY. Horrible.', 'You never rebuild the first one! Nobody told you? Somebody told you. I heard him.'],
+    dog: ["There’s a dog on your runner’s round! Best foreman I ever saw. Nobody argues.", 'A stray joined your runner. I offered him a job. He prefers yours.'],
+    'dog-gone': ["You moved the route and lost the dog. I’ve been shouting for him. He knows my voice.", "No dog today. The whole street’s gone quiet. I hate it."],
+  },
+  { // ---- The Vale Twins
+    walkout: ['Your {types} have walked out, with placards! The lettering is dreadful. The passion, superb.', 'A walkout at {plot}. We counted the house. They have a better crowd than we do.'],
+    'festival-sold': ['You sold {district}’s festival. We had a number ready. It had a horse in it.', 'No festival in {district}. Hero has taken off the feathers, one at a time, at the window.'],
+    'bank-lends': ['The bank came to see the show, and bought the theatre. For us!', 'We borrowed a scandalous sum. Leander is already wearing some of it.', "A man in a grey suit believes in us. We’re thinking of putting him on stage."],
+    'bank-calls': ['The man from the bank sits in the front row now. He does not laugh.', 'They take the money before the interval! In front of the actors!', 'Our backers would like their backing back. Hero is hiding the good chairs.'],
+    'he-sells': ['We must sell {plot}, at cost. Say something kind about the curtains.', '{plot} is closing. You could be what it opens as. Just what we paid, no more.', 'The bank has cut {plot} from the second act. Do pick it up. It can sing.'],
+    sold: ["?dear|Twice its cost, for {plot}! We’d have swapped it for one good review.", '?dear|{plot} is yours. Treat it like a star. Feed it late and never mention its age.', '?fair|{plot} is yours. We left a light on for the ghost. It is traditional.', '?fair|We said goodbye to {plot} twice, with a bow. The second one was better.'],
+    heirloom: ['Crowds, for your first little kiosk! No plot, no lighting. We are baffled. We wept.', 'You kept the kiosk. We kept the trunk. One knows one’s own kind.'],
+    'heirloom-lost': ['You rewrote your opening scene. An old man had come specially to see it.', 'Your first kiosk is gone. We went to look. There was a man there, holding his hat.'],
+    dog: ['Your runner has been joined by a dog. He has better timing than our tenor.', 'A dog walks your round now. Trouble sees him and remembers an appointment.'],
+    'dog-gone': ['You changed the route. The dog missed his cue and stood there all evening.', 'Exit, a dog. We have not felt like this since they left us with the trunk.'],
+    vault: ['A vault, under {place}! Do open it slowly. Let us get to our seats.', 'They have struck a door beneath {plot}. A door, underground! We are beside ourselves.'],
+    'vault-emptied': ['You emptied the vault and shut the lid. Practical. We had hoped for a ghost.', 'So it was only money. We had a song ready.'],
+    'vault-open': ['You opened the vault to everyone! We take our hats off. Hat.', 'People queue to stand in the dark at {plot}. We invented that, you know.'],
+    'flood-warn': ['The river is rehearsing. A month, they say, and then it comes up both banks.', 'Water is expected on the quays. We have put the trunk on the top floor.'],
+    flood: ['The river has come in without a ticket. Every street on the water is under it.', 'We are performing from the balcony. The stalls have ducks.'],
+    'flood-held': ['You held back a river! And nobody threw you so much as a flower. Here.', 'The river came, saw your sandbags, and left by the same door. Superb.'],
+    silt: ['The water left gardens behind. Nobody planted them. Leander is taking the credit.', 'Mud first, then flowers, all along the river. We have seen worse third acts.'],
+  },
+  { // ---- Odile Marchetti
+    walkout: ['Every one of your {types} is on the pavement. Did nobody think to ask how they were?', 'Your people have walked out of {plot}. They closed the door quietly. That is the bad kind.'],
+    'festival-sold': ['No festival in {district}. My ears are grateful. My rooms were booked.', 'You let the festival go for money. Sensible. I would not mention it in {district}.'],
+    'bank-lends': ['The bank has extended me a line. I asked them to iron it.', 'I have borrowed a little. The gentleman stood up when I came in. One remembers that.', 'I dislike debt. It never makes its own bed. But one must furnish.'],
+    'bank-calls': ['The bank is collecting. At breakfast. In front of the guests.', 'They empty my tills before I have so much as counted them. No manners.', 'The bank has sent a man to sit in my lobby. I have given him the bad chair.'],
+    'he-sells': ['{plot} is for sale. What I put in, to the penny. I kept every receipt.', "I am obliged to part with {plot}. I’d sooner it were you. You wipe your feet.", 'The bank requires me to sell {plot}. The beds are made. I saw to that first.'],
+    sold: ["?dear|{plot}, at twice its cost. I’ve left you the good umbrella stand.", "?dear|Sold. Be kind to {plot}. It’s used to being asked how it slept.", '?fair|{plot} is yours. I have left the list, the keys, and a lamp in the window.', '?fair|I walked through {plot} once more and straightened a picture. It is yours.'],
+    heirloom: ['Your first kiosk has visitors. Dust it, and otherwise do not touch it. Well done.', "You kept it just as it was. My mother’s bucket is in my office. I do understand."],
+    'heirloom-lost': ['You did up your first kiosk. An old man stood where the counter was. I gave him tea.', 'There are rooms one does not redecorate. That was one of them.'],
+    dog: ['A stray has joined your runner. He is filthy, punctual, and excellent with guests.', "That dog sits down and tempers cool. I’ve had managers who couldn’t."],
+    'dog-gone': ['You altered the route, and the dog has resigned. He gave no notice. Nor did you.', "I’d put a rug out for that dog. You might have kept to the old road."],
+    vault: ['There is a locked room under {place}. I have every key in this city. Not that one.', 'The diggers have found a vault at {plot}. I am told it was very tidy.'],
+    'vault-emptied': ['You emptied the vault. Sensible. I would have left one coin, for the next person.', 'Money and dust, under {plot}. I notice you only took the one.'],
+    'vault-open': ['You opened the vault to the public. They are using the handrail. I approve.', 'All day long, down those stairs and up again. Somebody ought to scrub them.'],
+    'flood-warn': ['The river will be up within the month. I have moved the carpets. Have you?', 'Water is coming to both banks. Rivers have no idea how to behave in a house.'],
+    flood: ['The river is in every lobby on the quays. It did not ring.', 'Both banks are under water. My guests are rowing to dinner. They are delighted.'],
+    'flood-held': ['You kept the river out. Dry floors from end to end. I could have kissed a sandbag.', 'Sandbags, in good time, in straight lines. I walked along just to look at them.'],
+    silt: ['The river has gone, and left gardens where the mud was. It is the least it could do.', 'Both banks are in flower. I have told the guests that I arranged it.'],
+  },
+  { // ---- Cass Orlov
+    walkout: ['Your {types} are all out on the street. Nobody locked up. I’m only saying.', 'They walked out of {plot}. I know the feeling. You leave, and you hope somebody notices.'],
+    'festival-sold': ['You sold the party? {district} was going to leave its windows open and everything.', 'No festival in {district}. A crowd that size, and nobody watching their pockets. Shame.'],
+    'bank-lends': ['A bank gave ME money. Me! I checked the address twice.', "I’m borrowing now. It’s like taking things, but they hold the door for you.", 'They lent me a heap and asked where I live. I said, everywhere.'],
+    'bank-calls': ["Somebody’s been in my tills. It’s the bank. I saw how they got in. I respect it.", "The bank wants it back. I’ve moved three times this week. They keep finding me.", 'So this is how it feels. Your things, going out of the door, by night.'],
+    'he-sells': ["I’ve got to sell {plot}. What I paid. Don’t be nice about it, just buy it.", "The bank’s making me pick one to lose. {plot}. You’d better stay in it.", '{plot}, at cost. First door I ever put up for sale. Quick, before I bolt it.'],
+    sold: ["?dear|Twice what I paid for {plot}! I’d have sold you the stairs separately.", '?dear|Take {plot}. I get itchy when I own a place too long.', '?fair|{plot} is yours. Fair price. I hate a fair price. I kept a key.', '?fair|There goes {plot}. I moved out by night. Let me have that, at least.'],
+    heirloom: ['You kept your first place. All this time. People go there just to look. So did I.', 'I never once tried the lock on your first kiosk. Some doors you leave alone.'],
+    'heirloom-lost': ['You HAD a first place, and you gutted it? Fine. Fine! Not my business.', 'There was an old man looking for your first kiosk. He was standing in it.'],
+    dog: ['A stray picked your runner. Out of everybody. That never happened to me.', "I can’t get near a place with that dog sitting there. Good dog. Bad, bad dog."],
+    'dog-gone': ["You moved the route and left the dog behind? He’s under my stairs. He’s fine.", 'A dog learns one road, and then somebody moves it. I know a bit about that.'],
+    'flood-warn': ["River’s coming up inside a month. I’ve slept in a wet cellar. Get sandbags.", 'Water on the way, both banks. Carry the good stuff upstairs. Trust me on this.'],
+    flood: ["It’s in. Both banks. I’ve got a boat. Don’t ask whose.", 'Everything on the quays is under. The river never needed a key either.'],
+    'flood-held': ['You held off a whole river! Nobody had to leave by night. Nobody.', "I walked the length of your sandbags, waiting for it to go wrong. It didn’t."],
+    silt: ["River’s gone, and it left gardens. You lose a carpet, you get a tulip. Typical.", 'Grass on the quays! I lay down in it. Nobody moved me on.'],
+  },
+  { // ---- Mr. Sable
+    walkout: ['Your {types} have stopped work. Give it time. No, you had better not. That is my advice to me.', 'They are standing outside {plot} with signs. It is the longest they have ever stood still.'],
+    'festival-sold': ['You sold the festival. {district} will be quiet. I may walk there this evening.', 'A party lasts a few days. The money, somewhat less. I would have hesitated too.'],
+    'bank-lends': ['The bank has lent me a sum. I have asked it what it is afraid of.', "I have borrowed. It is only other people’s patience, at a rate.", 'A loan. The young man trembled as I signed. I took my time over the S.'],
+    'bank-calls': ['The bank wants its money today. Today. I had to ask them to repeat the word.', 'They empty my tills every night. It is very quick work. I cannot watch.', 'I had planned to repay in forty years. The bank keeps a different calendar.'],
+    'he-sells': ['I am required to sell {plot}, at cost. You may think it over. They will not.', '{plot} is for sale. It would have been remarkable in a decade.', 'The bank has asked for {plot}. I would sooner give it to someone who can wait.'],
+    sold: ['?dear|Twice its cost, for {plot}. You were in a hurry. I was not.', '?dear|{plot} is yours. I had been meaning to use it, in eleven years or so.', '?fair|{plot} is yours, at cost. I do not often sell. I did it slowly.', '?fair|You have {plot}. The lift sticks at the fourth floor. I always found that restful.'],
+    heirloom: ['You left your first kiosk alone, and now people come to it. That is the whole art.', 'I visited your first kiosk. Nothing has been done to it. It is the best thing you own.'],
+    'heirloom-lost': ['You improved your first kiosk. I met an old man there. We stood a while.', 'It needed only to be left alone. So few things are given the chance.'],
+    dog: ['A dog has joined your runner. The same road, each day. I understand that dog.', 'The dog sits down, and the quarrel stops. I have used the method for years.'],
+    'dog-gone': ['The dog went to the old corner and waited. I happened to be passing. I waited too.', 'It had taken that dog a long time to be sure of you.'],
+    'flood-warn': ['The river will be up within the month. It has been considering it for years.', 'Water is coming. One may lay sandbags, or one may live on the upper floors.'],
+    flood: ['The river has arrived. It was never going to stay in its column.', 'From up here the quays are gone. Only lamps, standing on their own reflections.'],
+    'flood-held': ['You stopped a river with sand and string. I have crossed out a prediction.', 'The water came to the edge, considered, and withdrew. I thought it very well done.'],
+    silt: ['Where the river stood there is grass. It only needed to be left there a while.', 'Gardens, along both banks. I knew the water would pay in the end.'],
+  },
+  { // ---- Ida Quill
+    walkout: ['Your {types} walked out. All of them. I have a page called What They Would Ask For. Want it?', 'They put down their tools at {plot}. You always used to know their names.'],
+    'festival-sold': ['You sold {district}’s festival. I’d drawn you dancing at it. I’ll rub you out.', 'No festival in {district}. I wouldn’t have asked you to dance. I’d only thought about it.'],
+    'bank-lends': ["The bank lent me a fortune! I said I’d learned it all from you. They’d heard of you.", "I’m in debt. You never mentioned debt. There isn’t a page on it.", 'They asked who would vouch for me. I nearly gave them your name.'],
+    'bank-calls': ["The bank’s taking it back. Every night. You’d know what to do. Don’t tell me.", 'I borrowed to keep up with you. I think that was the mistake. I wrote it down.', "I’ve looked and looked for the page where this happened to you."],
+    'he-sells': ["I’ve got to sell {plot}. What it cost me. I’d like it to be you. I really would.", '{plot} is for sale. I measured it for curtains once. You can have the measurements.', 'The bank picked {plot}. I argued. You would have argued better.'],
+    sold: ["?dear|Twice what it cost, for {plot}. It’s what you’d have charged me.", "?dear|{plot} is yours. My initials are under the counter. Don’t paint over them.", '?fair|{plot} is yours. Look after the window seat. I did my best copying there.', '?fair|I sold you {plot}. I practised the handshake all the way over.'],
+    heirloom: ["You kept the kiosk! I went and stood where I used to stand. You still didn’t look up.", "They’ve put a rope round your first kiosk. My elbow marks are still on the counter."],
+    'heirloom-lost': ['You rebuilt the kiosk. That was page one. Now it is only a drawing.', 'An old man asked where the kiosk went. I showed him my drawing. I let him keep it.'],
+    dog: ["Your runner’s got a dog. It follows the same road every day. I felt a bit seen.", "He calms them all down just by sitting there. I’ve drawn him. He wouldn’t hold still."],
+    'dog-gone': ["You changed the route. He waited at the old corner. I waited with him. It’s what we do.", 'The dog looked everywhere you used to go. I could have given him a list.'],
+    'flood-warn': ["The river’s coming up in a month. I’ve marked how far, on both banks. Look at my map.", "I’ve measured the water every morning. It’s coming. Buy the sandbags. Please."],
+    flood: ["It’s in the streets, both banks. I’m on the roof with the notebooks.", "It came up exactly to my pencil line. I’ve never been so sorry to be right."],
+    'flood-held': ['You held it! The whole river! I was on a roof, shouting. You might have heard.', "Not one wet street. I’m tearing out a page. Happily."],
+    silt: ["It left gardens, all along the water. I’ll have to draw the riverside again. Good.", "There’s grass on the quays. I’d only ever drawn that bit in blue."],
+  },
+]
+/** The city itself (who -1), and whatever a mogul has no words for. */
+const CITY: Lines = {
+  walkout: ['They have put down their tools at {plot}. The other {types} went out to keep them company.', 'Every one of your {types} is out on the pavement. Somebody has brought a drum.'],
+  'festival-sold': ['The lanterns went to another town. {district} took down its bunting, rather slowly.', 'No festival in {district}. City Hall paid up, and did not meet your eye.'],
+  eye: ['They stand up straighter when you are in. Everyone works faster, and for hours after.', 'The lamps burn brighter while you are about. It lasts some hours after you go.'],
+  guest: ['Someone important is waiting at {place}. Good shoes, no patience. Go yourself.', 'There is a customer at {place} who will not be served by anyone but you.'],
+  'runner-alone': ['Nobody told your runner where to go, so your runner went. You may improve on it.', 'Your runner grew tired of waiting and drew a round on a paper bag.'],
+  'heirloom-hint': ['An old man bought a paper. He said, whatever you build, leave this one as it is.', 'An old man at {plot} patted the counter of your kiosk. He said, never change it.'],
+  heirloom: ['Your first kiosk is the only thing here that never changed. People come to see it.', 'They come from the end of the tram line to look at your first kiosk.'],
+  'heirloom-lost': ['An old man came back to see your first kiosk. He went home again.', 'Somebody asked after the old kiosk today. Nobody knew what to tell him.'],
+  dog: ['A stray has fallen in behind your runner. Doors go quiet when he sits down.', 'Same road, every day, for so long that a dog has learned it.'],
+  'dog-gone': ['The route has changed. The dog is still walking the old one.', 'The stray waited at the old corner until the lamps came on.'],
+  vault: ['The diggers have struck a door under {place}. It is older than the street.', 'There is a vault beneath {plot}. Nobody remembers who locked it.'],
+  'vault-emptied': ['They carried it all up in laundry baskets. The vault echoes now.', 'The vault is empty. Somebody has shut the door, out of politeness.'],
+  'vault-open': ['The vault at {plot} is open to all. They go down whispering and come up hungry.', 'Everyone wants to stand in the vault at {plot}. Then everyone wants supper.'],
+  'flood-warn': ['The river is rising. Within the month, the ferrymen say, and they are never wrong.', 'The water is at the third step. There are five steps.'],
+  flood: ['The river is in the streets, on both banks. The ferrymen have started taking fares.', 'The quays are under water. A piano went by at noon, playing a little.'],
+  'flood-held': ['The sandbags held. The river stood at the wall all night and then thought better of it.', 'Dry streets, both banks. The ferrymen are a little disappointed.'],
+  silt: ['The river went home and left gardens on both banks. More people walk there now.', 'Where the water was there is grass, and where there is grass there are picnics.'],
+}
+
 // ---------------------------------------------------------------- the last duel
 // {day} today, {left} days still to play.
 const DUEL: Lines = {
+  invite: [
+    'I have wiped my feet. May I come in?',
+    'You have finished with the others. I wondered if there might be time for one more.',
+    'I brought nothing with me but the city. All of it, I am afraid. Shall we?',
+    'I would like to play you properly, once, with somebody there. Would you mind?',
+  ],
   start: [
     'Good evening. I learned your city in one night. I have been looking forward to the morning.',
     'Sixty days, and one kiosk each. I like this part best, before either of us knows.',
@@ -753,13 +910,13 @@ const DUEL: Lines = {
   draw: ['Level, to the last coin. I did not know the city could do that.', 'Neither of us, then. I believe that is called sharing.'],
 }
 const MOMENT: Record<string, string> = {
-  lastdays: 'last', last_days: 'last', 'last-days': 'last', 'last days': 'last', end: 'last', win: 'wins', won: 'wins', lose: 'loses', lost: 'loses', lead: 'leading', ahead: 'leading',
+  lastdays: 'last', last_days: 'last', 'last-days': 'last', 'last days': 'last', end: 'last', lead: 'leading', ahead: 'leading',
   arrive: 'start', 'he-gains': 'leading', 'you-gain': 'behind', 'he-bids': 'bid', 'he-took': 'took', 'you-took': 'taken', 'your-fire': 'fire', 'his-fire': 'fire', defeat: 'loses',
 }
 /** The champion in the finale. leading/behind/wins/loses are from its side of the river. */
 export function duelLine(moment: string, day = 0): string {
   const k = DUEL[moment] ? moment : MOMENT[moment.toLowerCase()] || ''
-  return pick(DUEL[k], hash(k) + Math.floor(day) * 3, { day: String(Math.max(0, Math.floor(day))) }, () => false)
+  return pick(DUEL[k], hash(k) + (Math.floor(+day) || 0) * 3, { day: String(Math.max(0, Math.floor(+day) || 0)) }, () => false)
 }
 /** The last page, a paragraph at a time. wins: the champion won. loses: you did. */
 export const CLOSING: Record<'wins' | 'loses' | 'draw', string[]> = {
@@ -806,11 +963,11 @@ export const LETTERS: Record<number, { heading: string; body: string[]; sign: st
 // ---------------------------------------------------------------- speak
 /** What a mogul says about something that has just happened. '' when nobody has anything to say. Keep the result: the city moves on. */
 export function speak(g: Game, s: Say): string {
-  const who = s.who, said = SAID[who]
-  if (!said || !s.key) return ''
+  const who = s.who, said = SAID[who] || CITY
+  if (!s.key) return ''
   if (who === CHAMPION && s.key !== 'letter') return duelLine(s.key, dayAt(s.t))
   const f = look(g), tk = cityTokens(g, f), log = g.s.log, d = dayAt(s.t)
-  let pool: string[] | undefined = said[s.key], prev = -1
+  let pool: string[] | undefined = said[s.key] || (LATER[who] && LATER[who][s.key]) || CITY[s.key], prev = -1, dear = false
   const found = (ok: (e: LogEntry) => boolean): LogEntry | undefined => { for (let i = log.length - 1; i >= 0; i--) if (log[i].day <= d && log[i].day >= d - 2 && ok(log[i])) return log[i] }
   if (s.key === 'letter') pool = said['letter' + s.a]
   else if (s.key === 'arrive-memory' || s.key === 'defeat') {
@@ -823,13 +980,17 @@ export function speak(g: Game, s: Say): string {
     }
   } else if (s.key === 'you-gain' || s.key === 'he-gains') tk.n = count(s.a)
   else if (s.key === 'your-fire' || s.key === 'his-fire') { const e = found(e => e.kind === 3 && e.side === (s.key === 'his-fire' ? 1 : 0)); if (e) tk.burnt = plotNickname(e.p) }
+  else if (s.key === 'festival-sold') tk.district = districtName(s.a) || undefined
   else if (s.a >= 0 && s.a < N) {
     tk.plot = plotNickname(s.a)
     const e = found(e => (e.kind === 2 || e.kind === 5) && e.p === s.a), k = e && e.type >= 0 ? e.type : typeAt(g, s.a), b = g.s.bid[1]
     if (k >= 0) tk.place = placeName(g, s.a, k)
-    if (s.key === 'he-bids') { const c = b && b.p === s.a ? b.c : e ? e.amount : 0; if (c > 0) tk.price = money(c) }
+    if (s.key === 'walkout') tk.types = MANY[s.b >= 0 ? s.b : k]
+    dear = !!e && e.kind === 2 && e.amount > 1.5 * g.s.inv[s.a]
+    if (s.key === 'he-bids') { const c = b && b.p === s.a ? b.c : e ? e.amount : 0; if (c > 0) tk.price = price(c) }
   }
-  return pick(pool, hash(s.t, s.key, who), tk, tester(g, f, prev))
+  const known = tester(g, f, prev)
+  return pick(pool, hash(s.t, s.key, who), tk, n => (n === 'dear' ? dear : n === 'fair' ? !dear : known(n)))
 }
 
 // ---------------------------------------------------------------- idle remarks
@@ -1048,40 +1209,44 @@ const TENANT = [
   ['Mr. Sable is waiting downstairs', 'He has been there since Tuesday. He would like a chair near a window. He is in no hurry about it.'],
   ['Ida Quill, with a suitcase', 'She has one suitcase and nine notebooks, and she says she can start on Monday.'],
 ]
-export interface EventCard { title: string; body: string; accept: string; alt: string }
-/** The open question on the table, or null. accept is answer(g, 0), alt is answer(g, 1), with its price if it has one. */
+export interface EventCard { title: string; body: string; accept: string; alt: string; choices: string[]; from: string; who: string }
+/** The open question on the table, or null. accept (choices[0]) is answer(g, 0); alt (choices[1]) is answer(g, 1), with its price if it has one. who: an id in CAST, or 'city'. */
 export function eventCard(g: Game): EventCard | null {
   const e = g.event, s = g.s
   if (!e || e.done || e.choice >= 0) return null
   const here = g.phase === 1 && !!CAST[g.mogul], who = here ? nameIn(g.mogul) : 'your next rival', whose = here ? possessive(who) : 'the other', they = CAST[g.mogul] ? CAST[g.mogul].they : THEY
-  let inc = 0
-  for (let p = 0; p < N; p++) if (s.own[p] === 0) inc += s.rate[p]
-  const card = (title: string, body: string, accept: string, alt: string): EventCard => ({ title: cap(title), body: cap(body), accept, alt })
+  const day = dayIncome(g, 0), ask = e.kind === 3 && e.target < 0 ? '' : price(eventPrice(g)), last = Math.max(1, e.until - e.day), days = count(last) + (last > 1 ? ' days' : ' day')
+  const card = (from: string, face: string, title: string, body: string, accept: string, alt: string): EventCard => ({ title: cap(title), body: cap(body), accept, alt, choices: [accept, alt], from, who: face })
   const place = (p: number) => placeName(g, p, typeAt(g, p))
   if (e.kind === 0) {
     const d = districtName(e.target)
-    return card(`${d} wants a festival`, `Lanterns, drums, somebody’s uncle on a trumpet. Three times the crowd in ${d} for a day. Afterwards every place there, yours or not, is one step rowdier.`, 'Let them dance', 'Not this year')
+    return card('City Hall asks', 'city', `${d} wants a festival`, `Lanterns, drums, somebody’s uncle on a trumpet. Three times the crowd in ${d}, for ${days}. But every place there, yours or not, wakes up one step rowdier. The next town would pay to have it instead.`, 'Let them dance', `Let it go, for ${money(day * LICENCE)}`)
   }
   if (e.kind === 1) {
     const theirs = s.map.edges.some(([a, b]) => s.own[a] === 1 && s.own[b] === 1 && b - a <= 12 && !(b - a === 12 && Math.floor(a / 12) === 4))
-    return card('The pipes have to come up', `Tomorrow the street between ${plotNickname(e.target)} and ${plotNickname(e.other)} closes for three days. Nobody walks it: not customers, not runners.` + (theirs ? ` The foreman says ${whose} streets have pipes too.` : ' The foreman would look elsewhere for a price, though he has nowhere else to look.'),
-      'Let them dig', `${theirs ? 'Send them to ' + who : 'Pay him anyway'}: ${money(inc * 300)}`)
+    return card('The works office', 'city', 'The pipes have to come up', `Tomorrow the street between ${plotNickname(e.target)} and ${plotNickname(e.other)} closes for ${days}. Nobody walks it, and tempers at both ends will be short. ` + (theirs ? `The foreman says ${whose} streets have pipes too.` : 'The foreman would look elsewhere, for a price, though he has nowhere else to look.'),
+      'Let them dig', `${theirs ? 'Send them to ' + who : 'Pay him anyway'}: ${ask}`)
   }
   if (e.kind === 2) {
     if (e.target < 0) return null
-    return card(`Raised voices at ${place(e.target)}`, `They are painting signs in the back room, and the spelling is getting angrier. Tomorrow they walk out: half the money from ${plotNickname(e.target)}, and tempers a short way from fire. Or settle it tonight.`, 'Let them walk', `Settle it: ${money(inc * 180)}`)
+    return card('From the back room', 'city', `Raised voices at ${place(e.target)}`, `They are painting signs, and the spelling is getting angrier. Tomorrow every one of your ${MANY[typeAt(g, e.target)] || 'places'} walks out with them. Half the money, for ${days}, and tempers a short way from fire. Or settle it tonight.`, 'Let them walk', `Settle it: ${ask}`)
   }
   if (e.kind === 3) {
     if (e.target < 0) return null
-    return card(`${place(e.target)}, quietly for sale`, `${who} would part with ${plotNickname(e.target)}, every floor of it, for three times what ${they.sub} put in. No sign in the window. You heard it from the man who does the windows.`, 'Let it go', `Buy it: ${money(3 * s.inv[e.target])}`)
+    return card('A quiet word', CAST[g.mogul] ? CAST[g.mogul].id : 'city', `${place(e.target)}, quietly for sale`, `${who} would part with ${plotNickname(e.target)}, every floor of it, for twice what ${they.sub} put in. No sign in the window. You heard it from the man who does the windows.`, 'Let it go', `Buy it: ${ask}`)
   }
   if (e.kind === 4) {
     const [n, line] = DEFECTOR[e.target] || DEFECTOR[0], r = nameIn(e.target)
-    return card(`${n} wants to change sides`, `${line} Take them in, and ${r} will want your places more than ever. Send them home, and ${r} will leave your doors alone for thirty days.`, 'Take them in', 'Send them home')
+    return card('At the back door', CAST[e.target] ? CAST[e.target].id : 'city', `${n} wants to change sides`, `${line} Take them in, and ${r} will want your places more than ever. Send them home, and ${r} will leave your doors alone for thirty days.`, 'Take them in', 'Send them home')
   }
   if (e.kind === 5) {
     const [n, line] = TENANT[e.target] || TENANT[0]
-    return card(n, `${line} Say yes, and everything you own earns five in a hundred more. Say no, and ${who} gets that instead.`, 'Give them a key', 'Turn them away')
+    return card('At the front door', CAST[e.target] ? CAST[e.target].id : 'city', n, `${line} Say yes, and everything you own earns five in a hundred more. Say no, and ${who} gets that instead.`, 'Give them a key', 'Turn them away')
+  }
+  if (e.kind === 6) return card('From under the street', 'city', `A door beneath ${place(e.target)}`, `The diggers have struck a vault older than the city. Empty it tonight, and what is in it is yours. Or leave the lid off, and people will come to look at it for as long as there is a city.`, `Empty it: ${money(day * VAULT_CASH)}`, 'Open it to everyone')
+  if (e.kind === 7) {
+    const wait = Math.max(1, e.day - dayAt(s.t))
+    return card('From the ferrymen', 'city', 'The river is rising', `In ${count(wait)} day${wait > 1 ? 's' : ''} it comes over both banks and stays for ${days}. Nobody shops on the water while it is there. Sandbags would hold it. The oldest ferryman says a flood never leaves without leaving something.`, 'Let it come', `Buy sandbags: ${ask}`)
   }
   return null
 }
@@ -1092,7 +1257,7 @@ export const PAPER = 'The Evening Lamp'
 const NEWS: Record<string, string[]> = {
   '00': ['{place} opens at {plot}', 'New {type} at {plot}. Queue forms, disperses, forms again', '{place}: first customer reports being first customer', 'Lights on at {plot}. It is {place}', '{plot} gets a {type}. Neighbours “not surprised”'],
   '01': ['{rivals} newest: {place}, at {plot}', '{place} opens under {rival}. Ribbon cut, then kept', 'A {type} for {plot}, courtesy of {rival}', '{plot} goes to {rival}. It is a {type}'],
-  '10': ['{place} is now {tier}, says everyone', '{place} adds floors. Pigeons reconsider', '{tier}: {place} grows again', '{plot} casts a longer shadow. Thank {place}'],
+  '10': ['{place} is now {tier}. Ask anyone', '{place} adds floors. Pigeons reconsider', '{tier}: {place} grows again', '{plot} casts a longer shadow. Thank {place}'],
   '11': ['{place} grows. {rival} said to be humming', '{rivals} {place} now {tier}', 'More floors at {place}. Neighbours lose a sunset'],
   '20': ['SOLD: {place} leaves {rival} for {price}', '{place} changes sides. {rival} asked for comment, asked us to leave', '{plot} is won. {price} counted twice'],
   '21': ['{rival} takes {place} for {price}', '{place} lost to {rival}. Sign stays, locks do not', '{plot} falls to {rival}. Nobody had been round to see it'],
@@ -1103,7 +1268,7 @@ const NEWS: Record<string, string[]> = {
   '50': ['Offer in for {rivals} {place}: {price}', '{price} on the table for {place}. {rival} pretends not to look', 'Who wants {plot}? You do, it seems, for {price}'],
   '51': ['{rival} offers {price} for {place}. One day to answer', '{rival} seen measuring the curtains at {plot}', '{place} has an admirer. It is {rival}'],
   '6': ['City Hall cannot decide about {plot}. Come back in three days', 'Two bids, one plot. {plot} locked while City Hall has a sit-down', '{plot}: both sides arrive at once, both sent home'],
-  '7-0': ['{rival} out-earned, and out. Five districts go amber', '{rivals} lights go down. City checks its change, finds it correct', 'The end of {rival}. “We never saw the sum coming”'],
+  '7-0': ['{rival} out-earned, and out. The far bank goes amber', '{rivals} lights go down. City checks its change, finds it correct', 'The end of {rival}. “We never saw the sum coming”'],
   '7-1': ['{rival} bought out, one door at a time', 'Last key handed over. {rival} leaves with a hat and a bag', '{rivals} city sold in pieces. Buyer has all the pieces'],
   '7-2': ['{rival} undone by smoke. Nobody was watching the stoves', '{rivals} empire burns down, bit by bit, while everyone waits', 'Ashes on the far bank. {rival} is gone'],
   '80': ['YOURS. The last lamp turns amber on day {day}', 'City chooses. It chooses you'],
@@ -1125,9 +1290,9 @@ export function headline(g: Game, e: LogEntry): string {
   const k = e.type >= 0 && e.kind < 6 ? e.type : e.p >= 0 ? typeAt(g, e.p) : -1
   const tk: Tokens = {
     rival: r || undefined, rivals: r ? possessive(r) : undefined, day: String(e.day), plot: e.p >= 0 ? plotNickname(e.p) : undefined, place: e.p >= 0 && k >= 0 ? placeName(g, e.p, k) : undefined,
-    type: ONE[k], price: e.amount > 0 ? money(e.amount) : undefined, tier: e.kind === 1 ? milestone(e.amount) : undefined,
+    type: ONE[k], price: e.amount > 0 ? price(e.amount) : undefined, tier: e.kind === 1 ? milestone(e.amount).replace(/^./, c => c.toLowerCase()) : undefined,
   }
-  return pick(NEWS[key], hash(e.day, e.kind, e.p, e.side), tk, () => false)
+  return pick(NEWS[key], hash(e.day, e.kind, e.p, e.side), tk, () => false).replace(/(’s?) The /g, '$1 ')
 }
 
 // ---------------------------------------------------------------- the ages of the city
@@ -1135,12 +1300,12 @@ export interface EraText { name: string; short: string; changes: string[]; text:
 export const ERA_TEXT: EraText[] = [
   {
     name: 'The Street', short: 'One kiosk, one river, one rival at a time.',
-    changes: ['Tap tills, build next door, send runners round.', 'Lead five districts for three days, and a rival leaves the city.'],
+    changes: ['Empty tills, build next door, send runners round.', 'Every rival has a lease. Once it runs out, lead five districts for three days and they are gone.'],
     text: 'It starts with a hatch, a lamp and a stack of newspapers. The man from the tram buys one without looking at you. By evening he has told somebody there is a kiosk by the old slip, and somebody has asked who keeps it.',
   },
   {
     name: 'The Dig', short: 'Every floor comes down. The addresses stay yours.',
-    changes: ['Three rail lines, four stations each. Stations on one line count as next-door neighbours.', 'The city may take a charter.', 'Runners carry a third order.', 'What you earned before multiplies everything you earn now.'],
+    changes: ['Three rail lines, four stations each. Stations on one line count as next-door neighbours.', 'The city may take a charter.', 'Runners carry a third order.', 'New people move in with every age, and what you earned before multiplies what you earn now.'],
     text: 'They opened the street like a drawer and found an older street inside. For a month everyone walked on planks and lowered their voices. Then a light came up out of the ground, with a wind before it, and a small boy waved the first train in as if he had been expecting it.',
   },
   {
@@ -1150,8 +1315,8 @@ export const ERA_TEXT: EraText[] = [
   },
   {
     name: 'The Procession', short: 'The whole city walks, one district at a time.',
-    changes: ['A great crowd fills one district for two days, then moves on.', 'Everywhere else, the streets are nearly empty.', 'When the last mogul falls, somebody else comes to the door.'],
-    text: 'First it was a band, then the people behind the band, then the people who wanted to know what the people were following. It has not gone home since. Children have learned to walk in it. Wherever it stops there is money in the street like rain, and on the third morning only the sweepers.',
+    changes: ['A great crowd fills one district for ninety days, six hours of yours, then moves on.', 'Everywhere else, the streets are nearly empty.', 'When the last mogul falls, somebody else comes to the door.'],
+    text: 'First it was a band, then the people behind the band, then the people who wanted to know what the people were following. It has not gone home since. Children have learned to walk in it. Wherever it stops there is money in the street like rain, and on the morning after, only the sweepers.',
   },
 ]
 /** Indexed like CHARTERS in the core. */
@@ -1176,7 +1341,7 @@ export const TYPE_TEXT: { name: string; line: string; wants: string }[] = [
 export const MILESTONES = ['New', 'Painted', 'Known', 'Busy', 'Well loved', 'Famous', 'Grand', 'Storied', 'On the postcards', 'On the coins', 'Older than the river, people say', 'Legend']
 export function milestone(tier: number): string {
   const t = Math.max(0, Math.floor(tier)), L = MILESTONES.length - 1
-  return t <= L ? MILESTONES[t] : 'Legend, ' + (t - L + 1) + ' times over'
+  return t <= L ? MILESTONES[t] : (t === L + 1 ? 'Twice' : cap(count(t - L + 1)) + ' times') + ' a legend'
 }
 
 export const HINTS: Record<string, string> = {
@@ -1187,13 +1352,32 @@ export const HINTS: Record<string, string> = {
   cards: 'Give a runner orders to follow at each stop. The first order that can be done, is done.',
   trouble: 'Theatres, markets and workshops get rowdy. Calm them in time, or they burn.',
   takeover: 'Surround a rival place that is angry or ignored, and you can buy it from under them.',
-  rival: 'After fifteen days, lead five districts for three days running. Your rival falls.',
+  rival: 'When a rival’s lease runs out, lead five districts for three days and they are done.',
   rails: 'Draw a line of up to four stations. On one line, stations count as next-door neighbours.',
   night: 'Each address has a day place and a night place. They swap every two minutes. Build both.',
-  crowd: 'The procession fills one district for two days, then moves. Be there before it is.',
+  crowd: 'The procession fills one district, then moves to the next. Be there before it is.',
   landmark: 'One place crosses into the next age with its floors on. Nobody can ever take it.',
+  collect: 'A bright lamp is a full till. Tap the place and take the money home.',
+  upgrade: 'Hold the price to keep raising a place. Every tenth floor doubles what it earns.',
+  sweep: 'Press the city, wait a breath, then slide across your places to empty every till.',
+  runners: 'Somebody has asked for work. Draw them a round and they will empty tills for you.',
+  'runner-more': 'Another pair of good shoes at the door. Give them a round of their own.',
+  eye: 'Everyone works harder while you are here, and for four hours after you leave.',
+  guest: 'An important customer is waiting. Tap the place yourself. They tip a minute of the city.',
+  sale: 'The bank is making your rival sell. One place, at cost, no conditions, ten days.',
+  charter: 'A charter changes one rule for the whole city, and stands for thirty days.',
+  keys: 'Press ? for the keys.',
   duel: 'Sixty days, one kiosk each. Collect the most, or lead seven districts for three days.',
 }
+
+const UNLOCK = [
+  '', 'Homes can be built now. Somebody finally asked where everyone sleeps.', 'Cafés can be built now. The first pot is always terrible.', 'Workshops can be built now. Mind your eyebrows.',
+  'Markets can be built now. Bring a bag.', 'Theatres can be built now. Somebody will cry at the opening. Let them.', 'Depots can be built now. The horse comes with it.',
+  'Hotels can be built now. Four hundred pillows are on their way.', 'Towers can be built now. Look up.',
+]
+export const unlockLine = (type: number): string => UNLOCK[type] || ''
+/** One line of news when a rival falls: how 0 out-earned, 1 bought out, 2 burned. */
+export const defeatLine = (who: number, how: number): string => (CAST[who] ? CAST[who].name + [' could not keep up with you.', ' sold you the far bank, one door at a time.', ' let it burn once too often.'][how in [0, 1, 2] ? how : 0] : '')
 
 // ---------------------------------------------------------------- when the city says no
 const NO: Record<string, string> = {
@@ -1203,7 +1387,7 @@ const NO: Record<string, string> = {
   'not enough put into this place yet': 'Put more into this place before you change its trade.', 'you already have an offer open': 'You already have an offer out. One at a time.',
   'the banks want you to wait': 'You bought a place only days ago. The bank would like a rest.', 'he will not sell': 'Not for sale. It is calm, or visited, or among friends.', 'no such runner': 'You need more places before another runner will sign on.',
   'the Dig has not begun': 'Nobody has started digging yet.', 'no such line': 'Three lines is all the ground will hold.', 'a line needs two stations': 'A line needs somewhere to go. Pick a second station.',
-  'nothing to answer': 'Nobody is asking.', 'choose a place you own': 'Choose a place of your own to carry across.', 'not yet': 'The city is not ready to turn yet.',
+  'nothing to answer': 'Nobody is asking.', 'nothing is for sale': 'Somebody was quicker, or the bank relented.', 'choose a place you own': 'Choose a place of your own to carry across.', 'not yet': 'The city is not ready to turn yet.',
   'charters begin with the second era': 'Charters begin with the Dig.', 'a charter stands for thirty days': 'The ink is still wet. A charter stands for thirty days.',
 }
 /** The core answers in short internal phrases; this is how the player reads them. */

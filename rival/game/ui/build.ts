@@ -1,10 +1,11 @@
 // Choosing what stands somewhere: photographs of what could be, what it would do to every street around, one big yes.
 import { el, swap, put, cls, Sheet, button, markup } from './kit.ts'
 import { money, price, short, signed, span, tiny } from './format.ts'
-import { TITLE, A, USE, why, takeRules, sorry } from './reasons.ts'
+import { TITLE, A, why, takeRules } from './reasons.ts'
 import { tick, cross } from './glyphs.ts'
 import { stages } from './place.ts'
 import { N } from '../../core/map.ts'
+import * as V from './words.ts'
 import * as E from '../../core/engine.ts'
 import * as S from '../../core/solo.ts'
 import type { UI, Panel } from './ui.ts'
@@ -70,7 +71,7 @@ export class TypeStrip {
     for (const i of this.items) if (i.open) cls(i.el, 'dear', i.price > s.cash[0])
     const it = this.items.find(i => i.k === this.at)
     if (!it) return
-    if (!it.open) { put(this.say, USE[it.k]); const u = s.unlocks ? s.unlocks[it.k] : 0; put(this.yesA, 'Not yet'); put(this.yesB, u > s.earn[0] ? short(u - s.earn[0]) + ' more to earn' : 'Put more in first'); this.yes.setAttribute('aria-disabled', 'true'); return }
+    if (!it.open) { put(this.say, V.wants(it.k)); const u = s.unlocks ? s.unlocks[it.k] : 0; put(this.yesA, 'Not yet'); put(this.yesB, u > s.earn[0] ? short(u - s.earn[0]) + ' more to earn' : 'Put more in first'); this.yes.setAttribute('aria-disabled', 'true'); return }
     const w = why(g, p, it.k, it.level, ui.rivalShort()), others = it.net - (this.map.find(m => m[0] === p)?.[1] || 0)
     const extra = it.k !== 6 && Math.abs(others) > it.net * 0.06 ? (others > 0 ? ' Your other places gain ' + short(others) + '.' : ' Your other places lose ' + short(-others) + '.') : ''
     put(this.say, w.line + extra)
@@ -111,7 +112,7 @@ export class Build implements Panel {
 /** The rival's paper: colder stock, his lights, and everything that must be true before he sells. */
 export class HisDeed implements Panel {
   kind = 'his'; sheet: Sheet; p: number; private ui: UI
-  private photo = el<HTMLCanvasElement>('canvas.photo', { width: 236, height: 300 }); private name = el('h2'); private what = el('p.kind'); private inc = el('b.inc.num'); private incl = el('span.incl', 'he earns every second'); private pic = el('div.pic'); private rules = el('ul.rules'); private act: HTMLElement; private a1 = el('b.a1'); private a2 = el('span.a2'); private plate = el('span.btn.ice.num'); private key0 = ''; private shot = ''
+  private photo = el<HTMLCanvasElement>('canvas.photo', { width: 236, height: 300 }); private name = el('h2'); private what = el('p.kind'); private inc = el('b.inc.num'); private incl = el('span.incl', 'earned every second'); private pic = el('div.pic'); private rules = el('ul.rules'); private act: HTMLElement; private a1 = el('b.a1'); private a2 = el('span.a2'); private plate = el('span.btn.ice.num'); private key0 = ''; private shot = ''
   constructor(ui: UI, p: number) {
     this.ui = ui; this.p = p
     this.sheet = ui.sheet('deed his', { bare: true, label: 'His deed', onclose: () => ui.closed(this) }); this.sheet.el.classList.remove('paper')
@@ -126,13 +127,13 @@ export class HisDeed implements Panel {
     if (s.own[p] !== 1) { ui.openPlace(p); return }
     const key = p + ':' + s.ty[p] + ':' + ((s.lv[p] / 10) | 0); if (key !== this.shot) { this.shot = key; ui.app.view.photo(p, this.photo); this.pic.innerHTML = s.ty[p] === 6 || s.ty[p] < 0 ? '' : stages(s.lv[p], 1) }
     put(this.name, ui.name(p)); put(this.what, (s.ty[p] < 0 ? 'Closed after dark' : TITLE[s.ty[p]]) + ', ' + ui.rivalName()); put(this.inc, money(s.rate[p])); cls(this.inc, 'long', (this.inc.textContent || '').length > 12)
-    const r = takeRules(g, p, ui.rivalShort()), all = r.every(x => x.ok), c = E.takePrice(s, p), can = all && c <= s.cash[0], key1 = JSON.stringify(r)
+    const sale = g.sale === p, r = sale ? [{ ok: true, text: 'The bank is making ' + V.they(g.mogul).obj + ' sell' }, { ok: true, text: 'At cost, no conditions, for ' + (g.saleUntil - S.dayOf(g)) + ' more days' }] : takeRules(g, p, ui.rivalShort()), all = r.every(x => x.ok), c = sale ? S.salePrice(g) : E.takePrice(s, p), can = all && c <= s.cash[0], key1 = JSON.stringify(r)
     if (key1 !== this.key0) { this.key0 = key1; swap(this.rules, r.map(x => el('li' + (x.ok ? '.ok' : ''), markup(x.ok ? tick() : cross()), x.text))) }
     const sent = s.bid[0]?.p === p
-    put(this.a1, sent ? 'The offer is on his desk' : all ? 'Make him an offer' : 'Not for sale yet'); put(this.a2, sent ? 'He is paid when the day ends' : all ? (can ? 'He hears of it a day ahead' : 'Ready in ' + span((c - s.cash[0]) / Math.max(1e-9, ui.income()))) : 'It would cost one and a half times what he put in')
+    put(this.a1, sale ? 'Buy it now' : sent ? 'Your offer is on the desk' : all ? 'Make an offer' : 'Not for sale yet'); put(this.a2, sale ? (can ? 'Yours the moment you sign' : 'Ready in ' + span((c - s.cash[0]) / Math.max(1e-9, ui.income()))) : sent ? 'It is settled when the day ends' : all ? (can ? V.nameOf(g.mogul) + ' hears of it a day ahead' : 'Ready in ' + span((c - s.cash[0]) / Math.max(1e-9, ui.income()))) : 'One and a half times what went into it')
     put(this.plate, price(c)); this.act.setAttribute('aria-disabled', String(!can || sent)); cls(this.plate, 'long', price(c).length > 13)
   }
-  private offer(): void { const { ui, p } = this, e = ui.app.do.bid(p); if (e) { const bad = takeRules(ui.g, p, ui.rivalShort()).find(r => !r.ok); if (bad) { ui.app.sound('deny'); ui.toast(bad.text) } else ui.sorry(e, E.takePrice(ui.g.s, p) - ui.cash) } else { ui.buzz(16); ui.toast('The offer is with the bank until the day ends.'); this.refresh() } }
+  private offer(): void { const { ui, p } = this; if (ui.g.sale === p) { const c = S.salePrice(ui.g), x = ui.app.do.buySale(); if (x) ui.sorry(x, c - ui.cash); else { ui.buzz(24); ui.openPlace(p) } return } const e = ui.app.do.bid(p); if (e) { const bad = takeRules(ui.g, p, ui.rivalShort()).find(r => !r.ok); if (bad) { ui.app.sound('deny'); ui.toast(bad.text) } else ui.sorry(e, E.takePrice(ui.g.s, p) - ui.cash) } else { ui.buzz(16); ui.toast('The offer is with the bank until the day ends.'); this.refresh() } }
   overlay(): Overlay { const s = this.ui.g.s, m = s.map, marks: Overlay['marks'] = [{ p: this.p, as: 'take' }]; for (let n = m.adjI[this.p]; n < m.adjI[this.p + 1]; n++) { const j = m.adj[n]; marks!.push({ p: j, as: s.own[j] === 0 ? 'yours' : s.own[j] === 1 ? 'his' : 'can' }) } return { marks } }
   key(k: string): boolean { if (k === 'b' || k === 'Enter') { this.offer(); return true } return false }
 }
@@ -144,9 +145,9 @@ export class NoDeed implements Panel {
   refresh(): void {
     const { ui, p } = this, g = ui.g, no = S.canBuy(g, p), s = g.s
     if (!no || no === 'his' || no === 'yours') { ui.openPlace(p); return }
-    const wait = s.lock[p] > s.t && p !== g.lamp
-    put(this.title, p === g.lamp ? 'The lamp' : wait ? 'City Hall is undecided' : 'Empty lot, ' + ui.district(p))
-    put(this.text, p === g.lamp ? (s.extraSite === p ? 'People gather here every evening. They shop at whatever stands around it.' : 'Somebody lights it every evening. It stands alone. It might like some company, of different kinds.') : wait ? 'You and ' + ui.rivalShort() + ' both asked for this lot at the same moment, with the same number of neighbours. Nobody gets it for ' + span(s.lock[p] - s.t) + '.' : sorry(no))
+    const wet = no === 'under water', wait = !wet && s.lock[p] > s.t && p !== g.lamp
+    put(this.title, p === g.lamp ? 'The lamp' : wet ? 'Under water' : wait ? 'City Hall is undecided' : 'Empty lot, ' + ui.district(p))
+    put(this.text, p === g.lamp ? (s.extraSite === p ? 'People gather here every evening. They shop at whatever stands around it.' : 'Somebody lights it every evening. It stands alone. It might like some company, of different kinds.') : wait ? 'You and ' + ui.rivalShort() + ' both asked for this lot at the same moment, with the same number of neighbours. Nobody gets it for ' + span(s.lock[p] - s.t) + '.' : wet ? 'The river is over its banks. The ground dries in ' + span(s.lock[p] - s.t) + ', and it will be better ground.' : ui.no(no))
   }
   overlay(): Overlay | null {
     const g = this.ui.g, marks: Overlay['marks'] = [{ p: this.p, as: 'cannot' }]

@@ -94,8 +94,8 @@ export class Route implements Panel {
     if (!cur.length) { put(this.big, RUNNER[this.ri] + ' is waiting'); put(this.low, 'Draw a round: slide your thumb through your places. A tap adds or drops one.'); put(this.warn, '') }
     else {
       put(this.big, cur.length === 1 ? 'One stop' : cap(word(cur.length)) + ' stops in ' + clock(r.sec)); put(this.low, 'Brings home ' + short(r.kept) + ' of ' + short(r.rate) + ' a second')
-      const hint = r.lost < 0.005 ? 'Nothing is lost on the way.' : cap(share(r.lost)) + ' is lost: the tills are full before ' + RUNNER[this.ri] + ' is back. ' + (cur.length > 3 ? 'Drop a stop, or build a depot along the way.' : 'A depot along the way would help.')
-      put(this.warn, hint); cls(this.warn, 'bad', r.lost >= 0.05)
+      const hint = r.lost < 0.005 ? 'Nothing is lost on the way.' : cap(share(r.lost)) + ' spills: the tills are full before ' + RUNNER[this.ri] + ' is back. ' + (cur.length > 3 ? 'Drop a stop, or build a depot along the way.' : 'A depot along the way would help.')
+      put(this.warn, hint + (g.dog === this.ri && !this.drawing ? ' A stray dog walks along.' : '')); cls(this.warn, 'bad', r.lost >= 0.05)
     }
     this.sentences()
   }
