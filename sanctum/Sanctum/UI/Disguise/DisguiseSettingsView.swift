@@ -6,9 +6,21 @@ struct DisguiseSettingsSection: View {
     let store: VaultStore
 
     @Environment(AppModel.self) private var app
-    @State private var switches = DeviceSwitches()
+    // The stored switches, so these rows follow a change made on the next screen.
+    @AppStorage(DisguiseSettings.calculatorCoverKey) private var storedCover = false
+    @AppStorage(PanicSettings.faceDownKey) private var storedFaceDown = false
+    @AppStorage(PanicSettings.shakeKey) private var storedShake = false
 
-    private var isCoverEnabled: Bool { switches.calculatorCover }
+    private var switches: DeviceSwitches {
+        let controls = VaultControls(lock: app.lock, store: store)
+        var switches = controls.deviceSwitches
+        if controls.isPrimary {
+            switches.calculatorCover = storedCover
+            switches.faceDown = storedFaceDown
+            switches.shake = storedShake
+        }
+        return switches
+    }
 
     var body: some View {
         Section {
@@ -16,7 +28,7 @@ struct DisguiseSettingsSection: View {
                 DisguiseSettingsView(store: store)
             } label: {
                 LabeledContent {
-                    Text(isCoverEnabled ? "Calculator" : "Off")
+                    Text(switches.calculatorCover ? "Calculator" : "Off")
                         .foregroundStyle(Theme.textSecondary)
                 } label: {
                     SettingsLabel("Disguise", symbol: "theatermask.and.paintbrush")
@@ -41,7 +53,6 @@ struct DisguiseSettingsSection: View {
             Text("Make Sanctum look like something else, and get out of it fast.")
         }
         .listRowBackground(Theme.surface)
-        .onAppear { switches = VaultControls(lock: app.lock, store: store).deviceSwitches }
     }
 }
 
