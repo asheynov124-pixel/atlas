@@ -5,7 +5,7 @@ import type { Lot } from './layout.ts'
 
 export const C: Record<string, RGB> = { lime: [0.36, 0.33, 0.28], stone: [0.27, 0.255, 0.23], soot: [0.13, 0.12, 0.115], brick: [0.25, 0.115, 0.075], dbrick: [0.16, 0.078, 0.058], terra: [0.33, 0.19, 0.12], cream: [0.42, 0.37, 0.28], slate: [0.085, 0.1, 0.125], zinc: [0.17, 0.195, 0.22], copper: [0.12, 0.25, 0.215], tar: [0.075, 0.078, 0.085], tile: [0.2, 0.09, 0.06], steel: [0.07, 0.078, 0.09], green: [0.05, 0.09, 0.075], granite: [0.2, 0.205, 0.22], red: [0.36, 0.08, 0.05], gold: [0.5, 0.34, 0.12] }
 export interface Emit { t: 0 | 1; x: number; y: number; z: number; s: number } // 0 smoke, 1 steam
-export interface Built { h: number; c: V2; door: V2; foot: Poly; emits: Emit[] }
+export interface Built { h: number; c: V2; door: V2; foot: Poly; emits: Emit[]; i0: number } // i0: first index of the business itself
 let EM: Emit[] = []
 const emit = (t: 0 | 1, x: number, y: number, z: number, s = 1) => { EM.push({ t, x, y, z, s }) }
 /** Stage of a building from its tier, 0..7. */
@@ -240,19 +240,20 @@ export function buildPlot(b: Mesh, L: Lot, s: Spec): Built {
     const c = cam, sq = s.special === 2, R = Math.min(22, inrad(L.poly) * 0.8); b.t = [0.12, 0.118, 0.115]; if (!sq) for (const f of split(clip(inset(L.poly, 2), VIEW[0], VIEW[1], VIEW[0] * c[0] + VIEW[1] * c[1] + 6), 560, r)) { b.lit = 0.03 + r() * 0.05; house(b, inset(f, 0.2), r, 0) }
     const ring = b.ring(c[0], c[1], R, 28), ri = b.ring(c[0], c[1], R - 2.6, 28); b.t = C.stone; b.lit = 1; b.own = 3; if (sq) { b.loft(ring, 0.34, ri, 0.34, M.WALK); b.cyl(c[0], c[1], 7, 7, 0.25, 1.4, 16, M.PLAIN, 0); b.t = [0.05, 0.1, 0.12]; b.cap(b.ring(c[0], c[1], 6.6, 16), 1.2, M.GLASS); for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283 + 0.2, x = c[0] + Math.cos(a) * (R + 2), z = c[1] + Math.sin(a) * (R + 2); if (inside(inset(L.poly, 2), x, z)) b.tree(x, z, 2.4 + r()) } for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, q = [c[0] + Math.cos(a) * R * 0.8, 6, c[1] + Math.sin(a) * R * 0.8]; bulbs(b, [c[0], 12, c[1]], q) } }
     b.t = C.steel; b.cyl(c[0], c[1], 1.3, 0.8, 0.2, 3, 8, M.PLAIN); b.beam([c[0], 2, c[1]], [c[0], 14, c[1]], 0.6); for (let i = 0; i < 4; i++) { const a = (i / 4) * 6.283 + 0.4, x = c[0] + Math.cos(a) * 1.8, z = c[1] + Math.sin(a) * 1.8; b.beam([c[0], 12.6, c[1]], [x, 13.4, z], 0.3); b.cyl(x, z, 0.8, 0.6, 13.4, 15.2, 6, M.EM) } b.cyl(c[0], c[1], 1, 0.8, 14, 16.6, 6, M.EM)
-    return { h: 17, c, door: L.door, foot: L.poly, emits: EM }
+    return { h: 17, c, door: L.door, foot: L.poly, emits: EM, i0: 0 }
   }
   if (s.ty < 0) {
     let h = 0; for (const f of split(inset(L.poly, 2), 560, r)) { b.lit = 0.04 + r() * 0.15; if (r() < 0.06) { const q = cen(f); for (let i = 0; i < 3; i++) b.tree(q[0] + r() * 9 - 4, q[1] + r() * 9 - 4, 2.4 + r() * 1.6); continue } h = Math.max(h, house(b, inset(f, 0.05 + r() * 0.3), r, 0)) }
-    return { h, c: cam, door: L.door, foot: L.poly, emits: EM }
+    return { h, c: cam, door: L.door, foot: L.poly, emits: EM, i0: 0 }
   }
   const S = s.stage, Z = site(L, s.ty, S); for (const q of Z.rest) for (const f of split(q, 480, r)) { b.lit = 0.05 + r() * 0.14; house(b, inset(f, 0.1 + r() * 0.3), r, 0, S === 0 ? 0.85 : 1) }
   const P = Z.open ? tidy(inset(Z.biz, 0.4)) : tidy(inset(Z.biz, S === 1 ? 0.6 : 0.3), 2.4), F = frame(P); b.own = PLOT; b.lit = 1; b.seed = L.seed & 255
+  const i0 = b.ix.length
   if (Z.open) { b.own = 0; b.t = [0.17, 0.165, 0.155]; b.wall(P, 0.2, 0.45, M.PLAIN); b.cap(P, 0.45, M.WALK); b.own = PLOT }
   let h = TYPES[s.ty](b, P, S, r, F, L.seed); const c = cen(P)
   if (s.up >= 0 && s.up !== s.ty) { const w = Math.min(F.hw * 0.8, 13), y = Math.min(h + 1, h * 0.92 + 4); b.own = 4; b.lit = 1; b.sign(F, -w, w, F.hd * (S > 4 ? 0.2 : 0.55), y, w * 0.36, SIGN2[s.up]); h = Math.max(h, y + w * 0.36) ; b.own = PLOT }
   if (s.landmark) h = crown(b, c, h + 2, clamp(inrad(P) * 0.42, 5, 10))
   const f = P.length ? F.at(0, F.hd) : L.door
-  return { h, c, door: f, foot: P, emits: EM }
+  return { h, c, door: f, foot: P, emits: EM, i0 }
 }
 export { ccw }

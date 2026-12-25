@@ -4,6 +4,7 @@ import { Mesh, M, CITY, YOU, RIVAL, type Poly, type V2, type Rnd, TAU, rng, mix,
 import { type Layout, type Seg, type Gap, type Track, warp, warpP, RW, EMB, riverZ, track, along, nodeId } from './layout.ts'
 import { C, split, house, type Emit } from './buildings.ts'
 
+export type Emitters = Emit[]
 export interface Chunk { mesh: Mesh; box: number[] } // box: x0,x1,z0,z1,height
 const boxOf = (m: Mesh): number[] => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9, h = 0; for (let i = 0; i < m.n; i++) { const x = m.f[i * 8], y = m.f[i * 8 + 1], z = m.f[i * 8 + 2]; if (x < a) a = x; if (x > b) b = x; if (z < c) c = z; if (z > d) d = z; if (y > h) h = y } return [a, b, c, d, h] }
 export const chunk = (mesh: Mesh): Chunk => ({ mesh, box: boxOf(mesh) })

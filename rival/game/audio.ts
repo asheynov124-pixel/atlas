@@ -291,7 +291,7 @@ export class Band {
   private noiseBuf: AudioBuffer | null = null
   private voices: Voice[][] = [[], []]
   private queue: Ev[] = []
-  private wanted: string[] = [] // samples to prepare when there is time
+  private wanted: string[] = []; private spare: string[] = [] // samples to prepare: the music's first, then likely effects
   private rnd: () => number
   private next = -1 // when the next bar starts
   private last = 0 // start time of the latest note already handed to the audio thread
@@ -354,18 +354,20 @@ export class Band {
     return s
   }
   /** Ask for a sample ahead of time; warm() makes one per call, so no frame pays for more than one. */
-  want(name: string, m: number): void { const id = name + this.rootFor(name, m); if (!this.samples.has(id) && !this.wanted.includes(id)) this.wanted.push(id) }
+  want(name: string, m: number, list = this.wanted): void { const id = name + this.rootFor(name, m); if (!this.samples.has(id) && !list.includes(id)) list.push(id) }
   warm(): boolean {
-    const id = this.wanted.shift(); if (!id) return false
-    const x = /^([a-z]+)(\d+)$/.exec(id)!; this.sample(x[1], +x[2]); return this.wanted.length > 0
+    const id = this.wanted.shift() || this.spare.shift(); if (!id) return false
+    if (this.samples.has(id)) return true
+    const x = /^([a-z]+)(\d+)$/.exec(id)!; this.sample(x[1], +x[2]); return this.wanted.length + this.spare.length > 0
   }
   get cached(): number { let n = 0; for (const s of this.samples.values()) n += s.buf.length * 4; return n }
 
-  /** Room for one more voice at time t, making some if the newcomer matters more. */
-  private room4(bus: number, t: number, rank: number): boolean {
-    const now = this.now, all = this.voices[bus] = this.voices[bus].filter(v => v.t1 > now)
-    const live = all.filter(v => v.t0 <= t && v.t1 > t)
-    if (live.length < (bus ? (t < this.stage ? 12 : SFX_VOICES) : MUSIC_VOICES)) return true
+  /** Room for one more voice from t to end, made if need be by ending something that matters less. */
+  private room4(bus: number, t: number, end: number, rank: number): boolean {
+    const now = this.now, all = this.voices[bus] = this.voices[bus].filter(v => v.t1 > now), cap = bus ? (t < this.stage ? 12 : SFX_VOICES) : MUSIC_VOICES
+    const at = (x: number): Voice[] => all.filter(v => v.t0 <= x && v.t1 > x), live = at(t)
+    if (bus) for (const v of all) if (v.t0 > t && v.t0 < end && at(v.t0).length >= cap) return false // a big moment ahead has the seats
+    if (live.length < cap) return true
     let out: Voice | null = null, low = 99
     for (const v of live) if (v.t0 < t - 0.05) { const r = v.off <= t ? 0 : v.rank; if (!out || r < low || (r === low && v.t0 < out.t0)) { out = v; low = r } } // fading tails go first
     if (!out || low > rank) return false
@@ -378,7 +380,7 @@ export class Band {
   }
   private play(name: string, m: number, t: number, d: number, v: number, bus: number, role: string, pcs: number[], pan = 0): void {
     const ins = INST[name], ctx = this.ctx, rank = bus ? Math.round(v * 5) : RANK[role]
-    if (v <= 0 || !this.room4(bus, t, rank)) return
+    if (v <= 0 || !this.room4(bus, t, t + d + ins.release * 5, rank)) return
     const s = this.sample(name, this.rootFor(name, m)), rate = ins.step === 99 ? 1 : Math.pow(2, (m - s.root) / 12)
     const src = ctx.createBufferSource(); src.buffer = s.buf; src.playbackRate.value = rate
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.3; const top = Math.min(ins.bright * (0.35 + 0.9 * v) + hz(m) * (ins.step === 99 ? 0 : 0.8), ctx.sampleRate * 0.45)
@@ -402,7 +404,7 @@ export class Band {
   }
   /** Air: filtered noise that opens or closes. */
   private air(t: number, d: number, from: number, to: number, q: number, v: number, rise: number, pan = 0): void {
-    const ctx = this.ctx; if (!this.room4(1, t, 1)) return
+    const ctx = this.ctx; if (!this.room4(1, t, t + d, 1)) return
     if (!this.noiseBuf) { const b = ctx.createBuffer(1, SR * 2, SR), x = b.getChannelData(0), r = dice(5); for (let i = 0; i < x.length; i++) x[i] = r() * 2 - 1; this.noiseBuf = b }
     const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain()
     src.buffer = this.noiseBuf; src.loop = true; f.type = 'bandpass'; f.Q.value = q
@@ -420,7 +422,7 @@ export class Band {
     this.mood = { era: +m.era || 1, mogul: clamp(Math.round(m.mogul), 0, 7), lead: Number.isFinite(m.lead) ? clamp(m.lead, -1, 1) : 0, heat: clamp(m.heat), wealth: clamp(m.wealth), night: clamp(m.night), duel: !!m.duel, title: !!m.title }
     if (was.lead > -0.2 && this.mood.lead <= -0.2) this.cue = true // they have just gone ahead
     const song = this.songFor(this.mood)
-    if (song !== this.song) { this.song = song; this.flush(this.next < 0 ? 0 : 0.9); this.order = []; this.key = song.keys[0]; this.cycles = 0 }
+    if (song !== this.song) { this.song = song; this.flush(this.next < 0 ? 0 : 0.9); this.order = []; this.key = song.keys[0]; this.cycles = 0; this.prewarm() }
     // trouble closes the window; night draws the curtain a little
     const want = 9000 * Math.pow(0.27, this.mood.heat) * (1 - 0.25 * this.mood.night)
     if (Math.abs(want - this.toneAt) > 150) { this.toneAt = want; this.tone.frequency.setTargetAtTime(want, this.now, 1.2) }
@@ -432,7 +434,7 @@ export class Band {
   private hush(sec: number): void {
     const t = this.now, g = this.duckG.gain
     g.setTargetAtTime(0.06, t, 0.09); g.setTargetAtTime(1, t + sec, 0.6)
-    for (const v of this.voices[0]) if (v.t1 > t + 0.6) { v.t1 = t + 0.6; if (v.log) v.log.end = v.t1; try { v.src.stop(v.t1) } catch { /* already over */ } }
+    for (const v of this.voices[0]) if (v.t1 > t + 0.45) { v.t1 = t + 0.45; if (v.log) v.log.end = v.t1; try { v.src.stop(v.t1) } catch { /* already over */ } }
     this.last = t; this.flush(0); this.next = t + sec + 0.8; this.stage = t + sec
   }
   private stage = 0 // until then the effects have the stage to themselves
@@ -445,6 +447,7 @@ export class Band {
     let i = 0
     for (; i < this.queue.length && this.queue[i].t < now + ahead; i++) {
       const e = this.queue[i]; if (e.t < now) continue
+      if (e.t > now + 0.4 && !this.samples.has(e.inst + this.rootFor(e.inst, e.m))) break // still being made; there is time
       this.play(e.inst, e.m, e.t, e.d, e.v, 0, e.role, e.pcs); this.last = Math.max(this.last, e.t)
     }
     if (i) this.queue.splice(0, i)
@@ -462,7 +465,7 @@ export class Band {
     if (!this.order.length) {
       const forms: ('A' | 'B' | 'C')[][] = [['A', 'B'], ['A', 'C', 'B'], ['C', 'A', 'B'], ['A', 'B', 'C'], ['B', 'A']]
       this.order = m.title ? ['A', 'B'] : this.cycles === 0 ? ['A', 'B'] : this.pick(forms).slice()
-      if (this.cycles) this.key = this.song.keys[this.cycles % this.song.keys.length]
+      if (this.cycles) { this.key = this.song.keys[this.cycles % this.song.keys.length]; this.prewarm() }
       this.cycles++
     }
     this.sec = this.order.shift()!; this.bar = 0; this.turn++
@@ -693,12 +696,12 @@ export class Band {
     }
     todo.sort((a, b) => a[0] - b[0]).forEach(x => x[1]())
   }
-  /** Samples the effects reach for first. */
+  /** Samples the effects reach for, made in idle moments whenever the key moves. */
   prewarm(): void {
-    for (const x of ['wood', 'tap']) this.want(x, 60)
-    for (const m of this.rungs(67, 96)) this.want('coin', m)
-    const k = 60 + this.key; for (const x of [0, 4, 7, 12]) { this.want('piano', k + x); this.want('keys', k + x); this.want('pizz', k + x - 5) }
-    for (const x of [12, 16, 19]) this.want('celesta', k + x)
+    const w = (name: string, ms: number[]) => { for (const m of ms) this.want(name, m, this.spare) }, k = 60 + mod12(this.key) - (mod12(this.key) > 7 ? 12 : 0), third = this.song.minor ? 3 : 4
+    this.spare.length = 0
+    w('wood', [60]); w('tap', [60]); w('coin', this.rungs(67, 96)); w('piano', [k - 12, k, k + third, k + 7, k + 12]); w('pizz', [k - 12, k, k + 7, k + 12]); w('keys', [k, k + 7, k + 12]); w('celesta', [k + 12, k + 12 + third, k + 19, k + 24])
+    w('strings', [k - 12, k - 5, k, k + 4, k + 7]); w('brass', [k - 5, k, k + third, k + 7, k + 12, k + 16]); w('timp', [k - 12 - (k > 62 ? 12 : 0)]); w('vibes', [k + 7, k + 12, k + 19]); w(LEITMOTIFS[this.mood.mogul].inst, [k - 5, k, k + 4, k + 7])
   }
 }
 

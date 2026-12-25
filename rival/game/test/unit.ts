@@ -27,8 +27,8 @@ await t('export and import', async () => { const b = V.cityText(city()), x = awa
 await t('own inflate agrees with zlib', () => { const u = new Uint8Array(70000); for (let i = 0; i < u.length; i++) u[i] = i % 7 ? (i * i) & 63 : (i * 2654435761) >>> 24; for (const o of [{ level: 0 }, { level: 1 }, { level: 9 }, { strategy: 4 }]) for (const n of [0, 1, 300, 70000]) assert.deepEqual(Buffer.from(V.inflate(deflateRawSync(u.subarray(0, n), o as any))), Buffer.from(u.subarray(0, n))) })
 await t('a duel recorded by hand plays again exactly', () => {
   const f = createFinale(99, brain), tape = R.newTape(99, 'x', 'X', 5)
-  const r = C.rng(4); let clock = 0, idle = 0, depot = false
-  const doit = (w: any, ...a: any[]) => { const before = C.hashState(f.s), e = (S as any)[w](f, ...a); if (R.counts(f, w, a, e)) { R.write(tape, f, w, a); if (e === 0 && C.hashState(f.s) !== before) idle++ } else assert.equal(C.hashState(f.s), before, 'refused ' + w + ' changed something: ' + e); return e }
+  const r = C.rng(4); let clock = 0, idle = 0, depot = false; const lazy = new Set<R.Step>()
+  const doit = (w: any, ...a: any[]) => { const before = C.hashState(f.s), e = (S as any)[w](f, ...a); if (R.counts(f, w, a, e)) { R.write(tape, f, w, a); if (e === 0 && C.hashState(f.s) !== before) { idle++; lazy.add(tape.steps[tape.steps.length - 1]) } } else assert.equal(C.hashState(f.s), before, 'refused ' + w + ' changed something: ' + e); return e }
   while (!f.s.over) {
     clock += r() * 20; advanceFinale(f, Math.floor(clock), brain)
     if (f.s.over) break
@@ -42,7 +42,7 @@ await t('a duel recorded by hand plays again exactly', () => {
   for (let x = 0; x <= tape.to; x += 137) q.to(x)
   q.to(tape.to); assert.ok(q.exact); q.to(5000); const h = C.hashState(q.g.s); q.to(100); q.to(5000); assert.equal(C.hashState(q.g.s), h); q.to(tape.to); assert.ok(q.exact)
   const half = { ...tape, to: 1800, steps: tape.steps.filter(m => m[0] <= 1800) }, z = R.resume(half, brain); assert.equal(z.s.t, 1800)
-  assert.ok(idle > 0, 'no idle taps in this duel'); const deaf = new R.Player({ ...tape, steps: tape.steps.filter(m => !(m[1] === 0 && f.s.ty[m[2]] === 6)) }, brain); deaf.to(tape.to); assert.ok(!deaf.exact, 'idle taps should matter')
+  assert.ok(idle > 0, 'no idle taps in this duel'); const deaf = new R.Player({ ...tape, steps: tape.steps.filter(m => !lazy.has(m)) }, brain); const at = [...lazy][0][0]; deaf.to(at); q.to(at); assert.notEqual(C.hashState(deaf.g.s), C.hashState(q.g.s), 'idle taps should matter')
   return idle + ' idle taps among ' + tape.steps.length + ' moves, ' + (JSON.stringify(tape).length / 1024).toFixed(0) + ' KB'
 })
 await t('diary stays small over sixty days', () => { const x = S.createGame(3), d = new R.Diary(); let n = 0; while (x.s.t < 60 * 86400) { S.advance(x, x.s.t + 240); d.look(x) } const j = JSON.stringify(d), e = R.Diary.from(JSON.parse(j)); assert.deepEqual(e.frames(x), d.frames(x)); assert.ok(d.shots.length <= R.Diary.FULL); const f = S.frameOf(x.s), back = R.openFrame(R.pressFrame(f)); assert.deepEqual([back.own, back.ty, back.tier], [f.own, f.ty, f.tier]); return d.shots.length + ' pictures, ' + (j.length / 1024).toFixed(0) + ' KB' })
