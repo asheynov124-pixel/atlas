@@ -42,8 +42,6 @@ function coat(c){
   const r=rng(41);c.fillStyle=INK;for(let j=0;j<20;j++){const y=-262+j*6.6;let x=-292+r()*6;while(x<-196){const L=3+r()*13;c.fillRect(x,y+(x+240)*.05,L,j%7===3?3.4:2);x+=L+2.6}}
   c.fillStyle=PALE;c.fill(cut('-244,-270 -250,-220 -256,-166 8 .4'));c.lineWidth=1.6;c.strokeStyle=INK;c.beginPath();c.moveTo(-246,-266);c.quadraticCurveTo(-250,-220,-256,-164);c.stroke();c.lineWidth=3;c.stroke(spl('-300,-296! -270,-268 -246,-256 -218,-272 -190,-300!',false));gouge(c,INK,'-262,-300 -260,-284 -256,-268 2 .5; -226,-300 -230,-286 -234,-268 2 .5');c.restore();button(c,-245,-284,3.6);
   for(const[x,y]of[[-249,-240],[-252,-217],[-254,-194]])button(c,x,y,4.2);
-  // watch chain
-  c.lineWidth=4.6;c.strokeStyle=INK;const ch=spl('-252,-218! -244,-198 -232,-200 -222,-226!',false);c.stroke(ch);c.setLineDash([3.4,1.6]);c.lineWidth=2.6;c.strokeStyle=GOLD[3];c.stroke(ch);c.setLineDash([]);
   // lapels, satin
   const L=spl('-290,-350! -318,-320 -330,-288! -310,-284! -316,-266! -286,-212 -257,-160! -274,-238 -284,-300!'),Rr=spl('-194,-352! -164,-326 -148,-290! -170,-284! -162,-262! -204,-212 -257,-160! -222,-250 -206,-310!');
   for(const q of[L,Rr])key(c,q,INK,2.6);
@@ -114,7 +112,7 @@ function moonlet(c){key(c,spl('14,-26! -4,-27 -19,-18 -26,0 -19,18 -4,27 14,26! 
 function coinFace(c){c.beginPath();c.arc(0,0,15,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(0,0,12.6,0,TAU);c.fillStyle=GOLD[2];c.fill();c.beginPath();c.arc(-.8,-.8,10.8,0,TAU);c.fillStyle=GOLD[3];c.fill();c.beginPath();c.arc(-.4,-.4,8,0,TAU);c.lineWidth=1.6;c.strokeStyle=GOLD[1];c.stroke();fill(c,GOLD[1],'-3,-6 3,-5 4,0 1,5 -3,6! 0,0');gouge(c,GOLD[5],'-9,2 -8,-7 1,-10 2.4 .5')}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',p:'idle',t:-9}, MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
-function bake(s){if(A.s===s)return;A.s=s;A.cape=sprite(900,380,s,cape,-416,-362);A.body=sprite(290,480,s,c=>{wings(c);coat(c)},-374,-460);A.nb=sprite(120,66,s,neckBack,-296,-396);A.nf=sprite(132,130,s,neckFront,-304,-368);A.cane=sprite(190,350,s,caneArm,-296,-340);
+function bake(s){if(A.s===s)return;A.s=s;A.cape=sprite(900,380,s,cape,-416,-362);A.body=sprite(290,480,s,c=>{wings(c);coat(c)},-374,-460);A.nb=sprite(120,66,s,neckBack,-296,-396);A.nf=sprite(164,136,s,neckFront,-318,-370);A.cane=sprite(190,350,s,caneArm,-296,-340);
   A.hat=sprite(270,216,s,hat,-134,-172);A.moon=sprite(72,96,s,moonlet,-48,-48);A.coin=sprite(32,32,s,coinFace,-16,-16);A.arm={};for(const m of MOODS)A.arm[m]=sprite(320,390,s,c=>arm(c,m),-530,-540)}
 const back=q=>{q=clamp(q)-1;return 1+q*q*(2.4*q+1.4)}; // overshoot
 const HAT={idle:[-.07,0,0],pleased:[.17,10,-4],sour:[-.16,-6,68],laugh:[.06,4,-16]}; // tilt, dx, dy
