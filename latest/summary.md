@@ -1,6 +1,6 @@
 # Sanctum CI
-commit: 8c8fee72a061c9740019c5d7765a8431ccc17883
-ref: claude/atlas-audit
+commit: 0fd25be07fdd9e790ddf9d959b30b7338f9f6002
+ref: claude/beautiful-keller-qgs7f6
 build: failure
 tests: see test.log
 Xcode 26.6
