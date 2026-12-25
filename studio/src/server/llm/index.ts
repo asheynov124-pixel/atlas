@@ -10,7 +10,7 @@ import { getSettings, updateSettings } from '../settings.js';
 import { assertBudget, recordUsage } from './budget.js';
 import { plainError, troubleOf } from './errors.js';
 import { forgetUnknownModels, healthOf, isUnknownModel, noteFailure, noteUnknownModel, noteWorks } from './health.js';
-import { currentPurse, reserve } from './purse.js';
+import { currentPurse, reserveInTurn } from './purse.js';
 import { chosenModel, modelFor, otherCompany, otherModel, resolveModel, usableProviders } from './switch.js';
 import { HttpError, extractJson, sleep } from '../util.js';
 
@@ -115,7 +115,7 @@ export async function* stream(req: ChatRequest): AsyncGenerator<StreamEvent> {
     const adapter = ADAPTERS[provider.kind];
     const ctx = ctxFor(provider);
     assertBudget();
-    const hold = reserve(purse, listPrice(pid, model), requestTokens(req), req.maxTokens ?? (provider.kind === 'openai-chat' ? 16000 : 32000), extraThinking(pid, req));
+    const hold = await reserveInTurn(purse, listPrice(pid, model), requestTokens(req), req.maxTokens ?? (provider.kind === 'openai-chat' ? 16000 : 32000), extraThinking(pid, req), req.signal);
 
     const startedAt = Date.now();
     let opened = false;

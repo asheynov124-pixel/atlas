@@ -104,6 +104,17 @@ async function rest(id: string): Promise<Job> {
 const code = (j: Job, s: 'a' | 'b') => fs.readFileSync(path.join(projectDir(j.sides[s].projectId!), 'src/App.tsx'), 'utf8');
 const saved = (id: string) => JSON.parse(get<any>('SELECT data FROM factory_jobs WHERE id = ?', id).data);
 const edit = (id: string, f: (j: any) => void) => { const j = saved(id); f(j); run('UPDATE factory_jobs SET data = ? WHERE id = ?', JSON.stringify(j), id); };
+/** Presses Stop once version A is done with that step, while B is still at it. */
+const stopAfter = async (id: () => string, step: string) => {
+  while (!id() || !saved(id()).done.includes(step)) await new Promise((r) => setTimeout(r, 5));
+  cancelRun(saved(id()).runId);
+};
+/** Settles once two have arrived, so work that takes turns never gets past it. */
+const meeting = () => {
+  let go!: () => void, n = 0;
+  const both = new Promise<void>((r) => (go = r));
+  return () => (++n === 2 && go(), Promise.race([both, new Promise<void>((_, no) => setTimeout(() => no(new Error('the other one never came')), 5000).unref())]));
+};
 const fine = (over: any = {}) => ({ blank: false, errors: [], tooWide: [], smallTargets: [], smallText: [], pressed: 3, pressErrors: [], ...over });
 
 const review = (id: string, stars: number, title: string, content: string) => ({ id: { label: id }, 'im:rating': { label: String(stars) }, title: { label: title }, content: { label: content }, author: { name: { label: 'Someone' } } });
@@ -189,6 +200,70 @@ test('builders get file tools only: no commands, web, skills or connected server
   const tools = new Set(mockCalls.flatMap((c) => (c.tools ?? []).map((t) => t.name)));
   assert.deepEqual([...tools].sort(), ['check_preview', 'delete_file', 'edit_file', 'list_files', 'read_file', 'search_files', 'write_file']);
   assert.ok(mockCalls.filter((c) => c.tools?.length || c.system!.startsWith('You are a strict')).every((c) => c.exact === 'company'), 'rivals and testers never swap company');
+});
+
+test('both versions are built, checked and fixed at the same time, and each pays for its own', async () => {
+  const [build, check, fix] = [meeting(), meeting(), meeting()];
+  const cost = (r: Req) => (r.model === 'mock2:mock-1' ? 0.03 : 0.01);
+  const seen: string[] = [];
+  ai.build = (r) => ({ ...write(GOOD(`build by ${r.model}`)), wait: build(), costUsd: cost(r) });
+  ai.fix = (r) => {
+    seen.push((get<any>("SELECT data FROM factory_jobs WHERE id = ?", id) && saved(id).message) as string);
+    return { ...write(GOOD(`fix by ${r.model}`)), wait: fix(), costUsd: cost(r) };
+  };
+  let checks = 0;
+  ai.test = () => (++checks <= 2 ? { text: JSON.stringify(verdict({ bugs: [{ text: 'A button does nothing', serious: true }] })), wait: check() } : { text: JSON.stringify(verdict()) });
+  const id = await start();
+  const job = await rest(id);
+  assert.equal(job.status, 'ready', job.message);
+  assert.deepEqual(job.done, ['brief', 'build:a', 'build:b', 'test:a', 'test:b', 'fix:a', 'fix:b', 'ready']);
+  assert.deepEqual(job.doing, []);
+  const { a, b } = job.sides;
+  assert.deepEqual([code(job, 'a'), code(job, 'b')], [GOOD('fix by mock:mock-1'), GOOD('fix by mock2:mock-1')]);
+  assert.deepEqual([a.spentUsd.toFixed(2), b.spentUsd.toFixed(2)], ['0.02', '0.06'], 'costs are never mixed up');
+  assert.ok(seen.some((m) => /Mock is fixing its version\. Mock 2 is fixing its version\./.test(m)), seen.join(' | '));
+});
+
+test('when one runs into a limit, the other finishes its step before the job pauses', async () => {
+  let stop = true;
+  const slow = meeting();
+  ai.build = (r) => (r.model === 'mock2:mock-1' && stop ? { error: { status: 402, message: 'limit', code: 'job_limit' }, wait: slow() } : { ...write(GOOD('ok')), wait: stop ? slow().then(() => new Promise((d) => setTimeout(d, 60))) : undefined });
+  const id = await start();
+  let job = await rest(id);
+  assert.deepEqual([job.status, job.done, job.doing, job.step], ['paused', ['brief', 'build:a'], ['build:b'], 'build:b'], job.message);
+  assert.equal(job.sides.a.opens, true);
+  stop = false;
+  await call('POST', `/${id}/continue`, { limitUsd: 10 });
+  job = await rest(id);
+  assert.equal(job.status, 'ready', job.message);
+});
+
+test('their thinking and every file can be followed, each on its own channel, and go when the job is removed', async () => {
+  ai.build = (r) => ({ ...write(`${GOOD(`build by ${r.model}`)}\n// ${'x'.repeat(20_000)}`), reasoning: `${r.model} thinks about plants.` });
+  ai.test = () => ({ text: JSON.stringify(verdict()), reasoning: 'Is the button big enough?' });
+  const id = await start();
+  const live: any[] = [];
+  const runId = saved(id).runId;
+  const off = subscribe(runId, 0, (e) => live.push(e), () => {});
+  const job = await rest(id);
+  off();
+  assert.equal(job.status, 'ready', job.message);
+  const events = get<any>('SELECT COUNT(*) n FROM run_events WHERE run_id = ?', runId).n;
+  assert.ok(events > 0);
+  const of = (side: string, type: string) => live.filter((e) => e.channel === side && e.type === type);
+  for (const [side, who] of [['a', 'mock:mock-1'], ['b', 'mock2:mock-1']]) {
+    const thoughts = of(side, 'reasoning').map((e) => e.delta).join('');
+    assert.match(thoughts, new RegExp(`^${who} thinks about plants\\.`));
+    assert.match(thoughts, /Is the button big enough\?/);
+    const [wrote] = of(side, 'tool_call');
+    assert.deepEqual([wrote.name, wrote.input.path], ['write_file', 'src/App.tsx']);
+    assert.ok(wrote.input.content.includes(who) && wrote.input.content.length < 7000, 'long files are cut');
+    const [draft] = of(side, 'writing');
+    assert.ok(draft.path === 'src/App.tsx' && draft.tail.length <= 1200 && draft.live !== false);
+  }
+  assert.equal(get<any>("SELECT COUNT(*) n FROM run_events WHERE run_id = ? AND event LIKE '%\"writing\"%'", runId).n, 0, 'drafts are never saved');
+  await call('DELETE', `/${id}`);
+  assert.equal(get<any>('SELECT COUNT(*) n FROM run_events WHERE run_id = ?', runId).n, 0);
 });
 
 test('one rival failing does not stop the other', async () => {
@@ -330,7 +405,7 @@ test('the monthly limit pauses a job too', async () => {
 
 test('Stop keeps finished work, and Carry on picks up from there', async () => {
   let id = '';
-  ai.build = (r) => { if (r.model === 'mock2:mock-1') cancelRun(saved(id).runId); return write(GOOD('ok')); };
+  ai.build = (r) => ({ ...write(GOOD('ok')), wait: r.model === 'mock2:mock-1' ? stopAfter(() => id, 'build:a') : undefined });
   id = await start();
   let job = await rest(id);
   assert.deepEqual([job.status, job.step, job.done], ['stopped', 'build:b', ['brief', 'build:a']]);
@@ -347,7 +422,7 @@ test('Stop keeps finished work, and Carry on picks up from there', async () => {
 
 test('a restart carries on from the last finished step, and gives up after three cut-offs of the same one', async () => {
   let id = '';
-  ai.build = (r) => { if (r.model === 'mock2:mock-1') cancelRun(saved(id).runId); return write(GOOD('ok')); };
+  ai.build = (r) => ({ ...write(GOOD('ok')), wait: r.model === 'mock2:mock-1' ? stopAfter(() => id, 'build:a') : undefined });
   id = await start();
   const { sides } = await rest(id);
   // What the disk holds when the machine goes down half-way through building B.
@@ -380,7 +455,7 @@ test('restarts while a job is only waiting in line do not use up its tries', asy
 
 test('stopped early, a version that was built and opens can be picked as it is', async () => {
   let id = '';
-  ai.test = (r) => { if (says(r).includes('build by mock2')) cancelRun(saved(id).runId); return { text: JSON.stringify(verdict()) }; };
+  ai.test = (r) => ({ text: JSON.stringify(verdict()), wait: says(r).includes('build by mock2') ? stopAfter(() => id, 'test:a') : undefined });
   id = await start();
   let job = await rest(id);
   assert.deepEqual([job.status, job.step], ['stopped', 'test:b']);
@@ -390,7 +465,8 @@ test('stopped early, a version that was built and opens can be picked as it is',
   assert.equal((await call('POST', `/${id}/continue`)).status, 409);
 
   // One that was cut off while being built is not on offer, even if what is there opens.
-  ai = { build: (r) => { if (r.model === 'mock2:mock-1') cancelRun(saved(id).runId); return write(GOOD('ok')); } };
+  id = '';
+  ai = { build: (r) => ({ ...write(GOOD('ok')), wait: r.model === 'mock2:mock-1' ? stopAfter(() => id, 'build:a') : undefined }) };
   id = await start();
   await rest(id);
   assert.equal((await call('POST', `/${id}/pick`, { side: 'b' })).status, 409);

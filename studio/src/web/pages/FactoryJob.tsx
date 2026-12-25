@@ -12,6 +12,7 @@ import { TryMode } from '../components/factory/Phone';
 import { useProbe } from '../components/factory/probe';
 import { Story } from '../components/factory/Story';
 import { AppChooser, StudyPanel } from '../components/factory/Study';
+import { Watch } from '../components/factory/Watch';
 import { VersionCard, VersionReport } from '../components/factory/Versions';
 import { isOver, jobBadge, letter, other } from '../components/factory/words';
 
@@ -70,7 +71,7 @@ export default function FactoryJob() {
 
 function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; take: (j: Job) => void }) {
   const nav = useNavigate();
-  const [latest, setLatest] = useState<string | null>(null);
+  const [latest, setLatest] = useState<Partial<Record<Side, string>>>({});
   // Each run counts its own money, so what one run said never shows under the next.
   const [spent, setSpent] = useState<{ runId: string | null; usd: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,12 +87,14 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
     timer.current = window.setTimeout(load, 300);
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const run = useRun(working ? job.runId : null, (ev: RunEvent) => {
+  // Once it is over, the same run is read back, so how it was built can still be watched.
+  const run = useRun(job.runId, (ev: RunEvent) => {
     const e = ev as FactoryEvent | { type: 'end' };
-    if (e.type === 'detail') setLatest(e.message);
+    if (!working) return;
+    if (e.type === 'detail') setLatest((l) => ({ ...l, [e.side]: e.message }));
     else if (e.type === 'spend') setSpent({ runId: job.runId, usd: e.spentUsd });
     else if (e.type === 'job' || e.type === 'end') {
-      setLatest(null);
+      setLatest({});
       refresh();
     }
   });
@@ -178,7 +181,7 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
             </Button>
           )}
         </div>
-        {finishing && <FinishProgress job={job} latest={latest} published={!!publicUrl} />}
+        {finishing && <FinishProgress job={job} latest={latest[job.finish!.side] ?? null} published={!!publicUrl} />}
         <NextMove job={job} busy={!!busy} onContinue={carryOn} />
         {job.status === 'paused' && over && (
           <Button size="lg" className="mt-3 w-full sm:w-auto" loading={busy === 'stop'} onClick={() => act('stop', 'stop')}>
@@ -191,6 +194,8 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
         {finishing ? <Spend spent={Math.max(liveSpent, job.finish!.spentUsd)} limit={job.finish!.limitUsd} /> : <Spend spent={Math.max(liveSpent, job.spentUsd)} limit={job.limitUsd} race={!!job.finish} paused={job.status === 'paused'} />}
       </Card>
 
+      {working && <Watch job={job} items={run.items} />}
+
       <FinishReport job={job} />
 
       {job.brief && (
@@ -200,6 +205,8 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
           ))}
         </div>
       )}
+
+      {!working && <Watch job={job} items={run.items} />}
 
       {!over && story}
 

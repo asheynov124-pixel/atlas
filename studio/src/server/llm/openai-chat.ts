@@ -135,6 +135,61 @@ function isToolsUnsupported(err: unknown) {
   return err.status === 400 && /tool|function/i.test(err.message);
 }
 
+/** Google only sends Gemini's thinking when asked, and only these models take the request in this form. */
+const canShowThinking = (model: string) => /^gemini-[3-9]/.test(model);
+/** It was refused once, so it isn't asked again until Atlas restarts. */
+let thinkingRefused = false;
+
+function isThinkingRefused(err: unknown) {
+  return err instanceof OpenAI.APIError && err.status === 400 && /thinking|include_thoughts|extra_body|reasoning_effort|unknown name/i.test(err.message) && !/signature/i.test(err.message);
+}
+
+/**
+ * Takes Gemini's thinking out of its reply. Google marks a piece as a thought, wraps it in <thought> tags, or both,
+ * and a tag can be split between two pieces.
+ */
+export function thoughtSplitter() {
+  const [OPEN, CLOSE] = ['<thought>', '</thought>'];
+  let inside = false;
+  let answering = false;
+  let held = '';
+  return (content: string, marked: boolean, end = false): { thought: string; text: string } => {
+    const out = { thought: '', text: '' };
+    const put = (s: string) => {
+      if (!s) return;
+      if (inside || marked) out.thought += s;
+      else {
+        out.text += s;
+        // Thinking comes first. After the answer has begun, the same letters are part of the answer.
+        if (s.trim()) answering = true;
+      }
+    };
+    let rest = held + content;
+    held = '';
+    while (rest) {
+      if (answering && !inside && !marked) {
+        put(rest);
+        break;
+      }
+      const tag = inside ? CLOSE : marked && !rest.includes(OPEN) ? CLOSE : OPEN;
+      const at = rest.indexOf(tag);
+      if (at >= 0 && (inside || marked || !rest.slice(0, at).trim())) {
+        put(rest.slice(0, at));
+        inside = tag === OPEN;
+        rest = rest.slice(at + tag.length);
+        continue;
+      }
+      // Keep back what may be the start of a tag.
+      let n = end ? 0 : Math.min(tag.length - 1, rest.length);
+      while (n && !tag.startsWith(rest.slice(-n))) n--;
+      put(rest.slice(0, rest.length - n));
+      held = n ? rest.slice(-n) : '';
+      break;
+    }
+    return out;
+  };
+}
+
 async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, inlineTools: boolean): AsyncGenerator<StreamEvent | Opened> {
   const params: any = {
     model,
@@ -148,6 +203,12 @@ async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, in
   }
   if (ctx.providerId === 'xai' || ctx.providerId === 'google') {
     if (req.effort) params.reasoning_effort = req.effort === 'low' ? 'low' : 'high';
+  }
+  const split = ctx.providerId === 'google' && req.showThinking && !thinkingRefused && canShowThinking(model) ? thoughtSplitter() : null;
+  if (split) {
+    // Google doesn't take both ways of saying how hard to think.
+    delete params.reasoning_effort;
+    params.extra_body = { google: { thinking_config: { thinking_level: req.effort === 'low' ? 'low' : 'high', include_thoughts: true } } };
   }
   const stream: any = await client(ctx).chat.completions.create(params, { signal: req.signal });
   yield { type: 'open' };
@@ -168,6 +229,14 @@ async function* runOnce(req: ChatRequest, model: string, ctx: AdapterContext, in
     } else if (typeof d.reasoning === 'string' && d.reasoning) {
       reasoning += d.reasoning;
       yield { type: 'reasoning', delta: d.reasoning };
+    }
+    if (split && (d.content || ch.finish_reason)) {
+      const piece = split(d.content ?? '', d.extra_content?.google?.thought === true, !!ch.finish_reason);
+      if (piece.thought) {
+        reasoning += piece.thought;
+        yield { type: 'reasoning', delta: piece.thought };
+      }
+      d.content = piece.text;
     }
     if (d.content) {
       text += d.content;
@@ -240,6 +309,12 @@ export const openaiChatAdapter: ProviderAdapter = {
     try {
       yield* runOnce(req, model, ctx, false);
     } catch (err) {
+      if (req.showThinking && ctx.providerId === 'google' && !thinkingRefused && isThinkingRefused(err)) {
+        thinkingRefused = true;
+        console.error(`[ai] Google wouldn't show Gemini's thinking, so it carries on without: ${(err as Error).message.slice(0, 200)}`);
+        yield* openaiChatAdapter.stream(req, model, ctx);
+        return;
+      }
       if (req.tools?.length && isToolsUnsupported(err)) {
         yield* runOnce(req, model, ctx, true);
         return;

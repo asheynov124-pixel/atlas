@@ -15,6 +15,11 @@ export interface Purse {
   limitUsd: number;
   spentUsd: number;
   reservedUsd: number;
+  /**
+   * Two pieces of work share this purse at once. A call that can't get all it asked for then waits for money the other
+   * one has only set aside, instead of stopping or being cut short over money that is about to come back.
+   */
+  shared?: boolean;
   /** Called after each paid call so the job can save its running total. */
   onSpend?: (spentUsd: number) => void;
 }
@@ -43,6 +48,37 @@ export interface Hold {
 
 /** Set aside for the month by every call under way. */
 let monthReserved = 0;
+
+/** Calls waiting for money to come back to their purse. */
+const waiting = new Map<Purse, Set<() => void>>();
+
+function moneyBack(purse: Purse, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const queue = waiting.get(purse) ?? new Set();
+    waiting.set(purse, queue);
+    const go = () => {
+      queue.delete(go);
+      if (!queue.size) waiting.delete(purse);
+      signal?.removeEventListener('abort', go);
+      resolve();
+    };
+    queue.add(go);
+    signal?.addEventListener('abort', go, { once: true });
+  });
+}
+
+/** `reserve`, except that in a shared purse it waits while the other piece of work holds money this call needs. */
+export async function reserveInTurn(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0, signal?: AbortSignal): Promise<Hold> {
+  while (purse?.shared && purse.reservedUsd > 0) {
+    signal?.throwIfAborted();
+    const need = ((inputTokens * price[0] + (thinkingTokens + maxTokens) * price[1]) / 1e6) * (1 - 1e-9);
+    const left = Math.min(purse.limitUsd - purse.spentUsd - purse.reservedUsd, (budgetRemaining() ?? Infinity) - monthReserved);
+    if (need <= left) break;
+    await moneyBack(purse, signal);
+  }
+  signal?.throwIfAborted();
+  return reserve(purse, price, inputTokens, maxTokens, thinkingTokens);
+}
 
 /** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. `thinkingTokens` is for companies that bill thinking on top of the reply length. */
 export function reserve(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0): Hold {
@@ -73,10 +109,13 @@ export function reserve(purse: Purse | undefined, price: [number, number], input
       monthReserved = Math.max(0, monthReserved - held);
       if (!purse) return;
       purse.reservedUsd = Math.max(0, purse.reservedUsd - held);
+      // Float sums can leave a crumb behind, which nobody would ever hand back.
+      if (purse.reservedUsd < 1e-9) purse.reservedUsd = 0;
       if (costUsd > 0) {
         purse.spentUsd += costUsd;
         purse.onSpend?.(purse.spentUsd);
       }
+      for (const go of [...(waiting.get(purse) ?? [])]) go();
     },
   };
 }

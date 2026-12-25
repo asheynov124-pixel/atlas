@@ -70,6 +70,10 @@ export interface AgentOptions {
   depth?: number;
   env?: Record<string, any>;
   source?: string;
+  /** A tool call while it is still being written: the arguments so far are cut-off JSON. Only for showing. */
+  onDraft?: (d: { id: string; name: string; delta: string }) => void;
+  /** See ChatRequest.showThinking. */
+  showThinking?: boolean;
   /** See ChatRequest.exact. */
   exact?: 'company' | 'model';
   /** Label applied to every event (used to separate sub-agent streams in the UI). */
@@ -171,6 +175,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     let assistant: Msg | null = null;
     let stop = 'end';
     let refusal: string | undefined;
+    const drafts = new Map<string, string>();
     try {
       for await (const ev of llmStream({
         model: opts.model,
@@ -182,9 +187,12 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
         signal: opts.signal,
         source: opts.source,
         exact: opts.exact,
+        showThinking: opts.showThinking,
       })) {
         if (ev.type === 'text') emit({ type: 'text', delta: ev.delta });
         else if (ev.type === 'reasoning') emit({ type: 'reasoning', delta: ev.delta });
+        else if (ev.type === 'tool_call_start') drafts.set(ev.id, ev.name);
+        else if (ev.type === 'tool_call_delta') opts.onDraft?.({ id: ev.id, name: drafts.get(ev.id) ?? '', delta: ev.delta });
         else if (ev.type === 'done') {
           assistant = ev.message;
           stop = ev.stop;

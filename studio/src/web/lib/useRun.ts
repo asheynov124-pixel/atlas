@@ -16,7 +16,7 @@ export interface RunEvent {
 
 /** A folded view of the event stream that UIs render. */
 export interface TimelineItem {
-  kind: 'text' | 'reasoning' | 'tool' | 'notice' | 'event' | 'subagent';
+  kind: 'text' | 'reasoning' | 'tool' | 'notice' | 'event' | 'subagent' | 'writing';
   channel?: string;
   text?: string;
   tool?: { id: string; name: string; input: any; output?: string; isError?: boolean; display?: any; ms?: number; done: boolean };
@@ -32,14 +32,16 @@ export interface RunState {
 }
 
 export function foldEvent(items: TimelineItem[], ev: RunEvent): TimelineItem[] {
-  const last = items[items.length - 1];
+  // Several AIs can stream at once, so what this carries on from is the newest of its own channel.
+  const at = items.findLastIndex((i) => i.channel === ev.channel);
+  const last = items[at];
   switch (ev.type) {
     case 'text':
     case 'reasoning': {
       const kind = ev.type as 'text' | 'reasoning';
-      if (last && last.kind === kind && last.channel === ev.channel) {
+      if (last?.kind === kind) {
         const copy = items.slice();
-        copy[copy.length - 1] = { ...last, text: (last.text ?? '') + ev.delta };
+        copy[at] = { ...last, text: (last.text ?? '') + ev.delta };
         return copy;
       }
       return [...items, { kind, channel: ev.channel, text: ev.delta }];
@@ -58,8 +60,14 @@ export function foldEvent(items: TimelineItem[], ev: RunEvent): TimelineItem[] {
       return [...items, { kind: 'notice', channel: ev.channel, text: ev.message }];
     case 'subagent':
       return [...items, { kind: 'subagent', channel: ev.channel, event: ev }];
+    case 'writing': {
+      // Only ever the newest piece of what is being typed; the tool call says it in full.
+      const rest = items.filter((i) => i.kind !== 'writing' || i.channel !== ev.channel);
+      return [...rest, { kind: 'writing', channel: ev.channel, event: ev }];
+    }
     case 'step':
     case 'usage':
+    case 'mark':
     case 'ping':
     case 'end':
     case 'eof':
@@ -83,6 +91,16 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
     let lastSeq = -1;
     let stopped = false;
     let retry = 0;
+    // Words arrive many times a second, from two AIs at once in a race. Draw them a few times a second instead.
+    let words: RunEvent[] = [];
+    let timer: number | undefined;
+    const draw = () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+      const now = words;
+      words = [];
+      if (now.length) setState((s) => ({ ...s, items: now.reduce(foldEvent, s.items) }));
+    };
     setState({ items: [], events: [], status: 'running', cost: 0 });
 
     const open = () => {
@@ -94,10 +112,17 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
           if (ev.seq <= lastSeq) return;
           lastSeq = ev.seq;
         }
+        if (ev.type === 'mark') return;
         cb.current?.(ev);
+        if (ev.type === 'text' || ev.type === 'reasoning' || ev.type === 'writing') {
+          words.push(ev);
+          timer ??= window.setTimeout(draw, 100);
+          return;
+        }
+        draw();
         if (ev.type === 'end') spendChanged();
         setState((s) => {
-          const next: RunState = { ...s, items: foldEvent(s.items, ev), events: ev.type === 'text' || ev.type === 'reasoning' ? s.events : [...s.events, ev] };
+          const next: RunState = { ...s, items: foldEvent(s.items, ev), events: [...s.events, ev] };
           if (ev.type === 'usage') next.cost = s.cost + (ev.usage?.costUsd ?? 0);
           if (ev.type === 'end') {
             next.status = ev.status;
@@ -110,6 +135,7 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
       es.addEventListener('eof', () => {
         stopped = true;
         es?.close();
+        draw();
         setState((s) => (s.status === 'running' ? { ...s, status: 'done' } : s));
       });
       es.onerror = () => {
@@ -122,6 +148,7 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
     open();
     return () => {
       stopped = true;
+      window.clearTimeout(timer);
       es?.close();
     };
   }, [runId]);

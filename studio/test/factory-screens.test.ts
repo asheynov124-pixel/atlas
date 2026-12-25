@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { canPick, PROBE_LIMITS, type FactoryJob, type JobSummary, type Version } from '../src/server/factory/types.js';
 import { headline, seasonRows } from '../src/web/components/duel/words.js';
 import { cleanReport, problemsIn } from '../src/web/components/factory/probe.js';
-import { raceToShow, storyOf, versionStatus } from '../src/web/components/factory/words.js';
+import { doingNow, stepsOf } from '../src/web/components/factory/watching.js';
+import { isBusy, raceToShow, storyOf, versionStatus } from '../src/web/components/factory/words.js';
+import { foldEvent, type TimelineItem } from '../src/web/lib/useRun.js';
 
 const fine = { blank: false, errors: [], tooWide: [], smallTargets: [], smallText: [], pressed: 3, pressErrors: [] };
 
@@ -80,4 +82,37 @@ test('duel: last week reads as one sentence, and one lucky question never tops t
   const standings = [{ player: 'you', scored: 30, average: 25 }, { player: 'openai', scored: 1, average: 2 }, { player: 'google', scored: 30, average: 20 }] as any;
   assert.deepEqual(seasonRows({ standings, verdict: { state: 'early' } as any }).map((s) => s.player), ['you', 'openai', 'google']);
   assert.deepEqual(seasonRows({ standings, verdict: { state: 'close' } as any }).map((s) => s.player), ['google', 'you', 'openai']);
+});
+
+const race = (o: Partial<FactoryJob>, a: Partial<Version>, b: Partial<Version>) => job({ ...o, sides: { a: side('a', a), b: side('b', b) } });
+
+test('side by side: both steps show as under way, and one that is done waits without claiming to work', () => {
+  const job = race({ status: 'working', step: 'build:a', doing: ['build:a', 'build:b'], done: ['brief'] }, { status: 'building' }, { status: 'building' });
+  assert.deepEqual(storyOf(job).filter((l) => l.state === 'now').map((l) => l.step), ['build:a', 'build:b']);
+  assert.deepEqual([isBusy(job, 'a'), isBusy(job, 'b')], [true, true]);
+  const later = race({ status: 'working', step: 'build:b', doing: ['build:b'], done: ['brief', 'build:a'] }, { status: 'testing' }, { status: 'building' });
+  assert.deepEqual([isBusy(later, 'a'), isBusy(later, 'b'), versionStatus(later, 'a')], [false, true, 'Built']);
+  // A race saved before both could be worked on at once.
+  const old = race({ status: 'working', step: 'build:a', done: ['brief'] }, { status: 'building' }, { status: 'waiting' });
+  assert.deepEqual([isBusy(old, 'a'), isBusy(old, 'b'), versionStatus(old, 'b')], [true, false, 'Waiting its turn']);
+});
+
+test('watching: two AIs talking over each other stay apart, and a draft gives way to the finished file', () => {
+  const fold = (evs: any[]) => evs.reduce(foldEvent, [] as TimelineItem[]);
+  const talk = [
+    { type: 'reasoning', delta: 'A **one', channel: 'a' }, { type: 'reasoning', delta: 'B one', channel: 'b' },
+    { type: 'reasoning', delta: '** two', channel: 'a' }, { type: 'reasoning', delta: ' two', channel: 'b' },
+    { type: 'writing', id: 't', path: 'src/App.tsx', tail: 'expo', lines: 1, channel: 'a' }, { type: 'writing', id: 't', path: 'src/App.tsx', tail: 'export', lines: 2, channel: 'a' },
+  ];
+  assert.deepEqual(stepsOf(fold(talk), 'b').map((m: any) => m.text), ['B one two']);
+  const a = stepsOf(fold(talk), 'a') as any[];
+  assert.deepEqual(a.map((m) => [m.kind, m.text]), [['thought', 'A one two'], ['writing', 'Writing src/App.tsx']]);
+  assert.equal(a[1].code, 'export');
+  assert.equal(doingNow(a), 'Writing src/App.tsx');
+  const done = stepsOf(fold([...talk, { type: 'tool_call', id: 't', name: 'write_file', input: { path: 'src/App.tsx', content: 'export {}' }, channel: 'a' }, { type: 'tool_result', id: 't', name: 'write_file', output: '', ms: 1, channel: 'a' }]), 'a') as any[];
+  assert.deepEqual(done.map((m) => m.text), ['A one two', 'Wrote src/App.tsx']);
+  assert.equal(done[1].code, 'export {}');
+  assert.equal(doingNow(done), 'Working out what’s next');
+  const broken = stepsOf(fold([{ type: 'tool_call', id: 'c', name: 'check_preview', input: {}, channel: 'a' }, { type: 'tool_result', id: 'c', name: 'check_preview', output: 'BUILD FAILED', isError: true, ms: 1, channel: 'a' }]), 'a') as any[];
+  assert.deepEqual([broken[0].text, broken[0].code], ['Checked: it doesn’t open yet', 'BUILD FAILED']);
 });

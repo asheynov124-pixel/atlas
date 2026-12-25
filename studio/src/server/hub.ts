@@ -25,7 +25,8 @@ interface LiveRun {
   events: RunEvent[];
   emitter: EventEmitter;
   controller: AbortController;
-  pending: { text: string; reasoning: string; key?: string };
+  /** Streamed words not saved yet, for each channel. */
+  pending: Map<string | undefined, { text: string; reasoning: string }>;
   flushTimer?: NodeJS.Timeout;
   cost: number;
 }
@@ -39,6 +40,8 @@ export interface RunHandle {
   /** Streamed text; coalesced. `channel` lets one run stream several things (e.g. per sub-agent). */
   text(delta: string, channel?: string): void;
   reasoning(delta: string, channel?: string): void;
+  /** Shown to whoever is watching now, and never saved. For things that a later event says in full. */
+  live(ev: RunEvent): void;
   addCost(usd: number): void;
   finish(output?: unknown, usage?: unknown): void;
   fail(err: unknown): void;
@@ -57,10 +60,12 @@ function flush(r: LiveRun) {
     clearTimeout(r.flushTimer);
     r.flushTimer = undefined;
   }
-  const { text, reasoning, key } = r.pending;
-  if (reasoning) persist(r, { type: 'reasoning', delta: reasoning, channel: key });
-  if (text) persist(r, { type: 'text', delta: text, channel: key });
-  r.pending = { text: '', reasoning: '' };
+  const pending = [...r.pending];
+  r.pending.clear();
+  for (const [channel, { text, reasoning }] of pending) {
+    if (reasoning) persist(r, { type: 'reasoning', delta: reasoning, channel });
+    if (text) persist(r, { type: 'text', delta: text, channel });
+  }
 }
 
 export function startRun(kind: RunKind, opts: { refId?: string; title?: string; input?: unknown } = {}): RunHandle {
@@ -81,7 +86,7 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
     events: [],
     emitter: new EventEmitter(),
     controller: new AbortController(),
-    pending: { text: '', reasoning: '' },
+    pending: new Map(),
     cost: 0,
   };
   r.emitter.setMaxListeners(100);
@@ -89,9 +94,9 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
   stayAwake(runId);
 
   const queueDelta = (field: 'text' | 'reasoning', delta: string, channel?: string) => {
-    if (r.pending.key !== channel && (r.pending.text || r.pending.reasoning)) flush(r);
-    r.pending.key = channel;
-    r.pending[field] += delta;
+    const words = r.pending.get(channel) ?? { text: '', reasoning: '' };
+    words[field] += delta;
+    r.pending.set(channel, words);
     // Live subscribers get every delta immediately; only persistence is coalesced.
     r.emitter.emit('delta', { type: field, delta, channel });
     if (!r.flushTimer) r.flushTimer = setTimeout(() => flush(r), 200);
@@ -127,6 +132,7 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
     },
     text: (d, ch) => !ended && queueDelta('text', d, ch),
     reasoning: (d, ch) => !ended && queueDelta('reasoning', d, ch),
+    live: (ev) => void (!ended && r.emitter.emit('delta', ev)),
     addCost(usd) {
       r.cost += usd;
     },
@@ -203,14 +209,16 @@ export function subscribe(
     return () => {};
   }
   // Deltas that are buffered but not yet persisted.
-  if (r.pending.reasoning) onEvent({ type: 'reasoning', delta: r.pending.reasoning, channel: r.pending.key, live: true });
-  if (r.pending.text) onEvent({ type: 'text', delta: r.pending.text, channel: r.pending.key, live: true });
+  for (const [channel, { text, reasoning }] of r.pending) {
+    if (reasoning) onEvent({ type: 'reasoning', delta: reasoning, channel, live: true });
+    if (text) onEvent({ type: 'text', delta: text, channel, live: true });
+  }
 
   const onPersisted = (ev: RunEvent) => {
     if ((ev.seq ?? -1) <= lastSeq) return;
     lastSeq = ev.seq!;
-    // Coalesced text/reasoning were already delivered live as deltas.
-    if (ev.type === 'text' || ev.type === 'reasoning') return;
+    // Coalesced text/reasoning were already delivered live as deltas. Say how far that was, or a phone that reconnects gets them twice.
+    if (ev.type === 'text' || ev.type === 'reasoning') return onEvent({ type: 'mark', seq: ev.seq });
     onEvent(ev);
   };
   const onDelta = (ev: RunEvent) => onEvent({ ...ev, live: true });

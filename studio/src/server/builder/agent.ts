@@ -361,6 +361,8 @@ export interface SafeBuildInput {
   instructions?: string;
   signal: AbortSignal;
   onEvent?: (ev: AgentEvent) => void;
+  /** See AgentOptions.onDraft. */
+  onDraft?: AgentOptions['onDraft'];
   /** Short plain wording for the Builder's chat history. Defaults to the prompt. */
   label?: string;
   maxSteps?: number;
@@ -412,6 +414,8 @@ export async function safeBuild(o: SafeBuildInput): Promise<SafeBuildResult> {
         if (ev.type === 'usage') costUsd += ev.usage.costUsd ?? 0;
         o.onEvent?.(ev);
       },
+      onDraft: o.onDraft,
+      showThinking: !!o.onEvent,
       effort: 'high',
       maxTokens: 64000,
       source: o.source ?? 'builder',
