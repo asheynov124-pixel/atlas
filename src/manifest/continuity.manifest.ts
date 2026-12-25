@@ -18,7 +18,7 @@ export const continuityManifest: CorpusManifest = {
     extraTitle: 'This is outside this bound',
     extraBody: '{title} is not on this side of the watermark.',
     unbornTitle: 'This has not happened yet',
-    unbornBody: '{title} first appears after {unit} {clock}.',
+    unbornBody: 'This first appears after {unit} {clock}.',
     stay: 'Stay',
     openExtra: 'Open as Extra',
     stepPast: 'Step past and move watermark',

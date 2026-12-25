@@ -16,6 +16,14 @@ EXPO_PUBLIC_CORPUS=continuity npx expo start
 6. PeekSheet / useOpenRecord / provider.search / SearchScreen wired
 7. `WatermarkCard` for Activity
 
+## Test
+
+```
+node --test src/hop/policy.test.mjs
+```
+
+Needs Node 22.18 or newer and nothing else. Host app modules are replaced by small stand-ins.
+
 ## Contract
 
 | status | PeekSheet |
@@ -26,7 +34,8 @@ EXPO_PUBLIC_CORPUS=continuity npx expo start
 | unborn | Stay only |
 
 `useOpenRecord` with no `{ force: true }` peeks instead of opening when status !== safe.
-Search hides unborn names.
+Search hides unborn names, and the PeekSheet copy for an unborn record does not name it.
+A safe page never links to an unborn record.
 No sixth tab.
 
 ## Book 8 demo (clock default 8)
