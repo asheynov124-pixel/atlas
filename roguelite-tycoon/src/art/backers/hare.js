@@ -1,7 +1,7 @@
 // THE HARE, the Moon's runaway husband. Authored in a 420 x 620 box, top left (0,0); draw() puts the bottom right corner on the origin.
 // He is built like a gallows: ears for a beam, a long head hanging off the end of it, a cravat for the rope.
 // His eye is a coin, paid in advance. The waistcoat was somebody smaller's, the trousers somebody larger's.
-import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, max, min, floor, clamp, lerp, ease, spl, wedge, cut, key, halftone, sprite, put, goldGrad } from '../ink.js';
+import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, max, min, floor, clamp, lerp, ease, spl, cut, key, halftone, sprite, put, goldGrad } from '../ink.js';
 
 const W = 420, H = 620;
 let S = null;
@@ -113,14 +113,13 @@ function foreArm(c) {
 }
 // the thing he is not holding
 function moonArt(c) {
-  const O = [[30, -58], [-8, -57], [-36, -33], [-48, 2], [-36, 36], [-6, 59], [34, 58]], I = [[30, -58], [6, -38], [-6, -14], [6, 4], [-5, 14], [6, 38], [34, 58]], n = O.length;
-  const all = new Path2D(); O.concat(I.slice(1, -1).reverse()).forEach((p, i) => i ? all.lineTo(...p) : all.moveTo(...p)); all.closePath();
+  const all = spl('34,-62! 2,-62 -30,-46 -50,-15 -50,17 -32,47 0,62 34,60! 14,50 0,32 -4,16! 9,9 7,3 -5,-9! -2,-30 12,-50');
   key(c, all, INK, 6.6); key(c, all, PALE, 3.4, INK);
-  c.save(); c.clip(all); // folded five ways and carried a long time
-  for (let i = 1; i < n - 1; i += 2) { const f = new Path2D(); f.moveTo(...O[i]); f.lineTo(...O[i + 1]); f.lineTo(...I[i + 1]); f.lineTo(...I[i]); f.closePath(); c.fillStyle = i === 3 ? DUSK : DUSK2; c.fill(f); }
-  halftone(c, null, [-50, -60, 36, 60], 5, .42, INK, (x, y) => clamp((-24 - x) / 24) * .45);
-  c.fillStyle = INK; for (let i = 1; i < n - 1; i++) c.fill(wedge(new Path2D(), ...O[i], (O[i][0] + I[i][0]) / 2, (O[i][1] + I[i][1]) / 2, ...I[i], 2.4, .5));
-  c.fill(cut('-24,-22 -16,-16 -7,-22 4.6 .5; -19,26 -11,22 -4,24 3.4 .5; -22,-28 -14,-31 -6,-28 2.4 .5')); // shut eye, shut mouth
+  c.save(); c.clip(all); // folded small and carried a long time
+  c.fillStyle = DUSK; c.fill(spl('-70,-62! -26,-70! 8,-34! -6,-20!')); c.fill(spl('-70,4! 0,2! 0,18! -70,40!')); c.fillStyle = DUSK2; c.fill(spl('-40,70! -2,30! 10,46! 0,80!'));
+  halftone(c, null, [-54, -64, 36, 64], 5, .42, INK, (x, y) => clamp((-22 - x) / 26) * .45);
+  c.fillStyle = INK; c.fill(cut('-34,-52 -14,-36 0,-22 2.4 .5; -10,-66 4,-48 10,-40 2 .5; -56,4 -24,4 0,3 2.4 .5; -56,30 -26,24 -2,18 2.4 .5; -22,58 -10,42 0,30 2.2 .5; 4,66 8,54 12,46 2 .5'));
+  c.fill(cut('-27,-16 -18,-9 -8,-15 4.6 .5; -18,27 -11,23 -4,25 3.4 .5; -26,-23 -17,-27 -8,-23 2.4 .5')); // shut eye, shut mouth
   c.restore();
 }
 function moonHand(c) { // three fingers over the edge of the paper
@@ -198,7 +197,7 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   COINS.forEach(([x, y], i) => { const u = (t * (glad || laugh ? 1.1 : .42) + i * .16) % 1, f = u < .34 ? u / .34 : 0; let dy = 0;
     if ((glad || laugh) && i === 2) dy = -70 * sin(f * PI); c.save(); c.translate(x, y + dy); c.rotate(i * .5 - .7); turn(c, sour ? 0 : f * TAU, 16, t); c.restore(); });
   c.restore(); c.restore();
-  c.save(); c.translate(366, 462 + peek); c.rotate(.1 + sin(t * .9) * .05 + gust * .1); put(c, S.moon); c.restore();
+  c.save(); c.translate(370, 466 + peek); c.rotate(.1 + sin(t * .9) * .05 + gust * .1); put(c, S.moon); c.restore();
   c.save(); c.translate(363, 406); c.rotate(1.75); c.scale(1, -1); put(c, S.moonHand); c.restore();
   put(c, S.torso);
   c.lineCap = 'round'; const tx = 338 + sin(t * 1.6) * 3, ch = spl([[274, 268, 1], [290, 296, 0], [310, 300, 0], [328, 288, 1]], false), dr = spl([[334, 288, 1], [340, 300, 0], [tx, 316, 1]], false);
