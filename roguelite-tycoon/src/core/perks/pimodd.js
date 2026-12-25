@@ -102,7 +102,7 @@ export default [
   {
     id: 'pimodd.bad_manners', backer: 'pimodd', name: 'Bad Manners', rarity: 1,
     text: 'They come to be insulted: a greedy pour brings five people, and an honest one sends five home.',
-    gild: 'Every ring past the line brings three.',
+    gild: 'It brings three for every ring past the line, and never fewer than five.',
     hooks: {
       crowdGain(c, e) { if (e.sale) e.n = 0; },
       crowdLoss(c, e) { if (e.sale && e.why === 'greedy') e.n = 0; },

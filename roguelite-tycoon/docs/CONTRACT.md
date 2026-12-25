@@ -109,7 +109,7 @@ All have `e` (name) and `t` (run clock ms). Money amounts are numbers; format th
 | `tollPaid` | `amount, early, pearls` | `early` = seconds left |
 | `tollMissed` | `amount, had, taken` | |
 | `lampOut` / `lampLit` | `lamps` | |
-| `extraTime` | `ms, why` | `mercy`, or `lamp` (last leg only: a lamp buys 40 s) |
+| `extraTime` | `ms, why` | `mercy`, `perk`, or `lamp` (last leg only: a lamp buys 40 s). `ms` is negative when time is burned (Pawned Watch) |
 | `pearls` | `delta, pearls, why` | |
 | `perkTaken` `perkLost` `perkGilded` | `id` | |
 | `bell` | `every` | Pim and Odd's handbell rings (perk On the Bell), every `every` ms; letting go within 140 ms of it pays |
