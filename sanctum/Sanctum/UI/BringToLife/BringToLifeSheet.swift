@@ -697,7 +697,8 @@ struct BringToLifeSheet: View {
         VStack(spacing: 12) {
             Button {
                 Task {
-                    if await model.keep(store: app.store) {
+                    let store = app.store
+                    if await model.keep(store: store), app.isShowing(store) {
                         app.showToast("Saved to your vault")
                         dismiss()
                     }

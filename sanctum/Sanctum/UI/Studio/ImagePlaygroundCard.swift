@@ -67,9 +67,11 @@ struct ImagePlaygroundCard: View {
             defer { try? FileManager.default.removeItem(at: url) }
             do {
                 try await store.add(fileAt: url, metadata: metadata)
+                guard app.isShowing(store) else { return }
                 Haptics.success()
                 app.showToast("Saved to Library · encrypted")
             } catch {
+                guard app.isShowing(store) else { return }
                 Haptics.error()
                 app.showToast("Couldn't save the image")
             }

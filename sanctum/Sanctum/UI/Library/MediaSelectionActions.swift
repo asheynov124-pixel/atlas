@@ -255,14 +255,18 @@ struct MediaSelectionActionsModifier: ViewModifier {
         Task {
             do {
                 let exported = try await LibraryPhotosExporter.export(items, from: store)
+                isWorking = false
+                // Nothing is said about a vault that has locked since (PRIV-2).
+                guard app.isShowing(store) else { return }
                 Haptics.success()
                 app.showToast("Saved \(MediaDescriptions.itemCount(exported)) to Photos")
                 endSelection()
             } catch {
+                isWorking = false
+                guard app.isShowing(store) else { return }
                 Haptics.error()
                 app.showToast(error.localizedDescription)
             }
-            isWorking = false
         }
     }
 }
