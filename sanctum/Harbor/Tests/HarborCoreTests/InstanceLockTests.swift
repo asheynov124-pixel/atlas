@@ -34,6 +34,7 @@ final class InstanceLockTests: XCTestCase {
         // Once the first copy stops, the next one takes over and clears what was left behind.
         let leftover = paths.tmpDirectory.appendingPathComponent("u-leftover.part")
         try Data("x".utf8).write(to: leftover)
+        XCTAssertNotNil(running)
         running = nil
         let third = try paths.prepareForServing()
         XCTAssertNotNil(third)

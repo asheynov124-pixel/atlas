@@ -106,8 +106,8 @@ Both folders sit inside `vaults/<vault>/`. The days and times are in UTC. The ph
 them, and they aren't part of a restore. The files are encrypted like the rest of the mirror, so you need
 the Recovery Key that belonged to the vault at that time.
 
-To go back, build a second copy of the vault and restore the phone from that. The mirror itself stays as
-it is. In Terminal:
+To go back, build a second copy of the vault and restore the phone from that. The first copy stays as it
+is. In Terminal:
 
 ```sh
 cd ~/Library/"Application Support"/Harbor/vaults
@@ -131,7 +131,8 @@ for day in "Recently Deleted"/*; do cp -Rpn "$day"/. .; done
 `-n` leaves photos that are still in the mirror alone. If one of those is damaged, copy its earlier file
 over it by hand. Then, on an iPhone without a vault, choose **Restore from your Mac**, pick the new copy
 and use the Recovery Key. If the phone already has a vault you want to keep, make a backup of it first
-(Settings), because restoring needs an empty Sanctum. Delete the extra folder when you're done.
+(Settings), because restoring needs an empty Sanctum. From then on the phone mirrors into the new folder,
+so keep that one. The old folder is yours to delete once you're sure nothing is missing.
 
 Deleted files take up space until they go. `harbor status` shows how much. To free it sooner, or to be rid
 of a photo at once, delete folders in `Recently Deleted` yourself.
