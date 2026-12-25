@@ -100,8 +100,8 @@ export class Track {
   age(by: number) { for (const L of this.lots) for (let i = 0; i < L.d.length; i++) L.d[i] -= by; for (const l of [this.fires, this.takes, this.renos]) for (const e of l) e.d -= by; }
   frame(t: number) { return Math.max(0, Math.min(this.n - 1, Math.floor(t + 1e-6))); }
 }
-/** Real matches end with the best buildings near level 100, so the drawn stages run faster than the levels: stage 16 at level 100, and the drawing still grows to level 150 and beyond. */
-export const stage = (level: number) => (level / 10) * 1.6;
+/** Real matches end with the best buildings near level 100, so the drawn stages run faster than the levels: stage 20 at level 100, and the drawing still stretches beyond that. */
+export const stage = (level: number) => (level / 10) * 2;
 interface Walker { side: number; day: number; i: number; a: number; b: number; f: number; pop: number; at: number }
 export class City {
   gl: WebGL2RenderingContext; w = 0; h = 0; dpr = 1; P: any; S: any; K: any; vao: any; b = new Map<number, Shape>(); ham: Shape[][] = []; R: Record<string, Range> = {}; names: Range[] = []; tx: any; aspect = 4.8; buf: any; used = 0;
@@ -150,7 +150,7 @@ precision highp float; in vec3 vW; flat in int vM; uniform vec4 uOwn; uniform ve
   private plots(t: number, shadow: boolean, smoke: (x: number, y: number, z: number, own: number, kind: string, k: number) => void) {
     const gl = this.gl, T = this.track!, S = U * F, d = T.frame(t); for (let p = 0; p < N; p++) { const L = T.lots[p], x = px(p), z = pz(p); let i = L.d.length - 1; while (i >= 0 && L.d[i] > t) i--; const o = i < 0 ? -1 : L.o[i], v = (p * 7 + Math.floor(p / 12) * 5) % 4;
       if (o < 0) { this.put(this.ham[v][this.folk[p]].at, x, 0, z, S, 0, -1, -1, 1, 1, p, 1); continue; }
-      const po = i > 0 ? L.o[i - 1] : -1, same = i > 0 && L.k[i - 1] === L.k[i], q = Math.max(0, Math.min(1, (t - L.d[i]) / 1.7)), took = same && po >= 0 && po !== o; const lv = stage(this.level(p, t, L.d[i])), tier = Math.floor(lv + 1e-4), a = this.shape(L.k[i], tier, v & 1), b = this.shape(L.k[i], tier + 1, v & 1); const sy = (1 + (b.top / a.top - 1) * Math.min(1, lv - tier)) * (1 + 0.04 * Math.max(0, tier - TOP_TIER)); const grow = took || L.d[i] < 0 ? 1 : 0.12 + 0.88 * q, rot = v & 2 ? -1.5708 : 0, top = a.top * sy * S * 1.02 + 0.04, mix = took ? q : 1;
+      const po = i > 0 ? L.o[i - 1] : -1, same = i > 0 && L.k[i - 1] === L.k[i], q = Math.max(0, Math.min(1, (t - L.d[i]) / 1.7)), took = same && po >= 0 && po !== o; const lv = stage(this.level(p, t, L.d[i])), tier = Math.floor(lv + 1e-4), a = this.shape(L.k[i], tier, v & 1), b = this.shape(L.k[i], tier + 1, v & 1); const sy = (1 + (b.top / a.top - 1) * Math.min(1, lv - tier)) * (1 + 0.04 * Math.max(0, tier - TOP_TIER)) * (1 + 0.012 * lv); const grow = took || L.d[i] < 0 ? 1 : 0.12 + 0.88 * q, rot = v & 2 ? -1.5708 : 0, top = a.top * sy * S * 1.02 + 0.04, mix = took ? q : 1;
       if (!shadow) { gl.uniform1f(this.u.uHalo, this.halo); gl.uniform1f(this.u.uWhite, 1); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); this.put(a.at, x, 0, z, S, rot, o, o, 1, grow, p, top, 0, 0, sy); gl.disable(gl.CULL_FACE); gl.uniform1f(this.u.uHalo, 0); gl.uniform1f(this.u.uWhite, 0);
         const c = Math.cos(rot), s = Math.sin(rot); a.vents.forEach((e, k) => { if (grow > 0.95) smoke(x + (c * e[0] - s * e[2]) * S, e[1] * sy * S, z + (s * e[0] + c * e[2]) * S, o, a.kind, k + p); }); }
       this.put(a.at, x, 0, z, S, rot, o, took ? po : o, mix, grow, p, top, 0, this.sel === p ? 1 : 0, sy); }

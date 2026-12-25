@@ -7,7 +7,7 @@ typedef double f64; typedef unsigned u32; typedef unsigned long long u64;
 #define MAXL 2000
 #define FOR(i,n) for (int i = 0; i < (n); i++)
 static f64 ffloor(f64 x) { return __builtin_floor(x); }
-f64 X[32]={3,15,7,1.5,1,1,1,1.5,1.35,.15,.7,1.4,0,1,0,60,3,0}; int BAN[2][16]; f64 TR[61][8]; f64 TAKEN[2];
+f64 X[32]={3,15,7,1.5,1,1,1,1.5,1.35,.15,.7,1.4,0,1,0,60,3,0,1,1}; int BAN[2][16]; f64 TR[61][8]; f64 TAKEN[2];
 #define BANNED(s,k) BAN[s][k]
 static const f64 COST[9] = {15,60,400,2500,15e3,8e4,5e4,5e5,3e6}, TILT_[9] = {1,0.35,1.25,0.9,1.5,1.25,0,0.7,1};
 static const int DRAW[9] = {1,0,2,0,3,3,0,0,0}, NEED[9] = {2,0,4,0,7,7,0,0,0}, EMIT[9] = {0,6,0,0,0,2,0,3,0}, TROUBLE[9] = {0,0,0,2,1,3,0,0,0};
@@ -58,7 +58,7 @@ static f64 neighbours(int p, int k, int L) {
   return x < 0.4 ? 0.4 : x > 2.5 ? 2.5 : x;
 }
 static const f64 STAGE[4] = {1, 0.8, 0.5, 0};
-static f64 rateOf(int p) { int k = S.ty[p]; if (k < 0 || k == 6) return 0; int L = S.lv[p]; f64 f = 1; if (NEED[k]) { f64 v = S.V[p]; f = (2 * v) / (v + NEED[k] * (1 + L / 10)); } return BASE[k] * FL[L] * f * neighbours(p, k, L) * STAGE[S.trb[p] / 10] * 1.0; }
+static f64 rateOf(int p) { int k = S.ty[p]; if (k < 0 || k == 6) return 0; int L = S.lv[p]; f64 f = 1; if (NEED[k]) { f64 v = S.V[p]; f = (2 * v) / (v + NEED[k] * (1 + X[18] * (L / 10))); } return BASE[k] * FL[L] * f * neighbours(p, k, L) * STAGE[S.trb[p] / 10] * 1.0; }
 static void one(int p) { f64 r = rateOf(p); if (r != S.rate[p]) { settle(p); S.rate[p] = r; } }
 static void place(int side, int p, int k) { if (S.own[p] < 0) { S.cnt[side]++; S.inv[p] = 0; S.trb[p] = 0; S.till[p] = 0; S.since[p] = S.t; S.vis[p] = S.t; S.rate[p] = 0; } S.own[p] = side; S.ty[p] = k; S.lv[p] = 1; S.inv[p] += COST[k]; }
 static int EP_;
@@ -100,13 +100,13 @@ static Move chooseHand(int side) {
     FOR(k, 9) { f64 c = lc + COST[k]; if (c > cash) continue; if (BANNED(side,k)) continue; f64 v = ((OUT[k] + EXT[k]) / c) * S.build[side] * S.taste[side][k] * nm; if (v > best) { best = v; m.p = p; m.k = k; m.c = c; } } }
   return m;
 }
-static void applyHand(int side, Move h) { if (h.p < 0) return; if (h.k < 0) { upgrade(side, h.p); return; } f64 land = S.own[h.p] < 0 ? h.c - COST[h.k] : 0; S.cash[side] -= h.c; place(side, h.p, h.k); S.inv[h.p] += land; S.dirty = 1; STATS[side][h.k]++; }
+static void applyHand(int side, Move h) { if (h.p < 0) return; if (h.k < 0) { upgrade(side, h.p); return; } f64 land = S.own[h.p] < 0 ? h.c - COST[h.k] : 0; S.cash[side] -= h.c; place(side, h.p, h.k); S.inv[h.p] += land * X[19]; S.dirty = 1; STATS[side][h.k]++; }
 static int levelFor(int k, f64 v) { if (v < COST[k]) return 0; f64 need = (v / COST[k]) * (1.12 - 1) + 1; int lo = 1, hi = MAXL; while (lo < hi) { int m = (lo + hi + 1) >> 1; if (GP[m] <= need) lo = m; else hi = m - 1; } return lo; }
 typedef struct { int p, k, L; } Reno;
 static Reno chooseReno(int side) { f64 bs = X[11]; if (BAN[side][9]) return (Reno){-1,-1,0}; Reno r = {-1, -1, 0};
   for (int i = (S.t / DAY) & 3; i < N; i += 4) { int p = side ? N - 1 - i : i, k0 = S.ty[p]; if (S.own[p] != side || k0 == 6 || k0 < 0) continue; estimate(side, p, 1e300);
     f64 oc = S.rate[p] + EXT[k0] * (EMIT[k0] ? 1 + S.lv[p] / 10 : 1); if (oc == 0 || oc != oc) oc = 1e-9;
-    FOR(k, 9) { if (k == k0 || k == 6 || BANNED(side,k)) continue; int L = levelFor(k, X[10] * S.inv[p]); if (L < 1) continue; int T = L / 10; f64 v = OUT[k] * FL[L]; if (NEED[k]) v /= 1 + T * 0.35; v += EXT[k] * (EMIT[k] ? 1 + T : 1); f64 g = (v * S.up[side][k]) / S.up[side][k0] / oc; if (g > bs) { bs = g; r.p = p; r.k = k; r.L = L; } } }
+    FOR(k, 9) { if (k == k0 || k == 6 || BANNED(side,k)) continue; int L = levelFor(k, X[10] * S.inv[p]); if (L < 1) continue; int T = L / 10; f64 v = OUT[k] * FL[L]; if (NEED[k]) v /= 1 + T * 0.35 * X[18]; v += EXT[k] * (EMIT[k] ? 1 + T : 1); f64 g = (v * S.up[side][k]) / S.up[side][k0] / oc; if (g > bs) { bs = g; r.p = p; r.k = k; r.L = L; } } }
   return r; }
 static void renovate(int side, Reno r) { settle(r.p); S.ty[r.p] = r.k; S.lv[r.p] = r.L; S.inv[r.p] *= X[10]; S.dirty = 1; STATS[side][9]++; }
 static void planRoutes(int side, int first) {

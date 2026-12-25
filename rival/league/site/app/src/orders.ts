@@ -17,11 +17,11 @@ export const LEVERS: Lever[] = [
     { name: 'Balanced', say: 'Runners step in once trouble halves a shop\u2019s takings.', set: {} },
     { name: 'Let it burn', say: 'Runners still step in late, and you lean toward rowdy trades that pay well.', set: { 14: -1, 3: 0.35, 4: 0.35, 5: 0.35 } }] },
   { id: 'rival', ask: 'Rival', stops: [
-    { name: 'Live quietly', say: 'Never buy him out. Build beside your own shops.', set: { 12: 0.6, 13: -0.6, 15: -1 } },
-    { name: 'Balanced', say: 'Buy out his neglected shops with up to half your cash.', set: {} },
-    { name: 'Raid him', say: 'Build beside his shops and spend everything on buying him out.', set: { 12: 0, 13: 0.8, 15: 1 } }] },
+    { name: 'Live quietly', say: 'Never buy the rival out. Build beside your own shops.', set: { 12: 0.6, 13: -0.6, 15: -1 } },
+    { name: 'Balanced', say: 'Buy your rival’s neglected shops with up to half your cash.', set: {} },
+    { name: 'Raid', say: 'Build beside the rival’s shops and spend everything on buying them.', set: { 12: 0, 13: 0.8, 15: 1 } }] },
 ];
-export const TRADE_SAY = ['Cheap, and pays from the first day.', 'Send people to every shop nearby, his as well.', 'Do best beside Workshops and Theatres.', 'Pay well, but stir up trouble and spoil Homes.', 'Want Workshops next door and many people.', 'Draw a crowd, and the most trouble.', 'Earn nothing. Tills nearby fill three times as deep.', 'Send people, and want Theatres next door.', 'Dear. Want tall neighbours of different trades.'];
+export const TRADE_SAY = ['Cheap, and pays from the first day.', 'Send people to every shop nearby, the rival’s as well.', 'Do best beside Workshops and Theatres.', 'Pay well, but stir up trouble and spoil Homes.', 'Want Workshops next door and many people.', 'Draw a crowd, and the most trouble.', 'Earn nothing. Tills nearby fill three times as deep.', 'Send people, and want Theatres next door.', 'Dear. Want tall neighbours of different trades.'];
 export const TRADE_MANY = ['Kiosks', 'Homes', 'Caf\u00e9s', 'Workshops', 'Markets', 'Theatres', 'Depots', 'Hotels', 'Towers'];
 export const MAX_TRADES = 3, FAVOUR = 0.7;
 export const balanced = (): Orders => ({ at: { grow: 1, purse: 1, order: 1, rival: 1 }, trades: [], shun: [] });

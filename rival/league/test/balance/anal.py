@@ -1,5 +1,5 @@
-import json,math,statistics as st,itertools
-D=json.load(open('table.json'));R=D['rows'];W=D['W'];N=D['names'];M=D['M']
+import sys,json,math,statistics as st,itertools
+D=json.load(open(sys.argv[1] if len(sys.argv)>1 else 'table.json'));R=D['rows'];W=D['W'];N=D['names'];M=D['M']
 print('matches',len(R)); e=[r for r in R if r['e']]; print('early',len(e)/len(R),'days',sorted(r['d'] for r in e)[::max(1,len(e)//10)])
 for lab,Q in (('all',R),('close pairs 30-70',[r for r in R if .3<=W[r['i']][r['j']]<=.7])):
   print(lab,len(Q),'early',sum(r['e'] for r in Q)/len(Q))

@@ -3,7 +3,7 @@ s=open('../../fast/city.c').read()
 def r(a,b,n=1):
     global s
     assert s.count(a)>=1,(a,s.count(a)); s=s.replace(a,b) if n==0 else s.replace(a,b,n)
-r('static const f64 COST[9] =','''f64 X[32]={3,15,7,1.5,1,1,1,1.5,1.35,.15,.7,1.4,0,1,0,60,3,0}; int BAN[2][16]; f64 TR[61][8]; f64 TAKEN[2];
+r('static const f64 COST[9] =','''f64 X[32]={3,15,7,1.5,1,1,1,1.5,1.35,.15,.7,1.4,0,1,0,60,3,0,1,1}; int BAN[2][16]; f64 TR[61][8]; f64 TAKEN[2];
 #define BANNED(s,k) BAN[s][k]
 static const f64 COST[9] =''')
 r('TILT[9] = {','TILT_[9] = {'); r('static int ready;','static int ready; f64 TILT[9]={1,0.35,1.25,0.9,1.5,1.25,0,0.7,1};')
@@ -21,6 +21,7 @@ r('S.cash[0] = S.cash[0] - p0 + p1; S.cash[1] = S.cash[1] - p1 + p0;','S.cash[0]
 r('if (S.trb[p] >= (S.v','if (!BAN[side][10] && S.trb[p] >= (S.v')
 r('h[s] >= 7 ?','h[s] >= X[2] ?'); r('d >= 15 &&','d >= X[1] &&'); s=s.replace('S.hold[0] >= 3','S.hold[0] >= X[0]').replace('S.hold[1] >= 3','S.hold[1] >= X[0]')
 r('  f64 x = S.earn[0] + S.earn[1], z','  { f64*q=TR[d]; q[0]=S.earn[0];q[1]=S.earn[1];q[2]=income(0);q[3]=income(1);q[4]=h[0];q[5]=h[1];q[6]=S.cash[0];q[7]=S.cash[1]; }\n  f64 x = S.earn[0] + S.earn[1], z')
+r('f = (2 * v) / (v + NEED[k] * (1 + L / 10))','f = (2 * v) / (v + NEED[k] * (1 + X[18] * (L / 10)))'); r('v /= 1 + T * 0.35','v /= 1 + T * 0.35 * X[18]'); r('S.inv[h.p] += land','S.inv[h.p] += land * X[19]')
 s+='''
 f64 *EX(pX)(void){return X;} int *EX(pBan)(void){return BAN[0];} f64 *EX(pTr)(void){return TR[0];} f64 *EX(pTilt)(void){return TILT;} f64 *EX(pTaken)(void){return TAKEN;}
 f64 EX(waste)(int s){return S.waste[s];}

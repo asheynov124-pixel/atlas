@@ -5,7 +5,7 @@ export interface Reel { m: any; track: Track; views: V.CityView[]; earn: Float64
 export const KIND = ['kiosk', 'row of homes', 'cafe', 'workshop', 'market hall', 'theatre', 'depot', 'hotel', 'tower'], KINDS = ['kiosks', 'homes', 'cafes', 'workshops', 'market halls', 'theatres', 'depots', 'hotels', 'towers'];
 export const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)); export const n0 = (v: number) => Math.round(v).toLocaleString('en-GB');
 export function amount(v: number): [string, string] { const a = Math.abs(v); for (const [k, w] of [[1e12, 'trillion'], [1e9, 'billion'], [1e6, 'million']] as const) if (a >= k * 0.99995) { const x = v / k; return [Math.abs(x) >= 99.95 ? x.toFixed(0) : x.toFixed(1), w]; } return [n0(v), '']; }
-export const money = (v: number) => amount(Math.abs(v) >= 1e5 && Math.abs(v) < 9.995e5 ? Math.round(v / 1e3) * 1e3 : v).filter(Boolean).join(' ');
+export const money = (v: number) => amount(Math.abs(v) >= 1e5 && Math.abs(v) < 9.995e5 ? Math.round(v / 1e3) * 1e3 : v).filter(Boolean).join(' ').replace(/\.0 /, ' ');
 /** Two amounts that would read the same get the digits that tell them apart. */
 export const apart = (a: number, b: number): [string, string] => { if (money(a) !== money(b)) return [money(a), money(b)]; const [, w] = amount(a), k = { million: 1e6, billion: 1e9, trillion: 1e12 }[w]; if (!k) return [n0(a), n0(b)]; for (let d = 2; d < 5; d++) if ((a / k).toFixed(d) !== (b / k).toFixed(d)) return [`${(a / k).toFixed(d)} ${w}`, `${(b / k).toFixed(d)} ${w}`]; return [n0(a), n0(b)]; };
 const an = (s: string) => (/^[aeiou]/.test(s) ? 'an ' : 'a ') + s;
