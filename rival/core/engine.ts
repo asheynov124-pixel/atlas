@@ -190,6 +190,7 @@ export function calm(s: State, side: number, p: number): void {
 /** Majority of the neighbours, a troubled or unvisited plot, outside his home district. */
 export function takeable(s: State, side: number, p: number): boolean {
   if (s.own[p] !== 1 - side || p === s.landmark || s.t < s.takeoverFrom) return false
+  if (s.soft && s.lock[p] > s.t) return false
   if (s.trb[p] < 10 && s.t - s.vis[p] < DAY) return false
   if (s.map.dis[p] === s.map.dis[HOME[1 - side]]) return false
   const { adjI, adj } = s.map

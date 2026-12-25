@@ -264,7 +264,7 @@ function parsed(s: Section): { ch: Chord[][]; mel: Note[][] } { let x = songCach
 interface Ev { t: number; inst: string; m: number; d: number; v: number; role: string; pcs: number[]; late?: boolean }
 interface Voice { t0: number; off: number; t1: number; log: NoteLog | null; g: GainNode; src: AudioBufferSourceNode; rank: number }
 interface Strip { dry: GainNode; send: GainNode }
-interface Plan { lead: string; tune: 'full' | 'front' | 'back' | 'riff' | 'none'; trade: string; octave: number; comp: string; pattern: number; arc: number }
+interface Plan { lead: string; tune: 'full' | 'front' | 'back' | 'riff' | 'none'; trade: string; octave: number; comp: string; pattern: number; arc: number; shine: boolean }
 const MUSIC_VOICES = 15, SFX_VOICES = 9
 const RANK: Record<string, number> = { tune: 5, motif: 6, bass: 4, comp: 2, counter: 3, pad: 1, drum: 2, glint: 1 }
 export const DEFAULT_MOOD: Mood = { era: 1, mogul: 0, lead: 0, heat: 0, wealth: 0, night: 0, duel: false, title: false }
@@ -305,7 +305,7 @@ export class Band {
     limit.connect(gain(0.8, this.master)) // gives back the make-up gain browsers add
     const glue = ctx.createDynamicsCompressor(); glue.threshold.value = -22; glue.knee.value = 14; glue.ratio.value = 2.2; glue.attack.value = 0.02; glue.release.value = 0.35
     glue.connect(limit)
-    this.sfxVol = gain(1, limit); this.musicVol = gain(1, glue)
+    this.sfxVol = gain(1.2, limit); this.musicVol = gain(1, glue)
     this.duckG = gain(1, this.musicVol)
     this.tone = ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 9000; this.tone.Q.value = 0.4; this.tone.connect(this.duckG)
     this.room = ctx.createConvolver(); this.room.buffer = this.hall(); this.room.connect(gain(0.5, this.musicVol))
@@ -358,7 +358,7 @@ export class Band {
   private room4(bus: number, t: number, rank: number): boolean {
     const now = this.now, all = this.voices[bus] = this.voices[bus].filter(v => v.t1 > now)
     const live = all.filter(v => v.t0 <= t && v.t1 > t)
-    if (live.length < (bus ? SFX_VOICES : MUSIC_VOICES)) return true
+    if (live.length < (bus ? (t < this.stage ? 12 : SFX_VOICES) : MUSIC_VOICES)) return true
     let out: Voice | null = null, low = 99
     for (const v of live) if (v.t0 < t - 0.05) { const r = v.off <= t ? 0 : v.rank; if (!out || r < low || (r === low && v.t0 < out.t0)) { out = v; low = r } } // fading tails go first
     if (!out || low > rank) return false
@@ -379,7 +379,7 @@ export class Band {
     src.connect(f); f.connect(g)
     let len = s.buf.duration / rate, att = 0.001
     if (s.loop) {
-      att = Math.min(ins.attack!, d * 0.6) * (v < 0.4 ? 1.3 : 1); len = d + ins.release * 5
+      att = Math.min(ins.attack!, d * 0.6, bus ? 0.13 : 1) * (v < 0.4 ? 1.3 : 1); len = d + ins.release * 5
       src.loop = true
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + att); g.gain.setTargetAtTime(v * 0.86, t + att, 0.6)
       f.frequency.setValueAtTime(top * 0.5, t); f.frequency.linearRampToValueAtTime(top, t + att * 1.8)
@@ -425,8 +425,10 @@ export class Band {
   private hush(sec: number): void {
     const t = this.now, g = this.duckG.gain
     g.setTargetAtTime(0.06, t, 0.09); g.setTargetAtTime(1, t + sec, 0.6)
-    this.flush(0); this.next = Math.max(this.next, t + sec + 0.8)
+    for (const v of this.voices[0]) if (v.t1 > t + 0.6) { v.t1 = t + 0.6; if (v.log) v.log.end = v.t1; try { v.src.stop(v.t1) } catch { /* already over */ } }
+    this.last = t; this.flush(0); this.next = t + sec + 0.8; this.stage = t + sec
   }
+  private stage = 0 // until then the effects have the stage to themselves
   /** Call often. Everything starting before now + ahead goes to the audio thread. */
   pump(ahead = 1.6): void {
     const now = this.now
@@ -462,7 +464,7 @@ export class Band {
     this.plan = {
       lead: cast[(this.turn - 1) % cast.length], trade: cast[this.turn % cast.length], octave: 0, comp: this.song.comp[m.night > 0.5 ? 1 : 0],
       tune: this.cycles <= 1 && written ? 'full' : !written ? (r < 0.65 ? 'riff' : 'none') : r < 0.5 ? 'full' : r < 0.66 ? 'front' : r < 0.82 ? 'back' : poor ? 'none' : 'riff',
-      pattern: (this.rnd() * 4) | 0, arc: 0.1 + 0.1 * this.rnd(),
+      pattern: (this.rnd() * 4) | 0, arc: 0.1 + 0.1 * this.rnd(), shine: this.rnd() < 0.45,
     }
     if (this.rnd() < 0.45) this.plan.trade = this.plan.lead
   }
@@ -492,7 +494,7 @@ export class Band {
       const c = chords[chords.length > 1 && n.b >= chords[1].beat ? 1 : 0], v = (0.6 + 0.09 * Math.min(2, n.d) + (n.b === 0 ? 0.04 : 0)) * swell * hush
       const loop = INST[lead].loop, d = this.secs(n.d) * (loop ? 0.94 : 1)
       this.add(lead, n.m + K + lift, T + this.at(n.b), d, v * (loop ? 0.88 : 1), 'tune', up(c.pcs))
-      if ((W > 0.82 || m.lead > 0.5) && n.d >= 1 && calm && n.m + K + 12 < 96 && !m.title) this.add('celesta', n.m + K + 12, T + this.at(n.b) + 0.012, 0.9, 0.3 * swell, 'tune', up(c.pcs))
+      if (plan.shine && (W > 0.82 || m.lead > 0.5) && n.d >= 1 && calm && n.m + K + 12 < 96 && !m.title) this.add('celesta', n.m + K + 12, T + this.at(n.b) + 0.012, 0.9, 0.3 * swell, 'tune', up(c.pcs))
     }
 
     chords.forEach((c, ci) => {
@@ -511,7 +513,7 @@ export class Band {
       if (W > 0.45 && calm && ci === 0 && plan.pattern !== 3 && !m.title) {
         const busy = line.reduce((a, n) => a + n.d, 0), who = lead === 'clarinet' ? 'keys' : m.night > 0.5 ? 'strings' : 'clarinet'
         if (busy <= 2 && hand.length > 1) {
-          const b = line.length && line[0].b === 0 ? 2 : 0, a = hand[hand.length - 1], z = hand[hand.length - 2]
+          const b = line.length && line[0].b === 0 ? 2 : 0, a = hand[hand.length - 1], z = hand[hand.length - 2] // guide tones, already sounding in the hand
           this.add(who, a, T + this.at(b + 0.5), this.secs(1.4), 0.42 * swell, 'counter', pcs); if (c.beats === 4) this.add(who, z, T + this.at(b + 2), this.secs(1.6), 0.38 * swell, 'counter', pcs)
         }
       }
@@ -540,7 +542,7 @@ export class Band {
     const walk = (i: number, got: number[]): void => {
       if (i === pcs.length) {
         const v = got.slice().sort((a, b) => a - b); let c = 0
-        for (let j = 1; j < v.length; j++) { const d = v[j] - v[j - 1]; if (d === 1) c += 7; else if (d === 2 && v[j - 1] < 56) c += 3; else if (d > 8) c += 2 }
+        for (let j = 1; j < v.length; j++) { const d = v[j] - v[j - 1]; if (d === 1) c += 9; else if (d === 2 && v[j - 1] < 56) c += 3; else if (d > 8) c += 2; for (let i = 0; i < j; i++) if (v[j] - v[i] === 13) c += 14 }
         if (prev.length === v.length) for (let j = 0; j < v.length; j++) c += Math.abs(v[j] - prev[j]); else for (const n of v) c += Math.abs(n - 60) * 0.5
         c += Math.abs(v.reduce((a, b) => a + b, 0) / v.length - 60.5) * 0.8
         if (c < cost) { cost = c; best = v }
@@ -553,17 +555,17 @@ export class Band {
   /** Three strings from the hand's shape, opened out by an octave where that makes no rub. */
   private spread(hand: number[]): number[] {
     const out: number[] = []
-    for (const n of hand.slice(0, 3)) { const u = n < 58 ? n + 12 : n, bad = (x: number): boolean => hand.concat(out).some(h => { const d = Math.abs(h - x); return d === 1 || d === 13 }); if (!bad(u)) out.push(u); else if (!bad(n)) out.push(n) }
+    for (const n of hand.slice(0, 3)) { const u = n < 58 ? n + 12 : n, bad = (x: number): boolean => hand.concat(out).some(h => { const d = Math.abs(h - x); return d === 1 || d === 11 || d === 13 }); if (!bad(u)) out.push(u); else if (!bad(n)) out.push(n) }
     return out
   }
   private bassLine(c: Chord, nx: Chord, T: number, W: number, swell: number, pcs: number[]): void {
     const feel = this.song.feel, K = this.key, m = this.mood
-    if (W < 0.07 && feel !== 'free' && feel !== 'tango') return
     const near = (pc: number, to: number): number => { let n = 28 + mod12(pc - 28); if (Math.abs(n + 12 - to) < Math.abs(n - to) && n + 12 <= 46) n += 12; return n }
     const root = near(mod12(c.bass + K), (this.low + 35) / 2), fifth = c.pcs.includes(mod12(c.root + 7)) && c.bass === c.root ? (root + 7 <= 46 ? root + 7 : root - 5) : root
     const put = (b: number, n: number, d: number, v: number) => this.add('bass', n, T + this.at(b), this.secs(d), v * swell, 'bass', pcs)
     this.low = root
     const b = c.beat, half = c.beats < 4
+    if (W < 0.07 && feel !== 'free' && feel !== 'tango') { if (this.bar % 2 === 0 || half) this.add('piano', root + 12, T + this.at(b), this.secs(c.beats) * 1.4, 0.36 * swell, 'bass', pcs); return } // one pianist, alone
     if (feel === 'free') { this.add('piano', root + (root < 34 ? 12 : 0), T + this.at(b), this.secs(c.beats) * 1.1, 0.42 * swell, 'bass', pcs); return }
     if (m.heat > 0.55) { put(b, root, c.beats * 0.9, 0.6); return } // trouble: only the floor
     if (feel === 'two') {
@@ -587,12 +589,13 @@ export class Band {
       const p = full ? [[[0, 1.4], [2.5, 0.9]], [[1.5, 1.6]], [[0, 0.4], [1.5, 1.8]], [[1, 0.35], [3, 0.35]]][plan.pattern] : [[b + 0.5, 1.2]]
       for (const [x, d] of p) hit(x, d, 0.42, 0.009)
     } else if (feel === 'dig') { // the pump: a broken chord on plucked strings, with holes
+      const open = !hand.some(a => hand.some(b => Math.abs(a + 12 - b) === 1 || Math.abs(a + 12 - b) === 13))
       const o = [[0, 2, 1, -1, 2, 1, -1, 0], [0, -1, 1, 2, -1, 1, 2, -1], [-1, 0, -1, 1, -1, 2, -1, 1], [0, 1, 2, -1, -1, -1, 2, 1]][plan.pattern]
-      if (W > 0.4) o.forEach((k, i) => { if (k >= 0 && hand.length) this.add('pizz', hand[k % hand.length] + (i > 4 ? 12 : 0), T + this.at(i / 2), 0.3, (i % 4 ? 0.36 : 0.46) * amp, 'comp', pcs) })
+      if (W > 0.4) o.forEach((k, i) => { if (k >= 0 && hand.length) this.add('pizz', hand[k % hand.length] + (i > 4 && open ? 12 : 0), T + this.at(i / 2), 0.3, (i % 4 ? 0.36 : 0.46) * amp, 'comp', pcs) })
       if (this.bar % 2 === 0 || W > 0.6) hit(0, 3.4, 0.34, 0.02)
     } else if (feel === 'slow') { hit(b, full ? 3.6 : 1.9, 0.44, 0.034); if (full && plan.pattern === 1 && W > 0.4) hit(2.5, 1.2, 0.3, 0.02, hand.slice(1)) }
     else if (feel === 'march') { // the bells and the footsteps
-      if (full && plan.pattern < 2) hand.concat(hand[0] + 12).forEach((n, i) => this.add(who, n, T + this.at(i < 4 ? i : 3.5), this.secs(1.6), 0.38 * amp, 'comp', pcs)); else hit(b, c.beats * 0.9, 0.42, 0.022)
+      if (full && plan.pattern < 2) hand.concat(hand.length ? hand[Math.abs(hand[0] + 12 - hand[hand.length - 1]) === 1 ? 1 : 0] + 12 : []).forEach((n, i) => this.add(who, n, T + this.at(i < 4 ? i : 3.5), this.secs(1.6), 0.38 * amp, 'comp', pcs)); else hit(b, c.beats * 0.9, 0.42, 0.022)
     } else for (const x of plan.pattern % 2 ? [1, 3] : [1.5, 3]) if (full) hit(x, 0.35, 0.4, 0.005)
   }
   private drums(T: number, W: number, bar: number, pat: number): void {
@@ -632,8 +635,10 @@ export class Band {
     if (t - (this.lastAt[name] ?? -9) < gap) return
     this.lastAt[name] = t
     const minor = this.song.minor, third = minor ? 3 : 4, k = 60 + mod12(this.key) - (mod12(this.key) > 7 ? 12 : 0) // the tonic near middle C
-    const n = (inst: string, m: number, dt: number, d: number, v: number) => this.play(inst, m, t + dt, d, v * G, 1, name, [], pan)
-    const z = (dt: number, d: number, f0: number, f1: number, q: number, v: number, rise = 0.008) => this.air(t + dt, d, f0, f1, q, v * G, rise, pan)
+    const todo: [number, () => void][] = [] // played in order of time, so the voice limit sees them as they fall
+    const mine = (inst: string, m: number, at: number, d: number, v: number) => { todo.push([at, () => this.play(inst, m, at, d, v, 1, name, [], pan)]) }
+    const n = (inst: string, m: number, dt: number, d: number, v: number) => mine(inst, m, t + dt, d, v * G)
+    const z = (dt: number, d: number, f0: number, f1: number, q: number, v: number, rise = 0.008) => { todo.push([t + dt, () => this.air(t + dt, d, f0, f1, q, v * G, rise, pan)]) }
     const rung = (x: number, lo = 67, hi = 96): number => { const r = this.rungs(lo, hi); return r[clamp(Math.round(x * (r.length - 1)), 0, r.length - 1)] ?? k + 12 }
     switch (name) {
       case 'collect': { // busy hands get quieter coins, so a flurry shimmers instead of hammering
@@ -641,16 +646,16 @@ export class Band {
         n('coin', rung(clamp(pitch)), 0, 0.26, 0.62 / (1 + 0.09 * (this.taps.length - 1))); break
       }
       case 'build': n('wood', 60, 0, 0.1, 0.8); n('timp', k - 12 - (k > 62 ? 12 : 0), 0.01, 0.35, 0.5); n('piano', rung(0, k, k + 9), 0.03, 0.4, 0.5); n('piano', rung(0.6, k, k + 14), 0.13, 0.7, 0.55); break
-      case 'upgrade': n('pizz', rung(clamp(pitch) * 0.8, 64, 86), 0, 0.2, 0.62); n('celesta', rung(clamp(pitch) * 0.8 + 0.2, 69, 91), 0.06, 0.4, 0.42); break
+      case 'upgrade': n('pizz', rung(clamp(pitch) * 0.8, 64, 86), 0, 0.2, 0.85); n('celesta', rung(clamp(pitch) * 0.8 + 0.2, 69, 91), 0.06, 0.4, 0.62); break
       case 'tier': [0, 7, 12 + third].forEach((x, i) => n('strings', k - 12 + x, 0.012 * i, 1.1, 0.62)); n('piano', k - 12, 0, 1.2, 0.5);[0, 7, 12, 12 + third, 19].forEach((x, i) => n(i < 3 ? 'keys' : 'celesta', k + x, 0.05 + 0.1 * i, 0.9, 0.4 + 0.03 * i)); break
       case 'unlock': n('wood', 60, 0, 0.1, 0.6); [0, third, 7, 14].forEach((x, i) => n('vibes', k + 12 + x, 0.05 + 0.085 * i, i === 3 ? 1.2 : 0.35, 0.5)); break
       case 'runner': [0, 0.09, 0.17].forEach((dt, i) => n('tap', 60, dt, 0.1, 0.5 - 0.1 * i)); n('pizz', rung(0.2, 60, 79), 0, 0.15, 0.5); n('pizz', rung(0.45, 60, 79), 0.17, 0.2, 0.5); break
       case 'card': z(0, 0.09, 2200, 5200, 1.2, 0.34, 0.004); n('wood', 60, 0.045, 0.05, 0.42); break
       case 'bid': // pitch below zero: it is the rival's bid, and you hear whose
         n('wood', 60, 0, 0.1, 1); n('wood', 60, 0.13, 0.1, 0.7)
-        if (pitch < 0) { this.motif(t + 0.24, 0.6 * G, (i, m, at, d, v) => this.play(i, m, at, d, v, 1, name, [], pan), 1, 4); this.cue = true } else { n('pizz', k - 5, 0.02, 0.2, 0.6); n('pizz', k, 0.15, 0.3, 0.65) }
+        if (pitch < 0) { this.motif(t + 0.24, 0.6 * G, mine, 1, 4); this.cue = true } else { n('pizz', k - 5, 0.02, 0.2, 0.6); n('pizz', k, 0.15, 0.3, 0.65) }
         break
-      case 'take': n('timp', k - 12 - (k > 62 ? 12 : 0), 0, 0.5, 0.6); n('brass', k - 5, 0, 0.16, 0.6); n('brass', k, 0.18, 0.6, 0.7); [third, 7, 12].forEach(x => n('piano', k + x, 0.18, 0.9, 0.48)); break
+      case 'take': n('timp', k - 12 - (k > 62 ? 12 : 0), 0, 0.5, 0.42); n('brass', k - 5, 0, 0.16, 0.6); n('brass', k, 0.18, 0.6, 0.7); [third, 7, 12].forEach(x => n('piano', k + x, 0.18, 0.9, 0.48)); break
       case 'lost': this.cue = true; n('piano', k - 12, 0, 0.9, 0.5); n('brass', k + third, 0, 0.26, 0.5); n('brass', k + 2, 0.3, 0.26, 0.46); n('brass', k - (minor ? 0 : 3), 0.6, 0.8, 0.44); break
       case 'fire': z(0, 0.9, 900, 380, 0.7, 0.32, 0.02); for (let i = 0; i < 4; i++) z(0.04 + 0.15 * i + 0.06 * this.rnd(), 0.05, 2600 + 1800 * this.rnd(), 1800, 2.5, 0.42, 0.002); n('strings', k - 12, 0, 0.7, 0.55); n('strings', k - 9, 0, 0.7, 0.45); break
       case 'calm': z(0, 0.7, 2600, 420, 0.6, 0.22, 0.025); n('keys', rung(0.7, 62, 79), 0.02, 0.5, 0.42); n('keys', rung(0.3, 62, 79), 0.2, 0.9, 0.42); break
@@ -661,16 +666,16 @@ export class Band {
       case 'page': z(0, 0.2, 1300, 3400, 0.7, 0.24, 0.05); break
       case 'open': z(0, 0.12, 900, 2400, 0.8, 0.16, 0.03); n('keys', rung(0.4, 64, 79), 0, 0.25, 0.32); n('keys', rung(0.7, 64, 79), 0.055, 0.35, 0.3); break
       case 'close': z(0, 0.12, 2200, 800, 0.8, 0.14, 0.02); n('keys', rung(0.7, 62, 77), 0, 0.2, 0.28); n('keys', rung(0.35, 62, 77), 0.055, 0.3, 0.28); break
-      case 'deny': n('pizz', k - 12, 0, 0.09, 0.62); n('pizz', k - 12, 0.11, 0.09, 0.5); break
+      case 'deny': n('pizz', k - 12, 0, 0.09, 0.8); n('pizz', k - 12, 0.11, 0.09, 0.66); break
       case 'tick': n('wood', 60, 0, 0.03, 0.34); break
-      case 'headline': n('tap', 60, 0, 0.1, 0.8); n('tap', 60, 0.1, 0.1, 0.6); [-5, 0, third, 7].forEach(x => { n('brass', k + x, 0.1, 0.16, 0.36) }); n('brass', k + 12, 0.36, 0.42, 0.5); break
-      case 'arrive': { this.hush(4.6); n('timp', k - 24 + (k < 60 ? 12 : 0), 0, 1.6, 0.6); n('strings', k - 12, 0, 3.6, 0.4); n('strings', k - 5, 0, 3.6, 0.32); this.motif(t + 0.02, 0.78 * G, (i, m, at, d, v) => this.play(i, m, at, d, v, 1, name, [], pan)); break }
+      case 'headline': n('tap', 60, 0, 0.1, 0.8); n('tap', 60, 0.1, 0.1, 0.6); [-5, 0, third, 7].forEach(x => { n('brass', k + x, 0.1, 0.16, 0.5) }); n('brass', k + 12, 0.36, 0.42, 0.62); break
+      case 'arrive': { this.hush(4.6); n('timp', k - 24 + (k < 60 ? 12 : 0), 0, 1.6, 0.6); n('strings', k - 12, 0, 3.6, 0.4); n('strings', k - 5, 0, 3.6, 0.32); this.motif(t + 0.02, 0.85 * G, mine); break }
       case 'defeat': { // the signature sags, then the city resolves without them
-        this.hush(6.2); const len = Math.min(3.4, this.motif(t, 0.6 * G, (i, m, at, d, v) => { if (at < t + 3.2) this.play(i, m - 12 < 40 ? m : m - 12, at, d, v, 1, name, [], pan) }, 1.15))
+        this.hush(6.2); const len = Math.min(3.4, this.motif(t, 0.6 * G, (i, m, at, d, v) => { if (at < t + 3.2) mine(i, m - 12 < 40 ? m : m - 12, at, d, v) }, 1.15)); n('piano', k - 12, 0, 1.4, 0.5)
         const a = Math.max(1.6, len + 0.1);[-12, 0, 4, 7].forEach((x, i) => n('strings', k + x, a, 1.9, 0.46 - 0.03 * i)); n('timp', k - 12 - (k > 62 ? 12 : 0), a, 1.4, 0.55); [7, 16, 14, 12].forEach((x, i) => n('piano', k + x, a + [0, 0.3, 0.75, 0.95][i], i === 3 ? 1.6 : 0.5, 0.58)); break
       }
-      case 'win': this.hush(4.6); [[5, 9, 12], [7, 11, 14], [7, 12, 16]].forEach((c, i) => c.forEach(x => n('strings', k - 12 + x, [0, 0.62, 1.24][i], i === 2 ? 2 : 0.56, 0.5))); [7, 16, 14, 12].forEach((x, i) => n('brass', k + x, 1.24 + [0, 0.3, 0.82, 1.02][i], [0.27, 0.48, 0.18, 1.3][i], 0.56)); n('piano', k - 12, 1.24, 2, 0.6); n('celesta', k + 24, 1.24, 1, 0.4); n('timp', k - 12 - (k > 62 ? 12 : 0), 1.24, 1.2, 0.6); break
-      case 'lose': this.hush(4.6); [[5, 8, 12], [3, 7, 12]].forEach((c, i) => c.forEach(x => n('strings', k - 12 + x, 1.1 * i, i ? 2 : 1.05, 0.48))); [7, 3, 2, 0].forEach((x, i) => n('clarinet', k + x, [0, 0.55, 1.1, 1.6][i], [0.5, 0.5, 0.45, 1.5][i], 0.5)); n('piano', k - 12, 1.1, 2, 0.5); break
+      case 'win': this.hush(4.6); n('piano', k - 7, 0, 0.6, 0.55); n('timp', k - 12 - (k > 62 ? 12 : 0), 0, 0.4, 0.45); [[5, 9, 12], [7, 11, 14], [7, 12, 16]].forEach((c, i) => c.forEach(x => n('strings', k - 12 + x, [0, 0.62, 1.24][i], i === 2 ? 2 : 0.56, 0.5))); [7, 16, 14, 12].forEach((x, i) => n('brass', k + x, 1.24 + [0, 0.3, 0.82, 1.02][i], [0.27, 0.48, 0.18, 1.3][i], 0.56)); n('piano', k - 12, 1.24, 2, 0.6); n('celesta', k + 24, 1.24, 1, 0.4); n('timp', k - 12 - (k > 62 ? 12 : 0), 1.24, 1.2, 0.6); break
+      case 'lose': this.hush(4.6); n('piano', k - 7, 0, 1, 0.45); [[5, 8, 12], [3, 7, 12]].forEach((c, i) => c.forEach(x => n('strings', k - 12 + x, 1.1 * i, i ? 2 : 1.05, 0.48))); [7, 3, 2, 0].forEach((x, i) => n('clarinet', k + x, [0, 0.55, 1.1, 1.6][i], [0.5, 0.5, 0.45, 1.5][i], 0.5)); n('piano', k - 12, 1.1, 2, 0.5); break
       case 'era': { // six seconds: the ground, the whole motif, the lights coming on
         this.hush(6)
         const root = k - 12 - (k > 62 ? 12 : 0); [0, 0.5, 0.9, 1.2, 1.42].forEach((dt, i) => n('timp', root, dt, 0.5, 0.36 + 0.07 * i))
@@ -679,6 +684,7 @@ export class Band {
         ;[12, 19, 24, 28, 31].forEach((x, i) => n('celesta', k + x, 3.3 + 0.13 * i, 1.4, 0.46)); n('piano', k - 12, 3.3, 2.2, 0.62); n('piano', k + 4, 3.3, 2.2, 0.5); n('timp', root, 3.3, 1.8, 0.7); break
       }
     }
+    todo.sort((a, b) => a[0] - b[0]).forEach(x => x[1]())
   }
   /** Samples the effects reach for first. */
   prewarm(): void {
@@ -727,7 +733,7 @@ export class CityAudio {
 
   private levels(ease: number): void {
     const b = this.band, t = this.ctx?.currentTime ?? 0; if (!b) return
-    b.master.gain.setTargetAtTime(this.vol * this.vol * 1.25, t, 0.04); b.musicVol.gain.setTargetAtTime(this.wantMusic ? 1 : 0, t, ease); b.sfxVol.gain.setTargetAtTime(this.wantSfx ? 1 : 0, t, ease)
+    b.master.gain.setTargetAtTime(this.vol * this.vol * 1.25, t, 0.04); b.musicVol.gain.setTargetAtTime(this.wantMusic ? 1 : 0, t, ease); b.sfxVol.gain.setTargetAtTime(this.wantSfx ? 1.2 : 0, t, ease)
     b.playing = this.wantMusic
   }
   private hidden(): boolean { return typeof document !== 'undefined' && document.hidden }

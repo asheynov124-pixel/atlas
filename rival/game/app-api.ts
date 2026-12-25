@@ -31,6 +31,7 @@ export interface Commands {
   calm(p: number): string | null
   renovate(p: number, k: number): string | null
   bid(p: number): string | null
+  buySale(): string | null                              // the place the bank makes him sell (g.sale, solo.salePrice)
   setRunner(i: number, stops: number[], cards: Card[]): string | null
   drawRail(line: number, stops: number[]): string | null
   turnEra(landmark: number, charter: number): string | null

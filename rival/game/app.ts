@@ -129,13 +129,15 @@ function run(what: string, ...args: any[]): any {
   if (mode === 'watch' || mode === 'time') return 'this has already happened'
   if (mode === 'finale' && (paused || game.s.over)) return paused ? 'the clock is stopped' : 'it is over'
   settle()
-  const r = (S as any)[what](game, ...args), good = what === 'tap' ? r > 0 : r === null
-  if (good) { if (mode === 'finale' && tape) write(tape, game, what as (typeof DO)[number], args); soon(); if (!asked) { asked = true; V.persist() } }
+  const r = (S as any)[what](game, ...args), good = what === 'tap' ? r > 0 : r === null, visit = what === 'tap' && game.s.own[args[0]] === 0
+  // a look at an empty till still counts as a visit in the core, so it belongs on the tape too
+  if ((good || visit) && mode === 'finale' && tape) write(tape, game, what as (typeof DO)[number], args)
+  if (good) { soon(); if (!asked) { asked = true; V.persist() } }
   return r
 }
 const commands: Commands = {
   tap(p) { const x = run('tap', p); if (typeof x !== 'number' || !(x > 0)) return 0; flash('collect', p, x); app.sound('collect', x); return x },
-  tapAll() { let x = 0; const a: [number, number][] = []; for (let p = 0; p < N; p++) if (game.s.own[p] === 0) { const v = peekTill(game.s, p, game.s.t); if (v > 0) a.push([p, v]) } a.sort((u, v) => v[1] - u[1]); a.forEach(([p], i) => { const y = run('tap', p); if (y > 0) { x += y; if (i < 12) flash('collect', p, y) } }); if (x > 0) app.sound('collect', x); return x },
+  tapAll() { let x = 0; const a: [number, number][] = []; for (let p = 0; p < N; p++) if (game.s.own[p] === 0) { const v = peekTill(game.s, p, game.s.t); if (v > 0 || p === game.guest) a.push([p, v]) } a.sort((u, v) => v[1] - u[1]); a.forEach(([p], i) => { const y = run('tap', p); if (y > 0) { x += y; if (i < 12) flash('collect', p, y) } }); if (x > 0) app.sound('collect', x); return x },
   build(p, k) { const e = run('build', p, k); if (!e) { flash('build', p, k); app.sound('build', k); seenLog = game.s.log[game.s.log.length - 1] } return e },
   upgrade(p, n = 1) {
     const t = Math.floor(game.s.lv[p] / 10), l = game.s.lv[p], e = run('upgrade', p, n)
@@ -144,6 +146,7 @@ const commands: Commands = {
   },
   calm(p) { const e = run('calm', p); if (!e) { flash('calm', p); app.sound('calm') } return e },
   renovate(p, k) { const e = run('renovate', p, k); if (!e) { flash('renovate', p, k); app.sound('renovate'); seenLog = game.s.log[game.s.log.length - 1] } return e },
+  buySale() { const p = game.sale, e = run('buySale'); if (!e) { flash('take', p); app.sound('take'); seenLog = game.s.log[game.s.log.length - 1] } return e },
   bid(p) { const e = run('bid', p); if (!e) app.sound('bid'); return e },
   setRunner(i, stops, cards) { const e = run('setRunner', i, stops, cards); if (!e) app.sound('route'); return e },
   drawRail(line, stops) { const e = run('drawRail', line, stops); if (!e) app.sound('rail'); return e },
@@ -196,14 +199,16 @@ function work(): void {
   for (let p = 0; p < N; p++) { if (j.own0[p] === 0 && s.own[p] === 1) r.lost.push(p); if (j.own0[p] === 1 && s.own[p] === 0) r.won.push(p); if (j.own0[p] < 0 && s.own[p] === 0) r.built++ }
   r.cards = g.cardUse.map((x, i) => x - (j.cards0[i] || 0)); r.says = g.say.filter(x => x.t > j.say0)
   job = null
-  if (j.quiet) { look(g); return }
+  if (j.quiet) { S.touch(g); look(g); return }
   const m = g.mem.length
   catchUp(g); seenMem = m
   view.replay(null)
   worked = { seconds: j.to - j.from, ms: Math.round(performance.now() - j.begun), slice: +longest.toFixed(1) }
   ui?.away?.(null, j.to - j.from)
+  S.touch(g) // you are back: your people feel your eye on them again
   save(true)
   tell({ kind: 'return', report: r })
+  look(g)
 }
 let worked = { seconds: 0, ms: 0, slice: 0 }, longest = 0
 
@@ -321,7 +326,7 @@ function seat(c: V.City): void {
     try { const r = rivalBy(tape.rival); game = resume(tape, r.brain); duelClock = game.s.t; at = Math.min(now, c.at); paused = true; speed = FINALE_SPEED; mode = 'finale'; document.documentElement.dataset.mode = 'finale'; seenLog = game.s.log[game.s.log.length - 1]; ui?.mode?.('finale'); return } catch (e) { report(e); tape = null; game = long; mode = 'city' }
   }
   ui?.mode?.('city')
-  if (gone > 1) depart(gone)
+  if (gone > 1) depart(gone); else S.touch(long)
 }
 
 // ---------- the loop ----------

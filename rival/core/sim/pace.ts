@@ -95,9 +95,9 @@ export function layout(seed: number, days = 5): Layout[] {
 }
 /** What an answer is worth: takings over the next hours, in minutes of ordinary income, against a city where nothing was asked. */
 export function events(seed: number): string[] {
-  const at = 2.2, g0 = career(seed, HABITS.evening, STYLES.mixed, at * DAYS); g0.event = null; g0.nextEvent = 1e9
+  const at = 2.2, g0 = career(seed, HABITS.evening, STYLES.mixed, at * DAYS); g0.event = null; g0.nextEvent = 1e9; g0.flood = 4; S.touch(g0)
   const names: [number, string, number][] = [[0, 'festival', 8], [1, 'roadworks', 8], [2, 'walkout', 8], [3, 'estate offer', 24], [6, 'vault', 72], [7, 'flood', 96]]
-  const worth = (g: S.Game, h: number) => { const c = g.s.cash[0] + g.s.earn[0] * 0, e = g.s.earn[0]; S.advance(g, g.s.t + h * 3600); return g.s.earn[0] - e + 0 * c }
+  const worth = (g: S.Game, h: number) => { const e = g.s.earn[0]; S.advance(g, g.s.t + h * 3600); return g.s.earn[0] - e }
   const out: string[] = []
   for (const [kind, name, h] of names) {
     const pay = S.dayIncome(g0, 0) * 60, base = worth(S.unpack(S.pack(g0)), h), r: string[] = []
@@ -108,11 +108,11 @@ export function events(seed: number): string[] {
       if (kind === 2 || kind === 6) { target = 0; for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.rate[p] > (s.own[target] === 0 ? s.rate[target] : -1)) target = p }
       if (kind === 3) { target = -1; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.map.dis[p] !== 7 && E.inReach(s, 0, p) && (target < 0 || s.rate[p] > s.rate[target])) target = p; if (target < 0) { r.push('  -  '); continue } }
       if (kind === 6) g.vault = target
-      g.event = { kind, target, other, day: d + 1, until: d + 1 + (kind === 7 ? S.FLOOD_DAYS : kind < 2 ? 3 : 1), choice: -1, done: 0 }
+      g.event = { kind, target, other, day: d + 1, until: d + 1 + (kind === 7 ? S.FLOOD_DAYS : kind < 2 ? S.EVENT_DAYS : kind === 2 ? 15 : 1), choice: -1, done: 0 }
       const cost = c ? S.eventPrice(g) : 0; s.cash[0] += cost; const e = s.earn[0]; if (S.answer(g, c)) { r.push('  -  '); continue }
       const gift = s.earn[0] - e; r.push(((worth(g, h) + gift - cost - base) / pay).toFixed(1).padStart(6))
     }
-    out.push(`${name.padEnd(13)} seed ${seed} over ${h} h: say yes ${r[0]} min, the other answer ${r[1]} min`)
+    out.push(`${name.padEnd(13)} seed ${seed} over ${h} h: default ${r[0]} min, the other answer ${r[1]} min`)
   }
   return out
 }

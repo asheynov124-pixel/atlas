@@ -179,6 +179,8 @@ export function turnEra(g: Game, landmark: number, charter: number): string | nu
   const s = g.s
   if (!canTurn(g)) return 'not yet'
   if (s.own[landmark] !== 0) return 'choose a place you own'
+  // nothing half finished crosses into the new era
+  if (g.event) { if (g.event.done) eventEnds(g); else if (g.event.kind === 6) decide(g, 1); else if (g.event.kind === 7) g.flood = 0; else if (g.event.kind === 4) g.defector = 0; else if (g.event.kind === 5) g.tenant = 0 }
   g.legacy.push(legacyFor(g)); g.era++; s.folk = FOLK[g.era]; g.eraStart = s.t
   const low = (k: number, L: number) => (k < 0 ? 0 : 1 + Math.min(9, (L / 10) | 0))
   for (let p = 0; p < N; p++) {
@@ -209,10 +211,12 @@ function addSite(g: Game, ps: number[], n: number): void {
 }
 /** The two rows of plots along the water. */
 export const RIVERSIDE = Array.from({ length: 24 }, (_, i) => 48 + i)
+/** A festival or a dug-up street lasts three hours. */
+export const EVENT_DAYS = 45, LICENCE = 300 // seconds of income City Hall pays if you let a festival go elsewhere
 const FLOOD_SINK = 1000
 /** A runner whose loop stays the same this long is joined by a stray. */
 export const DOG_AFTER = 43200
-export const VAULT_PEOPLE = 40, KIOSK_PEOPLE = 40, SILT_PEOPLE = 6, FLOOD_DAYS = 45
+export const VAULT_PEOPLE = 40, KIOSK_PEOPLE = 40, SILT_PEOPLE = 1, VAULT_CASH = 1200, FLOOD_DAYS = 45
 function rebuildMap(g: Game): void { const s = g.s; s.map = makeMap(s.seed, s.mapX); if (g.lamp >= 0 || s.extraSite >= 0) { /* the lamp keeps its plot */ } s.dirty = true; s.version++ }
 export function setCharter(g: Game, c: number): string | null {
   const s = g.s
@@ -230,16 +234,16 @@ export const CROWD_DAYS = 90
 export const crowdNext = (g: Game): { district: number; days: number } => { const d = dayOf(g), k = Math.floor(d / CROWD_DAYS) + 1; return { district: crowdOn(g, k * CROWD_DAYS), days: k * CROWD_DAYS - d } }
 
 // ---------- events ----------
-export const eventPrice = (g: Game): number => { const e = g.event; if (!e) return 0; const inc = E.income(g.s, 0); return e.kind === 1 || e.kind === 7 ? inc * 300 : e.kind === 2 ? inc * 180 : e.kind === 3 ? 3 * g.s.inv[e.target] : 0 }
+export const eventPrice = (g: Game): number => { const e = g.event; if (!e) return 0; const inc = E.income(g.s, 0); return e.kind === 1 || e.kind === 7 ? inc * 300 : e.kind === 2 ? inc * 180 : e.kind === 3 ? 2 * g.s.inv[e.target] : 0 }
 function announce(g: Game): void {
   const s = g.s, d = dayOf(g), h = hash01(s.seed, d, 11), h2 = hash01(s.seed, d, 12)
   let kind = g.flags.asked ? Math.floor(h * 4) : 0, // the first question is always a festival
     target = Math.floor(h2 * 8), other = -1
-  if (kind === 1) { const e = s.map.edges.filter(([a, b]) => s.own[a] === 0 && s.own[b] === 0 && !(b - a === W && ((a / W) | 0) === 4) && b - a <= W); if (!e.length) kind = 0; else [target, other] = e[Math.floor(h2 * e.length)] }
+  if (kind === 1) { const e = s.map.edges.filter(([a, b]) => s.own[a] === 0 && s.own[b] === 0 && !(b - a === W && ((a / W) | 0) === 4) && b - a <= W); if (!e.length) kind = 0; else [target, other] = e.sort((x, y) => s.rate[y[0]] + s.rate[y[1]] - s.rate[x[0]] - s.rate[x[1]] || x[0] - y[0] || x[1] - y[1])[Math.floor(h2 * Math.min(6, e.length))] }
   if (kind === 2) { let b = -1; for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.ty[p] >= 0 && p !== s.landmark && (b < 0 || s.trb[p] > s.trb[b] || (s.trb[p] === s.trb[b] && s.rate[p] > s.rate[b]))) b = p; target = b }
   if (kind === 3) { let b = -1; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.map.dis[p] !== s.map.dis[HOME[1]] && E.inReach(s, 0, p) && (b < 0 || s.rate[p] > s.rate[b])) b = p; if (b < 0 || g.phase !== 1) { kind = 0 } else target = b }
   g.flags.asked = 1
-  g.event = { kind, target, other, day: d + 1, until: d + 1 + (kind === 0 || kind === 1 ? 3 : 1), choice: -1, done: 0 }
+  g.event = { kind, target, other, day: d + 1, until: d + 1 + (kind < 2 ? EVENT_DAYS : kind === 2 ? 15 : 1), choice: -1, done: 0 }
   g.nextEvent = d + 24 + Math.floor(hash01(s.seed, d, 13) * 24)
 }
 function eventStarts(g: Game): void {
@@ -250,9 +254,20 @@ function eventStarts(g: Game): void {
     let cut = [e.target, e.other]
     if (alt) { const c = s.map.edges.filter(([a, b]) => s.own[a] === 1 && s.own[b] === 1 && b - a <= W && !(b - a === W && ((a / W) | 0) === 4)); if (c.length) cut = c[Math.floor(hash01(s.seed, e.day, 14) * c.length)] }
     s.mapX = { ...s.mapX, cuts: [cut] }; e.target = cut[0]; e.other = cut[1]; rebuildMap(g)
+    if (s.map.dist[cut[0] * N + cut[1]] > 9) { s.mapX = { ...s.mapX, cuts: [] }; rebuildMap(g) } // never cut a street people cannot walk around
   }
-  if (e.kind === 7) { g.flood = 2; addSite(g, RIVERSIDE, -FLOOD_SINK); for (const p of RIVERSIDE) if (s.own[p] >= 0) s.trb[p] = Math.min(29, s.trb[p] + 10); say(g, 'flood') }
-  if (e.kind === 2 && !alt && e.target >= 0 && s.own[e.target] === 0) { s.trb[e.target] = 24; s.dirty = true }
+  if (e.kind === 7) { g.flood = 2; for (const p of RIVERSIDE) s.lock[p] = Math.max(s.lock[p], e.until * DAY); addSite(g, RIVERSIDE, -FLOOD_SINK); say(g, 'flood') }
+  if (e.kind === 2 && !alt && e.target >= 0 && s.own[e.target] === 0) { e.other = s.ty[e.target]; say(g, 'walkout', e.target, e.other) }
+  unrest(g)
+}
+/** While it lasts: the dug-up street, the trade that walked out, the wet rows by the river. Set again every morning, so calming only buys a few hours. */
+function unrest(g: Game): void {
+  const s = g.s, e = g.event
+  if (!e || !e.done) return
+  const hit = (p: number) => { if (s.own[p] >= 0 && s.trb[p] < 24) { s.trb[p] = 24; s.dirty = true } }
+  if (e.kind === 1) { hit(e.target); hit(e.other) }
+  else if (e.kind === 2) { for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.ty[p] === e.other) hit(p) }
+  else if (e.kind === 7) for (const p of RIVERSIDE) hit(p)
 }
 function eventEnds(g: Game): void {
   const s = g.s, e = g.event!
@@ -262,7 +277,9 @@ function eventEnds(g: Game): void {
   g.event = null
 }
 /** Answer the open question. 0 accepts the default, 1 takes the alternative. */
-export function answer(g: Game, choice: number): string | null {
+export function answer(g: Game, choice: number): string | null { const e = decide(g, choice); if (!e) { touch(g); E.full(g.s) } return e }
+function gift(g: Game, seconds: number): void { const x = dayIncome(g, 0) * seconds; g.s.cash[0] += x; g.s.earn[0] += x }
+function decide(g: Game, choice: number): string | null {
   const s = g.s, e = g.event
   if (!e || e.done || e.choice >= 0) return 'nothing to answer'
   if (choice === 1 && (e.kind < 4 || e.kind === 7)) {
@@ -273,12 +290,13 @@ export function answer(g: Game, choice: number): string | null {
     if (e.kind === 3 && s.own[e.target] === 1) { s.cash[1] += c; change(g, e.target, c) }
   }
   e.choice = choice
-  if (e.kind === 4) { g.defector = choice === 0 ? 1 : 2; if (g.defector === 2) g.flags.truce = dayOf(g) + 30; g.event = null }
+  if (e.kind === 0 && choice === 1) { gift(g, LICENCE); g.event = null; say(g, 'festival-sold', e.target) }
+  else if (e.kind === 4) { g.defector = choice === 0 ? 1 : 2; if (g.defector === 2) g.flags.truce = dayOf(g) + 30; g.event = null }
   else if (e.kind === 5) { g.tenant = choice === 0 ? 1 : 2; rivalMult(g); g.event = null }
-  else if (e.kind === 6) { g.vaultWas = choice === 0 ? 2 : 1; if (choice === 0) { const x = dayIncome(g, 0) * 1800; s.cash[0] += x; s.earn[0] += x; say(g, 'vault-emptied', g.vault) } else { addSite(g, [g.vault], VAULT_PEOPLE); say(g, 'vault-open', g.vault) } g.event = null }
+  else if (e.kind === 6) { g.vaultWas = choice === 0 ? 2 : 1; if (choice === 0) { gift(g, VAULT_CASH); say(g, 'vault-emptied', g.vault) } else { addSite(g, [g.vault], VAULT_PEOPLE); say(g, 'vault-open', g.vault) } g.event = null }
   else if (e.kind === 7) { if (choice === 1) { g.flood = 4; g.event = null; say(g, 'flood-held') } }
-  else if (e.kind >= 2) g.event = null
-  touch(g); E.full(s)
+  else if (e.kind === 3 || (e.kind === 2 && choice === 1)) g.event = null
+  s.dirty = true
   return null
 }
 
@@ -305,7 +323,7 @@ function daily(g: Game): void {
   }
   g.lead = h; g.dayEarn = s.earn[0]
   if (g.era >= 4) { const c = crowdOn(g, d); if (c !== s.crowd) { s.crowd = c; s.dirty = true } }
-  if (g.event) { if (!g.event.done && d >= g.event.day && (g.event.kind < 4 || g.event.kind === 7)) eventStarts(g); else if (g.event.done && d >= g.event.until) eventEnds(g); else if (g.event.kind >= 4 && g.event.kind < 7 && d >= g.event.day + 30) answer(g, 1) }
+  if (g.event) { if (!g.event.done && d >= g.event.day && (g.event.kind < 4 || g.event.kind === 7)) eventStarts(g); else if (g.event.done && d >= g.event.until) eventEnds(g); else if (g.event.done) unrest(g); else if (g.event.kind >= 4 && g.event.kind < 7 && d >= g.event.day + 30) decide(g, 1) }
   // things nobody told you about
   if (g.lamp < 0 && s.t >= 7200) { let b = -1, bs = 99; for (let p = 0; p < N; p++) if (s.own[p] < 0) { const x = Math.abs(s.map.dist[HOME[0] * N + p] - 4) + hash01(s.seed, p, 21); if (x < bs) { bs = x; b = p } } if (b >= 0) { g.lamp = b; s.lock[b] = 2e9; say(g, 'lamp', b) } }
   if (g.lamp >= 0 && s.extraSite < 0) { let mask = 0; for (let n = s.map.adjI[g.lamp]; n < s.map.adjI[g.lamp + 1]; n++) { const j = s.map.adj[n]; if (s.own[j] === 0 && s.ty[j] >= 0) mask |= 1 << s.ty[j] } let c = 0; while (mask) { c += mask & 1; mask >>= 1 } if (c >= Math.min(3, s.map.adjI[g.lamp + 1] - s.map.adjI[g.lamp])) { s.extraSite = g.lamp; s.dirty = true; s.version++; say(g, 'square', g.lamp) } }
@@ -391,7 +409,7 @@ export function canBuy(g: Game, p: number): string | null {
   const s = g.s
   if (s.own[p] === 1) return 'his'
   if (s.own[p] === 0 && s.ty[p] >= 0) return 'yours'
-  if (s.lock[p] > s.t) return p === g.lamp ? 'nobody can buy this one' : 'City Hall is undecided'
+  if (s.lock[p] > s.t) return p !== g.lamp && g.flood === 2 && RIVERSIDE.includes(p) ? 'under water' : p === g.lamp ? 'nobody can buy this one' : 'City Hall is undecided'
   if (s.own[p] < 0 && !E.inReach(s, 0, p)) return 'too far from your places'
   return null
 }

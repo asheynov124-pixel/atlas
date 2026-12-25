@@ -8,10 +8,10 @@ import { N } from '../core/map.ts'
 import type { Game, Frame } from '../core/solo.ts'
 
 // ---------- the duel ----------
-/** [time, what, ...numbers]. what: 0 tap 1 build 2 upgrade 3 calm 4 renovate 5 bid 6 runner */
+/** [time, what, ...numbers]. what: 0 tap 1 build 2 upgrade 3 calm 4 renovate 5 bid 6 runner 7 buySale */
 export type Step = [number, number, ...any[]]
 export interface Tape { id: string; seed: number; rival: string; rivalName: string; when: number; steps: Step[]; to: number; end: string; won: number; score: [number, number]; day: number }
-export const DO = ['tap', 'build', 'upgrade', 'calm', 'renovate', 'bid', 'setRunner'] as const
+export const DO = ['tap', 'build', 'upgrade', 'calm', 'renovate', 'bid', 'setRunner', 'buySale'] as const
 export const newTape = (seed: number, rival: string, rivalName: string, when: number): Tape => ({ id: when.toString(36) + '-' + (seed >>> 0).toString(36), seed, rival, rivalName, when, steps: [], to: 0, end: '', won: -1, score: [0, 0], day: 0 })
 export function write(tape: Tape, g: Game, what: (typeof DO)[number], args: any[]): void { tape.steps.push([g.s.t, DO.indexOf(what), ...args]) }
 function act(g: Game, m: Step): void { const f = (S as any)[DO[m[1]]]; if (typeof f === 'function') f(g, ...structured(m.slice(2))) }
