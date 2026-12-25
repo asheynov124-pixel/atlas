@@ -5,13 +5,17 @@ A candidate skill is accepted only if ALL hold:
   2. it breaks no TRAIN case that passed before,
   3. it breaks no HELD-OUT case that passed before,
   4. it fixes at least one case, train or held-out, that its own text does not quote.
-A live model can miss or hit a case by chance, so the cases that decide are run
-again. An old failure counts only if the old policy fails every try, and a fix
-only if the new policy passes every try. A case that the new policy misses is
-run again too: it counts as broken if the new policy misses every re-run, or
-gets fewer of them right than the old policy. Just before a skill is accepted,
-passing cases of the task types it fixes are run again in the same way; cases of
-other types get one try. This makes luck unlikely to decide, not impossible.
+A live model can miss or hit a case by chance, so a case that decides is run
+three times in all, and five times if three settle nothing. No miss is dropped:
+  - a train case is worked on if the policy misses it at least twice,
+  - a fix counts if the new policy misses it at most once and is right on at
+    least three more tries than the old policy,
+  - a case is broken if the new policy is right on at least two tries fewer than
+    the old policy, out of the same number.
+Every case missed on its first try under the new skill is checked like this, and
+so is every case of the task types that the skill fixes. A case of another type
+that is right on its first try gets no second one. This makes luck unlikely to
+decide, not impossible.
 The proposer sees train failures only. Held-out cases are never shown to it. It
 is told why its earlier skills were rejected, without any case ids.
 Rule 4 turns away a plain list of practice answers. It compares text, so a
@@ -24,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 
 from .brain import Brain
-from .evals import EvalReport, always_right, holds, lost, run_eval, settle
+from .evals import EvalReport, breaks, fixes, run_eval, settle
 from .memory import Queues, Workspace
 from .model import Proposal, Task
 from .policy import Policy
@@ -75,11 +79,7 @@ def improve(ws: Workspace, brain: Brain, policy: Policy, cases: dict[str, list[T
             continue
         cand = policy.with_skill(prop.name, prop.markdown)
         ct, ch = run_eval(brain, cand, train), run_eval(brain, cand, held)
-        if not ct.passed - base_t.passed:
-            ok, why = False, "no improvement on train"
-        else:  # it may help: now make sure
-            settle(brain, policy, base_h)
-            ok, why = _confirm(brain, policy, cand, prop, cases, (base_t, base_h), (ct, ch))
+        ok, why = _confirm(brain, policy, cand, prop, (base_t, base_h), (ct, ch))
         res.iterations.append(Iteration(prop.name, ok, why, ct.line(), ch.line()))
         if not dry_run:
             ws.log("improve_iteration", skill=prop.name, accepted=ok, reason=why, train=ct.line(), heldout=ch.line())
@@ -109,36 +109,35 @@ def improve(ws: Workspace, brain: Brain, policy: Policy, cases: dict[str, list[T
     return res
 
 
-def _confirm(brain: Brain, old: Policy, new: Policy, prop: Proposal, cases: dict[str, list[Task]],
+def _confirm(brain: Brain, old: Policy, new: Policy, prop: Proposal,
              before: tuple[EvalReport, EvalReport], after: tuple[EvalReport, EvalReport]) -> tuple[bool, str]:
-    """Final gate. `before` must be settled. Corrects `after` when a re-run disproves a first try."""
-    splits = [(cases["train"], before[0], after[0], "broke train cases {}"),
-              (cases["heldout"], before[1], after[1], "broke held-out cases {}: looks overfit")]
+    """The gate. Runs the cases that decide again; the extra tries are added to the reports."""
+    train, held = (before[0], after[0]), (before[1], after[1])
+
+    def fixed(was: EvalReport, now: EvalReport) -> list[Task]:
+        return [t for t in was.cases if not was.passes(t) and fixes(brain, old, new, t, was, now)]
 
     def broken(suspect) -> str | None:
-        for tasks, was, now, message in splits:
-            ids = sorted(t.id for t in tasks if t.id in was.passed and suspect(t, now)
-                         and lost(brain, old, new, t, was, now))
+        for (was, now), message in ((train, "broke train cases {}"), (held, "broke held-out cases {}: looks overfit")):
+            ids = sorted(t.id for t in was.cases if was.right(t) and suspect(t, now)
+                         and breaks(brain, old, new, t, was, now))
             if ids:
                 return message.format(ids)
         return None
 
-    once = after[0].passed | after[1].passed  # right on the first try
-    problem = broken(lambda t, now: t.id not in once)
+    fixed_t = fixed(*train)
+    if not fixed_t:
+        lucky = any(after[0].right(f.task) for f in before[0].failures)
+        return False, "no train fix was clear of chance when run again" if lucky else "no improvement on train"
+    settle(brain, old, before[1])
+    problem = broken(lambda t, now: now.replies[t.id][0] != t.expected)
     if problem:
         return False, problem
-
-    def fixed(tasks, was, now, _) -> list[Task]:
-        return [t for t in tasks if t.id in once - was.passed and holds(brain, new, t, now)]
-
-    fixed_t = fixed(*splits[0])
-    if not fixed_t:
-        return False, "no train fix held up when run again"
-    fixed_h = fixed(*splits[1])
+    fixed_h = fixed(*held)
     if all(_quotes(prop.markdown, t) for t in fixed_t + fixed_h):
         return False, "only fixed cases that its own text quotes: looks memorized"
     types = {t.type for t in fixed_t + fixed_h}  # where the skill acts, so where it may also do harm
-    problem = broken(lambda t, now: t.id in once and t.type in types and not always_right(brain, new, t, now))
+    problem = broken(lambda t, now: t.type in types)
     if problem:
         return False, problem
     return True, f"fixed {len(fixed_t)} train case(s); no regressions seen" + ("" if fixed_h else "; held-out unchanged")

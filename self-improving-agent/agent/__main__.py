@@ -44,9 +44,11 @@ def spend_line() -> str | None:
 def cmd_run(a):
     ws = Workspace(a.root)
     goal = Path(a.goal).read_text() if a.goal != "-" else sys.stdin.read()
-    rep = run_goal(ws, make_brain(a.brain, a.model, a.max_dollars), Policy.load(ws.root), goal)
-    for tid, (st, ans, ev) in rep.results.items():
-        print(f"{st:7} {tid:4} -> {ans!r:24} {ev.detail}")
+
+    def show(task, result):
+        st, ans, ev = result
+        print(f"{st:7} {task.id:4} -> {ans!r:24} {ev.detail}", flush=True)
+    rep = run_goal(ws, make_brain(a.brain, a.model, a.max_dollars), Policy.load(ws.root), goal, show=show)
     print(f"verified {rep.verified}/{rep.total}  report: runs/{rep.run_id}/report.md")
     return 0 if rep.verified == rep.total else EXIT_SOME_FAILED
 
@@ -75,9 +77,12 @@ def cmd_clean(a):
     """Clean items typed on one line: 'phone: (973) 555-0142; date: March 4, 2024'."""
     goal = "\n".join(part.strip() for part in a.items.replace(";", "\n").splitlines() if part.strip())
     ws = Workspace(a.root)
-    rep = run_goal(ws, make_brain(a.brain, a.model, a.max_dollars), Policy.load(ws.root), goal)
-    for tid, (st, ans, ev) in rep.results.items():
-        print(f"{'OK  ' if st == 'done' else 'FAIL'} {rep_input(goal, tid):40} -> {ans}")
+
+    def show(task, result):
+        st, ans, ev = result
+        label = {"done": "OK", "failed": "FAIL"}.get(st, "SKIP")
+        print(f"{label:4} {rep_input(goal, task.id):40} -> {ans}" + ("" if st == "done" else f"  ({ev.detail})"), flush=True)
+    rep = run_goal(ws, make_brain(a.brain, a.model, a.max_dollars), Policy.load(ws.root), goal, show=show)
     print(f"verified {rep.verified}/{rep.total}")
     return 0 if rep.verified == rep.total else EXIT_SOME_FAILED
 
@@ -164,7 +169,7 @@ def main(argv=None) -> int:
     try:
         rc = a.fn(a)
     except SpendingCapReached as e:
-        kept = ("Items not finished are in the blocked list (see status); the newest report in runs/ has the rest"
+        kept = ("Every finished item is listed above; run the ones the cap left out again"
                 if a.cmd in ("run", "clean") else
                 "Nothing half-finished was kept; the policy is at its last accepted version")
         print(f"stopped: {e}. {kept}.")
