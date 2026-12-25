@@ -52,11 +52,13 @@ function breath(c, y, t, sl, g) {
   // scrolls riding on the level
   const top = new Path2D(); for (let i = 0; i < 5; i++) { const x = -60 + i * 30 + sin(t * .8 + i) * 3; curl(top, x, Y + 9 - sl * x / 78, 7.4 + 1.4 * sin(t * 1.4 + i * 2), i % 2 ? 1 : -1, i % 2 ? PI : 0, 3.4, 1.2) } ct(c, top, out > .3 ? PALE : DUSK2);
   const y0 = -36, H = y0 - (Y + 17);
-  if (H > 6 && out > .02) { // the plume
-    const p = [], N = 34, sway = 13 + 9 * clamp(H / 150); for (let i = 0; i <= N; i++) { const u = i / N; p.push([sin(u * 4.4 - t * 1.25) * sway * min(1, u * 1.6), y0 - H * u]) }
-    const w = u => out * (7 + (22 + 15 * br + H * .2) * Math.pow(u, .8)) * (.88 + .16 * sin(u * 8 - t * 3.4)) * (u > .8 ? sqrt1(1, (u - .8) * 5) : 1);
-    const b = blade(p, w); for (let i = 1; i < 6; i++) { const u = (i / 6 + t * .1) % 1, q = p[floor(u * N)], s = i % 2 ? 1 : -1; if (u < .14 || u > .9) continue; const r = (6 + 13 * u) * out * min(1, (1 - u) * 6); curl(b, clamp(q[0] + s * (w(u) * .5 + r * .5), -54, 54), q[1] + r * .4, r, s, s > 0 ? PI : 0, 5.4 * out * (.5 + u * .6), 1.25) } ct(c, b, PALE);
-    const cu = new Path2D(); for (let i = 0; i < 4; i++) { const u = .12 + ((i / 4 + t * .13) % 1) * .46, a = p[floor(u * N)], d = p[min(N, floor(u * N) + 8)], s = i % 2 ? 1 : -1; wedge(cu, a[0] - s * w(u) * .2, a[1], a[0] + s * w(u) * .25, (a[1] + d[1]) / 2, d[0] - s * w(u) * .08, d[1], 3.4 * out, .5) } ct(c, cu, INK) }
+  if (H > 6 && out > .02) { // the plume: ribbons that wind round each other, each one ending in a scroll
+    const n2 = H < 34 ? 2 : H < 90 ? 3 : 5, z = clamp(H / 110, .34, 1), b = new Path2D(), cu = new Path2D();
+    for (let i = 0; i < n2; i++) { const s = i % 2 ? 1 : -1, h = H * [1, .8, .56, .36, .2][i], R = z * [15, 14, 12.5, 11, 9][i] * (.9 + .16 * br), ph = i * 2.2 - t * 1.1, p = [], X = s * [15, 24, 33, 35, 32][i] * z, N = 16;
+      for (let j = 0; j <= N; j++) { const u = j / N; p.push([X * Math.pow(u, 1.3) + sin(u * 5.2 + ph) * 9 * z * u * (1 - u * .5), y0 + 4 - (h - R) * u]) }
+      const e = p[N], cx = e[0] + s * R * .15; for (let j = 1; j <= 22; j++) { const u = j / 22, a = (s > 0 ? PI : 0) + s * u * 1.45 * TAU, r = R * (1 - u * .84); p.push([cx + s * R + cos(a) * r - s * R * .15 * (1 - u), e[1] + sin(a) * r]) }
+      const W = z * [13, 12, 11, 9, 8][i] * out * (.86 + .2 * br); blade(p, u => W * (u < .1 ? .3 + u * 7 : u < .5 ? 1 : 1 - (u - .5) * 1.7), 0, b); const q = p[5], w = p[9], v = p[13]; wedge(cu, q[0], q[1], w[0] + s * 1.5, w[1], v[0], v[1], 2.6 * z * out, .5) }
+    ct(c, b, PALE); ct(c, cu, INK) }
   c.save(); c.translate(0, -31 + br * 1.2); const s = 1 - .34 * (1 - out) + br * .06; c.scale(s * (1 - .1 * br), s * (1 + .12 * br)); if (k > .5) c.translate(sin(t * 60) * 1.6, 0);
   fl(c, '-31,1! -20,-10 0,-12 20,-10 31,1! 20,15 0,20 -20,15', RED); fl(c, `-19,1! -8,${-3 - 3.4 * br * out} 8,${-3 - 3.4 * br * out} 19,1! 8,${4 + 3.4 * br * out} -8,${4 + 3.4 * br * out}`, INK); ct(c, LIPS[2](), PALE); c.restore();
 }
@@ -86,7 +88,7 @@ function fog(c, y, t0, sl, g) {
   const k = g.tell || 0, t = clock('fog', t0, k ? 0 : 1), Y = y - 6, D = -Y;
   fl(c, mass(Y + 2, (u, i) => [6 + 6 * sin(i * 1.9 + t * .8) - sl * (u - .5) * 2, 0], 6), INK);
   if (D > 84) { const x = ((t * 7 + 40) % 210) - 105, yy = Y + D * .5 + sin(t * .9) * 2; c.save(); c.translate(x, yy); c.rotate(sin(t * .8) * .06); c.scale(1.55, 1.6); fl(c, SHIP[0](), PALE); ct(c, SHIP[1](), PALE); fl(c, SHIP[2](), PALE); fl(c, SHIP[3](), PALE); ct(c, '-24,10 0,14 26,8 2.4 .5; -4,-34 0,-24 -2,-14 2 .5', INK); dot(c, -24, 1, 3.4, RED); c.restore() }
-  const n = 7; for (let i = 0; i < n; i++) { const yy = Y + 15 + i * 31.5; if (yy > 4) break; if (D > 84 && abs(yy - Y - D * .5 + 16) < 17) continue; const d = i % 2 ? 1 : -1, v = 5 + (i * 3) % 5, sp = 176; const col = i % 3 === 2 ? DUSK : PALE;
+  const n = 11; for (let i = 0; i < n; i++) { const yy = Y + 15 + i * 31.5; if (yy > 4) break; if (D > 84 && abs(yy - Y - D * .5 + 16) < 17) continue; const d = i % 2 ? 1 : -1, v = 5 + (i * 3) % 5, sp = 176; const col = i % 3 === 2 ? DUSK : PALE;
     for (let m = -1; m < 2; m++) { const L = 58 + (i * 13) % 22, x = ((i * 61 + t * v * d) % sp + sp) % sp - sp / 2 + m * sp, a = sin(t * .7 + i * 2) * 2.4; if (abs(x) > 70 + L) continue; // one bank: fat in the middle, combed at both ends
       fl(c, `${x - L},${yy + 2}! ${x - L * .7},${yy - 5} ${x - L * .4},${yy - 9 + a} ${x - L * .1},${yy - 8} ${x + L * .2},${yy - 12 - a} ${x + L * .55},${yy - 7} ${x + L},${yy - 3}! ${x + L * .7},${yy + 1}! ${x + L * .92},${yy + 5}! ${x + L * .5},${yy + 5}! ${x + L * .62},${yy + 11}! ${x + L * .1},${yy + 9 - a} ${x - L * .3},${yy + 11}! ${x - L * .42},${yy + 6}! ${x - L * .86},${yy + 9}! ${x - L * .66},${yy + 3}!`, col);
       ct(c, `${x - L * .5},${yy - 1} ${x - L * .1},${yy - 4} ${x + L * .3},${yy - 3} 2.8 .5; ${x - L * .1},${yy + 4} ${x + L * .2},${yy + 1} ${x + L * .56},${yy} 2.4 .5`, INK) } }
@@ -127,6 +129,7 @@ function kiss(c, y, t, sl, g) {
   c.save(); c.translate(-near, ly); c.rotate(.03 * sin(t * .8)); key(c, FACE[0](), PALE, 3, INK); fl(c, FACE[2](), RED); ct(c, FACE[1](), INK); fl(c, HAIR[0](), INK); ct(c, HAIR[1](), BONE); c.restore();
   c.save(); c.translate(near, ly - 3); c.scale(-1, 1); c.rotate(.03 * sin(t * .7 + 1)); key(c, FACE[0](), RED, 3, INK); fl(c, FACE[2](), PALE); ct(c, FACE[1](), INK); c.restore();
   ct(c, '66,-196 50,-188 40,-170 5 .5; 68,-182 56,-172 50,-152 4 .5; 70,-160 62,-150 58,-130 4 .5', INK); c.restore();
+  if (D > 176) for (let i = 0; i < 3; i++) { const u = (t * .22 + i / 3) % 1, yy = lerp(-168, Y + 26, u), s = .5 * sin(u * PI) * clamp((D - 176) / 30); if (s < .06) continue; c.save(); c.translate(sin(u * 7 + i * 2) * min(20, half(yy) - 10) - 4, yy); c.rotate(sin(u * 9 + i) * .3); c.scale(s, s); fl(c, HEART[0](), i % 2 ? PALE : RED); c.restore() } // small ones get away
   const big = k ? 1 + k * 3.4 + 1.5 * (exp(-(((k - .2) / .07) ** 2)) + exp(-(((k - .36) / .07) ** 2)) + exp(-(((k - .7) / .07) ** 2)) + exp(-(((k - .88) / .08) ** 2))) : 1; // lub dub. lub dub
   if (D > 26) { const s = (min(1, D / 58) * .86) * (1 + beat * .26) * big; c.save(); c.translate(0, k ? lerp(-38, max(-120, Y * .5), ease(k)) : max(-38, Y * .52)); c.scale(s, s); key(c, HEART[0](), RED, 3.4 / min(2.4, s), PALE); ct(c, HEART[1](), PALE); if (k) ct(c, '2,-8 -2,2 1,12 1.6 .5; 8,-10 10,-2 6,6 1.4 .5', INK); c.restore() }
 }
