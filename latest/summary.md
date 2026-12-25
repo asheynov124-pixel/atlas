@@ -1,7 +1,7 @@
 # Sanctum CI
-commit: 80116690c0fd4a6a2fcffc76c0d3d3ca98cdfce8
-ref: claude/youthful-goldberg-r401cv
-build: success
+commit: 8c8fee72a061c9740019c5d7765a8431ccc17883
+ref: claude/atlas-audit
+build: failure
 tests: see test.log
 Xcode 26.6
 Build version 17F113
