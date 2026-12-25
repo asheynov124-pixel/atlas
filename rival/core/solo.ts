@@ -13,7 +13,9 @@ export const UNLOCKS = [0, 60, 600, 6e3, 3e4, 2e5, 11e4, 15e5, 8e6]
 /** If you have drawn no loop by then, your first runner makes up his own. */
 export const ALONE = 7200
 export const RUNNERS_AT = [2000, 13e3, 65e3, 8e5, 5e6], RENOVATE_AT = 4e5
-export const GATES = [6e9, 7e13, 1.5e15, 5e16]
+export const GATES = [1e10, 7e13, 1.5e15, 5e16]
+/** People move in with every era: each resident on the map counts for this many. */
+export const FOLK = [0, 1, 3, 6, 10]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
 export const CHARTERS = ['None', 'Guild City', 'Carnival', 'Deep Tills']
 export const FIRST_GUEST = 390, OLD_MAN = 255, GUEST_PAYS = 60 // seconds; seconds; seconds of income
@@ -177,7 +179,7 @@ export function turnEra(g: Game, landmark: number, charter: number): string | nu
   const s = g.s
   if (!canTurn(g)) return 'not yet'
   if (s.own[landmark] !== 0) return 'choose a place you own'
-  g.legacy.push(legacyFor(g)); g.era++; g.eraStart = s.t
+  g.legacy.push(legacyFor(g)); g.era++; s.folk = FOLK[g.era]; g.eraStart = s.t
   const low = (k: number, L: number) => (k < 0 ? 0 : 1 + Math.min(9, (L / 10) | 0))
   for (let p = 0; p < N; p++) {
     if (s.own[p] < 0) continue
@@ -221,7 +223,11 @@ export function setCharter(g: Game, c: number): string | null {
   return null
 }
 /** Which district hosts the procession on a given day (last era). */
-export const crowdOn = (g: Game, day: number): number => Math.floor(hash01(g.s.seed, Math.floor(day / 2), 5) * 8)
+export const crowdOn = (g: Game, day: number): number => { const k = Math.floor(day / CROWD_DAYS), b = (k >> 3) * 8, h = (i: number) => hash01(g.s.seed, b + i, 5); return [0, 1, 2, 3, 4, 5, 6, 7].sort((x, y) => h(x) - h(y))[k & 7] }
+/** It stays this many days in one district, six hours, and visits all eight before it comes back. */
+export const CROWD_DAYS = 90
+/** Where it goes next, and in how many days. */
+export const crowdNext = (g: Game): { district: number; days: number } => { const d = dayOf(g), k = Math.floor(d / CROWD_DAYS) + 1; return { district: crowdOn(g, k * CROWD_DAYS), days: k * CROWD_DAYS - d } }
 
 // ---------- events ----------
 export const eventPrice = (g: Game): number => { const e = g.event; if (!e) return 0; const inc = E.income(g.s, 0); return e.kind === 1 || e.kind === 7 ? inc * 300 : e.kind === 2 ? inc * 180 : e.kind === 3 ? 3 * g.s.inv[e.target] : 0 }

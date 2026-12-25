@@ -53,6 +53,7 @@ export interface State {
   extraSite: number // plot of the Square, -1 none
   version: number // bumps when buildings change; for the renderer
   dirty: boolean; log: LogEntry[]; logOn: boolean
+  folk: number // how many people each resident of the map stands for; 1 in a duel, grows with the eras of the long game
   soft: boolean // the long game's gentler fire rules; never set in a duel
 }
 
@@ -63,7 +64,7 @@ export function newState(seed: number, cash: number): State {
     rate: f(), till: f(), since: n(), inv: f(), vis: n(), lock: n(), V: f(), Q: f(), P: f(), cap: n().fill(120),
     cash: [cash, cash], earn: [0, 0], cnt: [0, 0], mult: [1, 1], waste: [0, 0], takes: [0, 0], fires: [0, 0], lastTake: [-99999, -99999],
     run: [[], []], act: [null, null], bid: [null, null], hold: [0, 0], handEvery: 24, cool: 1440, takeoverFrom: 0, unlocks: null,
-    charter: 0, night: false, phase: 0, crowd: -1, landmark: -1, festival: -1, extraSite: -1, version: 1, dirty: false, log: [], logOn: true, soft: false,
+    charter: 0, night: false, phase: 0, crowd: -1, landmark: -1, festival: -1, extraSite: -1, version: 1, dirty: false, log: [], logOn: true, soft: false, folk: 1,
   }
 }
 export function note(s: State, kind: number, side: number, p: number, type: number, amount: number): void {
@@ -98,17 +99,21 @@ export function place(s: State, side: number, p: number, k: number): void {
   if (s.own[p] < 0) { s.cnt[side]++; s.inv[p] = 0; s.trb[p] = 0; s.till[p] = 0; s.since[p] = s.t; s.vis[p] = s.t; s.ty2[p] = -1; s.lv2[p] = 0; s.rate[p] = 0 }
   s.own[p] = side; s.ty[p] = k; s.lv[p] = 1; s.inv[p] += COST[k]; s.version++
 }
+/** How much busier the two rows along the river are at night (long game, third era on). */
+export const QUAY = 5
 /** People, pull and shares for the whole city, then every rate. */
 export function full(s: State): void {
   const m = s.map, { adjI, adj, ballI, ball, bw, site, dis } = m, { ty, lv, trb, V, Q, P, cap } = s
   const deep = s.charter === 3 ? 3 : 1, emit = s.night && s.phase ? EMIT_NIGHT : EMIT, em = s.charter === 2 ? 1.5 : 1
+  const dark = s.night && s.phase === 1
   V.fill(0)
   for (let i = 0; i < N; i++) if (cap[i] !== 120 * deep) { settle(s, i); cap[i] = 120 * deep }
   for (let i = 0; i < N; i++) if (ty[i] === 6 || (s.night && s.ty2[i] === 6)) for (let n = ballI[i]; n < ballI[i + 1]; n++) { const j = ball[n]; if (cap[j] !== 360 * deep) { settle(s, j); cap[j] = 360 * deep } }
   for (let j = 0; j < N; j++) DR[j] = ty[j] >= 0 ? DRAW[ty[j]] * (1 + ((lv[j] / 10) | 0)) : 0
   for (let i = 0; i < N; i++) {
-    let pe = i === s.extraSite ? 9 : site[i]
-    if (s.crowd >= 0) pe = dis[i] === s.crowd ? pe * 5 : 1
+    let pe = (i === s.extraSite ? 9 : site[i]) * s.folk
+    if (dark) pe = i >= 48 && i < 72 ? pe * QUAY : pe * 0.5 // after dark people drift to the lanterns along the water
+    if (s.crowd >= 0) pe = dis[i] === s.crowd ? pe * 5 : s.folk
     const k = ty[i]
     if (k >= 0 && emit[k]) {
       let e = emit[k] * (1 + ((lv[i] / 10) | 0)) * em
@@ -428,7 +433,9 @@ function dayChange(s: State): void {
     let g = (ty[i] >= 0 ? TROUBLE[ty[i]] * x2 : 0) - 1
     let hot = 0
     for (let n = adjI[i]; n < adjI[i + 1]; n++) { const j = adj[n]; if (trb[j] >= 20) hot += 2; if (ty[j] === 6) g -= 1 }
-    g += s.soft && hot ? 1 : hot // in the long game any number of unruly neighbours add one a day, not two each
+    g += s.soft && hot ? 1 : hot
+    if (s.soft && g > 1 && s.t - s.vis[i] >= DAY) g = 1 // nobody there to quarrel with
+    // in the long game any number of unruly neighbours add one a day, not two each
     D[i] = g
   }
   for (let i = 0; i < N; i++) {

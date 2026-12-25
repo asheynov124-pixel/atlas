@@ -3,8 +3,7 @@ import { el, markup, isCalm, isWide } from '../kit.ts'
 import { type App, Layer, later, paint, hours, fig, money, clockFace, clockTime, subtitle, inout, cap } from './common.ts'
 import { edition, frontPage, names } from './newspaper.ts'
 import { advise, type Advice } from './advice.ts'
-import { portrait } from './portrait.ts'
-import { returnLine, rivalName } from './speak.ts'
+import { portrait, returnLine, rivalName } from './speak.ts'
 import { nameOf } from './names.ts'
 import type { Report } from '../../types.ts'
 
@@ -72,7 +71,7 @@ async function lapse(app: App, r: Report): Promise<Homecoming> {
   // somebody noticed
   const line = returnLine(g, r)
   if (line && !L.skipped) {
-    L.el.classList.add('s3')
+    L.el.classList.add('s3'); await L.wait(520)
     const who = el('div.remark', markup(portrait(line.who)), el('div', subtitle(line.text), el('p.by', rivalName(line.who))))
     L.el.appendChild(who); await paint(); who.classList.add('in'); app.sound('letter')
     await L.wait(1700 + line.text.length * 42)
@@ -89,11 +88,11 @@ async function lapse(app: App, r: Report): Promise<Homecoming> {
       if (no) { app.sound('deny'); fixed.textContent = cap(no) + '.'; fixed.hidden = false; return }
       b.replaceWith(el('span.stamp', 'Done')); app.sound('take'); setTimeout(() => end.done(true), isCalm() ? 500 : 950)
     } }, tip.button) : null, fixed)
-  const page = frontPage(app, edition(g, r, names), { foot })
+  const page = frontPage(app, edition(g, r, names))
   const go = (): void => end.done(false)
-  L.el.append(el('div.table', page, el('div.under', el('button.word', { onclick: go }, 'To the city'))))
+  L.el.append(el('div.table.docked', page), el('div.dock', foot, el('button.word', { onclick: go }, 'To the city')))
   L.onescape = go
-  await paint(); page.expose(); page.classList.add('down'); app.sound('headline')
+  await paint(); page.expose(); page.classList.add('down'); L.el.classList.add('s5'); app.sound('headline')
   const ok = await end.p
   if (ok && tip) app.view.flyTo(tip.plots[0], { ms: 900, pad: { t: 120, r: 0, b: isWide() ? 0 : 120, l: 0 } })
   app.sound('close')

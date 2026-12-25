@@ -4,10 +4,11 @@ import { DISTRICTS, N } from '../../../core/map.ts'
 import { districts, income } from '../../../core/engine.ts'
 import { money, short, cap, list, share } from '../format.ts'
 
-export interface Story { head: string; body: string; p: number; w: number; tag: string }
+export interface Story { head: string; body: string; p: number; w: number; tag: string; who?: number }
 export interface Edition {
   day: number; edition: string; era: string
   head: string; deck: string; body: string; p: number; tag: string
+  who: number // somebody's portrait instead of a place, -1 none
   stories: Story[]
   figures: { name: string; value: string; note?: string; bad?: boolean }[]
 }
@@ -30,16 +31,16 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   const where = (p: number): string => DISTRICTS[s.map.dis[p]]
   const says = (k: string) => r.says.filter(x => x.key === k)
   const pool: Story[] = []
-  const add = (w: number, tag: string, p: number, head: string, body: string): void => { pool.push({ w, tag, p, head, body }) }
+  const add = (w: number, tag: string, p: number, head: string, body: string, who = -1): void => { pool.push({ w, tag, p, head, body, who }) }
   const rival = g.phase === 1 ? g.mogul : -1
 
   const fell = log.filter(l => l.kind === 7), HOW = ['Five districts out of eight, three days running, and the lamps on the far bank went out one street at a time.', 'Place after place was bought from under them, until there was nothing left to sign for.', 'Nobody had to push. The far bank burned, and nobody came to put it out.']
   for (const f of fell) {
     const m = f.type, last = surname(m)
-    add(100, 'fall', -1, `${cap(last)} ${m === 2 ? 'are' : 'is'} finished`, `${HOW[f.amount] || HOW[0]} ${cap(last)} ${m === 2 ? 'leave' : 'leaves'} an estate that nobody is minding.`)
+    add(100, 'fall', -1, `${cap(last)} ${m === 2 ? 'are' : 'is'} finished`, `${HOW[f.amount] || HOW[0]} ${cap(last)} ${m === 2 ? 'leave' : 'leaves'} an estate that nobody is minding.`, m)
   }
   const arrived = says('arrive').concat(says('arrive-memory')).pop()
-  if (arrived) add(82, 'rival', -1, `${MOGULS[arrived.who].name} ${arrived.who === 2 ? 'take' : 'takes'} the far bank`, `A cold light was seen over the river in the small hours. ${cap(surname(arrived.who))} ${have(arrived.who)} money, a list of addresses, and no wish to share the city.`)
+  if (arrived) add(82, 'rival', -1, `${MOGULS[arrived.who].name} ${arrived.who === 2 ? 'take' : 'takes'} the far bank`, `A cold light was seen over the river in the small hours. ${cap(surname(arrived.who))} ${have(arrived.who)} money, a list of addresses, and no wish to share the city.`, arrived.who)
   if (r.lost.length) {
     const p = r.lost.slice().sort((a, b) => s.inv[b] - s.inv[a])[0], many = r.lost.length
     const who = surname(says('he-took').pop()?.who ?? g.mogul)
@@ -95,7 +96,7 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   figures.push({ name: 'Districts, yours and ' + (rival >= 0 ? 'theirs' : 'theirs'), value: `${h[0]} and ${h[1]}` })
   const deck = lead.tag === 'grew' || lead.tag === 'quiet' ? `${cap(money(r.earned))} taken in ${days === 1 ? 'a single day' : days.toLocaleString('en-GB') + ' days'}` : `While the owner was out: ${money(r.earned)} taken, ${r.fires ? n2w(r.fires) + (r.fires === 1 ? ' fire' : ' fires') : 'nothing burned'}`
   const tail = lead.tag === 'grew' || lead.tag === 'quiet' ? '' : ` Takings on this side came to ${money(r.earned)}${kept > 0.05 ? ', with ' + money(r.wasted) + ' more left lying in full tills' : ''}.`
-  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: lead.head, deck, body: lead.body + tail, p: lead.p >= 0 ? lead.p : best, tag: lead.tag, stories, figures }
+  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: lead.head, deck, body: lead.body + tail, p: lead.p >= 0 ? lead.p : best, tag: lead.tag, who: lead.who ?? -1, stories, figures }
 }
 /** For the ledger, any time: today's page from the last days in the log. */
 export function todays(g: Game, frames: Report['frames'], names: Names, back = 5): Edition {

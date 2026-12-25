@@ -3,6 +3,7 @@ import { el, markup, isCalm } from '../kit.ts'
 import { type App, Layer, later, paint, count, cap } from './common.ts'
 import { type Edition, edition, todays } from './press.ts'
 import { nameOf } from './names.ts'
+import { portrait, rivalName, PAPER } from './speak.ts'
 export { edition, todays, type Edition }
 
 export const names = { place: (g: App['game'], p: number): string => nameOf(g, p) }
@@ -11,26 +12,26 @@ export const LANTERN = '<svg viewBox="0 0 40 60" class="lantern" aria-hidden="tr
 
 function story(s: { head: string; body: string }, cls = ''): HTMLElement { return el('article.st' + (cls ? '.' + cls : ''), el('h3', s.head), el('p', s.body)) }
 /** The printed page. The photograph is taken after the page is in the document: call the returned `expose()`. */
-export function frontPage(app: App, e: Edition, o: { foot?: HTMLElement | null } = {}): HTMLElement & { expose(): void } {
+export function frontPage(app: App, e: Edition): HTMLElement & { expose(): void } {
+  const face = e.who >= 0
   const photo = el<HTMLCanvasElement>('canvas.plate', { width: 640, height: 400, 'aria-hidden': 'true' })
   const day = cap(count(e.day)), when = e.day < 100 ? 'Day ' + day.toLowerCase() : 'Day ' + e.day.toLocaleString('en-GB')
-  const page: any = el('article.press', { 'aria-label': 'The Lantern, ' + e.edition },
-    el('header.mast', el('p.ear.l', 'Printed', el('br'), 'on both', el('br'), 'banks'), el('h1', el('span', 'The '), markup(LANTERN), el('span', 'Lantern')), el('p.ear.r', 'Late', el('br'), 'city', el('br'), 'final')),
+  const page: any = el('article.press', { 'aria-label': PAPER + ', ' + e.edition },
+    el('header.mast', markup(LANTERN), el('h1', PAPER), markup(LANTERN)),
     el('p.dateline', el('span', when), el('span', e.edition), el('span', e.era)),
     el('h2.head', e.head),
     el('p.deck', e.deck),
-    el('div.lead' + (e.p < 0 ? '.bare' : ''),
-      e.p >= 0 ? el('figure', el('div.shot', photo), el('figcaption', nameOf(app.game, e.p) + ', last night')) : null,
+    el('div.lead' + (face ? '.who' : e.p < 0 ? '.bare' : ''),
+      face ? el('figure', el('div.shot.cut', markup(portrait(e.who))), el('figcaption', rivalName(e.who))) : e.p >= 0 ? el('figure', el('div.shot', photo), el('figcaption', nameOf(app.game, e.p) + ', last night')) : null,
       el('p.body', e.body)),
     el('div.cols', e.stories.map(s => story(s))),
-    el('table.figs', el('caption', 'The night in figures'), el('tbody', e.figures.map(f => el('tr' + (f.bad ? '.bad' : ''), el('th', { scope: 'row' }, f.name), el('td', f.value, f.note ? el('small', f.note) : null))))),
-    o.foot || null)
-  page.expose = () => { if (e.p >= 0) try { app.view.photo(e.p, photo); photo.classList.add('dry') } catch { (photo.closest('figure') as HTMLElement).hidden = true } }
+    el('table.figs', el('caption', 'The night in figures'), el('tbody', e.figures.map(f => el('tr' + (f.bad ? '.bad' : ''), el('th', { scope: 'row' }, f.name), el('td', f.value, f.note ? el('small', f.note) : null))))))
+  page.expose = () => { if (e.p >= 0 && !face) try { app.view.photo(e.p, photo); photo.classList.add('dry') } catch { (photo.closest('figure') as HTMLElement).hidden = true } }
   return page
 }
 /** Today's paper, on its own. Resolves when it is put away. */
 export async function openPaper(app: App, frames = app.throughTime()): Promise<void> {
-  const L = new Layer('desk', { label: 'The Lantern' }), end = later<void>()
+  const L = new Layer('desk', { label: PAPER }), end = later<void>()
   const page = frontPage(app, todays(app.game, frames, names))
   const shut = (): void => end.done()
   L.el.append(el('div.veil', { onclick: shut }), el('div.table', { onclick: (e: Event) => { if (e.target === e.currentTarget) shut() } }, page, el('div.under', el('button.word', { onclick: shut }, 'Put it down'))))

@@ -69,6 +69,54 @@ export function first(seed: number, seconds = 3600): First {
   for (let i = 1; i < f.news.length; i++) if (f.news[i - 1].t < 600) f.drought = Math.max(f.drought, Math.min(600, f.news[i].t) - f.news[i - 1].t)
   return f
 }
+/** How the same city ranks its plots under different rules. Values are what a fresh Kiosk, Café, Market or Theatre would take there. */
+export interface Layout { seed: number; name: string; overlap: number; moved: number; loss: number }
+export function layout(seed: number, days = 5): Layout[] {
+  const g = career(seed, HABITS.evening, STYLES.mixed, days * DAYS), s = g.s, out: Layout[] = []
+  if (s.phase) { s.phase = 0; E.swapFloor(s); s.phase = 0 }
+  const rank = (f: () => void): { v: number[]; k: number[] } => {
+    const keep = { night: s.night, phase: s.phase, crowd: s.crowd, festival: s.festival }
+    f(); E.full(s)
+    const v: number[] = [], k: number[] = []
+    for (let p = 0; p < N; p++) { const o = E.estimate(s, 0, p).out; let b = 0; for (const t of [0, 2, 4, 5, 7]) if (o[t] / E.BASE[t] > o[b] / E.BASE[b]) b = t; v.push(o[b] / E.BASE[b]); k.push(b) }
+    Object.assign(s, keep); E.full(s)
+    return { v, k }
+  }
+  const top = (v: number[]) => v.map((_, i) => i).sort((a, b) => v[b] - v[a] || a - b).slice(0, 12)
+  const cmp = (name: string, a: { v: number[]; k: number[] }, b: { v: number[]; k: number[] }) => {
+    const A = top(a.v), B = top(b.v), sum = (x: number[]) => x.reduce((q, p) => q + b.v[p], 0)
+    out.push({ seed, name, overlap: A.filter(p => B.includes(p)).length / 12, moved: a.k.filter((x, i) => x !== b.k[i]).length / N, loss: 1 - sum(A) / sum(B) })
+  }
+  const day = rank(() => { s.night = false; s.phase = 0; s.crowd = -1 }), night = rank(() => { s.night = true; s.phase = 1; s.crowd = -1 })
+  const c1 = S.crowdOn(g, 1000); let c2 = c1, i = 1000; while (c2 === c1) c2 = S.crowdOn(g, i += 90)
+  const pa = rank(() => { s.night = false; s.phase = 0; s.crowd = c1 }), pb = rank(() => { s.night = false; s.phase = 0; s.crowd = c2 }), f = rank(() => { s.night = false; s.phase = 0; s.crowd = -1; s.festival = c1 })
+  cmp('day to night', day, night); cmp('day to procession', day, pa); cmp('one procession to the next', pa, pb); cmp('day to festival', day, f)
+  return out
+}
+/** What an answer is worth: takings over the next hours, in minutes of ordinary income, against a city where nothing was asked. */
+export function events(seed: number): string[] {
+  const at = 2.2, g0 = career(seed, HABITS.evening, STYLES.mixed, at * DAYS); g0.event = null; g0.nextEvent = 1e9
+  const names: [number, string, number][] = [[0, 'festival', 8], [1, 'roadworks', 8], [2, 'walkout', 8], [3, 'estate offer', 24], [6, 'vault', 72], [7, 'flood', 96]]
+  const worth = (g: S.Game, h: number) => { const c = g.s.cash[0] + g.s.earn[0] * 0, e = g.s.earn[0]; S.advance(g, g.s.t + h * 3600); return g.s.earn[0] - e + 0 * c }
+  const out: string[] = []
+  for (const [kind, name, h] of names) {
+    const pay = S.dayIncome(g0, 0) * 60, base = worth(S.unpack(S.pack(g0)), h), r: string[] = []
+    for (const c of [0, 1]) {
+      const g = S.unpack(S.pack(g0)), s = g.s, d = S.dayOf(g)
+      let target = kind === 0 ? E.districts(s) && s.map.dis[HOME0] : HOME0, other = -1
+      if (kind === 1) { const e = s.map.edges.filter(([a, b]) => s.own[a] === 0 && s.own[b] === 0).sort((x, y) => s.rate[y[0]] + s.rate[y[1]] - s.rate[x[0]] - s.rate[x[1]])[0]; [target, other] = e }
+      if (kind === 2 || kind === 6) { target = 0; for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.rate[p] > (s.own[target] === 0 ? s.rate[target] : -1)) target = p }
+      if (kind === 3) { target = -1; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.map.dis[p] !== 7 && E.inReach(s, 0, p) && (target < 0 || s.rate[p] > s.rate[target])) target = p; if (target < 0) { r.push('  -  '); continue } }
+      if (kind === 6) g.vault = target
+      g.event = { kind, target, other, day: d + 1, until: d + 1 + (kind === 7 ? S.FLOOD_DAYS : kind < 2 ? 3 : 1), choice: -1, done: 0 }
+      const cost = c ? S.eventPrice(g) : 0; s.cash[0] += cost; const e = s.earn[0]; if (S.answer(g, c)) { r.push('  -  '); continue }
+      const gift = s.earn[0] - e; r.push(((worth(g, h) + gift - cost - base) / pay).toFixed(1).padStart(6))
+    }
+    out.push(`${name.padEnd(13)} seed ${seed} over ${h} h: say yes ${r[0]} min, the other answer ${r[1]} min`)
+  }
+  return out
+}
+const HOME0 = 25
 const show = (x: number) => (x < 1e4 ? x.toFixed(0) : x.toExponential(1))
 function one(h: string, st: string, seed: number, days: number): void {
   let next = 0, mem = 0, era = 1
@@ -97,6 +145,11 @@ async function main(): Promise<void> {
   } else if (cmd === 'first') {
     const seeds = +a[0] || 5
     for (let i = 1; i <= seeds; i++) { const f = first(i); console.log(`seed ${i}: ${f.buys} things done in 30 s; longest wait 0-3 min ${f.gaps[0]} s, to 10 min ${f.gaps[1]} s, first hour ${f.gaps[2]} s; longest without news ${f.drought} s`); console.log('   ' + f.news.map(n => `${Math.floor(n.t / 60)}:${String(Math.floor(n.t % 60)).padStart(2, '0')} ${n.what}`).join(', ')) }
+  } else if (cmd === 'layout') {
+    const seeds = +a[0] || 5, all: Layout[] = []
+    for (let i = 1; i <= seeds; i++) all.push(...layout(i))
+    for (const n of [...new Set(all.map(x => x.name))]) { const r = all.filter(x => x.name === n), av = (f: (x: Layout) => number) => (100 * r.reduce((q, x) => q + f(x), 0) / r.length).toFixed(0); console.log(`${n.padEnd(28)} same best twelve plots ${av(x => x.overlap)}%, best kind of shop changes on ${av(x => x.moved)}% of plots, old layout is ${av(x => x.loss)}% worse`) }
+  } else if (cmd === 'events') { for (let i = 1; i <= (+a[0] || 3); i++) console.log(events(i).join('\n'))
   } else if (cmd === 'one') one(a[0] || 'evening', a[1] || 'mixed', +a[2] || 1, +a[3] || 14)
   console.log(`(${((performance.now() - t0) / 1000).toFixed(1)} s)`)
 }

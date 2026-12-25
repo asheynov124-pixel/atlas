@@ -5,7 +5,7 @@ import { createFinale, advanceFinale, type Brain } from '../core/finale.ts'
 import { hashState, result } from '../core/duel.ts'
 import { DAY } from '../core/engine.ts'
 import { N } from '../core/map.ts'
-import type { Game, Frame, Card } from '../core/solo.ts'
+import type { Game, Frame } from '../core/solo.ts'
 
 // ---------- the duel ----------
 /** [time, what, ...numbers]. what: 0 tap 1 build 2 upgrade 3 calm 4 renovate 5 bid 6 runner */
@@ -67,4 +67,3 @@ export class Diary {
   toJSON(): unknown { return { every: this.every, next: this.next, shots: this.shots } }
   static from(o: any): Diary { const d = new Diary(); if (o && Array.isArray(o.shots)) { d.shots = o.shots.filter((x: any) => Array.isArray(x) && typeof x[3] === 'string' && x[3].length === N * 3); d.every = Math.max(1, o.every | 0); d.next = o.next | 0 } return d }
 }
-export type { Card }

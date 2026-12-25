@@ -8,6 +8,7 @@ import { hash01 } from './math.ts'
 export interface Style {
   id: string; name: string
   taste: number[]        // per type, 0 = never builds it
+  press: number          // above 1 likes building against the rival's walls
   spread: number         // above 1 likes new places, below 1 likes tall ones
   most: number           // never owns more places than this
   routes: boolean; rails: boolean; hunt: number // hunt: share of cash a buy-out may cost
@@ -16,15 +17,15 @@ export interface Style {
 }
 const T = (o: Record<number, number>, rest = 1): number[] => Array.from({ length: 9 }, (_, k) => o[k] ?? rest)
 export const CARDS: E.Card[] = [{ when: 3, do: 2, type: 0, keep: 0 }, { when: 1, do: 0, type: 0, keep: 1 }, { when: 2, do: 1, type: 4, keep: 2 }]
-const mk = (id: string, name: string, o: Partial<Style> = {}): Style => ({ id, name, taste: T({}), spread: 1, most: 120, routes: true, rails: true, hunt: 0.35, cards: CARDS, charter: [0, 2, 3, 0], ...o })
+const mk = (id: string, name: string, o: Partial<Style> = {}): Style => ({ id, name, taste: T({}), press: 1, spread: 2, most: 120, routes: true, rails: true, hunt: 0.35, cards: CARDS, charter: [0, 2, 3, 0], ...o })
 export const STYLES: Record<string, Style> = {
   mixed: mk('mixed', 'A bit of everything'),
   shops: mk('shops', 'Shops only', { taste: T({ 1: 0, 3: 0, 6: 0, 7: 0, 8: 0 }) }),
   homes: mk('homes', 'Homes and cafés', { taste: T({ 0: 1, 1: 1, 2: 1 }, 0) }),
   towers: mk('towers', 'Towers', { taste: T({ 8: 6 }, 0.6) }),
-  sprawl: mk('sprawl', 'Everywhere at once', { spread: 3 }),
+  sprawl: mk('sprawl', 'Everywhere at once', { spread: 6 }),
   tall: mk('tall', 'Few and tall', { spread: 0.4, most: 24 }),
-  hunter: mk('hunter', 'Buys the rival out', { hunt: 0.95 }),
+  hunter: mk('hunter', 'Buys the rival out', { hunt: 0.95, press: 2.5 }),
   magpie: mk('magpie', 'Buys on sight, never saves', { greedy: true }),
   tapper: mk('tapper', 'Never draws a route', { routes: false, rails: false }),
 }
@@ -73,6 +74,7 @@ export function choices(g: S.Game, st: Style, patience: number): Choice[] {
     const land = s.own[p] < 0 ? E.landCost(s, 0, p) : 0
     if (land > cash + inc * patience) continue
     const { out: o, ext } = E.estimate(s, 0, p)
+    let by = 1; if (st.press !== 1) for (let n = s.map.adjI[p]; n < s.map.adjI[p + 1]; n++) if (s.own[s.map.adj[n]] === 1) by = st.press
     for (let k = 0; k < 9; k++) {
       if (!st.taste[k] || !S.unlocked(g, k)) continue
       const base = land + E.COST[k]
@@ -81,8 +83,8 @@ export function choices(g: S.Game, st: Style, patience: number): Choice[] {
       const L = Math.max(1, E.levelFor(k, Math.max(E.COST[k], purse * 0.5))), t = (L / 10) | 0
       const v = (o[k] * E.FL[L]) / (E.NEED[k] ? 1 + t * 0.35 : 1) + ext[k] * (E.EMIT[k] ? 1 + t : 1)
       const fresh = have[k] ? 1 : 2.5 // everybody wants to try the new thing
-      if (L > 1 && base > purse * 0.05) push('build', p, k, 1, base, o[k] + ext[k], st.taste[k] * st.spread * fresh)
-      push('build', p, k, L, base + (L > 1 ? E.invested(k, L) - E.COST[k] : 0), v, st.taste[k] * st.spread * fresh)
+      if (L > 1 && base > purse * 0.05) push('build', p, k, 1, base, o[k] + ext[k], st.taste[k] * st.spread * by * fresh)
+      push('build', p, k, L, base + (L > 1 ? E.invested(k, L) - E.COST[k] : 0), v, st.taste[k] * st.spread * by * fresh)
     }
   }
   return out.sort((a, b) => b.score - a.score || a.p - b.p || a.k - b.k)

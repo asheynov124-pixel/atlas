@@ -51,6 +51,8 @@ if (existsSync(letters)) {
     front = page.replace(/<!--MARK-->[\s\S]*?<!--\/MARK-->/, () => '<div class="mark">' + titleMark({ plain: '#5d7296' }) + '</div>')
   } catch (e) { console.warn('the waiting screen keeps its plain title:', e.message) }
 }
+const icon = resolve(root, 'game/icon.png')
+if (existsSync(icon)) front = front.replace('<!--ICON-->', () => `<link rel="apple-touch-icon" href="data:image/png;base64,${readFileSync(icon).toString('base64')}">`)
 const html = front.replace('<!--APP-->', () => `<script>${js}</script>`)
 const outside = html.match(/\b(?:src|href)\s*=\s*["']?https?:|url\(\s*["']?https?:|@import|\bfetch\(|XMLHttpRequest/g)
 if (outside) { console.error('reaches outside itself:', [...new Set(outside)].join('  ')); process.exitCode = 1 }

@@ -189,7 +189,7 @@ function work(): void {
     if (to >= mark) { j.i++; j.r.frames.push(r.frames[r.frames.length - 1]) }
     const ms = performance.now() - a
     longest = Math.max(longest, ms)
-    j.slice = Math.max(BEAT, Math.min(400 * DAY, Math.floor(j.slice * Math.max(0.25, Math.min(2, 9 / Math.max(0.5, ms))))))
+    j.slice = Math.max(BEAT, Math.min(400 * DAY, Math.floor(j.slice * Math.max(0.25, Math.min(1.7, 7 / Math.max(0.5, ms))))))
   } while (j.i < j.marks && performance.now() - t0 < BUDGET)
   if (j.i < j.marks) return
   const r = j.r, s = g.s
