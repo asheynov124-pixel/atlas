@@ -86,7 +86,12 @@ function held(f: number, bits: number, cents: number, amp: (h: number, f: number
     const w = Math.max(1.2, k * (Math.pow(2, cents / 1200) - 1)), R = Math.ceil(w * 2.2)
     for (let d = -R; d <= R; d++) put(k + d, a * Math.exp(-(d * d) / (w * w)) / Math.sqrt(w))
   }
-  if (breath > 0) for (let k = (700 * n / SR) | 0; k < 4000 * n / SR; k++) put(k, breath * 0.02 * rnd())
+  // breath or bow hair: a soft hump of noise, so many decibels under the note
+  let tone = 0; for (let k = 0; k < n / 2; k++) tone += re[k] * re[k] + im[k] * im[k]
+  const at = (k: number): number => { const x = Math.log2(k * SR / n / 1700) / 0.8; return Math.exp(-x * x) }
+  let hump = 0; for (let k = (300 * n / SR) | 0; k < 9000 * n / SR; k++) hump += at(k) * at(k)
+  const air = Math.sqrt(tone / hump) * Math.pow(10, breath / 20)
+  for (let k = (300 * n / SR) | 0; k < 9000 * n / SR; k++) put(k, air * at(k))
   ifft(re, im)
   return { data: re, f: f0 }
 }
@@ -143,9 +148,9 @@ export const INST: Record<string, Inst> = {
     thump(p.data, rnd, 0.03, 500, 0.5)
     return p
   } },
-  strings: { step: 4, lo: 40, hi: 88, loop: true, attack: 0.55, release: 0.38, gain: 0.5, pan: -0.06, send: 0.5, bright: 2600, make: (f, rnd) => held(f, 16, 26, (h, g) => Math.pow(h, -1.15) * (0.55 + bump(g, 420, 0.8) + 0.5 * bump(g, 1100, 0.6)) * Math.exp(-g / 3200), 0.4, rnd) },
-  clarinet: { step: 3, lo: 48, hi: 88, loop: true, attack: 0.055, release: 0.07, gain: 0.55, pan: 0.2, send: 0.34, bright: 3400, make: (f, rnd) => held(f, 15, 0, (h, g) => (h % 2 ? 1 / Math.pow(h, 1.05) : 0.07 / Math.sqrt(h)) * Math.exp(-g / 2600), 0.5, rnd) },
-  brass: { step: 3, lo: 40, hi: 86, loop: true, attack: 0.07, release: 0.08, gain: 0.5, pan: -0.2, send: 0.42, bright: 3800, make: (f, rnd) => held(f, 15, 0, (h, g) => Math.pow(h, -0.75) * (0.35 + bump(g, 1250, 0.55)) * Math.exp(-g / 2800), 0.4, rnd) },
+  strings: { step: 4, lo: 40, hi: 88, loop: true, attack: 0.55, release: 0.38, gain: 0.5, pan: -0.06, send: 0.5, bright: 2600, make: (f, rnd) => held(f, 16, 26, (h, g) => Math.pow(h, -1.15) * (0.55 + bump(g, 420, 0.8) + 0.5 * bump(g, 1100, 0.6)) * Math.exp(-g / 3200), -36, rnd) },
+  clarinet: { step: 3, lo: 48, hi: 88, loop: true, attack: 0.055, release: 0.07, gain: 0.55, pan: 0.2, send: 0.34, bright: 3400, make: (f, rnd) => held(f, 15, 0, (h, g) => (h % 2 ? 1 / Math.pow(h, 1.05) : 0.07 / Math.sqrt(h)) * Math.exp(-g / 2600), -38, rnd) },
+  brass: { step: 3, lo: 40, hi: 86, loop: true, attack: 0.07, release: 0.08, gain: 0.5, pan: -0.2, send: 0.42, bright: 3800, make: (f, rnd) => held(f, 15, 0, (h, g) => Math.pow(h, -0.75) * (0.35 + bump(g, 1250, 0.55)) * Math.exp(-g / 2800), -40, rnd) },
   timp: { step: 4, lo: 36, hi: 55, release: 0.5, gain: 0.8, pan: 0.1, send: 0.4, bright: 1400, make: (f, rnd) => { const data = ring(1.8, [[f, 1, 1.9], [f * 1.5, 0.5, 1.2], [f * 1.99, 0.3, 0.8], [f * 2.44, 0.15, 0.5]], 0.004); thump(data, rnd, 0.06, 300, 1.6); return { data, f } } },
   // Unpitched: one sample each, played at its own pitch.
   kick: { step: 99, lo: 60, hi: 60, release: 0.1, gain: 0.6, pan: 0, send: 0.06, bright: 1200, make: (f, rnd) => { const data = ring(0.4, [[58, 1, 0.3], [87, 0.4, 0.12]], 0.004); thump(data, rnd, 0.03, 300, 1); return { data, f } } },

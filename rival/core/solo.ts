@@ -1,6 +1,6 @@
 // The long game: one city that grows for weeks. Same economy as the duel, plus eras, rivals, events and secrets.
 import { N, W, HOME, makeMap, BRIDGES } from './map.ts'
-import { hash01, ln } from './math.ts'
+import { exp, hash01, ln } from './math.ts'
 import * as E from './engine.ts'
 import { type State, type Runner, type Card, DAY, BEAT, COST } from './engine.ts'
 import { observe } from './duel.ts'
@@ -13,7 +13,7 @@ export const UNLOCKS = [0, 60, 600, 6e3, 3e4, 2e5, 11e4, 15e5, 8e6]
 /** If you have drawn no loop by then, your first runner makes up his own. */
 export const ALONE = 7200
 export const RUNNERS_AT = [2000, 13e3, 65e3, 8e5, 5e6], RENOVATE_AT = 4e5
-export const GATES = [1e10, 7e13, 1.5e15, 5e16]
+export const GATES = [1e10, 4e13, 1.5e15, 6e16]
 /** People move in with every era: each resident on the map counts for this many. */
 export const FOLK = [0, 1, 3, 6, 10]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
@@ -164,15 +164,18 @@ function rivalFalls(g: Game): void {
 }
 /** Quiet days between two rivals, by era. */
 export const REST = [0, 5, 15, 30, 30]
+/** Real days an era may take before the bar comes down, by a quarter every further day. Nobody is ever stuck. */
+export const WAIT = [0, 1.5, 4, 5.5, 7]
+export const gateOf = (g: Game): number => { const x = (g.s.t - g.eraStart) / 86400 - WAIT[g.era]; return GATES[g.era - 1] * (x > 0 ? exp(-0.2876820724517809 * x) : 1) }
 /** Both of this era's moguls have fallen, or you have simply grown past the city. */
 export function canTurn(g: Game): boolean {
   if (g.era > 3) return false
-  const e = g.s.earn[0], gate = GATES[g.era - 1]
+  const e = g.s.earn[0], gate = gateOf(g)
   return e >= gate && (g.beaten >= g.era * 2 || e >= 30 * gate)
 }
 export const legacyFor = (g: Game): number => { const x = ln(g.s.earn[0] / GATES[g.era - 1]) / ln(10); return 1 + 2 * (1 + Math.max(0, Math.min(2, x))) }
 /** The finale opens in the last era once its mogul has fallen. */
-export const canFinale = (g: Game): boolean => g.era === 4 && g.s.earn[0] >= GATES[3] && (g.beaten >= 7 || g.s.earn[0] >= 30 * GATES[3])
+export const canFinale = (g: Game): boolean => g.era === 4 && g.s.earn[0] >= gateOf(g) && (g.beaten >= 7 || g.s.earn[0] >= 30 * gateOf(g))
 
 /** Turn the era. The city is rebuilt, never wiped: every address stays yours, floors come down to the foundations. */
 export function turnEra(g: Game, landmark: number, charter: number): string | null {

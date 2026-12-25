@@ -26,7 +26,13 @@ uniform vec3 uEye;uniform vec2 uRes;uniform float uFlip,uTick,uPhoto;
 #define uClk 100.
 float bx(float x,float a,float b,float w){w=max(w,.0008);return clamp((x-a)/w+.5,0.,1.)*clamp((b-x)/w+.5,0.,1.);}
 vec3 lm(vec2 q){vec3 c=texture(uL,q/EXT+.5).rgb;return c*c*3.4;}
+#ifdef DYN
+uniform sampler2D uD;
+#endif
 void main(){
+#ifdef DYN
+ if(texture(uD,gl_FragCoord.xy/uRes).a<length(uEye-vP)*.001-.0022)discard;
+#endif
  if(uFlip>.5&&vP.y<-.75)discard;
  int m=int(vA.x);if(m==13){float e=dot(normalize(vN),normalize(uEye-vP));if(ns(vP.xz*3.1+vP.y*2.3)*.75+ns(vP.zy*5.)*.35>e*1.5+.22)discard;}int own=int(vA.y);float lit=float(vA.z)/255.,pw=1.;bool mine=own==9||own==4;if(own==9){own=uOwn;lit*=uPl.x;pw=mix(.12,1.,smoothstep(.02,.4,uPl.x))*uPl.z;}else if(own==4){own=uOwn;lit=uPl.y;pw=mix(.2,1.,uPl.y);}else if(own==3){own=1;pw=.8;}
  float wave=0.;if(mine){if(vP.y>uAnim.x)discard;float wd=vP.y-uAnim.y;wave=uAnim.z*exp(-wd*wd/14.);if(uAnim.z>0.&&wd>0.)lit*=.35;else if(uAnim.z>0.)lit=mix(lit,1.,uAnim.z*.8);if(uAnim.x<900.)wave+=1.6*smoothstep(1.6,.0,uAnim.x-vP.y);}
@@ -184,3 +190,6 @@ export const FS_SPARK = HDR + `in vec2 q;flat in vec4 vB;in float vD,vL;flat in 
 export const FS_GHOST = HDR + `in vec3 vP;in vec3 vN;in vec2 vU;flat in uvec4 vA;in vec4 vT;out vec4 o;uniform sampler2D uD;uniform vec2 uRes;uniform vec3 uEye;uniform float uT,uG;uniform vec3 uC;
 void main(){float d=length(uEye-vP)*.001;float occ=smoothstep(.012,.0,d-texture(uD,gl_FragCoord.xy/uRes).a);vec3 V=normalize(uEye-vP),N=normalize(vN);float e=1.-abs(dot(N,V));int m=int(vA.x);vec2 f=fract(vU),w=fwidth(vU);float g=0.;if(m>=2&&m<=6){vec2 a=smoothstep(vec2(.5)-w*1.6-.04,vec2(.5)-.02,abs(f-.5));g=max(a.x,a.y)*(1.-smoothstep(.3,.8,max(w.x,w.y)));}
  float sc=.75+.25*sin(vP.y*1.4-uT*4.);vec3 c=uC*(.16+.55*e*e+.55*g)*sc;if(m==7||m==21||m==18)c+=uC*.9;if(m==2||m==3||m==4||m==5)c+=uC*.25*step(.45,h1(floor(vU)+float(vA.w)));o=vec4(c*uG*mix(.35,1.,occ),.30*uG*occ);}`;
+/* flat white lots for the spotlight that an open decision throws on them */
+export const VS_MASK = HDR + `layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec2 uv;layout(location=3)in uvec4 a;layout(location=4)in vec4 t;flat out float k;void main(){k=t.r;gl_Position=vec4(p.xz/EXT*2.,0,1);}`;
+export const FS_MASK = HDR + `flat in float k;out vec4 o;void main(){o=vec4(k);}`;

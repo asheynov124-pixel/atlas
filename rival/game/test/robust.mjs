@@ -47,17 +47,17 @@ const settled = p => p.waitForFunction(() => !__hc.stats.job, null, { timeout: 1
 { // export here, import there
   const A = await b.newContext(small), p = await open(A, '#dev', 'giver')
   await p.evaluate(() => { __hc.money(9000); __hc.app.do.build(26, 2); __hc.jump(4000) })
-  const text = await p.evaluate(() => __hc.app.exportText()), inv = await p.evaluate(() => __hc.S.pack(__hc.long).length)
+  const text = await p.evaluate(() => __hc.app.exportText()), all = () => __hc.long.s.ty.join() + __hc.long.s.own.join(), mine = await p.evaluate(all), inv = await p.evaluate(() => __hc.S.pack(__hc.long).length)
   const B = await b.newContext(small), q = await open(B, '#dev', 'taker')
   c.ok(/copy/i.test(await q.evaluate(t => __hc.app.importText(t.slice(0, 200)), text)), 'half a text is refused in a sentence')
-  c.ok((await q.evaluate(t => __hc.app.importText(t), text)) === null && (await q.evaluate(() => __hc.long.s.ty[26])) === 2, 'the city moves house', (text.length / 1024).toFixed(1) + ' KB of ' + (inv / 1024).toFixed(0))
-  await q.reload(); await ready(q); c.ok((await q.evaluate(() => __hc.long.s.ty[26])) === 2, 'and stays')
+  c.ok((await q.evaluate(t => __hc.app.importText(t), text)) === null && (await q.evaluate(all)) === mine, 'the city moves house', (text.length / 1024).toFixed(1) + ' KB of ' + (inv / 1024).toFixed(0))
+  await q.reload(); await ready(q); c.ok((await q.evaluate(all)) === mine, 'and stays')
   await A.close(); await B.close()
 }
 { // the last duel, interrupted, finished, watched
   const ctx = await b.newContext(small); let p = await open(ctx, '#dev', 'duel')
   c.ok((await p.evaluate(() => __hc.app.startFinale())) === null, 'the last duel starts')
-  await p.evaluate(() => { for (let i = 0; i < 40; i++) { __hc.jump(37); __hc.app.do.tap(25); __hc.app.do.upgrade(25); __hc.app.do.tap(25); if (i % 4 === 0) for (let q = 0; q < 120; q++) __hc.app.do.tap(q); const s = __hc.game.s; for (let q = 0; q < 60; q++) __hc.app.do.build(q, i % 3) } })
+  await p.evaluate(() => { for (let i = 0; i < 40; i++) { __hc.jump(37); __hc.app.do.tap(25); __hc.app.do.upgrade(25); __hc.app.do.tap(25); if (i % 4 === 0) for (let q = 0; q < 120; q++) __hc.app.do.tap(q); const s = __hc.game.s; for (let q = 0; q < 60; q++) __hc.app.do.build(q, i % 5 === 1 ? 6 : i % 3) } })
   await p.waitForTimeout(300); await p.evaluate(() => __hc.app.pause(true)); await p.waitForTimeout(100)
   const h = await p.evaluate(() => { __hc.save(true); const s = __hc.game.s; return [s.t, s.cnt[0], s.cash[0], s.earn[1]].join() }); await p.close()
   p = await open(ctx, '#dev', 'duel again')

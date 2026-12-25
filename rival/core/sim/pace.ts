@@ -96,7 +96,7 @@ export function layout(seed: number, days = 5): Layout[] {
 /** What an answer is worth: takings over the next hours, in minutes of ordinary income, against a city where nothing was asked. */
 export function events(seed: number): string[] {
   const at = 2.2, g0 = career(seed, HABITS.evening, STYLES.mixed, at * DAYS); g0.event = null; g0.nextEvent = 1e9; g0.flood = 4; S.touch(g0)
-  const names: [number, string, number][] = [[0, 'festival', 8], [1, 'roadworks', 8], [2, 'walkout', 8], [3, 'estate offer', 24], [6, 'vault', 72], [7, 'flood', 96]]
+  const names: [number, string, number][] = [[0, 'festival', 8], [1, 'roadworks', 8], [2, 'walkout', 8], [3, 'estate offer', 24], [6, 'vault', 72], [7, 'flood', 24]]
   const worth = (g: S.Game, h: number) => { const e = g.s.earn[0]; S.advance(g, g.s.t + h * 3600); return g.s.earn[0] - e }
   const out: string[] = []
   for (const [kind, name, h] of names) {
