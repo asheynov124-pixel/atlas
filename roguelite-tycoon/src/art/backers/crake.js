@@ -37,46 +37,46 @@ const KIND = {
   gold: 'g 0,0 46,0 46,45 0,45;G 54,0 78,0 70,24 54,30;g 84,0 100,0 100,45 70,45 76,28;g 54,36 72,29 65,45 54,45;G 0,53 46,53 30,100 0,100;g 46,60 46,100 35,100;g 54,53 100,53 100,74 54,100;k 100,80 100,100 62,100',
 };
 const HANG = [ // kind, corners TL TR BR BL, sag
-  ['star', [[214, 430], [291, 420], [296, 566], [216, 574]], 5],
-  ['lancet', [[299, 384], [367, 380], [377, 566], [303, 568]], 4],
-  ['gold', [[375, 384], [426, 392], [434, 474], [381, 468]], 3],
-  ['diamond', [[383, 477], [435, 483], [440, 568], [385, 566]], 3],
+  ['star', [[214, 404], [290, 390], [297, 566], [216, 572]], 7],
+  ['lancet', [[298, 346], [367, 340], [380, 566], [304, 570]], 5],
+  ['gold', [[375, 344], [424, 350], [434, 446], [382, 442]], 3],
+  ['diamond', [[384, 451], [434, 456], [442, 562], [388, 566]], 3],
 ];
 const CAPE = [
-  ['ruby', [[212, 304], [266, 272], [276, 370], [208, 392]], 4],
-  ['sash', [[274, 268], [338, 256], [350, 364], [284, 370]], 4],
-  ['gold', [[346, 256], [390, 286], [418, 368], [358, 364]], 3],
+  ['ruby', [[212, 268], [266, 232], [277, 330], [207, 356]], 5],
+  ['sash', [[274, 228], [338, 216], [351, 328], [285, 332]], 5],
+  ['gold', [[346, 216], [390, 246], [420, 332], [359, 330]], 4],
 ];
 // strips on the far edge, seen nearly side on
 const FAR = [
-  ['gold', [[166, 350], [186, 336], [166, 398], [136, 408]], 0], ['ruby', [[133, 415], [163, 405], [138, 474], [104, 484]], 0],
+  ['gold', [[164, 336], [186, 318], [166, 390], [134, 402]], 0], ['ruby', [[133, 415], [163, 405], [138, 474], [104, 484]], 0],
   ['sash', [[101, 491], [135, 481], [112, 546], [72, 554]], 0], ['diamond', [[69, 561], [109, 553], [98, 598], [52, 602]], 0],
 ];
 const glaze = (c, list, map, lead) => { c.lineJoin = 'round'; for (const [k, q, sag] of list) { const f = into(q, sag); for (const s of KIND[k].split(';')) { const p = poly(f, s.slice(2)); c.fillStyle = map[s[0]]; c.fill(p); if (lead) { c.lineWidth = lead; c.strokeStyle = INK; c.stroke(p) } } } };
 
-const CLOAK = '222,350! 300,330 400,330 418,360 430,430 438,500 445,570! 210,580! 216,500 216,430';
-const FARCLOAK = '200,322! 168,340 134,404 104,474 70,548 44,606! 100,604! 116,548 142,474 168,404 206,344!';
-const CAPELET = '206,306! 226,280 262,258 308,246 352,252 390,280 412,326 426,372! 396,380 350,374 280,380 206,400! 208,350';
+const CLOAK = '222,310! 300,290 400,290! 416,330 428,400 438,490 446,562! 420,574 398,564 376,576 340,570 304,578 280,568 246,580 212,572! 216,500 216,400';
+const FARCLOAK = '196,290! 164,326 134,396 104,470 70,546 44,606! 74,598 100,604! 116,548 142,474 172,390 206,310!';
+const CAPELET = '206,270! 226,244 262,220 308,208 352,214 390,242 412,290 428,336! 404,346 384,336 352,342 318,334 282,344 246,344 204,364! 208,314';
 function cloak(c, map) {
   const near = spl(CLOAK), far = spl(FARCLOAK);
   key(c, far, INK, 4); c.save(); c.clip(far); glaze(c, FAR, map, 2.4); c.restore();
   // the lining: the one red thing he owns outright
-  const lin = spl('212,330! 176,400 146,474 118,548 96,612! 222,612! 224,540 226,440 226,350!');
+  const lin = spl('208,296! 176,376 146,474 118,548 96,612! 222,612! 224,540 226,440 226,350!');
   c.fillStyle = RED; c.fill(lin); c.save(); c.clip(lin);
-  halftone(c, null, [90, 320, 230, 620], 7, .42, INK, (x, y) => max(clamp((x - 182) / 46) * .85, clamp((440 - y) / 70)));
+  halftone(c, null, [90, 320, 230, 620], 7, .42, INK, (x, y) => max(clamp((x - 182) / 46) * .85, clamp((420 - y) / 80)));
   c.fillStyle = INK; c.fill(cut('206,360 152,470 112,612 8 .6; 214,420 170,520 150,616 7 .6; 222,440 200,530 190,616 9 .6; 186,410 150,500 126,606 3 .5'));
   // two thin legs, standing where a man's would
-  for (const x of [150, 184]) { key(c, spl(`${x - 5},520! ${x - 3},560 ${x - 4},592! ${x - 14},600 ${x - 26},606! ${x - 30},613! ${x - 14},611 ${x - 6},609! ${x - 10},618! ${x},610! ${x + 10},618! ${x + 8},606 ${x + 4},594! ${x + 4},556 ${x + 5},520!`), INK, 2.6); c.fillStyle = BONE; for (const y of [566, 575, 584]) c.fill(cut(`${x - 4},${y} ${x},${y + 3} ${x + 4},${y - 1} 1.8 .5`)) }
+  for (const x of [148, 186]) { key(c, spl(`${x + 16},410! ${x - 2},480 ${x - 8},530 ${x - 4},562 ${x - 4},592! ${x - 14},600 ${x - 26},606! ${x - 30},613! ${x - 14},611 ${x - 6},609! ${x - 10},618! ${x},610! ${x + 10},618! ${x + 8},606 ${x + 4},594! ${x + 5},560 ${x + 9},530 ${x + 14},480 ${x + 26},410!`), INK, 2.6); c.fillStyle = BONE; for (const y of [566, 575, 584]) c.fill(cut(`${x - 4},${y} ${x},${y + 3} ${x + 4},${y - 1} 1.8 .5`)) }
   c.restore();
   key(c, near, INK, 4.5);
   c.save(); c.clip(near); glaze(c, HANG, map, 2.8);
-  shade(c, 380, 580, [[295, 6], [372, 12]], 420);
+  shade(c, 340, 580, [[294, 7], [371, 14]], 412);
   // the shadow thrown by the cape
-  c.fillStyle = INK; c.fill(spl('200,360! 440,360! 440,392 420,384 380,396 330,386 296,398 260,436 206,452!'));
+  c.fillStyle = INK; c.fill(spl('200,300! 440,300! 440,356 420,350 380,362 330,352 300,364 262,400 206,420!'));
   c.restore();
 }
 function capelet(c, map) {
-  const p = spl(CAPELET); key(c, p, INK, 4.5); c.save(); c.clip(p); glaze(c, CAPE, map, 2.8); shade(c, 262, 390, [[270, 6], [343, 12]], 396); c.restore();
+  const p = spl(CAPELET); key(c, p, INK, 4.5); c.save(); c.clip(p); glaze(c, CAPE, map, 2.8); shade(c, 222, 354, [[270, 7], [342, 13]], 394); c.restore();
 }
 // folds: the glass remembers it is cloth
 function shade(c, y0, y1, folds, edge) {
@@ -86,17 +86,17 @@ function shade(c, y0, y1, folds, edge) {
 // loose panes knocking at the hem, each on its own thread: x, y, shape about its top, colour, rate
 const HEM = [
   [66, 600, '-13,0! 13,-1! 4,18! -9,22!', 'b', 1.9], [90, 598, '-10,0! 10,0! 7,10! -2,26!', 'r', 2.3],
-  [224, 572, '-13,0! 14,-1! 7,22! -7,50!', 'p', 1.7], [252, 571, '-13,0! 13,-1! 12,18! 1,34!', 'r', 2.1], [279, 569, '-13,0! 12,0! 5,30! -2,56! -9,20!', 'd', 1.5],
-  [306, 567, '-13,0! 13,0! 11,26! -5,40!', 'g', 2.4], [333, 566, '-13,0! 13,0! 2,54! -8,30!', 'b', 1.8], [360, 566, '-13,0! 13,-1! 12,16! 5,38! -9,24!', 'r', 2.2],
-  [387, 566, '-13,0! 13,0! 6,34! -3,52!', 'p', 1.6], [413, 566, '-12,0! 13,0! 11,28! -6,42!', 'g', 2.5], [437, 567, '-10,0! 9,0! 4,44! -7,24!', 'R', 1.9],
+  [226, 573, '-13,0! 14,-1! 7,22! -7,50!', 'p', 1.7], [253, 575, '-13,0! 13,-1! 12,18! 1,34!', 'r', 2.1], [280, 565, '-13,0! 12,0! 5,30! -2,56! -9,20!', 'd', 1.5],
+  [306, 573, '-13,0! 13,0! 11,26! -5,40!', 'g', 2.4], [333, 566, '-13,0! 13,0! 2,54! -8,30!', 'b', 1.8], [360, 570, '-13,0! 13,-1! 12,16! 5,38! -9,24!', 'r', 2.2],
+  [387, 566, '-13,0! 13,0! 6,34! -3,52!', 'p', 1.6], [413, 566, '-12,0! 13,0! 11,28! -6,42!', 'g', 2.5], [437, 562, '-10,0! 9,0! 4,44! -7,24!', 'R', 1.9],
 ];
 const CHEM = [
-  [222, 394, '-13,2! 13,-4! 5,20! -4,34!', 'p', 2], [250, 386, '-13,2! 13,-3! 11,14! -5,26!', 'g', 1.6], [277, 379, '-12,2! 13,-1! 4,36! -5,20!', 'r', 2.4], [304, 376, '-12,1! 13,0! 12,18! 0,28!', 'b', 1.9],
-  [331, 374, '-12,0! 13,0! 3,38! -8,22!', 'd', 2.2], [358, 374, '-12,0! 13,1! 10,24! -4,30!', 'r', 1.7], [385, 376, '-12,0! 13,1! 5,34! -7,16!', 'b', 2.1], [411, 374, '-12,1! 13,-1! 12,20! 2,32!', 'g', 1.8],
+  [220, 356, '-13,2! 13,-4! 5,20! -4,34!', 'p', 2], [249, 344, '-13,2! 13,-3! 11,14! -5,26!', 'g', 1.6], [277, 340, '-12,2! 13,-1! 4,36! -5,20!', 'r', 2.4], [304, 335, '-12,1! 13,0! 12,18! 0,28!', 'b', 1.9],
+  [331, 335, '-12,0! 13,0! 3,38! -8,22!', 'd', 2.2], [358, 339, '-12,0! 13,1! 10,24! -4,30!', 'r', 1.7], [385, 335, '-12,0! 13,1! 5,34! -7,16!', 'b', 2.1], [412, 337, '-12,1! 13,-1! 12,20! 2,32!', 'g', 1.8],
 ];
 
 // ---------- head
-const CAP = '162,118! 170,92 200,66 248,46 304,38 356,48 394,74 410,106 404,134 382,152! 352,136 304,124 252,120 206,124!';
+const CAP = '168,132! 164,112 178,92 214,70 262,50 318,40 368,50 402,78 412,112 404,140 384,154! 356,138 306,126 254,124 212,130 188,138!';
 function headArt(c) {
   // hackles: feathers down the throat and nape, blown toward the glass
   const ruff = spl(`206,232! 190,250 176,262 154,270! 178,274 186,276 190,278! 178,294 164,304 146,312! 176,312 188,308 198,304! 190,326 180,338 164,352! 196,346 212,334 222,322!
@@ -127,18 +127,18 @@ const jawArt = c => { key(c, spl('214,232! 176,238 132,248 90,262 54,280 30,298!
 const throatArt = c => { c.fillStyle = RED2; c.fill(spl('214,226! 170,238 120,252 72,276! 120,276 170,268 214,262!')); c.fillStyle = RED; c.fill(spl('206,244! 176,246 146,254 118,268! 150,266 180,262 208,258!')) };
 
 function capArt(c) {
-  const cap = spl(CAP); key(c, cap, INK, 4.5);
-  // windowpane check, which is what the cloth is really called
-  c.save(); c.clip(cap); c.strokeStyle = BONE; c.lineCap = 'butt';
-  c.fillStyle = BONE;
-  c.fill(cut(`176,96 280,52 404,96 4.4 .5; 160,122 280,82 408,130 4.4 .5; 290,40 230,58 196,126 4.4 .6; 296,40 280,70 268,126 4.4 .6; 304,40 344,70 338,136 4.4 .6; 312,40 384,62 396,150 4.4 .6`));
-  c.restore();
-  c.fillStyle = INK; c.fill(cut('410,112 392,74 350,46 14 .5; 384,152 392,132 398,116 9 .5'));
-  key(c, spl('284,42! 285,31 298,27 311,31 313,42! 298,46'), RED, 3);
   // the neb, pulled well down
-  const neb = spl('236,112! 206,96 172,96 142,112 122,136 112,158! 140,146 176,140 214,142 256,150! 254,128');
-  key(c, neb, INK, 4);
-  c.fillStyle = BONE; c.fill(cut('126,146 150,112 206,106 5 .4; 142,136 170,118 214,118 2.6 .5; 176,132 208,128 242,138 2.6 .5'));
+  key(c, spl('262,118! 214,98 176,98 146,114 124,140 114,164! 144,150 180,144 218,146 262,154!'), INK, 4);
+  c.fillStyle = BONE; c.fill(cut('128,150 144,128 172,118 4.4 .5; 142,142 172,132 216,136 2.6 .5'));
+  const cap = spl(CAP); key(c, cap, INK, 4);
+  // windowpane check, which is what the cloth is really called
+  c.save(); c.clip(cap); c.fillStyle = BONE;
+  c.fill(cut(`166,122 226,74 330,40 3 .5; 184,138 268,82 400,66 3.6 .5; 240,136 320,96 420,104 3.6 .5; 310,136 360,120 420,132 3 .5;
+    196,76 208,108 204,140 3 .5; 236,54 256,90 254,130 3.6 .5; 282,42 306,82 308,130 3.6 .5; 326,36 356,82 360,144 3.6 .5; 366,44 398,92 398,150 3 .5`));
+  c.restore();
+  // the seam and the sag at the back
+  c.fillStyle = INK; c.fill(cut('300,44 230,62 176,112 5 .5; 412,118 400,78 360,48 11 .5; 380,154 392,136 404,122 10 .5'));
+  key(c, spl('292,44! 293,33 306,29 319,33 321,43! 306,48'), RED, 3);
 }
 // ---------- the eye: a leaded light with a lamp in it. drawn about (0,0)
 const ARCH = '-20,26! -20,-6 -15,-20 0,-28 15,-20 20,-6 20,26!';
@@ -156,7 +156,7 @@ function eyeArt(c, lit) {
 // ---------- hands
 // near hand, holding the cutter as other men hold a cigarette. wrist at (0,0)
 function cutterHand(c) {
-  tool(c, -62, -52, -.42, 1.3);
+  tool(c, -64, -44, -.62, 1.25);
   const h = spl('16,-14! -4,-18 -18,-24 -30,-36 -42,-52! -52,-54 -57,-47 -52,-38! -46,-24 -40,-16! -56,-20 -72,-24 -84,-22! -90,-16 -86,-9 -78,-9! -64,-8 -52,-6 -44,-2! -56,2 -68,8 -74,14! -75,21 -68,24 -61,20! -50,13 -42,11 -34,12! -40,20 -46,28 -46,34! -42,40 -35,38 -31,31! -24,20 -10,16 16,16!');
   key(c, h, INK, 3.4);
   c.fillStyle = BONE; c.fill(cut('-50,-48 -40,-34 -28,-22 2.6 .4; -82,-16 -62,-15 -40,-8 2.6 .4; -68,18 -54,8 -38,5 2.6 .4; -40,34 -32,20 -20,12 2.4 .4; -20,-14 -10,-8 6,-6 2 .5'));
@@ -174,17 +174,20 @@ function palm(c) {
   key(c, h, INK, 3.4); c.fillStyle = BONE; c.fill(cut('-14,-58 -13,-42 -9,-28 2.4 .4; -7,-60 -5,-44 -3,-28 2.2 .5; 5,-72 5,-50 4,-30 2.2 .5; 17,-62 15,-46 12,-30 2.2 .5; 34,-42 26,-28 16,-16 2.4 .4; -8,-14 0,-18 8,-12 2.4 .5'));
   key(c, spl('-18,14! 18,14! 20,28! -20,28!'), BONE, 2.6, INK); c.fillStyle = INK; c.fill(cut('-14,21 0,20 14,21 2 .5'));
 }
-const sleeveNear = '320,330! 270,344 234,374 196,398 158,404! 154,418 156,430 162,440! 206,442 262,436 330,400!';
+const sleeveNear = '320,290! 270,304 234,336 196,362 158,370! 154,384 156,396 162,406! 206,410 262,402 330,364!';
 
 function bake(s = 2) {
   S = { s,
-    cloak: sprite(414, 310, s, c => cloak(c, GLASS), 36, 312), lit: sprite(414, 310, s, c => cloak(c, LIT), 36, 312), cape: sprite(240, 172, s, c => capelet(c, GLASS), 198, 238), capeLit: sprite(240, 172, s, c => capelet(c, LIT), 198, 238),
+    cloak: sprite(416, 352, s, c => cloak(c, GLASS), 36, 270), lit: sprite(416, 352, s, c => cloak(c, LIT), 36, 270), cape: sprite(240, 174, s, c => capelet(c, GLASS), 197, 198), capeLit: sprite(240, 174, s, c => capelet(c, LIT), 197, 198),
     hem: HEM.concat(CHEM).map(([, , p, k]) => sprite(44, 64, s, c => { const q = spl(p); key(c, q, GLASS[k], 2.6, INK); c.save(); c.clip(q); c.fillStyle = k === 'p' || k === 'b' ? DUSK2 : k === 'g' ? GOLD[4] : k === 'd' ? PALE : INK; c.fill(cut('-8,30 0,14 8,-4 4 .4; -2,34 4,20 10,6 2 .5')); c.restore(); }, -22, -10)),
     head: sprite(390, 390, s, headArt, -4, 100), jaw: sprite(230, 90, s, jawArt, 14, 222), throat: sprite(230, 80, s, throatArt, 10, 216),
-    cap: sprite(316, 150, s, capArt, 102, 18), eye: sprite(74, 84, s, c => eyeArt(c, 0), -37, -44), eyeLit: sprite(74, 84, s, c => eyeArt(c, 1), -37, -44),
+    cap: sprite(326, 156, s, capArt, 98, 20), eye: sprite(74, 84, s, c => eyeArt(c, 0), -37, -44), eyeLit: sprite(74, 84, s, c => eyeArt(c, 1), -37, -44),
     hand: sprite(180, 210, s, cutterHand, -140, -150), palm: sprite(80, 130, s, palm, -30, -92), tool: sprite(30, 130, s, c => tool(c, 0, 0, 0), -15, -72),
     quad: HANG.concat(CAPE).map(([, q]) => { const p = new Path2D(); q.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return p; }),
-    arm: spl(sleeveNear), armLines: cut('290,344 240,370 170,412 4 .5; 300,372 250,402 176,424 4 .5; 296,398 250,420 190,432 3 .5'),
+    // the blank pane for his words: black glass, one corner gone, a signwriter's gold line
+    near: spl(CLOAK), pane: spl('206,424! 236,418! 246,406! 262,416! 284,408! 300,420! 330,412! 380,416! 402,404! 414,416! 450,412! 456,600! 200,600!'),
+    paneLine: cut('224,440 330,424 432,428 2.6 .5; 222,436 218,500 222,566 2.4 .5'),
+    arm: spl(sleeveNear), armLines: cut('290,308 240,336 170,378 4 .5; 300,336 250,368 176,390 4 .5; 296,364 250,386 190,398 3 .5'),
   };
 }
 const BLIND = spl('-20,-30! 20,-30! 20,0! -20,0!');
@@ -200,7 +203,7 @@ function drawHead(c, t, { open, blind, lit }) {
   c.restore();
   put(c, S.cap);
 }
-function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0 } = {}) {
+function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   if (!S) bake();
   t = floor(t * 12) / 12;
   const claps = mood === 'pleased' || mood === 'laugh', laugh = mood === 'laugh', sour = mood === 'sour', tk = talk === true ? 1 : +talk || 0;
@@ -212,22 +215,27 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0 } = {}) {
   const n = S.quad.length, rate = claps ? 6 : 1.1 + gust * 5, f0 = floor(t * rate), fu = (t * rate) % 1, hot = [];
   for (let i = 0; i < (claps ? 3 : 1); i++) if (claps || fu < .4 && (f0 % 2 || gust > .1)) hot.push((f0 * 5 + i * 2 + 2) % n);
   const flash = (a, b, s) => { for (const k of hot) if (k >= a && k < b) { c.save(); c.clip(S.quad[k]); put(c, s); c.restore(); } };
-  c.save(); c.translate(0, bob); hem(HEM, 0); put(c, S.cloak); flash(0, HANG.length, S.lit);
+  c.save(); c.translate(0, bob); hem(HEM, 0); put(c, S.cloak); if (say < 1) flash(0, HANG.length, S.lit);
+  if (say > 0) { c.save(); c.clip(S.near); c.translate(0, 210 * (1 - ease(clamp(say)))); c.fillStyle = INK; c.fill(S.pane); c.fillStyle = GOLD[3]; c.fill(S.paneLine); c.restore(); }
   // near arm, out from under the cape
   const lift = sin(t * .9) * .03, arm = () => { key(c, S.arm, INK, 4); c.fillStyle = BONE; c.fill(S.armLines) };
   if (!claps) { c.save(); c.translate(300, 370); c.rotate(lift + (sour ? -.12 : 0)); c.translate(-300, -370); arm();
-    c.translate(150, 420); c.rotate(.12 + sin(t * 1.7) * .05 + (tk ? sin(t * 5) * .08 : 0)); put(c, S.hand); c.restore(); }
+    c.translate(150, 388); c.rotate(.04 + sin(t * 1.7) * .05 + (tk ? sin(t * 5) * .08 : 0)); put(c, S.hand); c.restore(); }
   else { // dry, exact applause
-    c.save(); c.translate(136, 452); c.rotate(-.1 - gap * .5); put(c, S.palm); c.restore(); arm();
-    c.save(); c.translate(166, 440); c.rotate(-.25 + gap * .55); c.scale(-1, 1); put(c, S.palm); c.restore(); }
+    c.save(); c.translate(136, 420); c.rotate(-.1 - gap * .5); put(c, S.palm); c.restore(); arm();
+    c.save(); c.translate(166, 408); c.rotate(-.25 + gap * .55); c.scale(-1, 1); put(c, S.palm); c.restore(); }
   hem(CHEM, HEM.length); put(c, S.cape); flash(HANG.length, n, S.capeLit); c.restore();
   // head
-  c.save(); c.translate(300, 260); c.rotate(br * .012 + (laugh ? .1 + sin(t * 13) * .02 : sour ? -.07 : mood === 'pleased' ? .04 : 0) + (tk ? sin(t * 4.3) * .012 : 0)); c.translate(-300, -260 + br * 1.4 + (sour ? 5 : 0));
+  c.save(); c.translate(300, 260); c.rotate(br * .012 + (laugh ? .1 + sin(t * 13) * .02 : sour ? -.07 : mood === 'pleased' ? .04 : 0) + (tk ? sin(t * 4.3) * .012 : 0)); c.translate(-300, -260 + br * 1.4 + (sour ? 5 : 0)); seat(c);
   drawHead(c, t, { open, blind: sour ? .56 : laugh ? .3 : blinkAt(t), lit: claps && clapU > .4 && clapU < .6 });
   c.restore();
   c.restore();
 }
-const pow2 = x => x * x;
-function drawSmall(c) { if (!S) bake(); c.save(); c.scale(.245, .245); c.translate(4, 30); drawHead(c, 0, { open: 0, blind: 0, lit: 0 }); c.restore(); }
-function bust(c) { if (!S) bake(); c.save(); put(c, S.cloak); put(c, S.cape); drawHead(c, 0, { open: .1, blind: 0, lit: 0 }); c.restore(); }
-export default { id: 'crake', w: W, h: H, bake, draw, bust, drawSmall };
+const pow2 = x => x * x, seat = c => { c.translate(330, 236); c.scale(.89, .89); c.translate(-330, -270) };
+const still = m => ({ open: m === 'laugh' ? .8 : m === 'pleased' ? .16 : 0, blind: m === 'sour' ? .56 : m === 'laugh' ? .3 : 0, lit: 0 });
+// 100 x 100 medallion and 200 x 200 portrait, origin top left
+function drawSmall(c, m = 'idle') { if (!S) bake(); c.save(); c.scale(.243, .243); c.translate(3, 6); drawHead(c, 0, still(m)); c.restore(); }
+function bust(c, m = 'idle') { if (!S) bake(); c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.535, .535); c.translate(-58, -28); put(c, S.cloak); put(c, S.cape); seat(c); drawHead(c, 0, still(m)); c.restore(); }
+// `speech` is the calm black shop pane that slides up over the cloak when draw() is given say: 0..1 (same place as Brack's)
+export default { id: 'crake', w: W, h: H, right: 0, bake, draw, bust, drawSmall,
+  speech: { x: -190, y: -190, w: 184, h: 170, col: PALE, by: GOLD[4] } };
