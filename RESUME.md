@@ -6,11 +6,12 @@ A working note for `claude/atlas-audit`. Remove it before merging.
 |---|---|
 | Proving Ground, poker coach | done, reviewed |
 | Reading app rules (`src/`) | done, reviewed |
-| Self-improving agent | fixed, second review running |
+| Self-improving agent | done, tested |
 | Proving Ground, trade governor and page | in progress |
 | Wayfold, Jelly Loop, Atlas Code | in progress |
-| Switchboard (4 parts), Sanctum (6 parts), Earshot (3 parts) | in progress |
-| Studio | reading |
+| Switchboard (4 parts), Sanctum (6 parts) | in progress |
+| Earshot | early draft, stopped |
+| Studio | not started |
 
 Commits named "Work in progress, not reviewed" may be incomplete and may not build. Their tests arrive with the finished version.
 
