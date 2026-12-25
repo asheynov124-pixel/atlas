@@ -215,6 +215,8 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   const n = S.quad.length, rate = claps ? 6 : 1.1 + gust * 5, f0 = floor(t * rate), fu = (t * rate) % 1, hot = [];
   for (let i = 0; i < (claps ? 3 : 1); i++) if (claps || fu < .4 && (f0 % 2 || gust > .1)) hot.push((f0 * 5 + i * 2 + 2) % n);
   const flash = (a, b, s) => { for (const k of hot) if (k >= a && k < b) { c.save(); c.clip(S.quad[k]); put(c, s); c.restore(); } };
+  // the light that gets through, lying about on the sand
+  if (hot.length && say < 1) for (let i = 0; i < 3; i++) { const p = SPILL[(hot[0] + i * 3) % SPILL.length]; c.fillStyle = [RED, GOLD[3], PALE][(hot[0] + i) % 3]; c.fill(p); }
   c.save(); c.translate(0, bob); hem(HEM, 0); put(c, S.cloak); if (say < 1) flash(0, HANG.length, S.lit);
   if (say > 0) { c.save(); c.clip(S.near); c.translate(0, 210 * (1 - ease(clamp(say)))); c.fillStyle = INK; c.fill(S.pane); c.fillStyle = GOLD[3]; c.fill(S.paneLine); c.restore(); }
   // near arm, out from under the cape
@@ -223,7 +225,8 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
     c.translate(150, 388); c.rotate(.04 + sin(t * 1.7) * .05 + (tk ? sin(t * 5) * .08 : 0)); put(c, S.hand); c.restore(); }
   else { // dry, exact applause
     c.save(); c.translate(136, 420); c.rotate(-.1 - gap * .5); put(c, S.palm); c.restore(); arm();
-    c.save(); c.translate(166, 408); c.rotate(-.25 + gap * .55); c.scale(-1, 1); put(c, S.palm); c.restore(); }
+    c.save(); c.translate(166, 408); c.rotate(-.25 + gap * .55); c.scale(-1, 1); put(c, S.palm); c.restore();
+    if (gap < .12) { c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = BONE; c.stroke(CLACK); c.fillStyle = INK; c.fill(CLACK); } }
   hem(CHEM, HEM.length); put(c, S.cape); flash(HANG.length, n, S.capeLit); c.restore();
   // head
   c.save(); c.translate(300, 260); c.rotate(br * .012 + (laugh ? .1 + sin(t * 13) * .02 : sour ? -.07 : mood === 'pleased' ? .04 : 0) + (tk ? sin(t * 4.3) * .012 : 0)); c.translate(-300, -260 + br * 1.4 + (sour ? 5 : 0)); seat(c);
@@ -231,6 +234,8 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   c.restore();
   c.restore();
 }
+const SPILL = ['-70,609! -22,604! -8,610! -64,616!', '-34,617! 16,611! 40,614! -4,621!', '4,606! 40,601! 52,606! 14,611!', '-104,617! -66,613! -48,618! -92,622!', '-14,602! 22,598! 34,602! 0,606!', '-60,601! -36,599! -26,603! -54,606!'].map(q => spl(q));
+const CLACK = cut('132,316 128,300 122,286 5 .3; 150,310 150,292 152,274 5 .3; 168,316 174,300 184,288 5 .3; 116,328 104,318 92,310 4.4 .3; 186,326 198,316 210,312 4.4 .3');
 const pow2 = x => x * x, seat = c => { c.translate(330, 236); c.scale(.89, .89); c.translate(-330, -270) };
 const still = m => ({ open: m === 'laugh' ? .8 : m === 'pleased' ? .16 : 0, blind: m === 'sour' ? .56 : m === 'laugh' ? .3 : 0, lit: 0 });
 // 100 x 100 medallion and 200 x 200 portrait, origin top left

@@ -53,22 +53,21 @@ const PROOF = {
     const e = pour(s, 6.3); assert.equal(mult(e, 'House Special'), 32);
     const left = s.shelf.slots.filter(Boolean); assert.equal(left.length, g ? 1 : 0); if (g) assert.equal(left[0].age, 2);
     const t = shop(id, g); bottle(t, 2); assert.equal(mult(pour(t, 6.3), 'House Special'), 1, 'not with places free');
-    const u = shop(id, g); [9, 9, 9].forEach(a => bottle(u, a)); assert.equal(mult(pour(u, 6.3), 'House Special'), 1024, 'ten years at most');
+    const u = shop(id, g); [9, 9, 9].forEach(a => bottle(u, a)); assert.equal(mult(pour(u, 6.3), 'House Special'), 256, 'eight years at most');
     const v = shop(id, g); [2, 2, 2].forEach(a => bottle(v, a)); assert.equal(mult(pour(v, 5), 'House Special'), 1); assert.equal(v.shelf.slots.filter(Boolean).length, 3, 'only at the brim');
   }),
   'pact.human_pyramid': id => both(g => {
     const s = shop(id, g, { crowd: 40 }), n = g ? 4 : 3;           // 3+9+27 = 39; 2+4+8+16 = 30
-    const e = pour(s, 6 + n + 0.3, 6); assert.equal(e.ring, 6 + n); assert.equal(e.sum.crowd, 40, 'everyone pays');
+    const e = pour(s, 6 + n + 0.3, 6); assert.equal(e.ring, 6 + n); assert.equal(e.sum.crowd, 40, 'everyone pays'); assert.equal(s.crowd, 40); assert.ok(pour(s, 6 + n + 0.3, 2)); assert.equal(s.crowd, 40, 'nor leaves over greed');
     const t = shop(id, g, { crowd: 40 }); asks(t, 6); press(t); climb(t, 6 + n + 0.6); assert.ok(t.pour); step(t, 200); assert.equal(t.pour, null); assert.equal(t.crowd, 1, 'they all leave');
     const u = shop(id, g, { crowd: 1 }); asks(u, 6); press(u); assert.ok(u.pour.crackAt < 7, 'nobody to stack');
   }),
   'pact.no_glass': id => both(g => {
     const s = shop(id, g); asks(s, 6); press(s); climb(s, 6.8); step(s, 100);
-    assert.equal(s.stats.crack, 1); assert.ok(s.pour && s.pour.air, 'still filling');
-    const c = s.crowd; assert.ok(c < 40, 'the break still scares');
-    climb(s, 9.2); const e = release(s); assert.equal(e.ring, 9); assert.equal(s.crowd, c, 'nobody leaves over air');
+    assert.equal(s.stats.crack, 1); assert.ok(s.pour && s.pour.air, 'still filling'); assert.equal(s.crowd, 40, 'nobody runs yet');
+    climb(s, 9.2); const e = release(s); assert.equal(e.ring, 9); near(e.sum.ring * mult(e, 'No Glass'), 32 * 27, 'three triples'); assert.equal(s.crowd, 40);
     const t = shop(id, g); asks(t, 6); press(t); climb(t, 6.8); step(t, 100); climb(t, t.pour.crackAt); step(t, 60);
-    assert.equal(!!t.pour, g, 'falls, or bounces once'); if (g) { climb(t, 12.2); assert.equal(release(t).ring, 12); }
+    assert.equal(!!t.pour, g, 'falls, or bounces once'); assert.equal(t.crowd < 40, !g, 'now they run'); if (g) { climb(t, 12.2); const x = release(t); near(x.sum.ring * mult(x, 'No Glass'), 32 * 729); }
     const u = shop(id, g); asks(u, 6); press(u); climb(u, 6.8); step(u, 3000); step(u, 3000); assert.equal(u.pour, null, 'it does fall in the end');
   }),
   'pact.moon_holds': id => both(g => {
@@ -81,14 +80,14 @@ const PROOF = {
   'pact.puppet_strings': id => both(g => {
     const s = shop(id, g, { hands: true }); wait(s, 8000); assert.equal(drainEvents(s).filter(e => e.src === 'hand').length, 0, 'they do not work alone');
     asks(s, 6); press(s); climb(s, 4.2); const l = drainEvents(s).filter(e => e.e === 'sale');
-    assert.deepEqual(l.map(e => e.ring), [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]); assert.equal(mult(l[0], 'Both Hands'), g ? 2 : 1);
+    assert.deepEqual(l.map(e => e.ring), [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]); assert.deepEqual(l.map(e => mult(e, 'Strings') / (g ? 2 : 1)), l.map(e => e.ring));
   }),
   'pact.heads_or_thunder': id => both(g => {
     const slide = s => { act(s, { type: 'gesture', kind: 'side' }); };
     const mk = seed => { const s = shop(id, g, { seed }); asks(s, 6); press(s); climb(s, 6.2); return s; };
     const s = coin(mk, s => { slide(s); slide(s); return !!s.pour; });
     const m = own(s, id).n; assert.equal(m, 2); assert.equal(mult(release(s), 'Heads'), 16);
-    const t = coin(mk, t => { slide(t); slide(t); return !t.pour; }); assert.ok(t.crowd < 40 && t.stats.crack === 1, 'tails breaks it');
+    const t = coin(mk, t => { slide(t); slide(t); return !t.pour; }); assert.ok(t.crowd === 40 && t.stats.crack === 1, 'tails breaks it');
     for (let k = 0; k < 20; k++) { const u = mk('f' + k); slide(u); if (g) assert.ok(u.pour, 'the first is heads'); }
     const v = coin(mk, v => { for (let i = 0; i < 5; i++) slide(v); return !!v.pour; }); assert.equal(own(v, id).n, 3, 'three at most');
   }),
@@ -100,26 +99,26 @@ const PROOF = {
       if (k < 2) { near(x[0].total, b.stall * 32 * 4 * (s.crowd - (g ? 2 : 0))); assert.ok(s.crowd - c >= (g ? 3 : 1)); }
     }
   }),
-  'pact.gold_seams': id => both(g => {
+  'pact.sea_glass': id => both(g => {
     const s = shop(id, g); E.openShelf(s); smashIt(s);
     const b = s.shelf.slots[0]; assert.equal(b.ringN, 6); assert.equal(b.age, g ? 3 : 0);
-    bottle(s, 0); wait(s, 12000 * 14); assert.equal(s.shelf.slots[0].age, 12); assert.equal(s.shelf.slots[1].age, E.ageCap(s), 'only the mended one');
+    bottle(s, 0); wait(s, 12000 * 14); assert.equal(s.shelf.slots[0].age, 8); assert.equal(s.shelf.slots[1].age, E.ageCap(s), 'only the sea glass');
   }),
   'pact.old_debts': id => both(g => {
-    const s = shop(id, g); bottle(s, 0); s.debt.owed = 123456; assert.equal(E.ageCap(s), 6); s.debt.owed = 1e25; assert.equal(E.ageCap(s), g ? 20 : 12);
-    s.debt.owed = 1e6; act(s, { type: 'borrow' }); assert.equal(s.shelf.slots[0].age, g ? 2 : 1); s.debt.owed = 0; assert.equal(E.ageCap(s), 2);
+    const s = shop(id, g); bottle(s, 0); s.debt.owed = 123456; assert.equal(E.ageCap(s), 6); s.debt.owed = 1e25; assert.equal(E.ageCap(s), g ? 12 : 8);
+    s.debt.owed = 1e6; act(s, { type: 'borrow' }); assert.equal(s.shelf.slots[0].age, 1); s.debt.owed = 0; assert.equal(E.ageCap(s), 2);
   }),
   'pact.night_deposit': id => both(g => {
     const s = shop(id, g, { hands: true }); bottle(s, 0); bottle(s, 2); const m = s.money, v = i => E.bottleValue(s, s.shelf.slots[i]), a = v(0), b = v(1);
-    s.copy.ring = 4; const pays = view(s).wares[0].hand.pays; E.handSale(s, 0); assert.equal(s.money, m, 'they do not pay you'); near(v(0), a + pays); near(v(1), b + (g ? pays : 0));
+    s.copy.ring = 4; const pays = view(s).wares[0].hand.pays; E.handSale(s, 0); assert.equal(s.money, m, 'they do not pay you'); near(v(0), a + pays * (g ? 2 : 1)); near(v(1), b + pays * (g ? 2 : 1));
     s.shelf.slots = [null, null, null]; E.handSale(s, 0); near(s.money, m + pays, 'an empty shelf pays as usual');
   }),
-  'pact.gold_or_vinegar': id => both(g => {
+  'pact.angels_share': id => both(g => {
     let heads = 0, n = 0;
     for (let k = 0; k < 80; k++) { const s = shop(id, g, { seed: 'v' + k }); bottle(s, 2); wait(s, 12100); n++; const b = s.shelf.slots[0]; if (b) { heads++; assert.equal(b.age, 4); } }
     assert.ok(g ? heads > 48 && heads < 72 : heads > 27 && heads < 53, heads + ' heads of ' + n);
     const s = coin(seed => { const s = shop(id, g, { seed }); bottle(s, 2); wait(s, 12000 * 9); return s; }, s => s.shelf.slots[0]);
-    assert.equal(s.shelf.slots[0].age, 12, 'five heads and it rests');
+    assert.equal(s.shelf.slots[0].age, 8, 'three heads and it rests');
     const y = shop(id, g); bottle(y, 0); wait(y, 11000); assert.ok(y.shelf.slots[0], 'the young are safe');
   }),
   'pact.encore': id => both(g => {
@@ -138,14 +137,14 @@ const PROOF = {
   'pact.money_on_you': id => both(g => {
     const next = s => { while (s.cust.kind !== 'bettor') E.nextCustomer(s); assert.equal(s.cust.seq % 7, 6); drainEvents(s); };
     const s = shop(id, g, { crowd: 60 }); next(s); press(s); climb(s, s.cust.line); release(s); assert.ok(s.crowd >= 120 && s.crowd <= 124);
-    next(s); s.crowd = 1000; press(s); climb(s, s.cust.line); release(s); assert.ok(s.crowd >= (g ? 1400 : 1100) && s.crowd < (g ? 1405 : 1105));
+    next(s); s.crowd = 1000; press(s); climb(s, s.cust.line); release(s); assert.ok(s.crowd >= (g ? 1250 : 1100) && s.crowd < (g ? 1255 : 1105));
     next(s); s.crowd = 100; press(s); climb(s, s.cust.line - 0.5 > 1 ? s.cust.line - 0.5 : s.cust.line + 0.6); release(s); assert.ok(s.crowd <= 50, 'a miss');
   }),
   'pact.insurance_job': id => both(g => {
     const s = shop(id, g), m = s.money, v = E.stallWorth(s) * 32 * TUNE.brimX * 40; smashIt(s); near(s.money - m, v * (g ? 12 : 5)); near(s.debt.owed, v);
   }),
   'pact.glass_hands': id => both(g => {
-    const s = shop(id, g, { hands: true }); const was = E.handSale(s, 0).total / s.crowd; for (let k = 0; k < 9; k++) { smashIt(s); near(E.handSale(s, 0).total / s.crowd, was * (1 + Math.min(7, k + 1))); }
+    const s = shop(id, g, { hands: true }); const was = E.handSale(s, 0).total / s.crowd; smashIt(s); assert.equal(s.crowd, 40, 'scares nobody'); own(s, id).n = 0; for (let k = 0; k < 9; k++) { smashIt(s); near(E.handSale(s, 0).total / s.crowd, was * (1 + Math.min(7, k + 1))); }
     s.money = 1e12; act(s, { type: 'payToll' }); assert.equal(own(s, id).n, g ? 7 : 0);
   }),
   'pact.heads_it_holds': id => both(g => {
@@ -171,7 +170,7 @@ const PROOF = {
   }),
   'pact.one_armed_bandits': id => both(g => {
     const s = shop(id, g, { hands: true }); let spins = 0, jacks = 0;
-    for (let k = 0; k < 1300; k++) { drainEvents(s); E.handSale(s, 0); const l = drainEvents(s).filter(e => e.e === 'sale'); spins++; if (l.length > 1) { jacks++; assert.deepEqual(l.slice(1).map(e => [e.src, e.ring, e.ware]), [['hand', 6, 0], ['hand', 6, 1], ['hand', 6, 2]]); } }
+    for (let k = 0; k < 1300; k++) { drainEvents(s); E.handSale(s, 0); const l = drainEvents(s).filter(e => e.e === 'sale'); spins++; if (l.length > 1) { jacks++; assert.deepEqual(l.slice(1).map(e => [e.src, e.ring, e.ware]), [['hand', 6, 0], ['hand', 6, 1], ['hand', 6, 2]]); assert.equal(mult(l[1], 'Jackpot'), 3); } }
     const each = spins / jacks; assert.ok(g ? each > 5.5 && each < 9 : each > 10 && each < 17, 'every ' + each);      // 7 and 13 on paper
   }),
 

@@ -171,7 +171,7 @@ function bake(s = 2) {
 const turn = (c, a, h, t) => { const k = cos(a); c.save(); if (abs(k) < .16) { c.fillStyle = INK; c.fillRect(-4.5, -h - 2, 9, h * 2 + 4); c.fillStyle = GOLD[3]; c.fillRect(-2.5, -h, 5, h * 2); c.fillStyle = GOLD[5]; c.fillRect(-1, -h * .5, 2, h * .7); } else { c.scale(abs(k), 1); put(c, k > 0 ? h > 20 ? S.eye : S.coin : h > 20 ? S.eye2 : S.coin2); } c.restore(); };
 const blinkAt = t => { const u = ((t * .23) % 1) * 12; return u < 1 ? u : 0 }; // he blinks by flipping the coin
 
-function drawHead(c, t, { open = 0, spin = 0, lid = 0, droop = 0, whisk = 0 }) {
+function drawHead(c, t, { open = 0, spin = 0, lid = 0, droop = 0, whisk = 0, tuck = 1 }) {
   c.save(); c.translate(160, 80); c.rotate(-droop * .5); c.translate(-160, -80); put(c, S.earF); c.restore();
   if (open > .01) put(c, S.throat);
   c.save(); c.translate(212, 232); c.rotate(-open * .3); c.translate(-212, -232); put(c, S.jaw); c.restore();
@@ -179,7 +179,7 @@ function drawHead(c, t, { open = 0, spin = 0, lid = 0, droop = 0, whisk = 0 }) {
   c.save(); c.translate(162, 161); turn(c, spin, 24, t); c.restore();
   c.save(); c.translate(160, 130); c.rotate(-lid * .16); c.translate(-160, -130 + lid * 12); put(c, S.lid); c.restore();
   c.save(); c.translate(80, 272); c.rotate(whisk); c.translate(-80, -272); put(c, S.whisk); c.restore();
-  c.save(); c.translate(198, 92); c.rotate(droop); c.translate(-198, -92); put(c, S.earN); c.translate(398, 36); c.rotate(-droop + sin(t * 1.9) * .16); put(c, S.ring); c.restore();
+  c.save(); c.translate(198, 92); c.rotate(droop); c.scale(tuck, 1); c.translate(-198, -92); put(c, S.earN); c.translate(398, 36); c.scale(1 / tuck, 1); c.rotate(-droop + sin(t * 1.9) * .16); put(c, S.ring); c.restore();
 }
 function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   if (!S) bake();
@@ -203,6 +203,7 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
   c.lineCap = 'round'; const tx = 338 + sin(t * 1.6) * 3, ch = spl([[274, 268, 1], [290, 296, 0], [310, 300, 0], [328, 288, 1]], false), dr = spl([[334, 288, 1], [340, 300, 0], [tx, 316, 1]], false);
   for (const p of [ch, dr]) { c.lineWidth = 5; c.strokeStyle = INK; c.stroke(p); c.lineWidth = 2.6; c.strokeStyle = GOLD[3]; c.setLineDash([3.4, 1.6]); c.stroke(p); c.setLineDash([]); }
   c.save(); c.translate(tx, 318); c.rotate(sin(t * 1.6) * -.12 - gust * .3); put(c, S.ticket); c.restore();
+  if (laugh) { const u = (t * .8) % 1; c.save(); c.translate(262 - u * 210, 338 - 150 * u + 420 * u * u); c.rotate(u * 9); c.scale(1, abs(cos(u * 14)) * .8 + .2); c.beginPath(); c.arc(0, 0, 8, 0, TAU); c.fillStyle = INK; c.fill(); c.beginPath(); c.arc(0, 0, 5.8, 0, TAU); c.fillStyle = GOLD[3]; c.fill(); c.restore(); }
   put(c, S.fore); put(c, S.upper); c.restore(); put(c, S.neck);
   c.save(); c.translate(247, 246); c.rotate(.04 + sin(t * 1.25) * .05 + gust * .22 + sh * .02); put(c, S.cravat); c.restore(); put(c, S.collar);
   // head hangs from the shoulders
@@ -212,7 +213,7 @@ function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
 }
 const still = m => ({ open: m === 'laugh' ? .8 : m === 'pleased' ? .22 : 0, lid: m === 'sour' ? 1 : 0, droop: m === 'sour' ? .1 : 0 });
 // 100 x 100 medallion and 200 x 200 portrait, origin top left
-function drawSmall(c, m = 'idle') { if (!S) bake(); c.save(); c.scale(.29, .29); c.translate(0, 2); c.save(); c.beginPath(); c.rect(0, -10, 345, 360); c.clip(); drawHead(c, 0, still(m)); c.restore(); c.restore(); }
+function drawSmall(c, m = 'idle') { if (!S) bake(); c.save(); c.scale(.283, .283); c.translate(0, 4); drawHead(c, 0, { ...still(m), tuck: .69 }); c.restore(); }
 function bust(c, m = 'idle') { if (!S) bake(); c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.475, .475); c.translate(2, 8); c.save(); c.translate(0, 30); put(c, S.torso); put(c, S.upper); c.restore(); put(c, S.neck); c.save(); c.translate(247, 246); put(c, S.cravat); c.restore(); put(c, S.collar); drawHead(c, 0, still(m)); c.restore(); }
 // `speech` is the black of his borrowed trousers; draw() with say: 1 takes the pinstripe out of it
 export default { id: 'hare', w: W, h: H, right: 0, bake, draw, bust, drawSmall,

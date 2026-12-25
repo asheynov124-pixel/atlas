@@ -15,14 +15,14 @@ const S = { sel: null, touched: false, go: -1, t0: 0, key: '' };
 // Where everything stands. d = how many rows ahead of you; k = size.
 function plan(L, v) {
   const { W, H, land } = L, ln = v.lane, r0 = ln.row, end = BOSS_LEG.find(b => b > v.leg.i) ?? 11, last = end - 1, near = [], far = [];
-  const tall = land ? 0 : clamp((H - 667) / 177, 0, 1.2), note = land ? { x: 40, y: H - 214, w: 960, h: 176 } : { x: 10, y: H - L.bot - (H < 720 ? 214 : 246), w: W - 20, h: H < 720 ? 206 : 236 };
-  const hz = land ? 372 : L.top + lerp(168, 196, tall);
+  const tall = land ? 0 : clamp((H - 667) / 177, 0, 1.2), note = land ? { x: 40, y: H - 214, w: 960, h: 176 } : { x: 10, y: H - L.bot - (H < 720 ? 206 : 222), w: W - 20, h: H < 720 ? 196 : 212 };
+  const hz = land ? 330 : L.top + lerp(168, 196, tall);
   for (let r = r0; r < ln.rows.length; r++) {
     const d = r - r0, row = ln.rows[r], mid = row.reduce((a, n) => a + n.col, 0) / row.length;
     if (r > last || d > 3) { row.forEach((n, i) => far.push({ n, d, r, i, m: row.length })); continue }
     for (const n of row) {
       const q = n.col - mid, j = rng(r * 31 + n.col * 7 + 3)() - .5;
-      if (land) { const k = [1.2, .74, .5, .36][d], X = [212, 520, 738, 884][d], base = [H - 250, 566, 480, 432][d]; near.push({ n, d, k, x: X + q * [158, 112, 70, 44][d], foot: base + q * [34, 34, 18, 10][d] + j * 10 * k, len: (40 + abs(q) * 8 + j * 16) * k }) }
+      if (land) { const k = [1.42, .86, .54, .37][d], X = [236, 566, 782, 916][d], base = [H - 236, 566, 452, 396][d]; near.push({ n, d, k, x: X + q * [184, 128, 76, 46][d], foot: base + q * [22, 30, 18, 10][d] + j * 10 * k, len: (40 + abs(q) * 8 + j * 16) * k }) }
       else { const k = [.92, .54, .34, .23][d], base = [note.y - 18, note.y - lerp(158, 176, tall), hz + lerp(58, 68, tall), hz + 26][d]; near.push({ n, d, k, x: W / 2 + q * [122, 96, 72, 52][d] + j * 12 * k, foot: base + q * q * -6 * k + j * 14 * k, len: (24 + j * 18) * k }) }
     }
   }
@@ -66,7 +66,7 @@ const screen = {
     if (S.go >= 0) { S.go += dt; if (S.go > GO) { S.go = -1; const r = app.act({ type: 'chooseStop', node: S.sel }); if (r && !r.ok && app.toast) app.toast(r.why); } }
     const a = t - S.t0;
     cached(c, 'lane' + act + '|' + G.end + '|' + G.hz, L.W, L.H, 0, 0, c => ground(c, L, act, G));
-    this.wall(c, L, v, G, I, t, act);
+    this.garland(c, L, G, I, t, act); this.wall(c, L, v, G, I, t, act);
     region('lanebg', 0, 0, L.W, L.H, { block: true });
     // the rope, lantern to lantern
     const at = new Map(G.near.map(p => [p.id, p])), sway = p => kit.calm ? 0 : sin(t * 1.5 + p.x * .05 + p.d) * .035 + sin(t * 3.7 + p.x) * .008;
@@ -79,27 +79,36 @@ const screen = {
       const ok = p.d === 0 && ln.choices.includes(p.id), out = p.d === 0 && !ok, sel = p.id === S.sel, u = ease('lz' + p.id, sel ? 1 : 0, 12), kk = pulse('ln' + p.id, 4.5), q = press('ln' + p.id), k = p.k * (1 + u * .1 + kk * .08 - q * .05), in0 = kit.calm ? 1 : clamp((a - (3 - p.d) * .07 - .02) / .28);
       if (in0 <= 0) continue; c.save(); c.translate(p.x, p.foot); c.scale(1, 1 - (1 - in0) * (1 - in0)); c.translate(0, -p.foot + p.top);
       c.save(); c.scale(p.k, p.k); cached(c, ['crook', act, p.id, floor(p.len / p.k)].join('|'), 230, 154 + p.len / p.k + 60, 0, 0, c => crook(c, I, p.len / p.k, p.n.row * 9 + p.n.col), -30, -40); c.restore();
-      if (u > .02) { c.save(); c.translate(0, 90 * k); c.rotate(kit.calm ? 0 : t * .12); c.scale(k * u, k * u); cached(c, 'halo' + act, 260, 260, 0, 0, c => { rays(c, 0, 0, 62, 18, 116, GOLD[3], .42) }, -130, -130); c.restore() }
+      if (u > .02) { c.save(); c.translate(0, 90 * k); c.rotate(kit.calm ? 0 : t * .12); c.scale(k * u, k * u); cached(c, 'halo' + act, 300, 300, 0, 0, c => { const p = new Path2D(); for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, l = i % 3 ? i % 3 === 1 ? 104 : 116 : 142; wedge(p, cos(a) * 66, sin(a) * 66, cos(a) * 84, sin(a) * 84, cos(a) * l, sin(a) * l, 9, .25) } key(c, p, GOLD[3], 1.6, I.ink) }, -150, -150); c.restore() }
       c.rotate(sway(p) + kk * sin(t * 18) * .16); c.scale(k, k); cached(c, lantK(p.n, out), 118, 172, 0, 0, c => { if (out) { lantern(c, { ...p.n, clear: false, out: true }); return } lantern(c, { clear: p.n.clear, kind: p.n.kind, weather: p.n.weather, colour: p.n.colour }) }, -59, -6);
-      if (sel) { c.lineWidth = 5; c.strokeStyle = RED; c.stroke(spl('-52,140! -58,106 -57,72 -51,42! -38,28 -16,16 0,-4! 16,16 38,28 51,42! 57,72 58,106 52,140! 28,158 -28,158')) }
       c.restore();
       const w = max(44 * (land ? 1.2 : 1), 112 * p.k), h = max(48, (150 + p.len / p.k) * p.k + 8); region('ln' + p.id, p.x - w / 2, p.top - 6, w, h, { tap: () => screen.pick(app, p.id), label: p.n.clear ? p.n.name : LIGHT[p.n.colour] || 'A light' });
     }
     this.notice(app, c, L, G, v, I, t);
   },
-  // who is waiting at the end of it
+  // who is waiting at the end of it: a red flag hung in the wave's own claws
   wall(c, L, v, G, I, t, act) {
-    const { land, W } = L, b = G.boss, near = G.left <= 1, w = land ? 330 : 236, x = land ? 1078 : W - w - 14, y = land ? 176 : L.top + 6;
-    const when = near ? 'AFTER THE NEXT TOLL' : `${['', '', 'TWO', 'THREE', 'FOUR'][G.left] || G.left} TOLLS OFF`, bob = kit.calm ? 0 : sin(t * .9) * (land ? 4 : 2);
-    c.save(); c.translate(0, bob); cached(c, ['wall', act, b.name, G.left].join('|'), w + 40, land ? 560 : 210, x, y, c => {
-      const sy = 1.25, LL = woodLines(b.name, w, land ? (near ? 150 : 128) : near ? 66 : 58, sy), halo = s => { c.lineJoin = 'round'; c.strokeStyle = I.ink; c.lineWidth = s; };
-      const z = land ? 28 : 15.5; c.fillStyle = RED; const tw = measure(c, when, z, LAB, .6); c.fill(spl(`-6,0! ${tw + 12},-3! ${tw + 6},${z * .62}! ${tw + 14},${z * 1.32}! -4,${z * 1.28}!`)); txt(c, when, 3, z * .98, z, PALE, { f: LAB, ls: .6 });
-      const top = z * 1.32 + (land ? 16 : 4); c.fillStyle = I.ink; const bot = top + woodH(LL); for (const [dx, dy] of [[-3, 0], [3, 0], [0, 3], [0, -3]]) woodType(c, LL, dx * (land ? 2 : 1), top + dy * (land ? 2 : 1), w, sy, I.ink); woodType(c, LL, 0, top, w, sy, act === 3 ? INK : PALE, act === 3 ? INK : PALE, [RED, land ? 6 : 2.6, land ? 6 : 2.6]);
-      const tz = land ? 27 : 16, ls = wrap(c, b.tell, tz, w, LAB, .1); ls.forEach((s, i) => txt(c, s, 0, bot + tz * 1.35 + i * tz * 1.18, tz, act === 3 ? INK : PALE, { f: LAB, ls: .1, w: tz * .3, kc: I.ink }));
-    }, -10, -8); c.restore();
+    const { land, W } = L, b = G.boss, near = G.left <= 1, w = land ? 380 : 252, x = land ? W - w - 52 : W - w - 12, y = land ? 150 : L.top + 2, m = land ? 1.7 : 1, pad = 13 * m, iw = w - pad * 2, sy = 1.22;
+    const when = near ? 'AFTER THE NEXT TOLL' : `${['', '', 'TWO', 'THREE', 'FOUR'][G.left] || G.left} TOLLS OFF`, bob = kit.calm ? 0 : sin(t * .9) * .008;
+    const LL = woodLines(b.name, iw, land ? 158 : b.name.length > 12 ? 40 : 64, sy), z = land ? 27 : 15.5, tz = land ? 28 : 17, ls = wrap(c, b.tell, tz, iw, LAB, .1), h = z * 1.5 + woodH(LL) + ls.length * tz * 1.16 + pad * (land ? 2 : 1.9), sw = near && !kit.calm ? 1 + max(0, sin(t * 3)) ** 8 * .015 : 1;
+    c.save(); c.translate(x + w / 2, y); c.rotate(bob - .012); c.scale(sw, sw); c.translate(-w / 2, 0);
+    cached(c, ['flag', act, b.name, G.left].join('|'), w + 40, h + 40, 0, 0, c => {
+      const p = sheet(w, h, b.name.length + 3, land ? 3 : 2.2, land ? 16 : 9); c.save(); c.translate(5 * m, 6 * m); c.fillStyle = INK; c.fill(p); c.restore(); key(c, p, RED, 2.6 * m, PALE); c.save(); c.clip(p); rays(c, w * .5, h * .5, 0, 20, 900, RED2, .5); halftone(c, null, [0, h * .55, w, h], 6.5 * m, .42, INK, (X, Y) => clamp((Y / h - .62) / .5) * .7); c.restore();
+      let yy = pad * .55; const tw = measure(c, when, z, LAB, .8); c.fillStyle = INK; c.fill(spl(`${w / 2 - tw / 2 - 9},${yy}! ${w / 2 + tw / 2 + 11},${yy - 2}! ${w / 2 + tw / 2 + 5},${yy + z * .62}! ${w / 2 + tw / 2 + 12},${yy + z * 1.25}! ${w / 2 - tw / 2 - 11},${yy + z * 1.22}! ${w / 2 - tw / 2 - 5},${yy + z * .6}!`)); txt(c, when, w / 2, yy + z * .97, z, PALE, { f: LAB, a: 'center', ls: .8 });
+      yy += z * 1.25 + 2 * m; yy = woodType(c, LL, pad, yy, iw, sy, PALE, PALE, [INK, 2.8 * m, 2.8 * m]); ls.forEach((q, i) => txt(c, q, w / 2, yy + tz * 1.02 + i * tz * 1.16, tz, PALE, { f: LAB, a: 'center', ls: .1 })); nail(c, 9 * m, 9 * m, .8 * m); nail(c, w - 9 * m, 10 * m, .8 * m);
+    }, -10, -10); c.restore(); G.flag = { x, y, w, h };
+  },
+  // and after that: only a garland of colours
+  garland(c, L, G, I, t, act) {
+    if (!G.far.length) return; const land = L.land, k = land ? .3 : .165, rows = [...new Set(G.far.map(f => f.r))], gap = land ? 20 : 7, sp = land ? 36 : 17.5, W = G.far.length * sp + (rows.length - 1) * gap, x0 = land ? 60 : max(8, (L.W - W) / 2), y0 = land ? 62 : G.hz - 34, sag = land ? 46 : 12;
+    cached(c, ['gar', act, G.far.map(f => f.n.id + f.n.colour).join()].join('|'), W + 60, 200, x0, y0, c => {
+      const Y = x => sag * 4 * (x / W) * (1 - x / W); c.lineWidth = land ? 3 : 1.6; c.strokeStyle = I.ink; c.beginPath(); c.moveTo(-20, -4); for (let i = 0; i <= 20; i++) c.lineTo(i / 20 * W, Y(i / 20 * W)); c.lineTo(W + 20, -4); c.stroke();
+      let x = sp / 2, last = rows[0]; for (const f of G.far) { if (f.r !== last) { if (BOSS_LEG.includes(f.r)) { c.fillStyle = RED; const q = land ? 9 : 4.5, cx = x + gap / 2 - sp / 2; c.fill(spl(`${cx},${Y(x) - q}! ${cx + q},${Y(x)}! ${cx},${Y(x) + q}! ${cx - q},${Y(x)}!`)) } x += gap; last = f.r } c.save(); c.translate(x, Y(x)); c.scale(k, k); lantern(c, { colour: f.n.colour }); c.restore(); x += sp }
+      if (land) txt(c, 'LATER TONIGHT', 0, -22, 22, I.ink, { f: LAB, ls: .8 });
+    }, -30, -48);
   },
   notice(app, c, L, G, v, I, t) {
-    const n = v.lane.rows.flat().find(n => n.id === S.sel); if (!n) return; const { x, y, w, h } = G.note, land = L.land, ok = v.lane.choices.includes(n.id), m = land ? 1.55 : 1, small = !land && h < 220;
+    const n = v.lane.rows.flat().find(n => n.id === S.sel); if (!n) return; const { x, y, w, h } = G.note, land = L.land, ok = v.lane.choices.includes(n.id), m = land ? 1.55 : 1, small = !land && h < 204;
     const u = ease('note', 1, 14); if (S.shown !== n.id) { S.shown = n.id; setEase('note', kit.calm ? 1 : .8) }
     const bw = land ? 226 : w - 24, bh = land ? 118 : 54, bx = land ? x + w - bw - 22 : x + 12, by = land ? y + (h - bh) / 2 : y + h - bh - 11;
     c.save(); c.translate(x + w / 2, y + h / 2); c.scale(1, u); c.rotate((1 - u) * .05); c.translate(-w / 2, -h / 2); const id = ['nt', n.id, n.clear, n.kind, ok, v.act, w, h].join('|');
@@ -107,9 +116,9 @@ const screen = {
     cached(c, id, w + 12, h + 12, 0, 0, c => {
       const p = sheet(w, h, 5, 2); key(c, p, PALE, 2.2 * m, INK); c.save(); c.clip(p); const sz = land ? 142 : small ? 84 : 96, sx = land ? 20 : 12, sy = land ? 16 : 10; rays(c, sx + sz / 2, sy + sz / 2, 0, 22, 1200, BONE, .5); c.beginPath(); c.arc(sx + sz / 2, sy + sz / 2, sz * .56, 0, TAU); c.fillStyle = DUSK; c.fill(); halftone(c, null, [sx - 10, sy - 10, sx + sz + 10, sy + sz + 10], 5 * m, .42, DUSK2, (X, Y) => Math.hypot(X - sx - sz / 2, Y - sy - sz / 2) < sz * .54 ? clamp((Y - sy) / sz) * .9 : 0); c.restore();
       c.save(); if (n.clear) { c.translate(sx + sz * .1, sy + sz * .1); c.scale(sz / 125, sz / 125); sign(c, n.kind, n.weather) } else { c.translate(sx + sz / 2, sy + 3); c.scale(sz / 160, sz / 160); lantern(c, n) } c.restore();
-      const tx = sx + sz + (land ? 26 : 14), tw = (land ? w - bw - 44 : w - 12) - tx, name = n.clear ? (n.weather ? n.weather.name : n.name) : LIGHT[n.colour] || 'A light', z = fit(c, name.toUpperCase(), land ? 58 : 34, tw); txt(c, name.toUpperCase(), tx, sy + z * (land ? .86 : 1.02), z, INK, { sy: 1.2 });
+      const tx = sx + sz + (land ? 26 : 14), tw = (land ? w - bw - 44 : w - 12) - tx, name = n.clear ? (n.weather ? n.weather.name : n.name) : LIGHT[n.colour] || 'A light', z = fit(c, name.toUpperCase(), land ? 62 : 42, tw); txt(c, name.toUpperCase(), tx, sy + z * (land ? .86 : 1.02), z, INK, { sy: 1.2 });
       let yy = sy + z * (land ? 1.0 : 1.12); rule(c, tx, yy, tw, RED, 3 * m); yy += (land ? 28 : small ? 18 : 21);
-      let body = n.clear ? (n.weather && n.weather.text ? n.weather.text : n.text) : ok ? 'You can walk to it. You cannot read it yet.' : 'Too far off to read. Colours do not lie, though.', q = land ? 25 : 18.5; const room = land ? h - 58 : h - bh - 18; let ls; const foot = n.clear && n.backer; for (; q > (land ? 20 : 15.5); q -= .5) { ls = wrap(c, body, q, tw, LAB, .1); if (yy + ls.length * q * 1.14 < room - (foot && !land ? 22 : 0) + (land ? 14 : 0)) break } ls.forEach((s, i) => txt(c, s, tx, yy + i * q * 1.14, q, INK, { f: LAB, ls: .1 }));
+      let body = n.clear ? (n.weather && n.weather.text ? n.weather.text : n.text) : ok ? 'You can walk to it. You cannot read it yet.' : 'Too far off to read. Colours do not lie, though.', q = land ? 29 : 21; const room = land ? h - 58 : h - bh - 18; let ls; const foot = n.clear && n.backer; for (; q > (land ? 20 : 15.5); q -= .5) { ls = wrap(c, body, q, tw, LAB, .1); if (yy + ls.length * q * 1.14 < room - (foot && !land ? 22 : 0) + (land ? 14 : 0)) break } ls.forEach((s, i) => txt(c, s, tx, yy + i * q * 1.14, q, INK, { f: LAB, ls: .1 }));
       if (foot) { const f = `AFTER THE TOLL: ${WHO[n.backer] || n.backer}`.toUpperCase(), wh = n.backer2 && (n.kind === 'table' || n.kind === 'rivals') ? (n.kind === 'table' ? 'IN THE CHAIR: ' : 'AT IT WITH: ') + (WHO[n.backer2] || n.backer2).toUpperCase() + '.  ' : '', fz = fit(c, wh + f, land ? 21 : 15.5, tw, LAB, .5); txt(c, wh + f, tx, land ? h - 20 : h - bh - 22, fz, RED, { f: LAB, ls: .5 }) }
       nail(c, w / 2, 7 * m, .62 * m);
     }, -6, -6); c.restore();

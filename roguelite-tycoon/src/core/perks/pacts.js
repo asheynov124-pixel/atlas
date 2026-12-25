@@ -18,19 +18,18 @@ const tabMax = c => c.h.tollBase() * (c.g ? 100 : 10);
 const tabRings = c => (c.s.leg ? Math.max(0, Math.floor(Math.log2(tabMax(c) / onTab(c)) + 1e-9)) : 0);
 // The bottles that go into the House Special: all of them, or all but the oldest when gilded.
 const inTheGlass = c => { const l = bottles(c.s).sort((a, b) => c.s.shelf.slots[a].age - c.s.shelf.slots[b].age); return c.g && l.length > 1 ? l.slice(0, -1) : l; };
-const youngest = s => { let k = -1; for (const i of bottles(s)) if (k < 0 || s.shelf.slots[i].age < s.shelf.slots[k].age) k = i; return k; };
 
 export default [
   // ------------------------------------------------------------------ Brack and somebody
   {
     id: 'pact.house_special', backers: ['brack', 'lees'], name: 'The House Special', rarity: 2, opens: 'shelf',
-    text: 'Let go at the brim with a full shelf and it all goes into the glass: every year on it doubles that pour, up to ten years.',
+    text: 'Let go at the brim with a full shelf and it all goes into the glass: every year on it doubles that pour, up to eight years.',
     gild: 'The oldest bottle is only waved over the glass: it counts, and goes back on the shelf.',
-    counter: c => ({ n: Math.min(10, bottles(c.s).reduce((a, i) => a + c.s.shelf.slots[i].age, 0)), max: 10, label: c.h.cellar().full ? 'years, ready' : 'years' }),
+    counter: c => ({ n: Math.min(8, bottles(c.s).reduce((a, i) => a + c.s.shelf.slots[i].age, 0)), max: 8, label: c.h.cellar().full ? 'years, ready' : 'years' }),
     hooks: {
       saleMult(c, e) {
         if (!thumb(e) || e.ringN < c.s.rings || e.msToCrack == null || !c.h.cellar().full) return;   // no msToCrack: a broken glass being priced
-        const y = Math.min(10, bottles(c.s).reduce((a, i) => a + c.s.shelf.slots[i].age, 0));
+        const y = Math.min(8, bottles(c.s).reduce((a, i) => a + c.s.shelf.slots[i].age, 0));
         if (y > 0) { e.data.special = Math.pow(2, y); e.mult(e.data.special, 'House Special'); }
       },
       afterSale(c, e) {
@@ -42,36 +41,38 @@ export default [
   },
   {
     id: 'pact.human_pyramid', backers: ['brack', 'pimodd'], name: 'Human Pyramid', rarity: 2,
-    text: 'Past the brim the crowd stacks up to hold the glass, 3 for one ring, 9 more for the next, then 27, and if it breaks they all leave.',
+    text: 'Past the brim the crowd stacks up to hold the glass, 3 for one ring, 9 more for the next, then 27, and nobody leaves unless it breaks: then all do.',
     gild: 'It takes only 2 for the first ring, 4 for the next, then 8.',
     counter: c => ({ n: stacked(c), label: 'storeys' }),
     hooks: {
       crackAt(c, e) { const n = stacked(c); if (n && e.at >= e.rings) e.at = Math.max(e.at, e.rings + n + 0.7); },
       saleAdd(c, e) { const n = thumb(e) ? pastBrim(c, e) : 0; if (n && n <= stacked(c)) e.crowd = Math.max(e.crowd, c.s.crowd); },
-      crowdLoss(c, e) {     // the people underneath are staying: only the measure he asked for still counts
-        const n = e.sale && thumb(e.sale) ? pastBrim(c, e.sale) : 0;
-        if (n && n <= stacked(c)) e.n = Math.min(e.n, Math.max(e.over, Math.ceil(c.s.crowd * e.share)));
-      },
+      crowdLoss(c, e) { const n = e.sale && thumb(e.sale) ? pastBrim(c, e.sale) : 0; if (n && n <= stacked(c)) e.n = 0; },   // they are holding it up
       afterSale(c, e) { const n = thumb(e) ? pastBrim(c, e) : 0; if (n) c.h.fire(n + (n > 1 ? ' storeys' : ' storey')); },
       onCrack(c, e) { if (!e.fell && !e.free && e.pos >= c.s.rings + 1) { e.share = 1; c.h.fire('it all comes down'); } },
     },
   },
   {
     id: 'pact.no_glass', backers: ['brack', 'crake'], name: 'Look, No Glass', rarity: 2,
-    text: 'When the glass breaks, keep your thumb down: the pour hangs in the air and climbs three more rings before it falls.',
-    gild: 'It can fall, bounce, and climb three more.',
-    init: { n: 0 },
+    text: 'When the glass breaks, keep your thumb down: the pour hangs in the air and triples for each of three more rings, then falls, and only then they run.',
+    gild: 'It bounces once, and climbs three more.',
+    init: { n: 0, from: 0 },
     counter: c => (c.s.pour && c.s.pour.air ? { n: c.me.n, max: c.g ? 2 : 1, label: 'in the air' } : null),
     hooks: {
       onPress(c) { c.me.n = 0; },
       onCrack(c, e) {
-        if (e.fell || !e.held) return;
-        if (c.me.n) e.free = true;                       // they already ran from the glass. Air frightens nobody
-        if (c.me.n >= (c.g ? 2 : 1)) { c.me.n = 0; return c.h.fire('splash'); }
-        c.me.n++;
+        if (e.fell) return;
+        if (!e.held || c.me.n >= (c.g ? 2 : 1)) { if (c.me.n) c.h.fire('splash'); c.me.n = 0; return; }
+        if (!c.me.n++) c.me.from = Math.floor(e.pos + 0.1);
+        e.free = true;
         c.h.hang(e.pos, Math.floor(e.pos + 0.1) + 3.8, e.ware);
         c.h.fire('look, no glass');
       },
+      saleMult(c, e) {      // three for every ring in the air, whatever a ring is worth in this vessel
+        const k = thumb(e) && c.me.n && e.msToCrack != null ? e.ringN - c.me.from : 0;
+        if (k > 0) e.mult(Math.max(1, Math.pow(3, k) * c.h.ringValue(c.me.from) / c.h.ringValue(e.ringN)), 'No Glass');
+      },
+      afterSale(c, e) { if (thumb(e)) c.me.n = 0; },
     },
   },
   {
@@ -91,40 +92,40 @@ export default [
   },
   {
     id: 'pact.puppet_strings', backers: ['brack', 'oriel'], name: 'Puppet Strings', rarity: 2,
-    text: 'Hands stop working alone: instead every Hand sells at each ring your fill climbs past, up to ten rings.',
-    gild: 'They sell twice at each.',
+    text: 'Hands move only when you pour: each sells at every ring you climb past, paid x1 at the first, x2 at the second, up to x10.',
+    gild: 'They sell with both hands: twice at every ring.',
     needs: s => s.wares.some(w => w.hand) && !s.perks.some(p => p.id === 'pact.frightened_hands'),
     counter: c => ({ n: hands(c.s).length, label: 'on strings' }),
     hooks: {
       handCycle(c, e) { e.ms *= 1e6; },
       onRing(c, e) {
         const l = hands(c.s); if (e.ring > 10 || !l.length) return;
-        for (const i of l) c.h.handSell(i, { ringN: e.ring, x: c.g ? 2 : 1, label: 'Both Hands' });
+        for (const i of l) c.h.handSell(i, { ringN: e.ring, x: e.ring * (c.g ? 2 : 1), label: 'Strings' });
         c.h.fire('ring ' + e.ring);
       },
     },
   },
   {
     id: 'pact.heads_or_thunder', backers: ['brack', 'hare'], name: 'Heads or Thunder', rarity: 2,
-    text: 'At the brim, slide sideways to toss a coin, up to three times: heads the pour pays x4, tails the glass breaks.',
+    text: 'At the brim, slide sideways to toss a coin, up to three times: heads the pour pays x4, tails it breaks and nobody blames you.',
     gild: 'The first toss is always heads.',
     init: { n: 0 },
-    counter: c => (c.me.n ? { n: Math.pow(4, c.me.n), max: 64, label: 'riding on it' } : null),
+    counter: c => (c.me.n > 0 ? { n: Math.pow(4, c.me.n), max: 64, label: 'riding on it' } : null),
     hooks: {
       onPress(c) { c.me.n = 0; },
       onGesture(c, e) {
         const p = c.s.pour;
-        if (e.kind !== 'side' || !p || e.ring < c.s.rings || c.me.n >= 3) return;
+        if (e.kind !== 'side' || !p || e.ring < c.s.rings || c.me.n >= 3 || c.me.n < 0) return;
         const won = c.h.chance(0.5) || (c.g && !c.me.n);
         c.h.emit('gamble', { won, odds: c.g && !c.me.n ? 1 : 0.5, stake: 'pour' });
-        if (!won) { c.h.smash(); return c.h.fire('tails'); }
+        if (!won) { c.me.n = -1; c.h.smash(); return c.h.fire('tails'); }
         c.me.n++;
         p.start = c.s.rings; p.t0 = c.s.t; p.lastRing = c.s.rings; p.told = false;   // it settles back to the brim: time to think again
         c.h.fire('heads', Math.pow(4, c.me.n));
       },
-      saleMult(c, e) { if (thumb(e) && c.me.n && e.msToCrack != null) e.mult(Math.pow(4, c.me.n), 'Heads'); },
+      saleMult(c, e) { if (thumb(e) && c.me.n > 0 && e.msToCrack != null) e.mult(Math.pow(4, c.me.n), 'Heads'); },
       afterSale(c, e) { if (thumb(e)) c.me.n = 0; },
-      onCrack(c, e) { if (!e.fell) c.me.n = 0; },
+      onCrack(c, e) { if (!e.fell) { if (c.me.n < 0) e.free = true; c.me.n = 0; } },
     },
   },
 
@@ -151,61 +152,61 @@ export default [
     },
   },
   {
-    id: 'pact.gold_seams', backers: ['lees', 'crake'], name: 'Gold Seams', rarity: 2, opens: 'shelf',
-    text: 'A broken glass is mended with gold and put on your shelf as a brim, and mended bottles grow to twelve years old.',
-    gild: 'They go up already three years old.',
-    counter: c => ({ n: c.s.shelf.slots.filter(b => b && b.gold).length, label: 'mended' }),
+    id: 'pact.sea_glass', backers: ['lees', 'crake'], name: 'Sea Glass', rarity: 2, opens: 'shelf',
+    text: 'A broken glass washes up on your shelf as a brim of sea glass, and sea glass grows to eight years old.',
+    gild: 'It washes up already three years old.',
+    counter: c => ({ n: c.s.shelf.slots.filter(b => b && b.sea).length, label: 'sea glass' }),
     hooks: {
       onCrack(c, e) {
         const i = c.h.shelve({ ware: e.ware, ringN: c.s.rings, age: c.g ? 3 : 0 });
         if (i < 0 || !c.s.shelf.slots[i]) return;
-        c.s.shelf.slots[i].gold = true; c.h.fire('mended');
+        c.s.shelf.slots[i].sea = true; c.h.fire('washed up');
       },
-      onTick(c, e) {      // the shelf's own clock stops at its cap; the gold keeps going
-        const l = bottles(c.s).filter(i => c.s.shelf.slots[i].gold && c.s.shelf.slots[i].age < 12); if (!l.length) return;
+      onTick(c, e) {      // the shelf's own clock stops at its cap; sea glass keeps going
+        const l = bottles(c.s).filter(i => c.s.shelf.slots[i].sea && c.s.shelf.slots[i].age < 8); if (!l.length) return;
         const { cap, ms } = c.h.cellar();
         for (const i of l) {
           const b = c.s.shelf.slots[i]; if (b.age < cap) continue;
-          b.ms += e.ms; if (b.ms >= ms) { b.ms = 0; c.h.age(1, 12 - cap, i); c.h.fire(b.age + ' years'); }
+          b.ms += e.ms; if (b.ms >= ms) { b.ms = 0; c.h.age(1, 8 - cap, i); c.h.fire(b.age + ' years'); }
         }
       },
     },
   },
   {
     id: 'pact.old_debts', backers: ['lees', 'tam'], name: 'Old Debts', rarity: 2, opens: 'shelf',
-    text: 'Your bottles can grow as many years old as your debt has digits, up to twelve, and every loan ages the shelf a year.',
-    gild: 'Up to twenty, and every loan ages the shelf two.',
-    counter: c => ({ n: Math.min(c.g ? 20 : 12, digits(c.s)), max: c.g ? 20 : 12, label: 'years allowed' }),
+    text: 'Your bottles can grow as many years old as your debt has digits, up to eight, and every loan ages the shelf a year.',
+    gild: 'Up to twelve.',
+    counter: c => ({ n: Math.min(c.g ? 12 : 8, digits(c.s)), max: c.g ? 12 : 8, label: 'years allowed' }),
     hooks: {
       onTake(c) { c.s.debt.open = true; },
-      shelfCap(c, e) { e.cap = Math.max(e.cap, Math.min(c.g ? 20 : 12, digits(c.s))); },
-      onBorrow(c) { const n = c.h.age(c.g ? 2 : 1); if (n) c.h.fire('aged ' + n); },
+      shelfCap(c, e) { e.cap = Math.max(e.cap, Math.min(c.g ? 12 : 8, digits(c.s))); },
+      onBorrow(c) { const n = c.h.age(1); if (n) c.h.fire('aged ' + n); },
     },
   },
   {
     id: 'pact.night_deposit', backers: ['lees', 'oriel'], name: 'Night Deposit', rarity: 2, opens: 'shelf',
-    text: 'Hands stop paying you: they drop their takings into your youngest bottle, where money doubles every year like the rest.',
-    gild: 'They drop the same again into every other bottle.',
+    text: 'Hands stop paying you: they drop the same takings into every bottle on your shelf, where money doubles every year like the rest.',
+    gild: 'They drop in double.',
     needs: s => s.wares.some(w => w.hand),
     hooks: {
-      salePrice(c, e) { if (e.src === 'hand' && !e.preview && youngest(c.s) >= 0) { e.data.bank = e.total; e.total = 0; } },
+      salePrice(c, e) { if (e.src === 'hand' && !e.preview && bottles(c.s).length) { e.data.bank = e.total; e.total = 0; } },
       afterSale(c, e) {
-        const k = e.data.bank > 0 ? youngest(c.s) : -1;
-        if (k < 0) { if (e.data.bank > 0) c.h.money(e.data.bank, 'hand'); return; }
-        for (const i of c.g ? bottles(c.s) : [k]) {
+        if (!(e.data.bank > 0)) return;
+        const l = bottles(c.s); if (!l.length) return c.h.money(e.data.bank, 'hand');
+        for (const i of l) {
           const b = c.s.shelf.slots[i];
-          b.stall = Math.min(1e300, b.stall + e.data.bank / (c.h.ringValue(b.ringN) * Math.pow(2, b.age) * c.s.crowd));
+          b.stall = Math.min(1e300, b.stall + e.data.bank * (c.g ? 2 : 1) / (c.h.ringValue(b.ringN) * Math.pow(2, b.age) * c.s.crowd));
         }
         c.h.fire('clink');
       },
     },
   },
   {
-    id: 'pact.gold_or_vinegar', backers: ['lees', 'hare'], name: 'Gold or Vinegar', rarity: 2, opens: 'shelf',
-    text: 'Past its oldest a bottle tosses a coin every year, up to five times: heads its price goes x4, tails it is vinegar and gone.',
+    id: 'pact.angels_share', backers: ['lees', 'hare'], name: "Angels' Share", rarity: 2, opens: 'shelf',
+    text: 'Past its oldest a bottle tosses a coin every year, up to three times: heads its price goes x4, tails the angels drink it.',
     gild: 'It tosses two coins and needs only one head.',
     counter(c) {
-      const l = c.s.shelf.slots.filter(b => b && b.tms > 0 && (b.toss || 0) < 5); if (!l.length) return null;
+      const l = c.s.shelf.slots.filter(b => b && b.tms > 0 && (b.toss || 0) < 3); if (!l.length) return null;
       return { n: Math.ceil((c.h.cellar().ms - Math.max(...l.map(b => b.tms))) / 1000), label: 'seconds to the toss' };
     },
     hooks: {
@@ -213,15 +214,15 @@ export default [
         const l = bottles(c.s); if (!l.length) return;
         const { cap, ms } = c.h.cellar(), odds = c.g ? 0.75 : 0.5;
         for (const i of l) {
-          const b = c.s.shelf.slots[i], old = b.gold && c.h.has('pact.gold_seams') ? Math.max(cap, 12) : cap;
-          if ((b.toss || 0) >= 5 || b.age < old) continue;
+          const b = c.s.shelf.slots[i], old = b.sea && c.h.has('pact.sea_glass') ? Math.max(cap, 8) : cap;
+          if ((b.toss || 0) >= 3 || b.age < old) continue;
           b.tms = (b.tms || 0) + e.ms;
           if (b.tms < ms) continue;
           b.tms = 0;
           const won = c.h.chance(odds);
           c.h.emit('gamble', { won, odds, stake: 'bottle' });
-          if (won) { b.toss = (b.toss || 0) + 1; c.h.age(2, b.age + 2 - cap, i); c.h.fire('gold', 4); }
-          else { c.h.lose(i); c.h.fire('vinegar'); }
+          if (won) { b.toss = (b.toss || 0) + 1; c.h.age(2, b.age + 2 - cap, i); c.h.fire('heads', 4); }
+          else { c.h.lose(i); c.h.fire('angels'); }
         }
       },
     },
@@ -283,14 +284,14 @@ export default [
   {
     id: 'pact.money_on_you', backers: ['pimodd', 'hare'], name: 'Money on You', rarity: 2,
     text: 'The crowd bets on every seventh customer: hit the line and it doubles, by up to 100 people, miss and half of it leaves.',
-    gild: 'It doubles by up to 400.',
+    gild: 'It doubles by up to 250.',
     init: { won: 0 },
     counter: c => ({ n: c.s.cust ? (13 - c.s.cust.seq % 7) % 7 : 0, label: 'until the bet' }),
     hooks: {
       lineFor(c, e) { if (e.seq % 7 === 6) { e.kind = 'bettor'; if (e.line == null) e.line = Math.min(3, c.s.rings); } },
       afterSale(c, e) {
         if (!thumb(e) || c.s.cust.kind !== 'bettor' || e.verdict === 'dare') return;
-        const n = good(e) ? Math.min(c.g ? 400 : 100, c.s.crowd) : -Math.floor(c.s.crowd / 2);
+        const n = good(e) ? Math.min(c.g ? 250 : 100, c.s.crowd) : -Math.floor(c.s.crowd / 2);
         c.s.cust.kind = 'plain'; if (n) c.h.crowd(n);
         c.h.fire(n > 0 ? 'they all won' : 'they all lost');
       },
@@ -313,13 +314,13 @@ export default [
   },
   {
     id: 'pact.glass_hands', backers: ['crake', 'oriel'], name: 'Glass Hands', rarity: 2,
-    text: 'Every glass you break leaves a glass Hand behind, up to seven: each repeats every sale your Hands make, until the next toll.',
+    text: 'Break a glass and it becomes a glass Hand and scares nobody: up to seven, each repeating every Hand sale until the toll.',
     gild: 'Glass Hands survive the toll.',
     needs: s => s.wares.some(w => w.hand),
     init: { n: 0 },
     counter: c => ({ n: c.me.n, max: 7, label: 'glass Hands' }),
     hooks: {
-      onCrack(c) { if (c.me.n < 7) { c.me.n++; c.h.fire('a glass Hand'); } },
+      onCrack(c, e) { if (c.me.n < 7) { c.me.n++; e.free = true; c.h.fire('a glass Hand'); } },
       saleMult(c, e) { if (e.src === 'hand' && c.me.n) e.mult(1 + c.me.n, 'Glass Hands'); },
       onLegEnd(c) { if (!c.g) c.me.n = 0; },
     },
@@ -375,7 +376,7 @@ export default [
   },
   {
     id: 'pact.one_armed_bandits', backers: ['oriel', 'hare'], name: 'One-Armed Bandits', rarity: 2,
-    text: 'Every Hand sale spins a wheel with three pictures: three the same in a row and all your Hands sell a brim at once.',
+    text: 'Every Hand sale spins a wheel with three pictures: three the same in a row and every Hand sells three brims at once.',
     gild: 'The wheel has only two pictures.',
     needs: s => s.wares.some(w => w.hand),
     init: { pic: -1, n: 0 },
@@ -388,7 +389,7 @@ export default [
         if (c.me.n < 3) return;
         c.me.n = 0; c.me.pic = -1;
         c.h.fire('three in a row');
-        for (const i of hands(c.s)) c.h.handSell(i, { ringN: Math.max(c.s.rings, c.s.copy ? c.s.copy.ring : 1), data: { jackpot: true } });
+        for (const i of hands(c.s)) c.h.handSell(i, { ringN: Math.max(c.s.rings, c.s.copy ? c.s.copy.ring : 1), x: 3, label: 'Jackpot', data: { jackpot: true } });
       },
     },
   },
