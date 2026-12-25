@@ -29,12 +29,12 @@ struct BackupFolder: Sendable, Equatable {
 
     /// Creates the vault's folder. The whole tree is kept out of device backups before anything is written into it.
     func prepare(for slot: VaultSlot) throws -> URL {
-        let directory = directory(for: slot)
+        let folder = self.directory(for: slot)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         VaultFiles.excludeFromBackup(root)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        VaultFiles.excludeFromBackup(directory)
-        return directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        VaultFiles.excludeFromBackup(folder)
+        return folder
     }
 
     /// After `package` was made: keeps it out of device backups and deletes this vault's earlier packages.
@@ -52,11 +52,12 @@ struct BackupFolder: Sendable, Equatable {
     func cleanUpAtLaunch(now: Date = Date()) {
         guard FileManager.default.fileExists(atPath: root.path) else { return }
         VaultFiles.excludeFromBackup(root)
-        for directory in [root] + VaultSlot.allCases.map({ directory(for: $0) }) {
-            for url in Self.contents(of: directory) where url.pathExtension == "partial" {
+        let folders = [root] + VaultSlot.allCases.map { self.directory(for: $0) }
+        for folder in folders {
+            for url in Self.contents(of: folder) where url.pathExtension == "partial" {
                 try? FileManager.default.removeItem(at: url)
             }
-            for url in Self.packages(in: directory) where Self.age(of: url, now: now) > Self.keepAtLaunch {
+            for url in Self.packages(in: folder) where Self.age(of: url, now: now) > Self.keepAtLaunch {
                 try? FileManager.default.removeItem(at: url)
             }
         }
@@ -106,7 +107,7 @@ enum BackupExports {
         let task = Task { () throws -> URL in
             let directory = try folder.prepare(for: slot)
             let package = try await BackupService.exportBackup(of: store, to: directory, progress: progress)
-            folder.finishExport(of: package, for: slot)
+            await Task.detached(priority: .utility) { folder.finishExport(of: package, for: slot) }.value
             return package
         }
         running[id] = (slot: slot, task: task)
