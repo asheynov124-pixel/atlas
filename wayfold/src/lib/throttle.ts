@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-// Slows down guessing. Counts are kept in memory, so each server instance keeps its own.
+// Slows down wrong passcodes and wrong cookies. Counts are kept in memory.
 
 const FREE_TRIES = 5; // wrong tries before an address has to wait
 const FIRST_WAIT = 2_000; // doubles with every wrong try after that
