@@ -56,7 +56,7 @@ Every action is `{type, ...}`. `at` (optional) is allowed on `press`, `release`,
 | type | payload | notes |
 |---|---|---|
 | `coin` | | spend the coin. Phase becomes `stall`. |
-| `press` | `at?` | start to fill. Refused while the next bottle slides in (`view.bottle.ready < 1`); if refused, the press is remembered and the pour starts by itself the instant the bottle is ready, as long as no `release` came first. |
+| `press` | `at?` | start to fill. Refused while the next bottle slides in (`view.bottle.ready < 1`); if refused, the press is remembered and the pour starts by itself the instant the bottle is ready, and a `release` that comes first is remembered too: that bottle is tapped as soon as it lands, so mashing works. |
 | `release` | `at?` | let go: sells. A release under 140 ms after the press is a tap: always ring 1 at least. |
 | `shelve` | `at?` | let go upwards: puts the bottle by. Needs an open shelf place, else it acts as `release`. |
 | `cancel` | | drop the pour with no result (pointer lost, app hidden). Always call it on `pointercancel`. |
@@ -91,9 +91,9 @@ All have `e` (name) and `t` (run clock ms). Money amounts are numbers; format th
 | `ring` | `ring, value` | the fill passes a ring (also rings past the brim) |
 | `tell` | `ms, style` | the glass begins to complain; it breaks in `ms` |
 | `sale` | `src, ware, ring, verdict, over, total, sum, crowdDelta, seq` | EVERY sale. `src`: `thumb`, `hand`, `shelf`, `echo`, `perk`, `boss`. `sum` is a Sum (section 5) |
-| `honest` `true` `greedy` `under` | `ring, line, off, crowdDelta, streak` | sent just before the thumb `sale` it belongs to. `off` is signed ms from dead centre |
+| `honest` `true` `greedy` `under` | `ring, line, off, crowdDelta, streak` | sent just before the thumb `sale` it belongs to. A dare filled to the brim is `true` (three people come), short of it `under`. `off` is signed ms from dead centre |
 | `crack` | `ring, value, crowdDelta, free` | the glass broke. `value` is what was lost |
-| `crowd` | `from, to, why` | any crowd change. `why`: `honest true greedy crack home perk boss weather stop` |
+| `crowd` | `from, to, why` | any crowd change. `why`: `honest true greedy crack home back perk boss weather stop` (`back`: people who left over greed trickling in again) |
 | `copy` | `ring, verdict` | the Hands have a new pour to copy |
 | `handSale` | `ware, total` | sent just before the Hand's `sale` |
 | `buy` | `ware, n, cost, count, first` | `first` true when it is a new ware |
@@ -133,7 +133,8 @@ All have `e` (name) and `t` (run clock ms). Money amounts are numbers; format th
   phase, t, seed, vessel, tide, act: 1..3,
   money, best,                       // held now, most ever held
   rate,                              // money per second over the last 5 s
-  stall, ringBase, crowd,            // the three words of the sum, right now
+  stall, ringBase, crowd, away,   // away: sent off, still likely to come back
+            // the three words of the sum, right now
   leg: { i: 0..11, n: 12, boss: bool, left: ms, dur: ms, waiting: bool },
   toll: { due, have, share: 0..1, canPay, left: ms, pearlsIfNow, mercyCost, canMercy },
   lamps, lampsMax, pearls,
@@ -249,12 +250,12 @@ A sale is always worked out in this order, whoever makes it:
 | `milestoneX` | value | `{x, ware, at}` |
 | `tollDue` | value | `{due, leg}` |
 | `debtTerms` | value | `{offer, costs, growth}` |
-| `goHome` | value | `{stay}` share of the crowd that stays after a toll (0.5) |
+| `goHome` | value | `{stay}` share of the crowd that stays after a toll (0.25) |
 | `draftCards` | value, may use `h.rng` | `{n, backer, pool}` |
 | `onPress` | event | `{ware}` |
 | `onRing` | event | `{ring}` the fill passed a ring while held |
 | `onGesture` | event | `{kind, pos, ring}` |
-| `afterSale` | event | the finished sale: `{src, ware, ringN, ring, verdict, over, stall, crowd, total, crowdDelta, depth, data, tap}` |
+| `afterSale` | event | the finished sale: `{src, ware, ringN, ring, verdict, over, stall, crowd, total, crowdDelta, depth, data, tap, off, msToCrack}` |
 | `onCrack` | event | `{pos, ringN, value, ware, share, free}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts |
 | `onHandSale` | event | same as `afterSale`, only `src:'hand'`, run just before it |
 | `onShelve` `onShelfTick` `onShelfSell` | event | `{slot, bottle, value?}` bottle = `{ware, stall, ringN, age, ms}`. In `onShelfSell` you may set `e.x` (extra multiplier) |
@@ -280,9 +281,10 @@ A sale is always worked out in this order, whoever makes it:
 | `crowd(n, why='perk')` | add or remove people (never below 1). Goes through `crowdGain`/`crowdLoss` |
 | `stall()` `ringValue(n)` `price(ringN)` | worth now; what ring n multiplies by; plain price of a pour at ring n now |
 | `age(years, past=0, slot=-1)` | age every bottle (or one) by whole years at once, up to the cap plus `past`. Returns how many changed |
-| `lose(slot)` `shelve({ware, ringN, stall?, age?})` `sellShelf(slot, {x?, label?})` | shelf work. `shelve` returns the slot or -1 |
+| `lose(slot)` `shelve({ware, ringN, stall?, age?})` (never past the brim) `sellShelf(slot, {x?, label?})` | shelf work. `shelve` returns the slot or -1 |
 | `setCopy(ringN, verdict?)` | give the Hands something to copy |
 | `handGo(ware)` | that Hand sells right now |
+| `gain(ware, n)` | put `n` more of a ware on the stall for nothing, milestones included |
 | `debt(n)` | add to (or take from) what is owed |
 | `pearls(n)` `lamp(n)` `time(ms)` | tokens, lamps, leg time |
 | `has(id)` `perk(id)` | do you own it / its `{id, gilded, me}` |
@@ -302,9 +304,19 @@ A **pact** is the same thing with `backers:[a,b]`. It joins the cards when you o
 { id, act: 1|2|3, name, text, tell, tips:[..], phases, against: 'thumb'|'hand'|'shelf'|'debt',
   hooks: { ...same hooks... , onLegStart(c,e){ set up c.me } },
   view(c) { return { phase, share, warn, data, actions } },
-  act(c, id, arg) { return {ok:true} } }
+  onAction(c, id, arg) { return {ok:true} } }   // or {ok:false, why}
 ```
-A boss is a rule that lasts one leg; its store is `state.boss.me`. It is beaten by paying the toll while it stands there (`bossBeaten`); a missed toll is `bossLost`. It may also end early by setting `c.me.done = true`.
+A boss is a rule that lasts one leg; its store is `state.boss.me`. It is beaten by paying the toll while it stands there (`bossBeaten`); a missed toll is `bossLost`. `act` is the act number, the method is `onAction`.
+`view.boss.actions` items are `{id, arg?, label, sub, cost, can}`. What each boss puts in `view.boss.data`, and its `bossAct` notes:
+
+| boss | data | `bossAct.what` |
+|---|---|---|
+| `glut` | `{ware, heat 0..24, wanted}` (`share` = what the flooded ware still pays) | `crates burn wanted forgotten` |
+| `folded` | `{folded:[wares], all, keenMs}`; customers of kind `hand` | `fold unfold keen` |
+| `damp` | `{drip: slot or -1, dryMs}` | `drip rot saved dry` |
+| `calling` | `{left}`; customers of kind `creditor` | `settled angered collect clear` |
+| `opposite` | `{till, mine, lookMs, sweeping, sweepMs, queue:[{ms, ring, crack}]}` | `pour cracked look` |
+| `buyer` | `{queue:[{id, kind, ware?, perk?}], lanterns, sold, done}` | `bought lantern leaves owns` |
 
 ## 8. Stops: `src/core/stops.js`
 ```js

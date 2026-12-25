@@ -13,7 +13,7 @@ export const TUNE = {
   tellMs: 420,
   gainHonest: 1, gainTrue: 2, gainDare: 3,
   lossPerRing: 0.12, comeBack: 0.85, brimX: 2, backEvery: 10, crackShare: 0.35,
-  stay: 0.25,             // half go home at each toll
+  stay: 0.25,             // one in four stays past each toll
   milestones: [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000],
   handPay: 1,            // a Hand's sale = ware worth x its grip x this
   shelfPlaces: 3, shelfMs: 12000, shelfCap: 2,
@@ -84,7 +84,7 @@ export const WEATHERS = [
   { id: 'north', name: 'North Wind', text: 'The crowd slowly blows away, but Hands work twice as fast.',
     hooks: { handCycle(c, e) { e.ms /= 2; }, onTick(c) { c.me.n = (c.me.n || 0) + 1; if (c.me.n % 50 === 0 && c.s.crowd > 4) c.h.crowd(-Math.ceil(c.s.crowd * 0.03), 'weather'); } } },
   { id: 'glass', name: 'Flat Calm', text: 'Nothing moves. The glass fills at half speed and every honest pour brings two.',
-    hooks: { ringRate(c, e) { e.rate *= 0.6; }, crowdGain(c, e) { if (e.sale) e.n *= 2; } } },
+    hooks: { ringRate(c, e) { e.rate *= 0.5; }, crowdGain(c, e) { if (e.sale) e.n *= 2; } } },
   { id: 'hail', name: 'Hail', text: 'Bottles crack almost at the brim, but a crack scares nobody.',
     hooks: { crackAt(c, e) { e.at = Math.min(e.at, e.rings + 0.35); }, onCrack(c, e) { e.free = true; } } },
   { id: 'warm', name: 'Warm Wind', text: 'Everyone is thirsty: nobody asks for less than three rings.',
@@ -115,7 +115,7 @@ export const TIDES = [
   { n: 2, id: 'thin', name: 'Thin Glass', text: 'The glass breaks sooner past the brim.', hooks: { crackAt(c, e) { e.at -= 0.15; } } },
   { n: 3, id: 'lamps', name: 'Two Lamps', text: 'You begin with two lamps.' },
   { n: 4, id: 'polite', name: 'Good Manners', text: 'Nobody dares you any more. Everyone has a measure.', hooks: { lineFor(c, e) { if (e.kind === 'dare') { e.line = 2; e.kind = 'plain'; } } } },
-  { n: 5, id: 'homesick', name: 'Homesick', text: 'Two in three go home at each toll, not half.', hooks: { goHome(c, e) { e.stay = Math.min(e.stay, 0.34); } } },
+  { n: 5, id: 'homesick', name: 'Homesick', text: 'Nine in ten go home at each toll.', hooks: { goHome(c, e) { e.stay = Math.min(e.stay, 0.1); } } },
   { n: 6, id: 'squall', name: 'Squalls', text: 'Every boss brings its own weather.' },
   { n: 7, id: 'tired', name: 'Tired Hands', text: 'Hands stop when you have not poured an honest one for ten seconds.',
     hooks: { handCycle(c, e) { if (c.s.t - (c.s.lastHonest || 0) > 10000) e.ms *= 1000; } } },
