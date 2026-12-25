@@ -179,11 +179,12 @@ function drawHead(c, t, { open = 0, spin = 0, lid = 0, droop = 0, whisk = 0, tuc
   c.save(); c.translate(80, 272); c.rotate(whisk); c.translate(-80, -272); put(c, S.whisk); c.restore();
   c.save(); c.translate(198, 92); c.rotate(droop); c.scale(tuck, 1); c.translate(-198, -92); put(c, S.earN); c.translate(398, 36); c.scale(1 / tuck, 1); c.rotate(-droop + sin(t * 1.9) * .16); put(c, S.ring); c.restore();
 }
-function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
+function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0, layer } = {}) {
+  if (layer === 'front') return; // nothing of him reaches past the glass
   if (!S) bake();
   t = floor(t * 12) / 12;
-  const laugh = mood === 'laugh', glad = mood === 'pleased', sour = mood === 'sour', tk = talk === true ? 1 : +talk || 0, br = sin(t * 1.7), sh = laugh ? sin(t * 26) : 0;
-  const open = max(tk * (.25 + .55 * abs(sin(t * 8.7) * sin(t * 4.3 + 1))), laugh ? .75 + .25 * sin(t * 15) : 0, glad ? .22 : 0);
+  const laugh = mood === 'laugh', glad = mood === 'pleased', sour = mood === 'sour', tk = talk === true ? .35 + .6 * abs(sin(t * 9.3) * sin(t * 4.7 + 1)) : +talk || 0, br = sin(t * 1.7), sh = laugh ? sin(t * 26) : 0;
+  const open = max(tk * .85, laugh ? .75 + .25 * sin(t * 15) : 0, glad ? .22 : 0);
   c.save(); c.translate(-W, -H);
   put(c, S.trou); if (say < 1) { c.save(); if (say > 0) c.globalAlpha = 1 - clamp(say); put(c, S.stripes); c.restore(); }
   c.save(); c.translate(0, br * 1.2 + sh * 1.2);

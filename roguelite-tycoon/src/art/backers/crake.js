@@ -203,12 +203,13 @@ function drawHead(c, t, { open, blind, lit }) {
   c.restore();
   put(c, S.cap);
 }
-function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0 } = {}) {
+function draw(c, t = 0, { mood = 'idle', talk = 0, gust = 0, say = 0, layer } = {}) {
+  if (layer === 'front') return; // nothing of him reaches past the glass
   if (!S) bake();
   t = floor(t * 12) / 12;
-  const claps = mood === 'pleased' || mood === 'laugh', laugh = mood === 'laugh', sour = mood === 'sour', tk = talk === true ? 1 : +talk || 0;
+  const claps = mood === 'pleased' || mood === 'laugh', laugh = mood === 'laugh', sour = mood === 'sour', tk = talk === true ? .35 + .6 * abs(sin(t * 9.3) * sin(t * 4.7 + 1)) : +talk || 0;
   const br = sin(t * 1.3), clapU = claps ? (t * (laugh ? 3.4 : 2.1)) % 1 : 0, gap = claps ? pow2(abs(cos(clapU * PI))) : 0;
-  const open = max(tk * (.35 + .5 * abs(sin(t * 9.3) * sin(t * 5.1 + 1))), laugh ? .7 + .3 * sin(t * 13) : 0, mood === 'pleased' ? .16 : 0);
+  const open = max(tk * .85, laugh ? .7 + .3 * sin(t * 13) : 0, mood === 'pleased' ? .16 : 0);
   c.save(); c.translate(-W, -H);
   const bob = br * 1.1, hem = (L, k0) => L.forEach(([x, y, , , r], i) => { c.save(); c.translate(x, y); c.rotate(sin(t * r + i * 1.7) * (.07 + gust * .22 + (claps ? .12 : 0))); put(c, S.hem[k0 + i]); c.restore(); });
   // panes catching the lantern, one at a time; three when he is happy

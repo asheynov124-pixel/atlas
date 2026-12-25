@@ -57,10 +57,10 @@ const PROOF = {
     const v = shop(id, g); [2, 2, 2].forEach(a => bottle(v, a)); assert.equal(mult(pour(v, 5), 'House Special'), 1); assert.equal(v.shelf.slots.filter(Boolean).length, 3, 'only at the brim');
   }),
   'pact.human_pyramid': id => both(g => {
-    const s = shop(id, g, { crowd: 40 }), n = g ? 4 : 3;           // 3+9+27 = 39; 2+4+8+16 = 30
+    const s = shop(id, g, { crowd: 40 }), n = g ? 4 : 3;           // 3 + 9 + 27 = 39
     const e = pour(s, 6 + n + 0.3, 6); assert.equal(e.ring, 6 + n); assert.equal(e.sum.crowd, 40, 'everyone pays'); assert.equal(s.crowd, 40); assert.ok(pour(s, 6 + n + 0.3, 2)); assert.equal(s.crowd, 40, 'nor leaves over greed');
     const t = shop(id, g, { crowd: 40 }); asks(t, 6); press(t); climb(t, 6 + n + 0.6); assert.ok(t.pour); step(t, 200); assert.equal(t.pour, null); assert.equal(t.crowd, 1, 'they all leave');
-    const u = shop(id, g, { crowd: 1 }); asks(u, 6); press(u); assert.ok(u.pour.crackAt < 7, 'nobody to stack');
+    const u = shop(id, g, { crowd: 1 }); asks(u, 6); press(u); assert.equal(u.pour.crackAt < 7, !g, 'nobody to stack');
   }),
   'pact.no_glass': id => both(g => {
     const s = shop(id, g); asks(s, 6); press(s); climb(s, 6.8); step(s, 100);
@@ -102,7 +102,7 @@ const PROOF = {
   'pact.sea_glass': id => both(g => {
     const s = shop(id, g); E.openShelf(s); smashIt(s);
     const b = s.shelf.slots[0]; assert.equal(b.ringN, 6); assert.equal(b.age, g ? 3 : 0);
-    bottle(s, 0); wait(s, 12000 * 14); assert.equal(s.shelf.slots[0].age, 8); assert.equal(s.shelf.slots[1].age, E.ageCap(s), 'only the sea glass');
+    bottle(s, 0); wait(s, 12000 * 14); assert.equal(s.shelf.slots[0].age, 6); assert.equal(s.shelf.slots[1].age, E.ageCap(s), 'only the sea glass');
   }),
   'pact.old_debts': id => both(g => {
     const s = shop(id, g); bottle(s, 0); s.debt.owed = 123456; assert.equal(E.ageCap(s), 6); s.debt.owed = 1e25; assert.equal(E.ageCap(s), g ? 12 : 8);
@@ -126,12 +126,12 @@ const PROOF = {
     for (let k = 0; k < 9; k++) pour(s, 2, 4); assert.equal(s.crowd, 10 * 2 ** top, 'nine pours of patience'); pour(s, 2, 4); assert.equal(s.crowd, 10);
   }),
   'pact.split_the_bill': id => both(g => {
-    const s = shop(id, g); s.debt.owed = 1000; const m = s.money; E.changeCrowd(s, -10, 'perk'); near(s.debt.owed, 750); near(s.money, m + (g ? 250 : 0));
+    const s = shop(id, g); s.debt.owed = 1000; const m = s.money; E.changeCrowd(s, -10, 'perk'); near(s.debt.owed, 750); near(s.money, m + (g ? 500 : 250));
     E.changeCrowd(s, 10, 'perk'); near(s.debt.owed, 750, 'nobody brings any');
   }),
   'pact.ovation': id => both(g => {
     const s = shop(id, g, { hands: true }); E.changeCrowd(s, 3, 'perk'); let l = drainEvents(s).filter(e => e.src === 'hand'); assert.equal(l.length, 3); assert.equal(mult(l[0], 'Ovation'), 3);
-    E.changeCrowd(s, 90, 'perk'); l = drainEvents(s).filter(e => e.src === 'hand'); assert.equal(mult(l[0], 'Ovation'), g ? 40 : 10);
+    E.changeCrowd(s, 90, 'perk'); l = drainEvents(s).filter(e => e.src === 'hand'); assert.equal(mult(l[0], 'Ovation'), g ? 15 : 5); assert.equal(l[0].ring, 6);
     const t = shop(id, g, { hands: true }); pour(t, 1, 1); assert.ok(t.stats.sales >= 4, 'an honest pour is a newcomer');
   }),
   'pact.money_on_you': id => both(g => {
@@ -164,7 +164,7 @@ const PROOF = {
   }),
   'pact.toss_the_moon': id => both(g => {
     const mk = seed => { const s = shop(id, g, { seed }); s.debt.owed = 1000; return s; }, toss = s => act(s, { type: 'perk', id }).ok;
-    const s = coin(mk, s => { const m = s.money; toss(s); return s.debt.owed === 0 && s.money === m + 1000; }); s.debt.owed = 5; assert.ok(!toss(s), 'once a stretch');
+    const s = coin(mk, s => { const m = s.money; toss(s); return s.debt.owed === 0 && s.money === m + 2000; }); s.debt.owed = 5; assert.ok(!toss(s), 'once a stretch');
     const t = coin(mk, t => { toss(t); return t.debt.owed === 2000; }); assert.equal(toss(t), g, 'tails, once more if gilded'); if (g) assert.ok(!toss(t));
     E.startLeg(t, 6); t.debt.owed = 9; assert.ok(toss(t));
   }),
@@ -204,7 +204,7 @@ test('every one of them jerks its string at least once in play', () => {
     for (let k = 0; k < 40 && !n; k++) {
       if (k === 7) act(s, { type: 'borrow' });
       if (k % 5 === 4) { smashIt(s); bottle(s, 1); bottle(s, 1); } else if (k % 5 === 3) act(s, { type: 'sellShelf', slot: 0 });
-      else { asks(s, k % 5 === 2 ? 1 : k === 6 ? 2 : 6, s.cust.kind); press(s); climb(s, k % 5 === 2 ? 1 : 6.2); if (k % 5 === 1) act(s, { type: 'gesture', kind: 'side' }); climbOr(s, 7.2, k); if (s.pour) act(s, { type: 'release' }); }
+      else { asks(s, k % 5 === 2 ? 1 : k === 6 ? 2 : 6, s.cust.kind); press(s); climb(s, k % 5 === 2 ? 1 : k === 6 ? s.pour.crackAt - 0.1 : 6.2); if (k % 5 === 1) act(s, { type: 'gesture', kind: 'side' }); climbOr(s, 7.2, k); if (s.pour) act(s, { type: 'release' }); }
       act(s, { type: 'perk', id: p.id }); n += fired(s).filter(e => e.id === p.id).length; drainEvents(s);
     }
     assert.ok(n, p.id + ' never fired');

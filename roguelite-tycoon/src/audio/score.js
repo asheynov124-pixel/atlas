@@ -144,7 +144,7 @@ export function createScore(desk, seed = 1) {
       if (ten > 0.45) for (const s of [0, 0.55]) D('dum', s + 3, (ten - 0.4) * 0.8, { rate: 0.72 }); // a second heart when the clock is short
     }
     if (on('boom') && (i % 2 === 0 || last)) { D('boom', 0, 0.8, { to: B.boom.in }); if (x > 15 && !thin) D('boom', 4, 0.4, { to: B.boom.in }); if (last && x > 13) D('boom', 3, 0.5, { to: B.boom.in }); }
-    if (b === 'folded') { D('boom', 0, 0.9, { to: B.foot.in }); D('boom', 3, 0.7, { to: B.foot.in, rate: 1.12 }); for (const s of [0, 3]) for (let k = 0; k < 3; k++) desk.hit('step', H(s) + r() * 0.03, V(0.7), { kind: 'music', to: B.foot.in, v: k, pan: r() * 1.4 - 0.7 }); }
+    if (b === 'folded') { D('boom', 0, 0.5, { to: B.foot.in }); D('boom', 3, 0.38, { to: B.foot.in, rate: 1.12 }); for (const s of [0, 3]) for (let k = 0; k < 3; k++) desk.hit('step', H(s) + r() * 0.03, V(0.7), { kind: 'music', to: B.foot.in, v: k, pan: r() * 1.4 - 0.7 }); }
     else if (on('foot') && m !== 'title') { const n = clamp(Math.log2(1 + (st.crowd || 0)), 0, 8.5); for (const [s, at, v] of [[0, 1.2, 0.7], [3, 1.8, 0.55], [2, 3, 0.35], [5, 3.6, 0.4], [1, 5, 0.25], [4, 5, 0.25], [2.5, 6.3, 0.2], [5.5, 6.3, 0.25]]) if (n > at && r() < 0.93) desk.hit('step', H(s, 0.004), V(v), { kind: 'music', to: B.foot.in, v: Math.floor(r() * 3), rate: 0.85 + r() * 0.35, pan: r() * 1.5 - 0.75 }); }
     if (on('snap')) { const h = Math.min(10, st.hands | 0), g = 0.62 / Math.sqrt(Math.max(1, h * 0.8)), half = (i % 2) * 6; for (let k = 0; k < h; k++) for (const s of FINGERS[k]) if (s >= half && s < half + 6 && !(thin && k > 1)) desk.hit('snap', H(s - half, 0.003), V(g), { kind: 'music', to: B.snap.in, v: k, rate: 0.86 + 0.045 * k, pan: ((k * 0.37) % 1) * 1.6 - 0.8 }); }
 

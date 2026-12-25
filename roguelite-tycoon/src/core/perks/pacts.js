@@ -10,11 +10,11 @@ const hands = s => s.wares.map((w, i) => (w.hand && w.n ? i : -1)).filter(i => i
 const digits = s => (s.debt.owed >= 1 ? digitsOf(s.debt.owed) : 0);
 const bottles = s => s.shelf.slots.map((b, i) => (b ? i : -1)).filter(i => i >= 0);
 
-// How many rings past the brim the crowd can stack up for: 3 people, then 9 more, then 27 more. Gilded 2, 4, 8.
-const stacked = c => { const k = c.g ? 2 : 3; let n = 0, need = k; while (need <= c.s.crowd && n < 30) { n++; need += Math.pow(k, n + 1); } return n; };
+// How many rings past the brim the crowd can stack up for: 3 people, then 9 more, then 27 more. Gilded, the first is free.
+const stacked = c => { let n = 0, need = 3; while (need <= c.s.crowd && n < 30) { n++; need += Math.pow(3, n + 1); } return n + (c.g ? 1 : 0); };
 // How many rings past the brim the Moon will hold: the debt doubles for each, and starts at a tenth of a toll.
 const onTab = c => Math.max(c.s.debt.owed, c.h.tollBase() * 0.1);
-const tabMax = c => c.h.tollBase() * (c.g ? 100 : 10);
+const tabMax = c => c.h.tollBase() * (c.g ? 40 : 10);
 const tabRings = c => (c.s.leg ? Math.max(0, Math.floor(Math.log2(tabMax(c) / onTab(c)) + 1e-9)) : 0);
 // The bottles that go into the House Special: all of them, or all but the oldest when gilded.
 const inTheGlass = c => { const l = bottles(c.s).sort((a, b) => c.s.shelf.slots[a].age - c.s.shelf.slots[b].age); return c.g && l.length > 1 ? l.slice(0, -1) : l; };
@@ -41,8 +41,8 @@ export default [
   },
   {
     id: 'pact.human_pyramid', backers: ['brack', 'pimodd'], name: 'Human Pyramid', rarity: 2,
-    text: 'Past the brim the crowd stacks up to hold the glass, 3 for one ring, 9 more for the next, then 27, and nobody leaves unless it breaks: then all do.',
-    gild: 'It takes only 2 for the first ring, 4 for the next, then 8.',
+    text: 'Past the brim the crowd stacks up to hold the glass, 3 for one ring, 9 more for the next, then 27: nobody leaves, unless it breaks.',
+    gild: 'The first ring holds itself: 3 for the second, 9 for the third, then 27.',
     counter: c => ({ n: stacked(c), label: 'storeys' }),
     hooks: {
       crackAt(c, e) { const n = stacked(c); if (n && e.at >= e.rings) e.at = Math.max(e.at, e.rings + n + 0.7); },
@@ -78,7 +78,7 @@ export default [
   {
     id: 'pact.moon_holds', backers: ['brack', 'tam'], name: 'She Can Hold It', rarity: 2, opens: 'debt',
     text: 'The Moon holds the glass past the brim, and doubles what you owe for every ring, until you owe ten tolls.',
-    gild: 'Until you owe a hundred.',
+    gild: 'Until you owe forty.',
     counter: c => ({ n: tabRings(c), label: 'rings she will hold' }),
     hooks: {
       crackAt(c, e) { const n = tabRings(c); if (n && e.at >= e.rings) e.at = Math.max(e.at, e.rings + n + 0.7); },
@@ -153,7 +153,7 @@ export default [
   },
   {
     id: 'pact.sea_glass', backers: ['lees', 'crake'], name: 'Sea Glass', rarity: 2, opens: 'shelf',
-    text: 'A broken glass washes up on your shelf as a brim of sea glass, and sea glass grows to eight years old.',
+    text: 'A broken glass washes up on your shelf as a brim of sea glass, and sea glass grows to six years old.',
     gild: 'It washes up already three years old.',
     counter: c => ({ n: c.s.shelf.slots.filter(b => b && b.sea).length, label: 'sea glass' }),
     hooks: {
@@ -163,11 +163,11 @@ export default [
         c.s.shelf.slots[i].sea = true; c.h.fire('washed up');
       },
       onTick(c, e) {      // the shelf's own clock stops at its cap; sea glass keeps going
-        const l = bottles(c.s).filter(i => c.s.shelf.slots[i].sea && c.s.shelf.slots[i].age < 8); if (!l.length) return;
+        const l = bottles(c.s).filter(i => c.s.shelf.slots[i].sea && c.s.shelf.slots[i].age < 6); if (!l.length) return;
         const { cap, ms } = c.h.cellar();
         for (const i of l) {
           const b = c.s.shelf.slots[i]; if (b.age < cap) continue;
-          b.ms += e.ms; if (b.ms >= ms) { b.ms = 0; c.h.age(1, 8 - cap, i); c.h.fire(b.age + ' years'); }
+          b.ms += e.ms; if (b.ms >= ms) { b.ms = 0; c.h.age(1, 6 - cap, i); c.h.fire(b.age + ' years'); }
         }
       },
     },
@@ -214,7 +214,7 @@ export default [
         const l = bottles(c.s); if (!l.length) return;
         const { cap, ms } = c.h.cellar(), odds = c.g ? 0.75 : 0.5;
         for (const i of l) {
-          const b = c.s.shelf.slots[i], old = b.sea && c.h.has('pact.sea_glass') ? Math.max(cap, 8) : cap;
+          const b = c.s.shelf.slots[i], old = b.sea && c.h.has('pact.sea_glass') ? Math.max(cap, 6) : cap;
           if ((b.toss || 0) >= 3 || b.age < old) continue;
           b.tms = (b.tms || 0) + e.ms;
           if (b.tms < ms) continue;
@@ -251,31 +251,31 @@ export default [
   },
   {
     id: 'pact.split_the_bill', backers: ['pimodd', 'tam'], name: 'Split the Bill', rarity: 2, opens: 'debt',
-    text: 'Everyone in the crowd carries a share of your debt, and whoever leaves takes their share home with them.',
-    gild: 'They also leave the same amount in your till, out of guilt.',
+    text: 'Everyone in the crowd carries a share of your debt: whoever leaves takes it with them and leaves the same in your till.',
+    gild: 'They leave double, out of guilt.',
     counter: c => (c.s.debt.owed > 0 ? { n: c.s.crowd, label: 'sharing it' } : null),
     hooks: {
       onCrowd(c, e) {
         if (e.to >= e.from || !(c.s.debt.owed > 0)) return;
         const x = c.s.debt.owed * (e.from - e.to) / e.from;
-        c.h.debt(-x); if (c.g) c.h.money(x);
+        c.h.debt(-x); c.h.money(c.g ? x * 2 : x);
         c.h.fire(fmt(x, { short: true }) + ' walked off');
       },
     },
   },
   {
     id: 'pact.ovation', backers: ['pimodd', 'oriel'], name: 'Standing Ovation', rarity: 2,
-    text: 'The Hands applaud every newcomer: each time the crowd grows, all Hands sell at once, one time per new face, up to ten.',
-    gild: 'Up to forty.',
+    text: 'The Hands applaud: each time the crowd grows, every Hand sells a brim at once for each new face, up to five.',
+    gild: 'For up to fifteen.',
     needs: s => s.wares.some(w => w.hand),
     init: { busy: false },
     hooks: {
       onCrowd(c, e) {
         if (e.to <= e.from || e.why === 'back' || c.me.busy || c.s.phase !== 'stall') return;
         const l = hands(c.s); if (!l.length) return;
-        const n = Math.min(c.g ? 40 : 10, e.to - e.from);
+        const n = Math.min(c.g ? 15 : 5, e.to - e.from);
         c.me.busy = true;                                  // applause does not applaud itself
-        for (const i of l) c.h.handSell(i, { x: n, label: 'Ovation' });
+        for (const i of l) c.h.handSell(i, { ringN: Math.max(c.s.rings, c.s.copy ? c.s.copy.ring : 1), x: n, label: 'Ovation' });
         c.me.busy = false;
         c.h.fire('clap', n);
       },
@@ -359,7 +359,7 @@ export default [
   },
   {
     id: 'pact.toss_the_moon', backers: ['tam', 'hare'], name: 'Toss the Moon for It', rarity: 2, opens: 'debt',
-    text: 'Once a stretch, toss a coin for your whole debt: heads the Moon pays you that much instead, tails you owe double.',
+    text: 'Once a stretch, toss a coin for your whole debt: heads the Moon pays you twice as much instead, tails you owe double.',
     gild: 'Best of two: tails lets you toss once more.',
     init: { n: 1 },
     button: c => ({ label: c.me.n && c.s.debt.owed > 0 ? 'Toss for ' + fmt(c.s.debt.owed, { short: true }) : 'Toss', ready: c.s.phase === 'stall' && c.me.n > 0 && c.s.debt.owed > 0 }),
@@ -369,7 +369,7 @@ export default [
         const owed = c.s.debt.owed, won = c.h.chance(0.5);
         c.h.emit('gamble', { won, odds: 0.5, stake: 'debt' });
         c.me.n--;
-        if (won) { c.h.debt(-owed); c.h.money(owed); c.h.fire('heads, she pays'); }
+        if (won) { c.h.debt(-owed); c.h.money(owed * 2); c.h.fire('heads, she pays'); }
         else { c.h.debt(owed); c.h.fire('tails, double', 2); if (c.g && !c.me.again) { c.me.again = true; c.me.n = 1; } }
       },
     },
