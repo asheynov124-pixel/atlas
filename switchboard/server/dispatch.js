@@ -21,6 +21,8 @@ const MAX_RECORDS = 200;
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 // How long a worker's process group has to exit after SIGTERM before SIGKILL.
 const DEFAULT_STOP_GRACE_MS = 2_000;
+// How long after SIGKILL its output is still waited for.
+const DRAIN_MS = 250;
 
 // The prompt passed on the command line is ours. The owner's task goes on
 // stdin, so a task that looks like a flag cannot start a cloud session.
@@ -134,6 +136,18 @@ export class Dispatch {
     this.kill = deps.kill || ((pid, signal) => process.kill(pid, signal));
     this.runs = deps.runs || null;
     this.records = this.#load();
+    this.closing = new AbortController();
+    this.working = new Set();
+  }
+
+  // Stops the workers on this computer when the app stops, and waits for
+  // their records. A worker does not carry on with nothing watching it.
+  async close() {
+    this.closing.abort();
+    let timer;
+    const longEnough = new Promise((resolve) => (timer = setTimeout(resolve, this.stopGraceMs + DRAIN_MS * 2)));
+    await Promise.race([Promise.allSettled([...this.working]), longEnough]);
+    clearTimeout(timer);
   }
 
   systemNote(conv) {
@@ -327,7 +341,9 @@ export class Dispatch {
     }
 
     if (spec.kind === 'api') return this.#muse({ projectId, conversationId, task: prompt, provider, model, signal });
-    return this.#cli({ spec, projectId, conversationId, task: prompt, provider, model, signal });
+    const work = this.#cli({ spec, projectId, conversationId, task: prompt, provider, model, signal });
+    this.working.add(work);
+    return work.finally(() => this.working.delete(work));
   }
 
   async #cli({ spec, projectId, conversationId, task, provider, model, signal }) {
@@ -346,11 +362,13 @@ export class Dispatch {
     const cwd = resolveCwd(this.store.settings.terminal?.cwd);
     const args = spec.bin === 'claude' ? claudeArgs(model) : codexArgs(model);
     const env = childEnv(spec.bin === 'claude' ? { ANTHROPIC_API_KEY: key } : { CODEX_API_KEY: key });
+    if (this.closing.signal.aborted) return { isError: true, output: `${spec.product} did not start. Switchboard was shutting down.`, record: null };
     const result = await runProcess(this.spawn, spec.bin, args, {
       cwd,
       env,
       stdin: task,
       signal,
+      closing: this.closing.signal,
       timeoutMs: this.timeoutMs,
       stopGraceMs: this.stopGraceMs,
       kill: this.kill,
@@ -514,7 +532,7 @@ function publicRecord(record) {
   };
 }
 
-function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, stopGraceMs = DEFAULT_STOP_GRACE_MS, kill }) {
+function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, closing, timeoutMs, stopGraceMs = DEFAULT_STOP_GRACE_MS, kill }) {
   return new Promise((resolve) => {
     let child;
     try {
@@ -536,6 +554,7 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, 
       clearTimeout(timer);
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
+      closing?.removeEventListener('abort', onClosing);
       resolve({ started, exitCode, output: `${output}${stopNote}${extra || ''}` });
     };
     // The record is written only after this promise resolves, and it resolves
@@ -545,13 +564,23 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, 
       stopNote = note;
       signalGroup(child, 'SIGTERM', kill);
       killTimer = setTimeout(() => {
-        if (!settled) signalGroup(child, 'SIGKILL', kill);
+        if (settled) return;
+        signalGroup(child, 'SIGKILL', kill);
+        // A program that left the worker's process group can still hold its
+        // output open. The result does not wait for that program.
+        killTimer = setTimeout(() => {
+          child.stdout?.destroy?.();
+          child.stderr?.destroy?.();
+          finish(child.exitCode ?? null, '\n[a program it started may still be running]');
+        }, DRAIN_MS);
       }, stopGraceMs);
     };
     const timer = setTimeout(() => requestStop('\n[stopped: the worker was still running]'), timeoutMs);
     const onAbort = () => requestStop('\n[stopped by the owner]');
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
+    const onClosing = () => requestStop('\n[stopped: Switchboard was shutting down]');
+    closing?.addEventListener('abort', onClosing, { once: true });
     const collect = (buf) => {
       output += buf.toString('utf8');
       if (output.length > MAX_OUTPUT * 2) output = output.slice(-MAX_OUTPUT);

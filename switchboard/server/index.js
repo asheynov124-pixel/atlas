@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, newId, isId } from './store.js';
-import { Auth, clientIp, isSecureRequest, sameOrigin } from './auth.js';
+import { Auth, clientIp, isSecureRequest, sameOrigin, signInDoor } from './auth.js';
 import { PRESETS, PROVIDER_TYPES, listModels, forgetModels, rejectPrivateServiceUrl } from './providers.js';
 import { RunRegistry } from './runs.js';
 import { TerminalManager } from './terminal.js';
@@ -196,15 +196,23 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     '/api/login',
     async (c) => {
       const ip = clientIp(c.req);
-      const wait = auth.throttle(ip);
-      if (wait) throw new HttpError(429, `Too many attempts. Try again in ${wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.`);
+      const door = signInDoor(c.req);
+      const refuseIfLocked = () => {
+        const wait = auth.throttle(ip, door);
+        if (wait) throw new HttpError(429, `Too many attempts. Try again in ${wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.`);
+      };
+      refuseIfLocked();
       const { password } = await c.body();
+      // Asked again now that the guess is here: the lock may have started
+      // while the body was on its way. Nothing may wait between this and the
+      // recorded result, or guesses could pass the lock side by side.
+      refuseIfLocked();
       if (!auth.checkPassword(password)) {
-        auth.recordFailure(ip);
+        auth.recordFailure(ip, door);
         store.appendAudit({ kind: 'login_failed', ip });
         throw new HttpError(401, 'That password is not correct.');
       }
-      auth.recordSuccess(ip);
+      auth.recordSuccess(ip, door);
       c.res.setHeader('Set-Cookie', auth.cookieHeader(auth.createSession(), isSecureRequest(c.req)));
       store.appendAudit({ kind: 'login', ip });
       return { authed: true, ...info() };
@@ -212,13 +220,31 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     { open: true },
   );
 
+  // Terminals and reply streams outlive the request that opened them, so each
+  // one is listed with the session it was opened under.
+  const openStreams = new Set();
+
+  function endSignedOutStreams() {
+    for (const stream of [...openStreams]) if (!auth.sessionStands(stream.key)) stream.end();
+  }
+
+  // Once the answer has gone, so that this browser has its new cookie before
+  // its own terminal reconnects.
+  const endSignedOutAfter = (res) => res.once('close', endSignedOutStreams);
+
+  // A session can also simply reach its age limit.
+  const streamSweep = setInterval(endSignedOutStreams, 60_000);
+  streamSweep.unref();
+
   route('POST', '/api/logout', async (c) => {
+    endSignedOutAfter(c.res);
     await auth.destroySession(c.session.key);
     c.res.setHeader('Set-Cookie', auth.clearCookieHeader());
     return { ok: true };
   });
 
   route('POST', '/api/logout-all', async (c) => {
+    endSignedOutAfter(c.res);
     await auth.destroyAllSessions();
     c.res.setHeader('Set-Cookie', auth.clearCookieHeader());
     return { ok: true };
@@ -226,6 +252,7 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
 
   route('POST', '/api/password', async (c) => {
     const { current, next } = await c.body();
+    endSignedOutAfter(c.res);
     try {
       await auth.changePassword(current, next);
     } catch (err) {
@@ -422,10 +449,13 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     const after = Number(req.headers['last-event-id'] || c.query.get('after')) || 0;
     let unsubscribe = () => {};
     let closed = false;
+    const stream = { key: c.session.key, end: () => close() };
+    openStreams.add(stream);
     const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 20_000);
     const close = () => {
       if (closed) return;
       closed = true;
+      openStreams.delete(stream);
       clearInterval(heartbeat);
       unsubscribe();
       res.end();
@@ -714,9 +744,20 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     return true;
   }
 
+  // The address a request asks for, or null when it is not one. Anyone can
+  // send anything here, before any sign-in check.
+  function requestUrl(req) {
+    try {
+      return new URL(req.url, 'http://localhost');
+    } catch {
+      return null;
+    }
+  }
+
   async function handle(req, res) {
     securityHeaders(req, res);
-    const url = new URL(req.url, 'http://localhost');
+    const url = requestUrl(req);
+    if (!url) return sendJson(res, 400, { error: 'That address is not valid.' });
     const pathname = url.pathname;
 
     if (pathname.startsWith('/media/')) {
@@ -746,7 +787,13 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
       const session = auth.sessionFromRequest(req);
       if (!r.open && !session) return sendJson(res, 401, { error: 'Please sign in.' });
       let parsed;
-      const ctx = { req, res, session, params: match.groups || {}, query: url.searchParams, body: async () => (parsed ??= await readJson(req)) };
+      const body = async () => {
+        parsed ??= await readJson(req);
+        // A body can arrive long after the sign-in check above.
+        if (!r.open && !auth.sessionStands(session.key)) throw new HttpError(401, 'Please sign in.');
+        return parsed;
+      };
+      const ctx = { req, res, session, params: match.groups || {}, query: url.searchParams, body };
       for (const value of Object.values(ctx.params)) {
         if (!isId(value)) return sendJson(res, 404, { error: 'Not found.' });
       }
@@ -775,26 +822,38 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
       socket.write(`HTTP/1.1 ${line}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
-    const url = new URL(req.url, 'http://localhost');
+    const url = requestUrl(req);
+    if (!url) return refuse('400 Bad Request');
     if (url.pathname !== '/ws/term') return refuse('404 Not Found');
     // Browsers do not apply the same-site cookie rule to WebSockets the way
     // they do to fetch, so the Origin check here is what stops another site
     // from opening a terminal.
     if (!sameOrigin(req, { required: true })) return refuse('403 Forbidden');
-    if (!auth.sessionFromRequest(req)) return refuse('401 Unauthorized');
+    const signedIn = auth.sessionFromRequest(req);
+    if (!signedIn) return refuse('401 Unauthorized');
     const session = terminal.get(url.searchParams.get('id'));
     if (!session) return refuse('404 Not Found');
-    return wss.handleUpgrade(req, socket, head, (ws) => terminal.attach(ws, session));
+    return wss.handleUpgrade(req, socket, head, (ws) => {
+      const stream = { key: signedIn.key, end: () => ws.terminate() };
+      openStreams.add(stream);
+      ws.on('close', () => openStreams.delete(stream));
+      terminal.attach(ws, session, () => auth.sessionStands(signedIn.key));
+    });
   });
 
   async function close() {
+    engine.closing = true;
     scheduler.stop();
-    terminal.closeAll();
+    clearInterval(streamSweep);
+    const stopped = Promise.all([terminal.closeAll(), dispatch.close()]);
     for (const ws of wss.clients) ws.terminate();
     await new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections?.();
     });
+    // What those programs' ends add to the log and the records is saved too.
+    await stopped;
+    await new Promise(setImmediate);
     await store.flush();
   }
 
@@ -842,7 +901,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   const shutdown = () => {
     app.close().finally(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    setTimeout(() => process.exit(0), 5000).unref();
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
