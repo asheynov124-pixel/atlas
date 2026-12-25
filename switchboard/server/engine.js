@@ -1111,8 +1111,8 @@ export class Engine {
     if (!body && !calls.length) return null;
     const conv = conversation || (await this.#schedulerConversation(voice, conversationId));
     if (!conv) return null;
-    if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
     calls = withOwnIds(conv, calls);
+    if (this.runs.activeFor(conv.id)) return { conversation: conv, busy: true };
     const target = await this.#resolveThread(conv);
     const run = this.#launch(conv, async (inner) => {
       if (!conv.title) {
