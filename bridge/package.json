@@ -1,0 +1,1 @@
+{"name":"the-bridge","private":true,"type":"module","scripts":{"test":"node --test core/*.test.mjs"},"dependencies":{"esbuild":"^0.28.2","three":"^0.188.0"}}
