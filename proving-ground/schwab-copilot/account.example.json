@@ -1,8 +1,10 @@
 {
   "_what_this_is": "A made-up snapshot of a cash account, in the shape the governor reads. Later, a read-only Schwab connection fills this in for real.",
+  "_as_of_note": "When these numbers were true, New York time. New risk is blocked once they are older than max_account_age_minutes.",
   "as_of": "2026-12-07T10:15:00",
   "equity": 30000,
   "start_of_day_equity": 30200,
+  "_loss_stop_note": "Two optional lines help the daily loss stop stay on after a bounce: day_low_equity (a number) and loss_stop_hit_on (a date).",
   "settled_cash": 4000,
   "unsettled_cash": 2500,
   "orders_today": 2,
@@ -12,6 +14,8 @@
     "AAPL": {"qty": 5,  "price": 230, "cost_basis": 210, "funds_settle_on": "2026-12-08"},
     "MSFT": {"qty": 10, "price": 400, "cost_basis": 420}
   },
+  "_pending_note": "Orders placed that the numbers above do not show yet, such as {\"symbol\": \"VTI\", \"side\": \"buy\", \"qty\": 4, \"limit_price\": 300}. They count toward the limits.",
+  "pending_orders": [],
   "recent_loss_sales": [
     {"symbol": "TSLA", "date": "2026-11-20", "loss": 640, "account": "taxable"}
   ],

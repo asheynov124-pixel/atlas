@@ -1,6 +1,7 @@
 {
   "_what_this_is": "Your trading constitution. The governor blocks any order that breaks a rule here. Change rules on a quiet Sunday, never mid-trade.",
   "_percent_note": "All *_pct values are percent of account equity.",
+  "_off_note": "Every rule must be here. Write null to switch one off; a rule that is missing or misspelled blocks new risk.",
 
   "max_order_pct": 5,
   "max_position_pct": 10,
@@ -8,13 +9,16 @@
   "max_orders_per_day": 6,
   "cooldown_after_loss_minutes": 30,
 
-  "require_limit_orders": true,
-  "allow_short": false,
-  "allow_options": false,
+  "_age_note": "How old the numbers in account.json may be before new risk is blocked.",
+  "max_account_age_minutes": 15,
 
+  "require_limit_orders": true,
+
+  "_size_note": "Options and short sales are always blocked: the governor cannot size them yet.",
   "cash_account": true,
   "wash_sale_guard": true,
 
+  "_window_note": "New York time. Weekends, NYSE holidays and 1 p.m. closes are built in.",
   "trading_window": {"start": "09:45", "end": "15:45"},
 
   "_allowed_symbols_note": "Empty list = any symbol. Put tickers here to trade only a short list.",
