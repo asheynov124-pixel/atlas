@@ -49,7 +49,7 @@ struct DuplicateGroup: Identifiable, Hashable, Sendable {
     enum Kind: String, Sendable, Hashable {
         /// Same file size, same pixel size, feature distance < 0.05: the same picture twice.
         case exact
-        /// Feature distance < 0.35 and taken within two minutes of each other.
+        /// Every pair is closer than 0.35, all taken within two minutes.
         case burst
     }
 
@@ -62,7 +62,10 @@ struct DuplicateGroup: Identifiable, Hashable, Sendable {
     var others: [UUID] { itemIDs.filter { $0 != keeperID } }
 }
 
-/// Exact duplicates and near-duplicate bursts, grouped with union-find. Pure and nonisolated.
+/// Exact duplicates (union-find) and near-duplicate bursts. Pure and nonisolated.
+///
+/// "Keep best" trashes everything in a group but one, so a burst must hold for every pair in it: a slow pan, where
+/// each frame resembles the next but the last looks nothing like the first, is several groups, not one.
 enum DuplicateFinder {
     static let exactThreshold: Float = 0.05
     static let burstThreshold: Float = 0.35
@@ -70,6 +73,7 @@ enum DuplicateFinder {
     /// Guards against pathological inputs (thousands of identically sized files, endless bursts).
     static let maxBucketComparisons = 256
     static let maxBurstLookahead = 48
+    static let maxBurstSize = 128
 
     /// `distance` returns the feature-print distance between two items, or nil if either has no print.
     static func groups(candidates: [DuplicateCandidate],
@@ -77,7 +81,6 @@ enum DuplicateFinder {
                        shouldCancel: () -> Bool = { false }) -> [DuplicateGroup] {
         guard candidates.count > 1 else { return [] }
         var sets = DisjointSets(count: candidates.count)
-        var burstEdges: [(Int, Int)] = []
 
         // Exact: same bytes and pixels, then confirm visually.
         struct BucketKey: Hashable { let bytes: Int64; let width: Int; let height: Int }
@@ -99,38 +102,58 @@ enum DuplicateFinder {
             }
         }
 
-        // Bursts: neighbours in time that look alike.
+        var exactSets: [Int: [Int]] = [:]
+        for index in candidates.indices { exactSets[sets.find(index), default: []].append(index) }
+
+        // Bursts: shots close in time that all look alike. Each shot joins the first open burst where it is near
+        // every member, else it opens a new one.
         let burstOrder = candidates.indices
             .filter { candidates[$0].allowsBurst }
             .sorted { candidates[$0].createdAt < candidates[$1].createdAt }
-        for position in burstOrder.indices {
+        func looksLike(_ index: Int, all members: [Int]) -> Bool {
+            members.allSatisfy { member in
+                guard let d = distance(candidates[member].id, candidates[index].id) else { return false }
+                return d < burstThreshold
+            }
+        }
+        var bursts: [[Int]] = []
+        var open: [Int] = []
+        for (position, index) in burstOrder.enumerated() {
             if position % 64 == 0, shouldCancel() { return [] }
-            let lhs = burstOrder[position]
-            var next = position + 1
-            while next < burstOrder.count, next - position <= maxBurstLookahead {
-                let rhs = burstOrder[next]
-                let gap = candidates[rhs].createdAt.timeIntervalSince(candidates[lhs].createdAt)
-                if gap > burstWindow { break }
-                if let d = distance(candidates[lhs].id, candidates[rhs].id), d < burstThreshold {
-                    if !isExactPair(candidates[lhs], candidates[rhs], distance: d) {
-                        burstEdges.append((lhs, rhs))
-                    }
-                    sets.union(lhs, rhs)
-                }
-                next += 1
+            let date = candidates[index].createdAt
+            open.removeAll { date.timeIntervalSince(candidates[bursts[$0][0]].createdAt) > burstWindow }
+            if let home = open.first(where: { bursts[$0].count < maxBurstSize && looksLike(index, all: bursts[$0]) }) {
+                bursts[home].append(index)
+            } else {
+                if open.count >= maxBurstLookahead { open.removeFirst() }
+                open.append(bursts.count)
+                bursts.append([index])
             }
         }
 
-        var components: [Int: [Int]] = [:]
-        for index in candidates.indices {
-            components[sets.find(index), default: []].append(index)
+        // An item is shown in one group only. Bursts of nothing but identical copies are left to the exact sets;
+        // copies of a burst's shot saved with another date join that burst, but never tie two bursts together.
+        var components: [(kind: DuplicateGroup.Kind, members: [Int])] = []
+        var burstOf: [Int: Int] = [:]
+        for burst in bursts where Set(burst.map { sets.find($0) }).count > 1 {
+            for index in burst { burstOf[index] = components.count }
+            components.append((kind: .burst, members: burst))
         }
-        var burstRoots = Set<Int>()
-        for (lhs, _) in burstEdges { burstRoots.insert(sets.find(lhs)) }
+        for members in exactSets.values where members.count > 1 {
+            let touched = Set(members.compactMap { burstOf[$0] })
+            let loose = members.filter { burstOf[$0] == nil }
+            if touched.isEmpty {
+                components.append((kind: .exact, members: members))
+            } else if touched.count == 1, let home = touched.first {
+                for index in loose where looksLike(index, all: components[home].members) {
+                    components[home].members.append(index)
+                }
+            }
+        }
 
         var groups: [DuplicateGroup] = []
-        for (root, members) in components where members.count > 1 {
-            let memberCandidates = members.map { candidates[$0] }
+        for component in components {
+            let memberCandidates = component.members.map { candidates[$0] }
             guard let keeper = bestOf(memberCandidates) else { continue }
             let ordered = [keeper] + memberCandidates
                 .filter { $0.id != keeper }
@@ -138,7 +161,7 @@ enum DuplicateFinder {
                 .map(\.id)
             let stableID = memberCandidates.map(\.id).min { $0.uuidString < $1.uuidString } ?? keeper
             groups.append(DuplicateGroup(id: stableID,
-                                         kind: burstRoots.contains(root) ? .burst : .exact,
+                                         kind: component.kind,
                                          itemIDs: ordered,
                                          keeperID: keeper,
                                          newestDate: memberCandidates.map(\.createdAt).max() ?? .distantPast))
@@ -150,17 +173,22 @@ enum DuplicateFinder {
         }
     }
 
-    static func isExactPair(_ lhs: DuplicateCandidate, _ rhs: DuplicateCandidate, distance: Float) -> Bool {
+    /// Same file size and pixel size. Inside a group of look-alikes that means the same original.
+    static func isSameOriginal(_ lhs: DuplicateCandidate, _ rhs: DuplicateCandidate) -> Bool {
         lhs.byteSize > 0
             && lhs.byteSize == rhs.byteSize
             && lhs.pixelWidth == rhs.pixelWidth
             && lhs.pixelHeight == rhs.pixelHeight
-            && distance < exactThreshold
+    }
+
+    static func isSameOriginal(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+        isSameOriginal(DuplicateCandidate(item: lhs, sharpness: nil), DuplicateCandidate(item: rhs, sharpness: nil))
     }
 
     /// The one to keep: favourites first, then the largest pixel count and the sharpest frame
     /// (each normalised within the group), a little credit for album membership, then the bigger file
-    /// and the earliest capture as tie-breakers.
+    /// and the earliest capture as tie-breakers. When the winner is a still whose Live Photo is in the group too,
+    /// the Live Photo is kept: it holds the same still plus its motion.
     static func bestOf(_ group: [DuplicateCandidate]) -> UUID? {
         guard !group.isEmpty else { return nil }
         let maxPixels = Double(max(1, group.map(\.pixelCount).max() ?? 1))
@@ -176,13 +204,18 @@ enum DuplicateFinder {
             return value
         }
 
-        return group.max { lhs, rhs in
+        func isWorse(_ lhs: DuplicateCandidate, _ rhs: DuplicateCandidate) -> Bool {
             let left = score(lhs), right = score(rhs)
             if abs(left - right) > 1e-9 { return left < right }
             if lhs.byteSize != rhs.byteSize { return lhs.byteSize < rhs.byteSize }
             if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }
             return lhs.id.uuidString > rhs.id.uuidString
-        }?.id
+        }
+
+        guard let best = group.max(by: isWorse) else { return nil }
+        guard best.kind == .photo else { return best.id }
+        let live = group.filter { $0.kind == .livePhoto && isSameOriginal($0, best) }
+        return (live.max(by: isWorse) ?? best).id
     }
 
     static func bestOf(_ group: DuplicateGroup, candidates: [UUID: DuplicateCandidate]) -> UUID? {
