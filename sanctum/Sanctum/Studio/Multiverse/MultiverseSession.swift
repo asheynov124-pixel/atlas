@@ -33,7 +33,7 @@ final class MultiverseSession {
     private(set) var modelOverrides: [String: String] = [:]
     /// Providers whose keys / hosts are configured. Read once at start and on `refreshReadiness()`.
     private(set) var readyProviderIDs: Set<String> = []
-    /// Cloud providers the user agreed to send the current photo to.
+    /// Cloud providers the user agreed to send the current photo to. Emptied by `replaceSource(with:)`.
     private(set) var consentedCloudProviderIDs: Set<String> = []
 
     // MARK: History
@@ -219,9 +219,8 @@ final class MultiverseSession {
     }
 
     func clearSource() {
-        source = nil
+        replaceSource(with: nil)
         pendingOrigin = nil
-        consentedCloudProviderIDs = []
         pruneSelection()
         if selectedProviderIDs.isEmpty { applyDefaultSelection() }
         Haptics.tap()
@@ -257,10 +256,10 @@ final class MultiverseSession {
             Haptics.error()
             return false
         }
-        source = MultiverseSource(image: display,
-                                  data: data,
-                                  parentItemID: universe.keptItemIDs[index] ?? generation.source?.parentItemID,
-                                  isUserPhoto: false)
+        replaceSource(with: MultiverseSource(image: display,
+                                             data: data,
+                                             parentItemID: universe.keptItemIDs[index] ?? generation.source?.parentItemID,
+                                             isUserPhoto: false))
         aspect = generation.aspect
         pruneSelection()
         if selectedProviderIDs.isEmpty { applyDefaultSelection() }
@@ -310,9 +309,8 @@ final class MultiverseSession {
         stopEverything()
         generations = []
         currentGenerationID = nil
-        source = nil
+        replaceSource(with: nil)
         pendingOrigin = nil
-        consentedCloudProviderIDs = []
     }
 
     func showGeneration(_ generationID: UUID) {
@@ -412,6 +410,13 @@ final class MultiverseSession {
         selectedProviderIDs.sort { (order.firstIndex(of: $0) ?? Int.max) < (order.firstIndex(of: $1) ?? Int.max) }
     }
 
+    /// The only place the draft's image changes. Consent belongs to one image, so a new one (a vault photo or a
+    /// forked result) always starts without any.
+    private func replaceSource(with newSource: MultiverseSource?) {
+        source = newSource
+        consentedCloudProviderIDs = []
+    }
+
     private func loadSource(itemID: UUID, store: VaultStore) async {
         guard let item = store.item(id: itemID), item.kind == .photo || item.kind == .livePhoto, !item.isTrashed else {
             post("Only photos can open a Multiverse.")
@@ -426,9 +431,8 @@ final class MultiverseSession {
             post("Couldn't open that photo.")
             return
         }
-        source = MultiverseSource(image: image, data: data, parentItemID: itemID, isUserPhoto: true)
+        replaceSource(with: MultiverseSource(image: image, data: data, parentItemID: itemID, isUserPhoto: true))
         pendingOrigin = nil
-        consentedCloudProviderIDs = []
         pruneSelection()
         if selectedProviderIDs.isEmpty { applyDefaultSelection() }
     }

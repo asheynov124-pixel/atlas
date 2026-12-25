@@ -39,7 +39,8 @@ export function applyCheck(k: Kept, r: Extract<CheckResult, { ok: true }>, start
 }
 
 export async function runCheck(k: Kept, onStatus: (s: string) => void, signal: AbortSignal): Promise<CheckResult> {
-  const dropped: CheckResult = { ok: false, error: "The connection dropped before the check finished. Try again.", cost: 0 };
+  let spent = 0; // what it has cost so far
+  const dropped = (): CheckResult => ({ ok: false, error: "The connection dropped before the check finished. Try again.", cost: spent });
   try {
     const res = await fetch("/api/check", {
       method: "POST",
@@ -64,7 +65,7 @@ export async function runCheck(k: Kept, onStatus: (s: string) => void, signal: A
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
-    let out: CheckResult = dropped;
+    let out: CheckResult | null = null;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -74,14 +75,15 @@ export async function runCheck(k: Kept, onStatus: (s: string) => void, signal: A
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
-        const ev = JSON.parse(line) as { st?: string; done?: boolean; verdict?: Verdict; body?: string; sources?: Source[]; cited?: boolean; error?: string; cost?: number };
+        const ev = JSON.parse(line) as { st?: string; done?: boolean; verdict?: Verdict; body?: string; sources?: Source[]; cited?: boolean; error?: string; cost?: number; spent?: number };
+        spent = ev.cost ?? ev.spent ?? spent;
         if (ev.st) onStatus(ev.st);
-        else if (ev.error) out = { ok: false, error: ev.error, cost: ev.cost ?? 0 };
-        else if (ev.done && ev.verdict) out = { ok: true, verdict: ev.verdict, body: ev.body ?? "", sources: ev.sources ?? [], cited: !!ev.cited, cost: ev.cost ?? 0 };
+        else if (ev.error) out = { ok: false, error: ev.error, cost: spent };
+        else if (ev.done && ev.verdict) out = { ok: true, verdict: ev.verdict, body: ev.body ?? "", sources: ev.sources ?? [], cited: !!ev.cited, cost: spent };
       }
     }
-    return out;
+    return out ?? dropped();
   } catch {
-    return signal.aborted ? { ok: false, cost: 0 } : dropped;
+    return signal.aborted ? { ok: false, cost: spent } : dropped();
   }
 }

@@ -11,10 +11,17 @@ import https from 'node:https';
 import net from 'node:net';
 import { newId, isId } from './store.js';
 import { HttpError } from './engine.js';
-import { listModels, rejectPrivateServiceUrl, anthropicClientFor, hostedServiceFetch } from './providers.js';
+import { listModels, rejectPrivateServiceUrl, anthropicClientFor, hostedServiceFetch, usageFromAnthropic } from './providers.js';
+import { SpendCeilingError, estimateUsd, reserveUsd, textTokens } from './spend.js';
 
 export const OPUS_ID = 'claude-opus-5-5';
 export const PAGE_LIMIT = 8;
+const MEMO_TOKENS = 32_000;
+const PAGE_CHARS = 12_000;
+// Perplexity names its charge with the result. These stand in until then, and
+// for a search that was paid for and never came back. They are guesses, on
+// the high side.
+const AGENT_USD = { high: 2, xhigh: 5 };
 
 const COMPUTER_DATABASES = [
   { id: 'statista', label: 'Statista', pattern: /\bstatista\b/i },
@@ -209,7 +216,15 @@ function delay(ms, signal) {
   });
 }
 
-export async function callAgent({ apiKey, baseUrl, question, effort, signal, fetchImpl = globalThis.fetch, sleep = delay }) {
+// Perplexity's own figure. With token counts and no figure, the high price for
+// a model that is not listed. With neither, undefined: the stand-in stays.
+function agentCharge(usage) {
+  const total = Number(usage?.cost?.total_cost);
+  if (Number.isFinite(total) && total > 0) return total;
+  return estimateUsd('', { input: usage?.input_tokens, output: usage?.output_tokens }) || undefined;
+}
+
+export async function callAgent({ apiKey, baseUrl, question, effort, signal, onBilled, fetchImpl = globalThis.fetch, sleep = delay }) {
   const origin = agentOrigin(baseUrl);
   const pin = await rejectPrivateServiceUrl(origin);
   const send = pin ? hostedServiceFetch : fetchImpl;
@@ -219,20 +234,36 @@ export async function callAgent({ apiKey, baseUrl, question, effort, signal, fet
     body: JSON.stringify(agentRequest(question, effort)),
     signal,
   });
+  if (res.ok) onBilled?.();
   let current = await readJsonResponse(res);
-  if (!res.ok) throw new Error(providerMessage(current, res.status));
+  if (!res.ok) throw Object.assign(new Error(providerMessage(current, res.status)), { status: res.status });
   const deadline = Date.now() + (effort === 'xhigh' ? 20 * 60_000 : 12 * 60_000);
+  const { id } = current;
+  let wait = 2000;
   while (settled(current) === 'queued' || settled(current) === 'in_progress') {
-    if (Date.now() > deadline) throw new Error('Perplexity was still working when the time limit ran out.');
-    if (!current.id) throw new Error('Perplexity did not return a response id to check.');
-    await sleep(2000, signal);
-    const poll = await send(`${origin}/v1/responses/${encodeURIComponent(current.id)}`, {
-      headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' },
-      signal,
-    });
-    current = await readJsonResponse(poll);
-    if (!poll.ok) throw new Error(providerMessage(current, poll.status));
+    if (!id) throw new Error('Perplexity did not return a response id to check.');
+    if (Date.now() > deadline) throw new Error(`Perplexity was still working when the time limit ran out. (Response id: ${id})`);
+    await sleep(wait, signal);
+    wait = 2000;
+    // The search goes on, and is paid for, whether or not one check gets
+    // through. A lost connection or a busy answer means asking again.
+    let poll;
+    let body;
+    try {
+      poll = await send(`${origin}/v1/responses/${encodeURIComponent(id)}`, {
+        headers: { authorization: `Bearer ${apiKey}`, accept: 'application/json' },
+        signal,
+      });
+      body = await readJsonResponse(poll);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      continue;
+    }
+    if (poll.ok) current = body;
+    else if (poll.status === 429) wait = 10_000;
+    else if (poll.status !== 408 && poll.status < 500) throw new Error(providerMessage(body, poll.status));
   }
+  onBilled?.(agentCharge(current.usage));
   const status = settled(current);
   if (status === 'failed' || status === 'cancelled' || status === 'incomplete') {
     throw new Error(current.error?.message || `Perplexity ${status} this research.`);
@@ -531,11 +562,11 @@ export async function fetchPages(candidates, { signal, fetchPage } = {}) {
 
 export function memoRequest({ model, question, pages }) {
   const packet = pages
-    .map((page) => `### pageId=${page.id}\n${page.title}\n${page.url}\n${page.fetched.slice(0, 12_000)}`)
+    .map((page) => `### pageId=${page.id}\n${page.title}\n${page.url}\n${page.fetched.slice(0, PAGE_CHARS)}`)
     .join('\n\n');
   return {
     model,
-    max_tokens: 32000,
+    max_tokens: MEMO_TOKENS,
     thinking: { type: 'adaptive' },
     system: MEMO_SYSTEM,
     messages: [{ role: 'user', content: `QUESTION: ${question}\n\nFETCHED PAGES\n\n${packet}` }],
@@ -562,11 +593,24 @@ export function draftFromMessage(message) {
   }
 }
 
-export async function writeMemo({ provider, model, question, pages, signal, models = [] }) {
+// `onUsage` hears the token counts as they stand, from the first event on, so
+// a memo that is stopped or declined is still counted.
+export async function writeMemo({ provider, model, question, pages, signal, models = [], onUsage }) {
   const params = memoRequest({ model, question, pages });
   const info = models.find((item) => item.id === model);
   if (provider.baseUrl && !info?.adaptive) delete params.thinking;
-  const message = await (await anthropicClientFor(provider)).messages.create(params, { signal });
+  // Streamed, because the SDK refuses a long reply over a single response.
+  const stream = (await anthropicClientFor(provider)).messages.stream(params, { signal });
+  let usage = {};
+  let written = 0;
+  for await (const event of stream) {
+    if (event.type === 'message_start') usage = usageFromAnthropic(event.message.usage);
+    else if (event.type === 'content_block_delta') written += (event.delta.text || event.delta.thinking || '').length;
+    onUsage?.({ ...usage, output: Math.max(usage.output || 0, Math.ceil(written / 3)) });
+  }
+  const message = await stream.finalMessage();
+  onUsage?.(usageFromAnthropic(message.usage));
+  if (message.stop_reason === 'max_tokens') throw new Error('The memo reached the length limit before it was finished. Ask a narrower question.');
   if (message.stop_reason === 'refusal') throw new Error('Claude declined to write this memo.');
   return { ...draftFromMessage(message), model: message.model || model };
 }
@@ -790,14 +834,32 @@ async function settle(store, thread) {
   }
 }
 
-async function runAgentTurn(store, thread, question, signal, hooks = {}) {
+// Holds the price of both steps before either starts, so the owner is never
+// charged for the search and then refused the memo.
+function holdResearch(spend, question, effort) {
+  if (!spend) return null;
+  const inputTokens = textTokens(question) + textTokens(MEMO_SYSTEM) + Math.ceil((PAGE_LIMIT * PAGE_CHARS) / 3);
+  const memoUsd = reserveUsd(OPUS_ID, { inputTokens, maxOutputTokens: MEMO_TOKENS });
+  try {
+    return { searchUsd: AGENT_USD[effort], search: spend.beginCall({ usd: AGENT_USD[effort] }), memoUsd, memo: spend.hold({ usd: memoUsd }) };
+  } catch (err) {
+    if (err instanceof SpendCeilingError) throw new HttpError(429, err.message);
+    throw err;
+  }
+}
+
+async function runAgentTurn(store, thread, question, signal, hooks = {}, held = null) {
+  const { spend } = hooks;
+  // Without a ledger the step just runs.
+  const paid = (job, work) => (held ? spend.job({ ...job, signal }, work) : work(() => {}));
   const decision = researchRoute(question);
   thread.progress = `Retrieving sources at effort ${decision.effort}…`;
   const result = await conductResearch(question, {
     signal,
     retrieve: hooks.retrieve || ((q, effort, sig) => {
       const perplexity = findPerplexity(store.config.providers);
-      return callAgent({ apiKey: perplexity.apiKey, baseUrl: perplexity.baseUrl, question: q, effort, signal: sig });
+      return paid({ usd: held?.searchUsd, hold: held?.search, model: 'perplexity-agent', provider: perplexity.name }, (onBilled) =>
+        callAgent({ apiKey: perplexity.apiKey, baseUrl: perplexity.baseUrl, question: q, effort, signal: sig, onBilled }));
     }),
     fetchPage: hooks.fetchPage || ((url, opts) => fetchPublicPage(url, opts)),
     write: hooks.write || (async ({ question: q, pages, signal: sig }) => {
@@ -806,7 +868,8 @@ async function runAgentTurn(store, thread, question, signal, hooks = {}) {
       const listed = await listModels(claude).catch(() => ({ models: [] }));
       const models = listed.models || [];
       const model = chooseOpus(models);
-      return writeMemo({ provider: claude, model, question: q, pages, signal: sig, models });
+      return paid({ usd: held?.memoUsd, hold: held?.memo, model, provider: claude.name }, (charge) =>
+        writeMemo({ provider: claude, model, question: q, pages, signal: sig, models, onUsage: (usage) => charge(estimateUsd(model, usage)) }));
     }),
   });
   thread.turns.push({
@@ -857,6 +920,7 @@ export async function startResearch(store, threadId, rawQuestion, hooks = {}) {
     if (!perplexity?.apiKey) throw new HttpError(400, PERPLEXITY_MISSING);
     if (!findClaude(store.config.providers)) throw new HttpError(400, CLAUDE_MISSING);
   }
+  const held = holdResearch(hooks.spend, question, decision.effort);
   if (!thread) thread = blankThread(question);
   else {
     thread.status = 'running';
@@ -868,7 +932,7 @@ export async function startResearch(store, threadId, rawQuestion, hooks = {}) {
   const controller = new AbortController();
   const job = { controller, thread, done: null };
   active.set(thread.id, job);
-  job.done = runAgentTurn(store, thread, question, controller.signal, hooks)
+  job.done = runAgentTurn(store, thread, question, controller.signal, hooks, held)
     .catch((err) => {
       const stopped = controller.signal.aborted || err?.name === 'AbortError';
       thread.turns.push({
@@ -886,7 +950,11 @@ export async function startResearch(store, threadId, rawQuestion, hooks = {}) {
       thread.pendingQuestion = '';
       thread.error = stopped ? 'You stopped this research.' : String(err?.message || err).replace(/\s+/g, ' ').slice(0, 500);
     })
-    .finally(() => settle(store, thread));
+    .finally(() => {
+      // Whichever step never ran.
+      if (held) for (const id of [held.search, held.memo]) hooks.spend.release(id);
+      return settle(store, thread);
+    });
   await saveThread(store, thread);
   store.appendAudit({ kind: 'research', path: 'agent', effort: decision.effort });
   return thread;
@@ -916,12 +984,12 @@ export async function deleteThread(store, id) {
   return existed;
 }
 
-export function mountResearch(route, { store }) {
+export function mountResearch(route, { store, spend }) {
   route('GET', '/api/research', () => ({ threads: listThreads(store) }));
 
   route('POST', '/api/research', async (c) => {
     const body = await c.body();
-    const thread = await startResearch(store, null, body.question);
+    const thread = await startResearch(store, null, body.question, { spend });
     return { thread: publicThread(thread) };
   });
 
@@ -945,7 +1013,7 @@ export function mountResearch(route, { store }) {
 
   route('POST', '/api/research/:id', async (c) => {
     const body = await c.body();
-    const thread = await startResearch(store, c.params.id, body.question);
+    const thread = await startResearch(store, c.params.id, body.question, { spend });
     return { thread: publicThread(thread) };
   });
 }

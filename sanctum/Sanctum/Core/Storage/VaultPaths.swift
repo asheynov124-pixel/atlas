@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import os
 
 /// File layout of one vault slot (see StorageContracts.swift for the full picture).
@@ -8,6 +9,9 @@ struct VaultPaths: Sendable {
     var indexURL: URL { root.appendingPathComponent("index.snc", isDirectory: false) }
     var keysURL: URL { root.appendingPathComponent("keys.json", isDirectory: false) }
     var blobsDirectory: URL { root.appendingPathComponent("blobs", isDirectory: true) }
+
+    /// Private-camera files on their way into this vault (see VaultCaptures.swift).
+    var capturesDirectory: URL { root.appendingPathComponent("captures", isDirectory: true) }
 
     /// `<root>/blobs/<2 hex>/<uuid>.<variant>.snc` (uuid lowercased).
     func blobURL(for id: UUID, variant: BlobVariant) -> URL {
@@ -97,6 +101,23 @@ enum VaultFiles {
         }
     }
 
+    /// Opens every chunk of a sealed file, so a file that is cut short or damaged anywhere throws.
+    /// Returns its plaintext length.
+    @discardableResult
+    static func authenticateBlob(at url: URL, key: SymmetricKey) throws -> Int64 {
+        let reader = try SNC1Reader(source: url, key: key)
+        try reader.forEachChunk { _ in }
+        return reader.plaintextLength
+    }
+
+    /// Free space for something the user asked for, or nil when the system doesn't say.
+    static func availableBytes(near url: URL) -> Int64? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
+        let free = max(values.volumeAvailableCapacityForImportantUsage ?? 0, Int64(values.volumeAvailableCapacity ?? 0))
+        return free > 0 ? free : nil
+    }
+
     static func fileSize(at url: URL) -> Int64? {
         guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
               values.isRegularFile == true,
@@ -157,7 +178,7 @@ enum VaultFiles {
     }
 
     /// Wipes every plaintext staging area: `tmp/sanctum-plain/` (shares, exports, Studio results, `add(data:)`
-    /// staging) and `tmp/sanctum-import/` (Photos exports, Files copies, private-camera recordings).
+    /// staging) and `tmp/sanctum-import/` (Photos exports, Files copies).
     /// Call at launch (before anything else) and on lock, once in-flight vault work has finished.
     static func wipeAllPlaintextTemp() {
         wipePlaintextArea()

@@ -37,6 +37,31 @@ export function fill(el, ...children) {
   return el;
 }
 
+// Characters that take no room on screen, look like an ordinary space, or
+// change the order text is drawn in. An emoji is matched first, so the
+// joiners that belong inside one are left alone.
+const HIDDEN = /\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]?(?:\u200D\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]?)*|((?![\t\n ])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800])/gu;
+
+// Text as a list of children for h() or fill(), with each such character
+// drawn as its code. An approval has to show exactly what it is for.
+export function showHidden(text) {
+  const parts = [];
+  let from = 0;
+  for (const match of text.matchAll(HIDDEN)) {
+    if (!match[1]) continue;
+    const code = match[1].codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+    parts.push(text.slice(from, match.index), h('mark', { title: 'A character you would not otherwise see' }, `<U+${code}>`));
+    from = match.index + match[1].length;
+  }
+  parts.push(text.slice(from));
+  return parts.filter((part) => part !== '');
+}
+
+// The same text with those characters taken out, for a box the owner edits.
+export function withoutHidden(text) {
+  return text.replace(HIDDEN, (all, hidden) => (hidden ? (/[\p{Z}\u2800]/u.test(hidden) ? ' ' : '') : all));
+}
+
 // ---------------------------------------------------------------- markdown
 
 const purifyConfig = {

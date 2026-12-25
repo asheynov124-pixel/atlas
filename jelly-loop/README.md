@@ -58,7 +58,7 @@ JavaScript and canvas, which runs in any browser and installs as a home-screen a
 An original design: every name, picture and number here is our own, and nothing costs real money.
 Coins are earned only by playing.
 
-- **Map.** Levels as a column of picture cards, the next one lit up, with icons for the pieces
+- **Map.** Levels as a column of picture cards, the next one lit up, *Earlier levels* at the bottom, with icons for the pieces
   each level uses. Tap one for its card: picture, pieces, win streak, and pre-round boosters.
   The 45 hand-drawn levels in `tools/levels.mjs` come first; after them the game deals endless
   levels by mirroring and recolouring those pictures (`Deal.variant` in `src/deal.js`), freezing
@@ -139,6 +139,7 @@ unity-original/ the scripts this was ported from
 
 ```
 cd jelly-loop/tools && npm install     # once; installs the minifier
+node --test                            # checks the rules the game must keep (no browser, nothing to install)
 node build.mjs                         # deals hands, proves each level winnable, sets par, writes ../dist
 ```
 

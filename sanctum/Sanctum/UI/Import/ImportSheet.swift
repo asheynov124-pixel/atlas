@@ -105,6 +105,9 @@ private struct ImportFlowView: View {
                 Task { await importer.importFromPhotos(results) }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            InboxProblemsBanner(store: store)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             sourceBar
         }

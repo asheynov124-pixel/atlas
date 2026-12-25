@@ -47,6 +47,8 @@ struct MainTabsView: View {
                     .presentationDragIndicator(.visible)
             case .settings:
                 SettingsView()
+            case .recoveryKey(let isFirstKey):
+                RecoveryKeyReplacementView(isFirstKey: isFirstKey) { app.sheet = nil }
             case .nightShift(let ids):
                 NightShiftView(itemIDs: ids, slot: vaultSlot)
             case .bringToLife(let id):
@@ -82,7 +84,7 @@ struct MainTabsView: View {
     private static func isCover(_ sheet: AppSheet) -> Bool {
         switch sheet {
         case .camera, .editor, .studioComposer, .multiverse: return true
-        case .importer, .settings, .nightShift, .bringToLife: return false
+        case .importer, .settings, .recoveryKey, .nightShift, .bringToLife: return false
         }
     }
 

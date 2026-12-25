@@ -1,35 +1,31 @@
 import { NextResponse } from "next/server";
-import { AUTH_COOKIE, passcodeToken } from "@/lib/auth";
-import { Tries, waitText } from "@/lib/tries";
+import { AUTH_COOKIE, isPasscode, passcodeToken, setPasscode } from "@/lib/auth";
+import { addressOf, throttle, tooManyTries } from "@/lib/throttle";
 
-const tries = new Tries();
+export const runtime = "nodejs";
+
+const tries = throttle();
 
 export async function POST(request: Request) {
-  const expected = process.env.WAYFOLD_PASSCODE;
+  const expected = setPasscode();
   if (!expected) {
     return NextResponse.json({ error: "No passcode is set on the server." }, { status: 500 });
   }
   let passcode = "";
   try {
     const body = (await request.json()) as { passcode?: unknown };
-    passcode = typeof body.passcode === "string" ? body.passcode.trim() : "";
+    passcode = typeof body.passcode === "string" ? body.passcode : "";
   } catch {
     // fall through with empty passcode
   }
-  // Vercel sets this header itself, so it can't be made up by the visitor.
-  const who = request.headers.get("x-real-ip") ?? "unknown";
-  const wait = tries.start(who);
-  if (wait) {
-    return NextResponse.json(
-      { error: `Too many wrong tries. Wait ${waitText(wait)}, then try again.` },
-      { status: 429, headers: { "Retry-After": String(Math.ceil(wait / 1000)) } },
-    );
-  }
-  await new Promise((r) => setTimeout(r, 400));
-  if (passcode.toLowerCase() !== expected.toLowerCase()) {
+  const address = addressOf(request.headers);
+  const wait = tries.wait(address);
+  if (wait) return tooManyTries(wait); // without looking at the passcode, so a guess learns nothing
+  if (!isPasscode(passcode)) {
+    await tries.wrong(address);
     return NextResponse.json({ error: "That passcode didn't open the portal." }, { status: 401 });
   }
-  tries.right(who);
+  tries.right(address);
   const res = NextResponse.json({ ok: true });
   res.cookies.set(AUTH_COOKIE, await passcodeToken(expected), {
     httpOnly: true,

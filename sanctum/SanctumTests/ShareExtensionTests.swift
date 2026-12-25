@@ -93,6 +93,60 @@ final class ShareItemClassifierTests: XCTestCase {
     }
 }
 
+/// What a shared copy leaves out, and what the finished card says.
+final class ShareCopyTests: XCTestCase {
+    private func leftOut(_ types: [String]) -> ShareLeftOut? {
+        ShareItemClassifier.leftOut(registeredTypeIdentifiers: types,
+                                    choice: ShareItemClassifier.choose(registeredTypeIdentifiers: types))
+    }
+
+    func testLivePhotoIsSealedWithoutOnePart() {
+        XCTAssertEqual(leftOut(["public.heic", "com.apple.quicktime-movie"]), .motion)
+        XCTAssertEqual(leftOut(["com.apple.live-photo", "public.heic"]), .motion)
+        XCTAssertEqual(leftOut(["com.apple.quicktime-movie", "public.jpeg"]), .still)
+        XCTAssertEqual(leftOut(["com.apple.live-photo", "com.apple.quicktime-movie"]), .still)
+    }
+
+    func testRAWBesideAnotherPictureIsLeftOut() {
+        XCTAssertEqual(leftOut(["public.jpeg", "com.adobe.raw-image"]), .raw)
+    }
+
+    func testSingleFilesLeaveNothingOut() {
+        XCTAssertNil(leftOut(["public.heic", "public.jpeg"]))
+        XCTAssertNil(leftOut(["com.apple.quicktime-movie"]))
+        XCTAssertNil(leftOut(["com.compuserve.gif", "public.mpeg-4"]))
+        XCTAssertNil(leftOut(["com.apple.m4a-audio"]))
+        XCTAssertNil(leftOut([]))
+    }
+
+    func testLivePhotoWithoutAnyFileIsNotTaken() {
+        XCTAssertNil(ShareItemClassifier.choose(registeredTypeIdentifiers: ["com.apple.live-photo"]))
+        XCTAssertEqual(ShareItemClassifier.choose(registeredTypeIdentifiers: ["com.apple.live-photo", "com.apple.quicktime-movie"]),
+                       ShareItemChoice(typeIdentifier: "com.apple.quicktime-movie", kind: "video"))
+    }
+
+    func testCardNeverSuggestsDeletingOrPromisesWhereItAppears() {
+        var tally = ShareTally(sealed: 3, tooLarge: 1, unsupported: 1, unreadable: 1, failed: 1)
+        for part in [ShareLeftOut.motion, .still, .raw] { tally.countLeftOut(part) }
+        let words = ([ShareCopy.finishedTitle(tally)] + ShareCopy.notes(tally).map(\.text)).joined(separator: " ").lowercased()
+        for phrase in ["delete", "unlock", "appear"] {
+            XCTAssertFalse(words.contains(phrase), phrase)
+        }
+        XCTAssertTrue(words.contains("the originals stay where they were"))
+    }
+
+    func testCardNamesWhatIsMissing() {
+        var tally = ShareTally(sealed: 1)
+        tally.countLeftOut(.motion)
+        XCTAssertTrue(ShareCopy.notes(tally).contains { $0.tone == .incomplete && $0.text.contains("motion") })
+
+        let unreadable = ShareTally(unreadable: 1)
+        XCTAssertEqual(ShareCopy.finishedTitle(unreadable), "Nothing was sealed")
+        XCTAssertEqual(ShareCopy.notes(unreadable).map(\.tone), [.problem])
+        XCTAssertTrue(ShareCopy.notes(unreadable)[0].text.contains("Keep the original"))
+    }
+}
+
 /// What the extension writes must open in the app with the slot's inbox private key.
 final class ShareDropRoundTripTests: XCTestCase {
     func testSealedDropOpensWithHeader() throws {

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
 import { DIRECT, claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
+import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
 export const runtime = "nodejs";
@@ -103,18 +104,24 @@ export async function POST(request: Request) {
   if (wantsAuto) {
     const last = messages[messages.length - 1].content.slice(0, 4000);
     try {
-      const r = await client.messages.create({
-        model: modelId(MODELS.haiku.id),
-        max_tokens: 8,
-        system: ROUTER_PROMPT,
-        messages: [{ role: "user", content: last }],
-      });
+      // One word needs no thinking. The cap leaves room for some anyway, because thinking counts toward it.
+      const r = await client.messages.create(
+        {
+          model: modelId(MODELS.haiku.id),
+          max_tokens: 512,
+          thinking: { type: "disabled" },
+          system: ROUTER_PROMPT,
+          messages: [{ role: "user", content: last }],
+        },
+        { signal: request.signal },
+      );
       const word = r.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim().toLowerCase();
       const hit = (Object.keys(AGENTS) as AgentId[]).find((id) => word.startsWith(id));
       if (hit) agentId = hit;
+      else console.error("router named nobody", r.stop_reason, JSON.stringify(word.slice(0, 40)));
       routeCost = costUSD("haiku", r.usage.input_tokens, r.usage.output_tokens);
     } catch (err) {
-      console.error("router failed", err instanceof Error ? err.message : String(err));
+      if (!request.signal.aborted) console.error("router failed", err instanceof Error ? err.message : String(err));
     }
   }
   const modelKey: ModelKey = wantsAuto ? AGENTS[agentId].model : (askedModel ?? AGENTS[agentId].model);
@@ -122,8 +129,10 @@ export async function POST(request: Request) {
 
   const model = MODELS[modelKey];
   const encoder = new TextEncoder();
-  const send = (controller: ReadableStreamDefaultController, obj: unknown) =>
-    controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+  const bill = meter(modelKey, routeCost);
+  // Every line carries what the reply has cost so far, in case it is the last one the browser sees.
+  const send = (controller: ReadableStreamDefaultController, obj: object) =>
+    controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: bill.total() }) + "\n"));
 
   // Depth comes from the thinking picker; the method (web search, build plan…) comes from the
   // crew member, unless an older chat saved a specialist mode in its thinking setting.
@@ -150,10 +159,8 @@ export async function POST(request: Request) {
         // Three-takes answers stay short and fast, so they skip web search.
         let useWeb = !!methodOpt?.web && mode !== "council";
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
-        let billedIn = 0;
         let inTok = 0;
         let outTok = 0;
-        let searches = 0;
         let note: string | undefined;
         const sources = new Map<string, string>();
         const found = new Map<string, string>();
@@ -181,6 +188,7 @@ export async function POST(request: Request) {
           try {
             s = runTurn(useWeb ? [webTools[webStep]] : undefined);
             for await (const event of s) {
+              bill.see(event);
               if (event.type === "content_block_delta") {
                 if (event.delta.type === "text_delta") send(controller, { t: event.delta.text });
                 else if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
@@ -209,10 +217,8 @@ export async function POST(request: Request) {
           const final = await s.finalMessage();
           const u = final.usage;
           inTok += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-          // Price cache writes at 1.25x and cache reads at 0.1x of normal input.
-          billedIn += u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
           outTok += u.output_tokens;
-          searches += u.server_tool_use?.web_search_requests ?? 0;
+          send(controller, {});
           collectSources(final.content, sources, found);
           if (final.stop_reason === "pause_turn") {
             convo.push({ role: "assistant", content: final.content });
@@ -222,11 +228,9 @@ export async function POST(request: Request) {
           if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
           break;
         }
-        // Web search is billed at $10 per 1,000 searches.
-        const cost = costUSD(modelKey, billedIn, outTok) + searches * 0.01 + routeCost;
         send(controller, {
           done: true,
-          cost,
+          cost: bill.total(),
           inTok,
           outTok,
           model: modelKey,
@@ -234,9 +238,11 @@ export async function POST(request: Request) {
           sources: [...(sources.size ? sources : found)].slice(0, sources.size ? 12 : 6).map(([url, title]) => ({ url, title })),
         });
       } catch (err) {
-        send(controller, { error: claudeErrorMessage(err) });
+        const message = claudeErrorMessage(err);
+        // The browser may already be gone if the owner pressed Stop.
+        if (!request.signal.aborted) send(controller, { error: message, cost: bill.total() });
       } finally {
-        controller.close();
+        if (!request.signal.aborted) controller.close();
       }
     },
   });

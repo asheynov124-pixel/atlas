@@ -223,8 +223,9 @@ async function botDetail(app, id) {
               h(
                 'p',
                 { class: 'hint' },
-                `Morning ${routine.morningHour}:00, then every ${routine.everyHours} hours. ${routine.nextRunAt ? `Next ${when(routine.nextRunAt)}.` : ''} ${routine.lastRunAt ? `Last ran ${when(routine.lastRunAt)}.` : 'Has not run yet.'}`,
+                `Morning ${routine.morningHour}:00, then every ${routine.everyHours} hours. ${routine.nextRunAt ? `Next ${when(routine.nextRunAt)}.` : ''} ${!routine.lastRunAt ? 'Has not run yet.' : routine.lastError ? `Last tried ${when(routine.lastRunAt)}, and it did not run.` : `Last ran ${when(routine.lastRunAt)}.`}`,
               ),
+              routine.lastError ? h('p', { class: 'form-error' }, routine.lastError) : null,
               h(
                 'div',
                 { class: 'row' },

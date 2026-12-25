@@ -59,19 +59,21 @@ public final class HarborService: HTTPRequestHandling, @unchecked Sendable {
         guard peerPolicy.allows(peer) else {
             return .respond("(forbidden)", .error(403, "Harbor only answers devices on your tailnet"))
         }
-        if limiter.isThrottled(peer) {
-            try? await Task.sleep(nanoseconds: UInt64(limiter.delay * 1_000_000_000))
-        }
-
         let config = configStore.current()
         let verified: RequestVerifier.Verified
         switch verifier.verify(head, token: config.token) {
         case .success(let result):
             verified = result
+            limiter.clear(peer)
         case .failure(let failure):
             // Only a wrong signature is a guess at the token. A skewed clock, an unsigned request or a replay
             // reveals nothing to the sender, and throttling them would punish a phone whose clock was off.
+            let throttled = limiter.isThrottled(peer)
             if failure == .signature { limiter.recordFailure(peer) }
+            // Every kind of refusal waits, so the time an answer takes says nothing about why.
+            if throttled {
+                try? await Task.sleep(nanoseconds: UInt64(limiter.delay * 1_000_000_000))
+            }
             var response = HTTPResponse.error(401, failure.message)
             response.headers.add("WWW-Authenticate", RequestSignature.authScheme)
             response.headers.add(RequestSignature.errorHeader, failure.code)

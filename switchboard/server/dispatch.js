@@ -8,7 +8,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { newId } from './store.js';
-import { listModels, streamModel, friendlyError } from './providers.js';
+import { listModels, streamModel, friendlyError, isAnthropicAddress, neverRan } from './providers.js';
+import { SpendCeilingError } from './spend.js';
 import { resolveCwd } from './terminal.js';
 
 export const CLAUDE_CODE_MODEL = 'claude-opus-5-5';
@@ -21,6 +22,8 @@ const MAX_RECORDS = 200;
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 // How long a worker's process group has to exit after SIGTERM before SIGKILL.
 const DEFAULT_STOP_GRACE_MS = 2_000;
+// How long after SIGKILL its output is still waited for.
+const DRAIN_MS = 250;
 
 // The prompt passed on the command line is ours. The owner's task goes on
 // stdin, so a task that looks like a flag cannot start a cloud session.
@@ -94,7 +97,12 @@ function clip(text, max = MAX_OUTPUT) {
 
 function findProvider(store, worker) {
   const providers = store.config.providers || [];
-  if (worker === 'claude-code') return providers.find((provider) => provider.type === 'anthropic') || null;
+  if (worker === 'claude-code') {
+    // Claude Code runs on the owner's Claude connection. A connection to some
+    // other service that speaks the same format is not one.
+    const claude = providers.filter((provider) => provider.type === 'anthropic');
+    return claude.find((provider) => isAnthropicAddress(provider.baseUrl)) || claude.find((provider) => provider.preset === 'anthropic') || null;
+  }
   if (worker === 'codex') {
     return (
       providers.find((provider) => provider.preset === 'openai') ||
@@ -133,7 +141,20 @@ export class Dispatch {
     this.stopGraceMs = deps.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     this.kill = deps.kill || ((pid, signal) => process.kill(pid, signal));
     this.runs = deps.runs || null;
+    this.spend = deps.spend || null;
     this.records = this.#load();
+    this.closing = new AbortController();
+    this.working = new Set();
+  }
+
+  // Stops the workers on this computer when the app stops, and waits for
+  // their records. A worker does not carry on with nothing watching it.
+  async close() {
+    this.closing.abort();
+    let timer;
+    const longEnough = new Promise((resolve) => (timer = setTimeout(resolve, this.stopGraceMs + DRAIN_MS * 2)));
+    await Promise.race([Promise.allSettled([...this.working]), longEnough]);
+    clearTimeout(timer);
   }
 
   systemNote(conv) {
@@ -170,7 +191,7 @@ export class Dispatch {
     // terminal command, including when this thread has the terminal off.
     // An edited card does not become a shell command. Muse Wonder is an API turn.
     if (WORKERS[name]?.kind === 'cli' && task && task.length <= MAX_TASK) {
-      const approval = await this.#approveHost(run, call, WORKERS[name], task);
+      const approval = await this.#approveHost(conv, run, call, WORKERS[name], task);
       if (!approval.ok) {
         const output = approval.output;
         await this.#save(blank({
@@ -201,7 +222,7 @@ export class Dispatch {
   }
 
   // Parks until the owner presses Approve or Don't run. Nothing is spawned here.
-  async #approveHost(run, call, spec, task) {
+  async #approveHost(conv, run, call, spec, task) {
     const command = `${spec.product}: ${task}`;
     if (!run || !this.runs?.waitForApproval) {
       return { ok: false, command, output: `${spec.product} did not start. It runs only after you approve it.` };
@@ -212,10 +233,14 @@ export class Dispatch {
     const answer = await this.runs.waitForApproval(run, approvalId);
     const approved = answer?.decision === 'approve';
     run.emit('approval_resolved', { approvalId, callId: call.id, decision: approved ? 'approved' : 'denied', command });
+    const worker = typeof call.input?.worker === 'string' ? call.input.worker.trim().toLowerCase() : '';
+    const audit = { kind: 'ai_worker', conversation: conv.id, callId: call.id, approvalId, worker, proposed: command };
     if (!approved) {
       const note = typeof answer?.note === 'string' ? answer.note.trim() : '';
+      await this.store.appendAudit({ ...audit, decision: 'denied', note });
       return { ok: false, command, note, output: `You declined to start ${spec.product}. Nothing ran.${note ? ` ${note}` : ''}` };
     }
+    await this.store.appendAudit({ ...audit, decision: 'approved' });
     return { ok: true, command };
   }
 
@@ -255,7 +280,7 @@ export class Dispatch {
       conv.messages.push(msg);
       await this.store.saveConversation(conv);
       run.emit('message_end', { message: msg });
-      const approval = await this.#approveHost(run, call, spec, prompt);
+      const approval = await this.#approveHost(conv, run, call, spec, prompt);
       const outcome = approval.ok
         ? await this.start({ projectId: conv.projectId, conversationId: conv.id, worker: name, task: prompt, signal: run.signal })
         : await this.#denied(conv, name, prompt, spec, approval);
@@ -327,13 +352,22 @@ export class Dispatch {
     }
 
     if (spec.kind === 'api') return this.#muse({ projectId, conversationId, task: prompt, provider, model, signal });
-    return this.#cli({ spec, projectId, conversationId, task: prompt, provider, model, signal });
+    const work = this.#cli({ spec, projectId, conversationId, task: prompt, provider, model, signal });
+    this.working.add(work);
+    return work.finally(() => this.working.delete(work));
   }
 
   async #cli({ spec, projectId, conversationId, task, provider, model, signal }) {
     const key = apiKey(spec, provider);
     if (!key) {
       const output = missingKey(spec);
+      const record = await this.#save(blank({ projectId, conversationId, worker: idOf(spec), task, product: spec.product, model, status: 'failed', ran: false, output }));
+      return { isError: true, output, record: publicRecord(record) };
+    }
+    // What these programs spend cannot be read from here, so the ceiling is
+    // kept by not starting one once the day has reached it.
+    if (this.spend?.blocked()) {
+      const output = `${spec.product} did not run. ${new SpendCeilingError(this.spend.ceiling()).message}`;
       const record = await this.#save(blank({ projectId, conversationId, worker: idOf(spec), task, product: spec.product, model, status: 'failed', ran: false, output }));
       return { isError: true, output, record: publicRecord(record) };
     }
@@ -345,12 +379,14 @@ export class Dispatch {
 
     const cwd = resolveCwd(this.store.settings.terminal?.cwd);
     const args = spec.bin === 'claude' ? claudeArgs(model) : codexArgs(model);
-    const env = childEnv(spec.bin === 'claude' ? { ANTHROPIC_API_KEY: key } : { CODEX_API_KEY: key });
+    const env = childEnv(workerKey(spec, provider, key));
+    if (this.closing.signal.aborted) return { isError: true, output: `${spec.product} did not start. Switchboard was shutting down.`, record: null };
     const result = await runProcess(this.spawn, spec.bin, args, {
       cwd,
       env,
       stdin: task,
       signal,
+      closing: this.closing.signal,
       timeoutMs: this.timeoutMs,
       stopGraceMs: this.stopGraceMs,
       kill: this.kill,
@@ -386,19 +422,18 @@ export class Dispatch {
     }
     let text = '';
     try {
-      for await (const ev of this.streamModel({
-        provider,
-        model,
-        messages: [{ role: 'user', content: task }],
-        signal,
-      })) {
+      const request = { provider, model, messages: [{ role: 'user', content: task }], signal };
+      for await (const ev of this.spend ? this.spend.meter(this.streamModel, request) : this.streamModel(request)) {
         if (ev.type === 'text') text += ev.text;
         if (ev.type === 'done' && ev.message?.text) text = ev.message.text;
       }
     } catch (err) {
-      const output = `Muse Wonder did not run. ${friendlyError(err)}`;
-      const record = await this.#save(blank({ projectId, conversationId, worker: 'muse-wonder', task, product: 'Muse Wonder', model, status: 'failed', ran: false, output }));
-      return { isError: true, output, record: publicRecord(record) };
+      const ran = Boolean(text) || !neverRan(err);
+      const why = signal?.aborted ? 'You stopped it.' : friendlyError(err);
+      const partial = text.trim() ? `\nThis is what arrived:\n${text.trim()}` : '';
+      const output = `Muse Wonder did not ${ran ? 'finish' : 'run'}. ${why}${partial}`;
+      const record = await this.#save(blank({ projectId, conversationId, worker: 'muse-wonder', task, product: 'Muse Wonder', model, status: 'failed', ran, output: clip(output) }));
+      return { isError: true, output: clip(output, 8_000), record: publicRecord(record) };
     }
     const output = text.trim() || 'Muse Wonder ran and printed nothing.';
     const record = await this.#save(
@@ -453,9 +488,16 @@ function idOf(spec) {
 
 function apiKey(spec, provider) {
   if (provider.apiKey) return provider.apiKey;
-  if (spec.bin === 'claude') return process.env.ANTHROPIC_API_KEY || '';
+  // This computer's own key is for Anthropic, not for another address.
+  if (spec.bin === 'claude') return (isAnthropicAddress(provider.baseUrl) && process.env.ANTHROPIC_API_KEY) || '';
   if (spec.bin === 'codex') return process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY || '';
   return '';
+}
+
+// A key travels with the address of the connection it came from.
+function workerKey(spec, provider, key) {
+  if (spec.bin !== 'claude') return { CODEX_API_KEY: key };
+  return { ANTHROPIC_API_KEY: key, ...(isAnthropicAddress(provider.baseUrl) ? {} : { ANTHROPIC_BASE_URL: provider.baseUrl }) };
 }
 
 function missingConnection(worker) {
@@ -514,7 +556,7 @@ function publicRecord(record) {
   };
 }
 
-function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, stopGraceMs = DEFAULT_STOP_GRACE_MS, kill }) {
+function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, closing, timeoutMs, stopGraceMs = DEFAULT_STOP_GRACE_MS, kill }) {
   return new Promise((resolve) => {
     let child;
     try {
@@ -536,6 +578,7 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, 
       clearTimeout(timer);
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
+      closing?.removeEventListener('abort', onClosing);
       resolve({ started, exitCode, output: `${output}${stopNote}${extra || ''}` });
     };
     // The record is written only after this promise resolves, and it resolves
@@ -545,13 +588,23 @@ function runProcess(spawnImpl, bin, args, { cwd, env, stdin, signal, timeoutMs, 
       stopNote = note;
       signalGroup(child, 'SIGTERM', kill);
       killTimer = setTimeout(() => {
-        if (!settled) signalGroup(child, 'SIGKILL', kill);
+        if (settled) return;
+        signalGroup(child, 'SIGKILL', kill);
+        // A program that left the worker's process group can still hold its
+        // output open. The result does not wait for that program.
+        killTimer = setTimeout(() => {
+          child.stdout?.destroy?.();
+          child.stderr?.destroy?.();
+          finish(child.exitCode ?? null, '\n[a program it started may still be running]');
+        }, DRAIN_MS);
       }, stopGraceMs);
     };
     const timer = setTimeout(() => requestStop('\n[stopped: the worker was still running]'), timeoutMs);
     const onAbort = () => requestStop('\n[stopped by the owner]');
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
+    const onClosing = () => requestStop('\n[stopped: Switchboard was shutting down]');
+    closing?.addEventListener('abort', onClosing, { once: true });
     const collect = (buf) => {
       output += buf.toString('utf8');
       if (output.length > MAX_OUTPUT * 2) output = output.slice(-MAX_OUTPUT);

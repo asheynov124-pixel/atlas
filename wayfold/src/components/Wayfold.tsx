@@ -10,6 +10,7 @@ import {
   toApiMessages,
   uid,
   type Chat,
+  type CouncilPart,
   type Msg, startedAt as chatStart } from "@/lib/store";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { readBackup, settle } from "@/lib/merge";
@@ -39,6 +40,9 @@ async function streamReply(
   let text = "";
   let thinking = "";
   let status = "";
+  let spent = 0; // what it has cost so far
+  // Keep what did arrive. The reason goes under it, or in its place when there is nothing to show.
+  const cutShort = (why: string): StreamResult => ({ text, cost: spent, thinking: thinking || undefined, ...(text ? { note: why } : { error: why }) });
   let res: Response;
   try {
     res = await fetch("/api/chat", {
@@ -62,7 +66,7 @@ async function streamReply(
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
-  let out: StreamResult = { text, cost: 0 };
+  let out: StreamResult | null = null;
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -73,7 +77,8 @@ async function streamReply(
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
-        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; agent?: AgentId; model?: ModelKey; done?: boolean; cost?: number; note?: string; error?: string; sources?: Source[] };
+        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; agent?: AgentId; model?: ModelKey; done?: boolean; cost?: number; spent?: number; note?: string; error?: string; sources?: Source[] };
+        spent = ev.cost ?? ev.spent ?? spent;
         if (ev.agent) {
           onUpdate({ text, thinking, status, agent: ev.agent, model: ev.model });
         } else if (ev.t) {
@@ -87,23 +92,28 @@ async function streamReply(
           status = ev.st;
           onUpdate({ text, thinking, status });
         } else if (ev.done) {
-          out = { text, cost: ev.cost ?? 0, note: ev.note, thinking, sources: ev.sources?.length ? ev.sources : undefined };
+          out = { text, cost: spent, note: ev.note, sources: ev.sources?.length ? ev.sources : undefined };
         } else if (ev.error) {
-          out = { text, cost: 0, error: text ? undefined : ev.error, note: text ? ev.error : undefined };
+          out = cutShort(ev.error);
         }
       }
     }
   } catch (e) {
-    if (e instanceof Error && e.name === "AbortError") return { text, cost: 0, note: "Stopped." };
-    return { text, cost: 0, error: text ? undefined : "The connection dropped.", note: text ? "The connection dropped." : undefined };
+    if (e instanceof Error && e.name === "AbortError") return { ...cutShort(""), error: undefined, note: "Stopped." };
+    return cutShort("The connection dropped.");
   }
-  return { ...out, text, thinking: thinking || undefined };
+  return out ? { ...out, thinking: thinking || undefined } : cutShort("This reply was cut off before it finished.");
 }
 
 function lastLine(t: string): string {
   const lines = t.trim().split(/\n+/).filter((l) => l.trim());
   const l = (lines[lines.length - 1] ?? "").replace(/[*_#`>]/g, "").trim();
   return l.length > 140 ? "…" + l.slice(-140) : l;
+}
+
+/** Where your last message is in a chat, or -1. */
+function lastQuestion(chat: Chat): number {
+  return chat.messages.map((m) => m.role).lastIndexOf("user");
 }
 
 function greeting(): string {
@@ -160,6 +170,7 @@ export default function Wayfold() {
   const replyingIn = useRef<string | null>(null); // the chat a reply is arriving in
   const checkAbort = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const warpRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -228,6 +239,26 @@ export default function Wayfold() {
     return list;
   }, [skillQuery, SKILLS]);
 
+  // A new day fills the tank, even if the app stays open overnight. Timers stop while a device
+  // sleeps, so look again whenever the app comes back too.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const look = () => {
+      setSpent(loadSpent());
+      setMinute(Date.now()); // keeps "Refills in" right
+    };
+    const timer = setInterval(look, 60_000);
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    window.addEventListener("pageshow", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+      window.removeEventListener("pageshow", look);
+    };
+  }, []);
+
   const fluidPct = Math.max(0, Math.round((1 - spent / TANK_USD) * 100));
 
   // Auto-scroll while the reply streams, unless the reader scrolled up.
@@ -258,6 +289,11 @@ export default function Wayfold() {
     },
     [patchChat],
   );
+
+  /** One thing at a time: a reply, or a new dimension opening. Refs, so it's right even before the next render. */
+  function occupied() {
+    return warpRef.current || !!abortRef.current;
+  }
 
   function charge(usd: number) {
     if (usd > 0) setSpent(addSpent(usd));
@@ -473,24 +509,24 @@ export default function Wayfold() {
 
   async function runCouncil(chat: Chat) {
     const msgId = uid();
-    const council = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
+    const council: CouncilPart[] = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, council }] }));
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
-    const history = toApiMessages(chat.messages, NAMES);
+    const history = toApiMessages(chat.messages.slice(0, lastQuestion(chat) + 1), NAMES);
     await Promise.all(
       COUNCIL.map(async (id) => {
-        const setPart = (fn: (p: (typeof council)[number]) => (typeof council)[number]) =>
+        const setPart = (fn: (p: CouncilPart) => CouncilPart) =>
           patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
         const r = await streamReply(
           { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think },
           (live) => setPart((p) => ({ ...p, content: live.text })),
           ctrl.signal,
         );
-        setPart((p) => ({ ...p, content: r.text, done: true, error: r.error, cost: r.cost }));
+        setPart((p) => ({ ...p, content: r.text, done: true, error: r.error, note: r.note, cost: r.cost }));
         charge(r.cost);
       }),
     );
@@ -502,7 +538,7 @@ export default function Wayfold() {
 
   function send() {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || occupied()) return;
     setDraft("");
     setPortalOpen(false);
     const chat = commitUser(text);
@@ -516,7 +552,9 @@ export default function Wayfold() {
   function warp(then: () => void) {
     setPortalOpen(false);
     setWarping(true);
+    warpRef.current = true;
     setTimeout(() => {
+      warpRef.current = false;
       then();
       setWarping(false);
     }, 900);
@@ -524,6 +562,7 @@ export default function Wayfold() {
 
   /** Copy this conversation, up to and including message index `upto`, into a new dimension. */
   function fork(from: Chat, upto: number, thenReroll = false) {
+    if (occupied()) return;
     const family = chats.filter((c) => c.rootId === from.rootId);
     const dim = Math.max(...family.map((c) => c.dim)) + 1;
     const now = Date.now();
@@ -545,22 +584,15 @@ export default function Wayfold() {
   }
 
   function portalFork() {
-    if (!active || busy) return;
-    fork(active, active.messages.length - 1);
+    if (active) fork(active, active.messages.length - 1);
   }
 
   function portalReroll() {
-    if (!active || busy) return;
-    let lastUser = -1;
-    active.messages.forEach((m, i) => {
-      if (m.role === "user") lastUser = i;
-    });
-    if (lastUser < 0) return;
-    fork(active, lastUser, true);
+    if (active && lastQuestion(active) >= 0) fork(active, lastQuestion(active), true);
   }
 
   function portalCouncil() {
-    if (busy) return;
+    if (occupied()) return;
     const text = draft.trim();
     const hasUser = active?.messages.some((m) => m.role === "user");
     if (!text && !hasUser) {
@@ -732,7 +764,7 @@ export default function Wayfold() {
             <i style={{ width: `${fluidPct}%`, background: fuelColor }} />
           </div>
           <div className="fuel-note">
-            {fluidPct === 0 ? "Tank empty. " : fluidPct < 20 ? "Running low. " : ""}Refills in {loaded ? hoursToMidnight() : "…"}
+            {fluidPct === 0 ? "Past today's mark. " : fluidPct < 20 ? "Running low. " : ""}Refills in {loaded ? hoursToMidnight() : "…"}. It&apos;s a meter, not a limit.
           </div>
         </div>
       </aside>
@@ -881,6 +913,9 @@ export default function Wayfold() {
                               {!p.done && <span className="caret" />}
                             </div>
                           )}
+                          {p.note && <div className="note">{p.note}</div>}
+                          {/* A finished answer always has a cost, even if it is 0. */}
+                          {!m.streaming && p.cost === undefined && <div className="note">Unfinished.</div>}
                         </div>
                       ))}
                     </div>
@@ -1135,7 +1170,7 @@ export default function Wayfold() {
                     <Icon d={I.stop} />
                   </button>
                 ) : (
-                  <button className="px-send" onClick={send} aria-label="Send" disabled={!draft.trim()} style={draft.trim() ? undefined : { opacity: 0.45 }}>
+                  <button className="px-send" onClick={send} aria-label="Send" disabled={!draft.trim() || warping} style={draft.trim() ? undefined : { opacity: 0.45 }}>
                     <Icon d={I.send} />
                   </button>
                 )}

@@ -4,7 +4,8 @@ Harbor is Sanctum's companion for your Mac. It's a small command-line program th
 background and does two jobs for the Sanctum app on your iPhone:
 
 1. **Mac Mirror.** It keeps an exact copy of your vault on the Mac, so a lost or broken phone isn't
-   the end of your library. The phone can restore from it.
+   the end of your library. The phone can restore from it. What the phone deletes or replaces stays on
+   the Mac for a while longer: see [Getting something back](#getting-something-back).
 2. **Night shift.** It restyles photos overnight with [Draw Things](https://drawthings.ai) running on
    the same Mac, and hands the results back to the phone in sealed form.
 
@@ -26,7 +27,8 @@ on cellular. The wire format is in [`docs/HARBOR_PROTOCOL.md`](../docs/HARBOR_PR
   HTTP is fine here. On top of that, every request is signed with the pairing token (HMAC-SHA256 over
   the method, path, time and body hash). The token itself never travels, a captured request can't be
   replayed or changed, and a clock more than two minutes off is refused. Harbor slows down an address
-  that keeps failing (after 20 failures in 10 minutes, 10 seconds per answer).
+  that keeps failing (after 20 failures in 10 minutes, 10 seconds per refusal). A correctly signed
+  request is always answered at once, and ends the slowdown.
 - **Night-shift photos carry no metadata.** The phone re-encodes each preview from its pixels, so
   location (GPS), camera and date metadata never reach the Mac.
 - **The log** (`~/Library/Logs/Harbor/harbor.log`) records method, path template, status and
@@ -37,7 +39,12 @@ Everything Harbor keeps lives in `~/Library/Application Support/Harbor/` (folder
 
 ```
 config.json          token, port, Draw Things address, name
+harbor.lock          held by the running copy, so a second one can't disturb it
 vaults/<vault>/…     the mirror (ciphertext)
+vaults/<vault>/Recently Deleted/<day>/…
+                     photos the phone deleted or replaced, for 30 days (ciphertext)
+vaults/<vault>/Earlier Versions/
+                     earlier keys.json and index.snc (ciphertext)
 inbox/<vault>/*.snx  sealed night-shift results waiting for the phone
 state/<vault>/       manifest.json: cached SHA-256 per file, keyed on size and modification time
 tmp/                 uploads in progress (cleared when Harbor starts)
@@ -83,6 +90,52 @@ Click **Allow**.
 
 Set `HARBOR_HOME` to keep the data somewhere else (an external disk, say); `install` passes it on to
 the LaunchAgent.
+
+## Getting something back
+
+The mirror follows the phone, but Harbor never throws a file away at once:
+
+- **`Recently Deleted/<day>/`** holds every photo file the phone deleted or replaced that day, under its
+  usual path (`blobs/ab/….snc`). Harbor removes a day's folder for good after 30 days. A second folder for
+  the same day is called `<day> 2`, and so on.
+- **`Earlier Versions/`** holds up to 35 earlier copies each of `keys.json` (what your Recovery Key opens)
+  and `index.snc` (the list of photos and albums): the newest 5, plus the first one replaced on each of
+  the last 30 days that had any. The date and time in the name say when that copy was replaced.
+
+Both folders sit inside `vaults/<vault>/`. The days and times are in UTC. The phone can't see or change
+them, and they aren't part of a restore. The files are encrypted like the rest of the mirror, so you need
+the Recovery Key that belonged to the vault at that time.
+
+To go back, build a second copy of the vault and restore the phone from that. The first copy stays as it
+is. In Terminal:
+
+```sh
+cd ~/Library/"Application Support"/Harbor/vaults
+ls -lt                                      # one folder per mirrored vault
+OLD=3f2504e0-4f89-41d3-9a0c-0305e82c3301    # the folder you want something back from
+NEW=$(uuidgen | tr A-Z a-z)
+cp -cRp "$OLD" "$NEW" && cd "$NEW"          # -c: takes no extra space on the Mac's own disk
+ls "Earlier Versions" "Recently Deleted"    # find the last moment when all was well
+```
+
+Now, inside the new folder, put back the first copy of each file that was replaced *after* that moment
+(use the names `ls` printed), then the deleted photos. If `Earlier Versions` has no copy from after that
+moment, the file didn't change: leave it.
+
+```sh
+cp -p "Earlier Versions/2026-12-25 04-38-01.250 UTC keys.json" keys.json
+cp -p "Earlier Versions/2026-12-25 04-38-01.190 UTC index.snc" index.snc
+for day in "Recently Deleted"/*; do cp -Rpn "$day"/. .; done
+```
+
+`-n` leaves photos that are still in the mirror alone. If one of those is damaged, copy its earlier file
+over it by hand. Then, on an iPhone without a vault, choose **Restore from your Mac**, pick the new copy
+and use the Recovery Key. If the phone already has a vault you want to keep, make a backup of it first
+(Settings), because restoring needs an empty Sanctum. From then on the phone mirrors into the new folder,
+so keep that one. The old folder is yours to delete once you're sure nothing is missing.
+
+Deleted files take up space until they go. `harbor status` shows how much. To free it sooner, or to be rid
+of a photo at once, delete folders in `Recently Deleted` yourself.
 
 ## Tailscale
 
@@ -153,8 +206,11 @@ run `harbor install` again.
 **The phone forgot the pairing after an update.** Pairings with a local network or `.local` address
 aren't accepted any more. Connect Tailscale on the Mac and run `harbor pair`.
 
-**"Couldn't listen on port 7878".** Another copy of Harbor is running (`harbor serve` in a terminal
-while the agent also runs), or another program uses the port. Stop one, or `harbor config --port 7879`
+**"Another copy of Harbor is already running".** Only one copy can use the data folder at a time, usually
+the one that starts at login. Use that one, or run `harbor uninstall` before `harbor serve`. With `--wait`,
+Harbor waits for the other copy to stop.
+
+**"Couldn't listen on port 7878".** Another program uses the port. Stop it, or `harbor config --port 7879`
 and pair again.
 
 **The agent doesn't start after `install`.** `launchctl print gui/$(id -u)/app.sanctum.harbor` shows
@@ -163,7 +219,8 @@ why. If you used `--in-place` from inside Desktop, Documents or Downloads, insta
 **Night shift says Draw Things isn't answering.** Open Draw Things and check the API Server settings
 above. `curl http://127.0.0.1:7860/sdapi/v1/options` should print JSON.
 
-**Uploads fail with 507.** The Mac's disk is nearly full. Harbor keeps at least 256 MB free.
+**Uploads fail with 507.** The Mac's disk is nearly full. Harbor keeps at least 256 MB free. Recently
+deleted photos count too: see [Getting something back](#getting-something-back).
 
 **Start over.** `harbor uninstall`, then delete `~/Library/Application Support/Harbor` (this deletes
 the mirror and any results the phone hasn't collected).

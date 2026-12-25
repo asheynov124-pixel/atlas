@@ -7,6 +7,13 @@ import { isWorkspaceMediaSrc } from './media-src.js';
 
 const NARROW = '(max-width: 860px)';
 
+const WORKING = 'The model is working…';
+const RETRY_MS = 10_000;
+
+// Document text that was not saved when its page closed, by conversation.
+// Held in memory only, and put back when that conversation opens again.
+const unsaved = new Map();
+
 function titleOf(text) {
   const heading = /^#{1,6}\s+(.+)$/m.exec(text || '');
   const line = (heading?.[1] || String(text || '').split('\n').find((item) => item.trim()) || 'Document').replace(/^#+\s*/, '').trim();
@@ -34,8 +41,14 @@ export function artifactColumn({ convId, title = () => '' }) {
   const files = new Map();
   let current = null;
   let mode = 'edit';
-  let savedText = '';
+  let savedText = ''; // the stored text the editor started from
+  let sent = null; // text of a save that got no answer
+  let clash = null; // newer stored text, while the editor holds unsaved text
   let saving = null;
+  let retry = null;
+  let busy = false;
+  let closed = false;
+  const dirty = () => Boolean(doc) && editor.value !== savedText;
 
   const opener = h('button', {
     class: 'btn ghost small artifact-open',
@@ -75,41 +88,65 @@ export function artifactColumn({ convId, title = () => '' }) {
   const closeBtn = h('button', { class: 'btn ghost small artifact-close', type: 'button', onclick: () => close() }, 'Close');
 
   const docbar = h('div', { class: 'docbar' }, undo, back, changesBtn, previewBtn, copyBtn, downloadBtn, h('span', { class: 'grow' }), status, count);
-  const el = h('aside', { class: 'artifact-col', hidden: true, 'aria-label': 'Artifacts' }, h('div', { class: 'artifact-head' }, heading, picker, closeBtn), docbar, editor, preview, changes, frame);
+  const clashBar = h(
+    'div',
+    { class: 'msg-notice doc-clash', role: 'status', hidden: true },
+    'The document changed while your text was not saved. Changes shows both. ',
+    h('button', { class: 'btn small', type: 'button', onclick: () => keepMine() }, 'Keep my text'),
+    ' ',
+    h('button', { class: 'btn small', type: 'button', onclick: () => useStored() }, 'Use the new version'),
+  );
+  const el = h('aside', { class: 'artifact-col', hidden: true, 'aria-label': 'Artifacts' }, h('div', { class: 'artifact-head' }, heading, picker, closeBtn), docbar, clashBar, editor, preview, changes, frame);
 
   const paintCount = () => {
     count.hidden = current !== 'document';
     if (current === 'document') count.textContent = words(editor.value);
   };
 
+  // Throws when the text could not be saved, so whatever comes next can stop.
   const save = async () => {
-    if (!doc || editor.value === savedText) return;
+    while (saving) await saving.catch(() => {});
+    if (!dirty()) return;
+    if (clash !== null) throw new Error('The document changed while your text was not saved. Open it and choose which text to keep.');
     const text = editor.value;
     status.textContent = 'Saving…';
-    saving = patch(`/api/conversations/${convId}/doc`, { text })
-      .then((res) => {
-        savedText = text;
-        doc = { ...doc, text, canUndo: res.canUndo, before: res.before ?? doc.before, title: res.title || titleOf(text), version: res.version };
-        undo.disabled = !res.canUndo;
-        changesBtn.disabled = doc.before == null;
-        heading.textContent = doc.title;
-        status.textContent = 'Saved';
-        paintOpener();
-      })
-      .catch((err) => {
-        status.textContent = 'Not saved';
-        fail(err);
-      })
-      .finally(() => {
-        saving = null;
-      });
-    await saving;
+    sent = text;
+    saving = patch(`/api/conversations/${convId}/doc`, { text });
+    try {
+      const res = await saving;
+      savedText = text;
+      sent = null;
+      doc = { ...doc, text, canUndo: res.canUndo, before: res.before ?? doc.before, title: res.title || titleOf(text), version: res.version };
+      undo.disabled = !res.canUndo;
+      changesBtn.disabled = doc.before == null;
+      heading.textContent = doc.title;
+      status.textContent = 'Saved';
+      paintOpener();
+    } catch (err) {
+      status.textContent = 'Not saved';
+      throw err;
+    } finally {
+      saving = null;
+    }
   };
-  const saveSoon = debounce(save, 1200);
+
+  // The save that typing starts. The server refuses one while the model is
+  // working, so that waits for load() at the end of the reply.
+  const autosave = async (quiet = false) => {
+    clearTimeout(retry);
+    if (busy || closed || clash !== null) return;
+    try {
+      await save();
+    } catch (err) {
+      if (!quiet) fail(err);
+      if (!closed && (!err.status || err.status === 409 || err.status >= 500)) retry = setTimeout(() => autosave(true), RETRY_MS);
+    }
+  };
+  const saveSoon = debounce(() => autosave(), 1200);
 
   editor.addEventListener('input', () => {
     if (current !== 'document') return;
-    status.textContent = 'Editing…';
+    status.textContent = clash === null ? 'Editing…' : 'Not saved';
     if (doc) doc.title = titleOf(editor.value);
     heading.textContent = doc?.title || 'Document';
     paintCount();
@@ -229,14 +266,58 @@ export function artifactColumn({ convId, title = () => '' }) {
     paintBody();
   }
 
+  // Takes in the server's copy. Text here that is not saved yet stays in the
+  // editor. If the stored text also moved on, the owner picks between them.
+  function take(next) {
+    if (doc && next.version < doc.version) return false; // an older answer, arriving late
+    const mine = dirty() && editor.value !== next.text;
+    doc = next;
+    clash = null;
+    if (!mine) {
+      editor.value = next.text;
+      savedText = next.text;
+    } else {
+      if (next.text === sent) savedText = sent;
+      else if (next.text !== savedText) clash = next.text;
+      doc.title = titleOf(editor.value);
+      if (clash !== null) doc.before = clash;
+      status.textContent = 'Not saved';
+    }
+    clashBar.hidden = clash === null;
+    return true;
+  }
+
+  function keepMine() {
+    savedText = clash;
+    clash = null;
+    clashBar.hidden = true;
+    autosave();
+  }
+
+  function useStored() {
+    doc = { ...doc, text: clash, title: titleOf(clash), before: editor.value };
+    editor.value = clash;
+    savedText = clash;
+    clash = null;
+    clashBar.hidden = true;
+    status.textContent = '';
+    paintBody();
+  }
+
   function applyStored(conv) {
-    if (!conv.doc) doc = null;
-    else {
-      doc = stateFromDoc(conv.doc);
-      if (document.activeElement !== editor || editor.value === savedText) {
-        editor.value = doc.text;
-        savedText = doc.text;
+    const left = unsaved.get(convId);
+    if (!conv.doc) {
+      if (!dirty()) doc = null;
+    } else {
+      if (left && !doc) {
+        doc = { version: 0 };
+        editor.value = left.text;
+        savedText = left.base;
+        sent = left.sent;
+        unsaved.delete(convId);
       }
+      take(stateFromDoc(conv.doc));
+      if (dirty() && clash === null) saveSoon();
     }
     const seen = new Set();
     for (const art of conv.artifacts || []) {
@@ -259,16 +340,15 @@ export function artifactColumn({ convId, title = () => '' }) {
   }
 
   function showDocument(state, statusText) {
-    doc = {
+    const taken = take({
       text: state.text ?? '',
       canUndo: Boolean(state.canUndo),
       before: state.before ?? null,
       title: state.title || titleOf(state.text),
       version: state.version,
-    };
-    editor.value = doc.text;
-    savedText = doc.text;
-    if (statusText) status.textContent = statusText;
+    });
+    if (!taken) return;
+    if (statusText && !dirty()) status.textContent = statusText;
     paintCount();
     open('document', { force: !narrow() });
   }
@@ -298,9 +378,11 @@ export function artifactColumn({ convId, title = () => '' }) {
   }
 
   const beforeUnload = () => {
-    if (doc && editor.value !== savedText) navigator.sendBeacon?.(`/api/conversations/${convId}/doc`, new Blob([JSON.stringify({ text: editor.value })], { type: 'application/json' }));
+    if (dirty()) navigator.sendBeacon?.(`/api/conversations/${convId}/doc`, new Blob([JSON.stringify({ text: editor.value })], { type: 'application/json' }));
   };
   window.addEventListener('pagehide', beforeUnload);
+  const onOnline = () => autosave(true);
+  window.addEventListener('online', onOnline);
   const mq = window.matchMedia(NARROW);
   const onMq = () => {
     if (!mq.matches && (doc || files.size) && current) open(current, { force: true });
@@ -314,23 +396,40 @@ export function artifactColumn({ convId, title = () => '' }) {
     showDocument,
     upsert,
     open: (id) => open(id, { force: true }),
-    setBusy(busy) {
+    setBusy(value) {
+      busy = value;
       editor.readOnly = busy;
       if (busy) {
-        status.textContent = 'The model is working…';
+        status.textContent = WORKING;
         undo.disabled = true;
-      } else if (doc) {
-        undo.disabled = !doc.canUndo;
+        return;
+      }
+      if (status.textContent === WORKING) status.textContent = dirty() ? 'Not saved' : '';
+      if (doc) undo.disabled = !doc.canUndo;
+    },
+    // Before a message goes out. It throws if the document is not saved, so
+    // the message waits: a reply must not start from an older document.
+    async flush() {
+      saveSoon.cancel();
+      try {
+        await save();
+      } catch (err) {
+        err.message = `The document is not saved, so the message was not sent. ${err.message}`;
+        throw err;
       }
     },
-    flush() {
-      saveSoon.cancel();
-      return save();
-    },
     destroy() {
+      closed = true;
       saveSoon.cancel();
-      if (doc && editor.value !== savedText) save().catch(() => {});
+      clearTimeout(retry);
+      if (dirty()) {
+        const left = { text: editor.value, base: savedText, sent };
+        unsaved.set(convId, left);
+        const drop = () => unsaved.get(convId) === left && unsaved.delete(convId);
+        save().then(drop, (err) => (err.status === 404 ? drop() : fail(err)));
+      }
       window.removeEventListener('pagehide', beforeUnload);
+      window.removeEventListener('online', onOnline);
       mq.removeEventListener?.('change', onMq);
     },
   };

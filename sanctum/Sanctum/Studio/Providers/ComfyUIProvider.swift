@@ -6,7 +6,10 @@
 // - GET /history/{prompt_id} → {} until done, then {id: {outputs: {node: {images: [{filename,
 //   subfolder, type}]}}}}. GET /view?filename&subfolder&type → the image bytes.
 // - GET /object_info/CheckpointLoaderSimple and GET /models/checkpoints list checkpoints.
-// - POST /interrupt stops the running job (sent, best effort, when the user cancels).
+// - When the wait ends early (cancelled, timed out), only this app's own job is stopped, best effort:
+//   POST /queue {"delete": [id]} takes it out of the line; POST /interrupt {"prompt_id": id} is sent only while
+//   GET /queue lists it as running. A bare /interrupt would stop whatever job is running, whoever queued it.
+//   The id is made here and sent with /prompt, so a cancel during that call can clean up too.
 // The graph is the stock text-to-image graph: CheckpointLoaderSimple → CLIPTextEncode ×2 →
 // EmptyLatentImage → KSampler → VAEDecode → SaveImage.
 // UNVERIFIED in the brief: the `status.status_str` field in /history (read defensively), and
@@ -23,6 +26,8 @@ struct ComfyUIProvider: StudioProvider {
     let requiresAPIKey = false
     /// The vault whose saved address and checkpoint this provider uses (`LocalBackendSettings` is per slot).
     let slot: VaultSlot
+    /// Tests answer requests without a network; nil uses `StudioHTTP`'s own sessions.
+    var customSession: URLSession? = nil
 
     static let defaultPort = 8188
     /// UserDefaults key for the primary vault's checkpoint file name; other slots use
@@ -36,7 +41,7 @@ struct ComfyUIProvider: StudioProvider {
                     capabilities: [.textToImage]),
     ]
 
-    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long, ownComputer: true) }
+    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, profile: .long, ownComputer: true, customSession: customSession) }
 
     func isReady() -> Bool { configuredBaseURL() != nil }
 
@@ -72,14 +77,23 @@ struct ComfyUIProvider: StudioProvider {
             seed: seed
         )
 
+        let submittedID = UUID().uuidString.lowercased()
         let submit = try StudioHTTP.jsonRequest(
             try StudioLocalURL.endpoint(base, "prompt"),
-            body: ["prompt": graph, "client_id": UUID().uuidString.lowercased()]
+            body: ["prompt": graph, "client_id": UUID().uuidString.lowercased(), "prompt_id": submittedID]
         )
-        let queued = try await http.jsonObject(for: submit)
+        let queued: [String: Any]
+        do {
+            queued = try await http.jsonObject(for: submit)
+        } catch {
+            // Without an answer the job may have been queued all the same.
+            if !Self.wasAnswered(error) { removeJob(submittedID, base: base) }
+            throw error
+        }
         if let errors = queued["node_errors"] as? [String: Any], !errors.isEmpty {
             throw StudioError.unsupported(Self.nodeErrorMessage(errors))
         }
+        // Older versions ignore the id sent with the request and answer with their own.
         guard let promptID = StudioJSON.string(queued["prompt_id"]), !promptID.isEmpty else {
             throw StudioError.invalidResponse("ComfyUI didn't return a job id.")
         }
@@ -88,9 +102,7 @@ struct ComfyUIProvider: StudioProvider {
         do {
             images = try await waitForImages(promptID: promptID, base: base, progress: progress)
         } catch {
-            if error is CancellationError || (error as? StudioError).map(Self.isCancellation) == true {
-                Self.interrupt(base)
-            }
+            if Self.leftWaiting(error) { removeJob(promptID, base: base) }
             throw error
         }
 
@@ -166,7 +178,7 @@ struct ComfyUIProvider: StudioProvider {
         let historyRequest = StudioHTTP.request(try StudioLocalURL.endpoint(base, "history/\(promptID)"))
         let service = http
         return try await StudioPolling.run(every: 2, progress: progress) { () async throws -> StudioPollResult<[[String: Any]]> in
-            let history = try await service.jsonObject(for: historyRequest)
+            let history = try await service.pollObject(for: historyRequest)
             guard let entry = history[promptID] as? [String: Any] else {
                 return .pending(fraction: -1, status: "Rendering on your computer…")
             }
@@ -191,13 +203,47 @@ struct ComfyUIProvider: StudioProvider {
         }
     }
 
-    /// Best effort: asks ComfyUI to stop the running job. Runs detached because the caller's
-    /// task is already cancelled.
-    private static func interrupt(_ base: URL) {
-        guard let url = try? StudioLocalURL.endpoint(base, "interrupt") else { return }
-        let request = StudioHTTP.request(url, method: "POST")
+    /// Best effort: takes this job, and no other, off the computer. Runs detached because the caller's task is
+    /// usually cancelled already.
+    private func removeJob(_ promptID: String, base: URL) {
+        let service = StudioHTTP(serviceName: displayName, ownComputer: true, customSession: customSession)
         Task.detached {
-            _ = try? await StudioHTTP(serviceName: "ComfyUI", ownComputer: true).data(for: request)
+            // Twice, a moment apart: a job cancelled while it was being sent can reach the queue after the first look.
+            for pass in 0..<2 {
+                if pass > 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                if await Self.removeOnce(promptID, base: base, service: service) { return }
+            }
+        }
+    }
+
+    /// Returns true once the running job was this one and was told to stop.
+    private static func removeOnce(_ promptID: String, base: URL, service: StudioHTTP) async -> Bool {
+        do {
+            var delete = try StudioHTTP.jsonRequest(try StudioLocalURL.endpoint(base, "queue"), body: ["delete": [promptID]])
+            delete.timeoutInterval = 10
+            _ = try? await service.data(for: delete)
+
+            var look = StudioHTTP.request(try StudioLocalURL.endpoint(base, "queue"))
+            look.timeoutInterval = 10
+            let queue = try await service.jsonObject(for: look)
+            guard isRunning(promptID, in: queue) else { return false }
+
+            // Newer versions stop only the named job; older ones ignore the body.
+            var interrupt = try StudioHTTP.jsonRequest(try StudioLocalURL.endpoint(base, "interrupt"),
+                                                       body: ["prompt_id": promptID])
+            interrupt.timeoutInterval = 10
+            _ = try await service.data(for: interrupt)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// `GET /queue` → {"queue_running": [[number, prompt_id, …]], "queue_pending": […]}.
+    static func isRunning(_ promptID: String, in queue: [String: Any]) -> Bool {
+        (queue["queue_running"] as? [Any] ?? []).contains { entry in
+            guard let fields = entry as? [Any], fields.count > 1 else { return false }
+            return fields[1] as? String == promptID
         }
     }
 
@@ -213,8 +259,16 @@ struct ComfyUIProvider: StudioProvider {
         return "ComfyUI couldn't run the job. Check the checkpoint name in Studio settings."
     }
 
-    private static func isCancellation(_ error: StudioError) -> Bool {
-        if case .cancelled = error { return true }
+    /// The server answered the request, so nothing was queued.
+    private static func wasAnswered(_ error: Error) -> Bool {
+        if let studioError = error as? StudioError, case .http = studioError { return true }
+        return false
+    }
+
+    /// The wait ended before the job did.
+    private static func leftWaiting(_ error: Error) -> Bool {
+        if StudioPolling.isCancellation(error) { return true }
+        if let studioError = error as? StudioError, case .timedOut = studioError { return true }
         return false
     }
 

@@ -3,6 +3,8 @@ import LocalAuthentication
 
 /// Settings → About → How Sanctum protects you. Plain language, with the unlock ladder.
 struct ProtectionExplainerView: View {
+    let store: VaultStore
+
     @Environment(AppModel.self) private var app
 
     private struct Point: Identifiable {
@@ -23,15 +25,17 @@ struct ProtectionExplainerView: View {
               title: "Studio tells you where pixels go",
               detail: "Every Studio tool carries a badge. On-device tools never leave this iPhone; your Mac stays on your network; cloud tools send only what you choose, with your own keys."),
         Point(symbol: "theatermasks",
-              title: "A decoy, if you need one",
-              detail: "A second PIN can open a separate, believable vault. Nothing on screen says it's a decoy."),
+              title: "Room for a second vault",
+              detail: "A second PIN can open a separate vault with its own photos and its own key."),
         Point(symbol: "camera.metering.unknown",
               title: "Break-in photos",
-              detail: "After wrong PINs, Sanctum silently takes a front-camera photo, sealed so only you can open it, and shows it to you next time."),
+              detail: "After wrong PINs, Sanctum silently takes a front-camera photo and stores it encrypted."),
         Point(symbol: "rectangle.on.rectangle.slash",
               title: "Hidden when you look away",
               detail: "Sanctum covers itself in the app switcher, locks when you leave, and can lock when your screen is recorded or mirrored."),
     ]
+
+    private var controls: VaultControls { VaultControls(lock: app.lock, store: store) }
 
     @ViewBuilder
     private var badges: some View {
@@ -55,9 +59,10 @@ struct ProtectionExplainerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                // The same switches the Security section of this vault shows.
                 UnlockLadderView(
-                    includesBiometry: app.lock.isBiometricUnlockEnabled && app.lock.biometryType != LABiometryType.none,
-                    includesPasscode: app.lock.isPasscodeFallbackEnabled,
+                    includesBiometry: controls.isBiometricUnlockOn && app.lock.biometryType != LABiometryType.none,
+                    includesPasscode: controls.isPasscodeBackupOn,
                     biometryName: BiometryInfo.name(for: app.lock.biometryType),
                     biometrySymbol: BiometryInfo.symbol(for: app.lock.biometryType) ?? "faceid"
                 )

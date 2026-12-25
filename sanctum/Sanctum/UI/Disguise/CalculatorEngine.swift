@@ -279,6 +279,10 @@ struct CalculatorEngine: Equatable, Sendable {
         entry = text
     }
 
+    /// Everything back to a fresh calculator: the number shown, any pending sum and the digits kept as a PIN
+    /// candidate.
+    mutating func reset() { resetAll() }
+
     private mutating func resetAll() {
         entry = nil
         value = 0
@@ -360,5 +364,34 @@ struct CalculatorEngine: Equatable, Sendable {
         }
         groups.insert(String(remaining), at: 0)
         return groups.joined(separator: groupingSeparator)
+    }
+}
+
+/// The cover's calculator: the arithmetic plus when it goes back to 0 by itself. The number shown may be a PIN, so
+/// it never outlives the moment it was typed in: the cover clears it as soon as Sanctum stops being the active app,
+/// when a check was cut short, when the screen starts being recorded, and after a while without a key. The idle rule
+/// is the same for every number and every result, so clearing says nothing about what was typed.
+struct CalculatorCoverModel: Equatable, Sendable {
+    /// Seconds without a key before the calculator goes back to 0.
+    static let idleSeconds: TimeInterval = 45
+
+    private(set) var engine: CalculatorEngine
+    /// Changes with every key, so the idle time starts again.
+    private(set) var keyCount = 0
+
+    init(engine: CalculatorEngine = CalculatorEngine()) {
+        self.engine = engine
+    }
+
+    /// Applies a key; returns the PIN candidate as `CalculatorEngine.press(_:)` does.
+    @discardableResult
+    mutating func press(_ key: CalculatorEngine.Key) -> String? {
+        keyCount &+= 1
+        return engine.press(key)
+    }
+
+    /// Back to 0, with nothing left to continue from.
+    mutating func clear() {
+        engine.reset()
     }
 }

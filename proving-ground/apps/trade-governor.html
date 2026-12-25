@@ -123,7 +123,7 @@ html.desk header.band{padding-top:52px}
 <header class="band"><div class="wrap">
   <h1>Trade Governor</h1>
   <p class="lede">The brakes for your trading copilot. Write an order on the ticket and it is checked against your rules and your account before it ever reaches Schwab.</p>
-  <div class="status"><span id="who"></span><button class="link" id="mine" type="button">Use my own numbers</button><button class="link" id="loser" type="button">I just closed a losing trade</button><button class="link" id="remind" type="button" hidden>Remind me when a cooldown ends</button><button class="primary" id="install" type="button" hidden></button></div>
+  <div class="status"><span id="who"></span><button class="link" id="mine" type="button">Use my own numbers</button><button class="link" id="update" type="button">Update my numbers</button><button class="link" id="loser" type="button">I just closed a losing trade</button><button class="link" id="remind" type="button" hidden>Remind me when a cooldown ends</button><button class="primary" id="install" type="button" hidden></button></div>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" id="t-check" data-v="check" type="button">Check an order</button>
     <button role="tab" id="t-rules" data-v="rules" type="button">My rules</button>
@@ -141,7 +141,7 @@ html.desk header.band{padding-top:52px}
         <button type="button" data-side="buy">Buy</button><button type="button" data-side="sell">Sell</button><button type="button" data-side="sell_short">Sell short</button>
       </div>
       <div class="fields">
-        <div><label for="o-sym">Symbol</label><input id="o-sym" class="sym" maxlength="12" spellcheck="false" autocapitalize="characters"></div>
+        <div><label for="o-sym">Symbol</label><input id="o-sym" class="sym" maxlength="40" spellcheck="false" autocapitalize="characters"></div>
         <div><label for="o-qty">Shares</label><input id="o-qty" type="number" inputmode="decimal" min="0" step="any"></div>
         <div><label for="o-px">Limit price, $ (blank is a market order)</label><input id="o-px" type="number" inputmode="decimal" min="0" step="any"></div>
         <div><label for="o-acct">Account</label><select id="o-acct"><option value="taxable">Taxable brokerage</option><option value="ira">Traditional IRA</option><option value="roth_ira">Roth IRA</option><option value="401k">401(k)</option></select></div>
@@ -161,6 +161,7 @@ html.desk header.band{padding-top:52px}
 <section class="band view" id="v-rules" hidden><div class="wrap">
   <h2>My rules</h2>
   <p class="lede">Your trading constitution. Change it on a calm Sunday, never in the middle of a trade. Leave a number blank to switch that rule off.</p>
+  <div id="rules-msg" aria-live="polite"></div>
   <form id="rules" class="grid2" autocomplete="off" style="margin-top:20px">
     <fieldset><legend>Size</legend>
       <div class="f"><label for="r-max_order_pct">Largest single order, % of equity</label><input id="r-max_order_pct" type="number" step="any" min="0"><small>Applies to buys and shorts. Sells that reduce risk always pass.</small></div>
@@ -172,17 +173,18 @@ html.desk header.band{padding-top:52px}
         <div class="f"><label for="r-max_orders_per_day">Orders per day</label><input id="r-max_orders_per_day" type="number" step="1" min="0"></div>
         <div class="f"><label for="r-cooldown_after_loss_minutes">Cooldown after a loss, minutes</label><input id="r-cooldown_after_loss_minutes" type="number" step="1" min="0"></div>
       </div>
+      <div class="f"><label for="r-max_account_age_minutes">Account numbers may be this old, minutes</label><input id="r-max_account_age_minutes" type="number" step="any" min="0"><small>Older numbers block new risk until you update them.</small></div>
       <div class="two">
         <div class="f"><label for="r-start">Orders allowed from (New York)</label><input id="r-start" type="time"></div>
         <div class="f"><label for="r-end">Until</label><input id="r-end" type="time"></div>
       </div>
+      <p class="note">Weekends, NYSE holidays and 1 p.m. closes are built in. Clear both times to switch this rule off.</p>
     </fieldset>
     <fieldset><legend>What you may trade</legend>
       <div class="f"><label for="r-restricted">Restricted symbols</label><input id="r-restricted" spellcheck="false" autocapitalize="characters" placeholder="ACME, XYZ"><small>Firm clients, adversaries in your matters, anything you might know from the inside. It stays in this browser.</small></div>
       <div class="f"><label for="r-allowed">Only these symbols (blank means any)</label><input id="r-allowed" spellcheck="false" autocapitalize="characters" placeholder="VTI, VXUS, AAPL"></div>
       <label class="tog"><input type="checkbox" id="r-require_limit_orders"><span>Limit orders only<small>A fast market cannot fill you at a price you never agreed to.</small></span></label>
-      <label class="tog"><input type="checkbox" id="r-allow_short"><span>Allow short selling</span></label>
-      <label class="tog"><input type="checkbox" id="r-allow_options"><span>Allow options</span></label>
+      <p class="note">Options and short sales are always blocked: the governor cannot size them yet. Buying back a short you already have still works.</p>
     </fieldset>
     <fieldset><legend>Account rules</legend>
       <label class="tog"><input type="checkbox" id="r-cash_account"><span>This is a cash account<small>Checks buying power and good-faith violations (stocks settle the next business day).</small></span></label>
@@ -195,6 +197,7 @@ html.desk header.band{padding-top:52px}
 <section class="band view" id="v-account" hidden><div class="wrap">
   <h2>My account</h2>
   <p class="lede">A snapshot of the account as it stands. Until the read-only Schwab connection fills this in, copy the numbers from the Schwab app.</p>
+  <div class="did" id="fresh" aria-live="polite"></div>
   <form id="acct" autocomplete="off" style="margin-top:20px">
     <div class="grid2">
       <fieldset><legend>Money</legend>
@@ -206,17 +209,14 @@ html.desk header.band{padding-top:52px}
         </div>
       </fieldset>
       <fieldset><legend>Today</legend>
-        <label class="tog"><input type="checkbox" id="a-live"><span>Use the live New York clock<small>Untick to check orders as of a fixed time.</small></span></label>
-        <div class="two">
-          <div class="f"><label for="a-as_of">As of</label><input id="a-as_of" type="datetime-local"></div>
-          <div class="f"><label for="a-orders_today">Orders placed today</label><input id="a-orders_today" type="number" step="1" min="0"></div>
-        </div>
+        <div class="f"><label for="a-orders_today">Orders placed today</label><input id="a-orders_today" type="number" step="1" min="0"></div>
         <div class="f"><label for="a-last_loss_closed_at">Last losing trade closed at (blank if none today)</label><input id="a-last_loss_closed_at" type="datetime-local"></div>
       </fieldset>
     </div>
     <h3 style="margin-top:32px">Positions</h3>
     <div class="scroll"><table class="edit"><thead><tr><th>Symbol</th><th>Shares</th><th>Price, $</th><th>Cost per share, $</th><th>Bought with cash settling on</th><th></th></tr></thead><tbody id="pos"></tbody></table></div>
     <div class="actions"><button type="button" id="add-pos">Add a position</button></div>
+    <p class="note">Two rows for one stock are added together, with the average cost and the latest settlement date. That can block selling the settled part early. To show a short, type the shares as a negative number.</p>
     <h3 style="margin-top:32px">Loss sales in the last 30 days</h3>
     <div class="scroll"><table class="edit"><thead><tr><th>Symbol</th><th>Sold on</th><th>Loss, $</th><th>Account</th><th></th></tr></thead><tbody id="losses"></tbody></table></div>
     <div class="actions"><button type="button" id="add-loss">Add a loss sale</button></div>
@@ -241,19 +241,37 @@ html.desk header.band{padding-top:52px}
 <div class="bar" id="bar"><span id="bar-t"></span><button type="button" id="bar-go">See why</button></div>
 
 <script id="core">
-/* The same rules as schwab-copilot/governor.py, line for line. parity.mjs checks that they agree. */
+/* The same rules as schwab-copilot/governor.py, step for step. parity.mjs checks that they agree. */
 var Gov = (function () {
-  var WASH_DAYS = 30, DAY = 86400000;
-  function get(o, k, d) { return o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : d; }
-  function truthy(v) { if (v == null || v === false || v === 0 || v === "" || Number.isNaN(v)) return false; if (Array.isArray(v)) return v.length > 0; if (typeof v === "object") return Object.keys(v).length > 0; return true; }
-  function clock(s) { var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2})(?::(\d{2})(?::(\d{2}))?)?)?/.exec(String(s)); if (!m) throw new Error("bad time: " + s); return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); }
-  function dayOf(s) { return Math.floor(clock(String(s).slice(0, 10)) / DAY); }
-  function dayStr(n) { return new Date(n * DAY).toISOString().slice(0, 10); }
-  function hm(ms) { var d = new Date(ms); return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0"); }
-  function secs(t) { var p = String(t).split(":"); return (+p[0]) * 3600 + (+p[1] || 0) * 60 + (+p[2] || 0); }
+  var WASH_DAYS = 30, MAX_AGE_MINUTES = 15, LIMIT = 1e9, DAY = 86400;
+  // NYSE full holidays and 1 p.m. closes. A year that is not listed blocks new risk.
+  var HOLIDAYS = {
+    2026: "01-01 01-19 02-16 04-03 05-25 06-19 07-03 09-07 11-26 12-25",
+    2027: "01-01 01-18 02-15 03-26 05-31 06-18 07-05 09-06 11-25 12-24",
+    2028: "01-17 02-21 04-14 05-29 06-19 07-04 09-04 11-23 12-25"
+  };
+  var EARLY_CLOSES = { 2026: "11-27 12-24", 2027: "11-26", 2028: "07-03 11-24" };
+
+  // Every field the governor knows. Any other name blocks, unless it starts with "_" (a note).
+  var ORDER_FIELDS = ["symbol", "side", "qty", "limit_price", "order_type", "instrument", "account", "est_price", "thesis", "exit", "wrong_if", "note"];
+  var RULE_FIELDS = ["max_order_pct", "max_position_pct", "max_daily_loss_pct", "max_orders_per_day", "cooldown_after_loss_minutes", "max_account_age_minutes", "require_limit_orders", "cash_account", "wash_sale_guard", "trading_window", "allowed_symbols", "restricted_symbols", "allow_short", "allow_options"];
+  var ACCOUNT_FIELDS = ["as_of", "equity", "start_of_day_equity", "day_low_equity", "loss_stop_hit_on", "settled_cash", "unsettled_cash", "orders_today", "last_loss_closed_at", "positions", "pending_orders", "recent_loss_sales", "recent_buys"];
+  var POSITION_FIELDS = ["qty", "price", "cost_basis", "funds_settle_on"];
+  var PENDING_FIELDS = ["symbol", "side", "qty", "limit_price", "account"];
+  var LOSS_FIELDS = ["symbol", "date", "loss", "account"], BUY_FIELDS = ["symbol", "date", "account"];
+
+  // Account names, compared as letters and digits only: "Roth IRA" is "rothira".
+  var TAXABLE = ["taxable", "taxablebrokerage", "brokerage", "individual", "individualbrokerage", "joint", "jointbrokerage"];
+  var RETIREMENT = ["roth", "401k", "roth401k", "solo401k", "403b", "457", "457b", "tsp", "hsa", "sep"];
+
+  /* ---- Python's shapes and formats ---- */
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function get(o, k, d) { return has(o, k) ? o[k] : d === undefined ? null : d; }
+  function isObject(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function isIn(list, v) { return list.indexOf(v) >= 0; }
   // Python's format(x, ".Nf"), including round-half-even on exact ties, with optional thousands commas.
   function fixed(x, d, comma) {
-    var neg = x < 0 || Object.is(x, -0), s = Math.abs(x).toFixed(100), ip = s.split(".")[0], fp = s.split(".")[1] || "";
+    var neg = x < 0 || Object.is(x, -0), ax = Math.abs(x), s = ax >= 1e21 ? BigInt(ax).toString() + "." + "0".repeat(100) : ax.toFixed(100), ip = s.split(".")[0], fp = s.split(".")[1] || "";
     var keep = fp.slice(0, d), rest = fp.slice(d), up;
     if (rest[0] > "5") up = true; else if (rest[0] < "5") up = false;
     else up = /[1-9]/.test(rest.slice(1)) || +((d ? keep : ip).slice(-1)) % 2 === 1;
@@ -265,109 +283,450 @@ var Gov = (function () {
   }
   function pct(x, d) { return fixed(x * 100, d) + "%"; }
   function money(x) { return "$" + fixed(x, 0, true); }
-  function g6(x) { // Python format(x, "g")
-    if (x === 0) return "0";
-    var e = Math.abs(x).toExponential(5).split("e"), n = +e[1];
-    if (n < -4 || n >= 6) return (x < 0 ? "-" : "") + e[0].replace(/\.?0+$/, "") + "e" + (n < 0 ? "-" : "+") + String(Math.abs(n)).padStart(2, "0");
-    var f = Math.abs(x).toFixed(Math.max(0, 5 - n)); if (f.indexOf(".") >= 0) f = f.replace(/\.?0+$/, "");
-    return (x < 0 ? "-" : "") + f;
-  }
-  function num(v) { return typeof v === "number" ? (Number.isInteger(v) ? String(v) : String(v)) : String(v); }
 
-  function check(order, c, a) {
-    var out = [];
+  /* ---- Reading one value. Each reader returns null for anything it cannot use. ---- */
+  function number(v, low) { // a real number from low to a billion: not text, true/false, NaN or infinity
+    return typeof v === "number" && v >= (low === undefined ? -LIMIT : low) && v <= LIMIT ? v + 0 : null;
+  }
+  function aboveZero(v) { var n = number(v); return n !== null && n > 0 ? n : null; }
+  function trim(v) { return v.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""); }
+  function word(v) { return typeof v === "string" ? trim(v).toLowerCase() : ""; }
+  function ticker(v) { // one spelling for a stock: " brk/b ", "BRK-B" and "BRK.B" are all BRK.B
+    var m = typeof v === "string" && /^([A-Za-z]{1,5})(?:[.\/ -]([A-Za-z]{1,3}))?$/.exec(trim(v));
+    return m ? (m[1] + (m[2] ? "." + m[2] : "")).toUpperCase() : null;
+  }
+  function optionRoot(v) { // the stock behind an option contract symbol: "ACME  270115C00050000" gives ACME
+    var m = typeof v === "string" && /^\.?([A-Za-z]{1,6})(?=[ -~]*[0-9])[ _0-9][ -~]*$/.exec(trim(v));
+    return m ? m[1].toUpperCase() : null;
+  }
+  // Times are whole seconds of New York wall-clock time, held as if they were UTC.
+  var nyFormat = null;
+  function toNewYork(ms) {
+    if (!nyFormat) nyFormat = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    var p = {}; nyFormat.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = +x.value; });
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) / 1000;
+  }
+  function stamp(t) { return new Date(t * 1000).toISOString().slice(0, 19); }
+  function newYorkNow() { return stamp(toNewYork(Date.now())); }
+  function clock(v) { // a date and time; a zone marker is converted, never dropped
+    var m = typeof v === "string" && /^(20[0-9]{2})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.[0-9]+)?)?(?:(Z)|([+-])([0-9]{2}):?([0-9]{2}))?$/.exec(v);
+    if (!m) return null;
+    var hour = +m[4], minute = +m[5], second = +(m[6] || 0), t = Date.UTC(+m[1], +m[2] - 1, +m[3]) / 1000;
+    if (hour > 23 || minute > 59 || second > 59 || stamp(t).slice(0, 10) !== m[1] + "-" + m[2] + "-" + m[3]) return null;
+    t += hour * 3600 + minute * 60 + second;
+    if (!m[7] && !m[8]) return t;
+    var hours = +(m[9] || 0), minutes = +(m[10] || 0);
+    if (hours > 23 || minutes > 59) return null;
+    return toNewYork((t - (hours * 3600 + minutes * 60) * (m[8] === "-" ? -1 : 1)) * 1000);
+  }
+  function dayOf(t) { return Math.floor(t / DAY); }
+  function dayText(n) { return stamp(n * DAY).slice(0, 10); }
+  function day(v) { // a date, or the New York date of a full time
+    var t = clock(typeof v === "string" && /^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(v) ? v + "T00:00" : v);
+    return t === null ? null : dayOf(t);
+  }
+  function minuteText(t) { return stamp(t).slice(0, 16).replace("T", " "); }
+  function hhmm(v) { // seconds since midnight
+    var m = typeof v === "string" && /^([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?$/.exec(v);
+    return m && +m[1] < 24 && +m[2] < 60 && +(m[3] || 0) < 60 ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null;
+  }
+  function accountKind(v) {
+    var name = word(v).replace(/[^a-z0-9]/g, "");
+    if (isIn(TAXABLE, name)) return "taxable";
+    return isIn(RETIREMENT, name) || /ira$/.test(name) ? "retirement" : "unknown";
+  }
+  function plain(n) { var t = fixed(n, 4).replace(/0+$/, "").replace(/\.$/, ""); return t === "-0" ? "0" : t; }
+  function found(v) { // how a value that could not be used is named in a reason
+    if (v === null || v === undefined) return "null";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (typeof v === "string") return /^[ -~]{0,40}$/.test(v) ? '"' + v + '"' : "unreadable text";
+    if (typeof v === "number") { var n = number(v); return n === null ? "a number out of range" : plain(n); }
+    return Array.isArray(v) ? "a list" : isObject(v) ? "an object" : "a value";
+  }
+  function strangers(d, known) { return Object.keys(d).filter(function (k) { return !isIn(known, k) && k[0] !== "_"; }).sort().map(found); }
+
+  /* ---- Reading the three inputs. One strict pass before any rule runs. A problem goes on one of two lists:
+     stop: no order can be judged without it, so every order blocks.
+     hold: blocks new risk. An order that only reduces risk passes with a warning. ---- */
+  function readOrder(o, stop) {
+    if (!isObject(o)) { stop.push("The order must be an object with symbol, side, qty and limit_price."); return null; }
+    strangers(o, ORDER_FIELDS).forEach(function (n) { stop.push("The order has a field the governor does not know: " + n + ". Remove it, or start its name with _ if it is only a note."); });
+    var symbol = ticker(get(o, "symbol")), root = null;
+    if (!symbol) { root = optionRoot(get(o, "symbol")); if (!root) stop.push("Order needs a symbol: a plain stock ticker such as VTI or BRK.B (found " + found(get(o, "symbol")) + ")."); }
+    var side = word(get(o, "side"));
+    if (!isIn(["buy", "sell", "sell_short"], side)) stop.push("Order needs a side of buy, sell or sell_short (found " + found(get(o, "side")) + ").");
+    var qty = aboveZero(get(o, "qty"));
+    if (qty === null) stop.push("Quantity must be a number above zero (found " + found(get(o, "qty")) + ").");
+    var limit = get(o, "limit_price"), price = null;
+    if (limit !== null) { price = aboveZero(limit); if (price === null) stop.push("limit_price must be a number above zero (found " + found(limit) + ")."); }
+    var est = get(o, "est_price");
+    if (est !== null && aboveZero(est) === null) stop.push("est_price must be a number above zero (found " + found(est) + ").");
+    if (get(o, "order_type") !== null) {
+      var kind = word(o.order_type);
+      if (kind !== "limit" && kind !== "market") stop.push("order_type must be limit or market (found " + found(o.order_type) + ").");
+      else if ((kind === "limit") !== (limit !== null)) stop.push("order_type and limit_price disagree. A limit order needs a limit_price; a market order cannot have one.");
+    }
+    var instrument = word(get(o, "instrument", "stock"));
+    if (instrument !== "stock" && instrument !== "option") stop.push("Unknown instrument (found " + found(get(o, "instrument")) + "). The governor knows stock.");
+    return { symbol: symbol || root, side: side, qty: qty, price: price, option: instrument === "option" || !!root, account: accountKind(get(o, "account", "taxable")), accountText: found(get(o, "account")), accountNamed: has(o, "account") };
+  }
+
+  function readRules(c, stop, hold) {
+    var r = {};
+    if (!isObject(c)) { stop.push("Your rules cannot be read: they must be one JSON object."); return r; }
+    function missing(key, problems) {
+      if (has(c, key)) return false;
+      problems.push(key + " is missing from your rules. Write null if you want that rule off."); return true;
+    }
+    strangers(c, RULE_FIELDS).forEach(function (n) { hold.push("Your rules have a name the governor does not know: " + n + ". Check the spelling, or start it with _ if it is only a note."); });
+    r.max_account_age_minutes = MAX_AGE_MINUTES;
+    RULE_FIELDS.slice(0, 6).forEach(function (key) {
+      if ((key === "max_account_age_minutes" && !has(c, key)) || missing(key, hold)) return;
+      r[key] = number(c[key], 0);
+      var whole = key === "max_orders_per_day";
+      if (c[key] !== null && (r[key] === null || (whole && r[key] % 1))) hold.push(key + " must be a " + (whole ? "whole " : "") + "number, 0 or more, or null to switch it off (found " + found(c[key]) + ").");
+    });
+    [["require_limit_orders", stop], ["cash_account", stop], ["wash_sale_guard", hold]].forEach(function (x) {
+      var key = x[0]; if (missing(key, x[1])) return;
+      r[key] = c[key];
+      if (c[key] !== null && typeof c[key] !== "boolean") x[1].push(key + " must be true or false, without quotes (found " + found(c[key]) + ").");
+    });
+    if (!missing("trading_window", stop) && c.trading_window !== null) {
+      var w = c.trading_window, ends = isObject(w) ? [hhmm(get(w, "start")), hhmm(get(w, "end"))] : [null];
+      if (isIn(ends, null) || ends[0] >= ends[1] || strangers(w, ["start", "end"]).length) stop.push('trading_window needs a start and a later end, such as {"start": "09:45", "end": "15:45"}, or null to switch it off.');
+      else { r.window = ends; r.windowText = [w.start, w.end]; }
+    }
+    ["allowed_symbols", "restricted_symbols"].forEach(function (key) {
+      r[key] = [];
+      if (missing(key, stop) || c[key] === null) return;
+      if (!Array.isArray(c[key])) { stop.push(key + ' must be a list, such as ["ACME", "XYZ"] (found ' + found(c[key]) + ")."); return; }
+      r[key] = c[key].map(ticker);
+      c[key].forEach(function (s) { if (!ticker(s)) stop.push(key + " has an entry that is not one plain ticker: " + found(s) + "."); });
+    });
+    r.restrictedOff = has(c, "restricted_symbols") && c.restricted_symbols === null;
+    r.oldSettings = ["allow_short", "allow_options"].filter(function (k) { return get(c, k) !== null && c[k] !== false; });
+    return r;
+  }
+
+  function readAccount(a, r, symbol, today, stop, hold) {
+    if (!isObject(a)) { stop.push("The account cannot be read: it must be one JSON object."); return {}; }
+    var got = {};
+    strangers(a, ACCOUNT_FIELDS).forEach(function (n) { hold.push("The account has a name the governor does not know: " + n + ". Check the spelling, or start it with _ if it is only a note."); });
+
+    got.as_of = clock(get(a, "as_of"));
+    if (got.as_of === null) hold.push("The account does not say when its numbers were true. as_of needs a time such as 2026-12-07T10:15 (found " + found(get(a, "as_of")) + ").");
+
+    function isOn(key) { return get(r, key) !== null; }
+    function figure(key, needed, low, wanted, whole) {
+      var v = get(a, key); got[key] = number(v, low);
+      if (whole && got[key] !== null && got[key] % 1) got[key] = null;
+      if (got[key] === null && (needed || v !== null)) hold.push(key + " must be " + wanted + " (found " + found(v) + "). Update the account first.");
+    }
+    figure("equity", true, 1, "the account value now, at least 1");
+    figure("start_of_day_equity", isOn("max_daily_loss_pct"), 1, "the account value at today's open, at least 1, for the daily loss stop");
+    figure("day_low_equity", false, 0, "the account's low today, 0 or more");
+    figure("orders_today", isOn("max_orders_per_day"), 0, "the whole number of orders placed today, 0 or more", true);
+    var cash = r.cash_account === true;
+    figure("settled_cash", cash, -LIMIT, "a number");
+    figure("unsettled_cash", cash, -LIMIT, "a number");
+
+    function moment(key, read, needed, wanted) {
+      var v = get(a, key), given = v !== null && v !== ""; got[key] = given ? read(v) : null;
+      if (got[key] === null && ((!has(a, key) && needed) || given)) hold.push(key + " must be " + wanted + ", or null for none today (found " + (has(a, key) ? found(v) : "nothing") + ").");
+    }
+    moment("last_loss_closed_at", clock, isOn("cooldown_after_loss_minutes"), "a time such as 2026-12-07T09:20");
+    moment("loss_stop_hit_on", day, false, "a date such as 2026-12-07");
+
+    got.held = { qty: 0, price: null, cost_basis: null, funds_settle_on: null };
+    var seen = [], positions = get(a, "positions");
+    if (!isObject(positions)) { stop.push("The account needs its positions, as an object by symbol ({} if you hold nothing; found " + found(positions) + ")."); positions = {}; }
+    Object.keys(positions).sort().forEach(function (key) {
+      var p = positions[key], name = ticker(key);
+      if (!name) { if (!optionRoot(key) && key[0] !== "_") hold.push("A position has a symbol that is not a plain ticker: " + found(key) + ". Correct it, or start it with _ to leave it out."); return; }
+      var mine = name === symbol ? stop : hold;
+      if (isIn(seen, name)) mine.push(name + " is in your positions twice. Put it on one line.");
+      seen.push(name);
+      if (!isObject(p)) { mine.push("The " + name + " position must be an object with a qty (found " + found(p) + ")."); return; }
+      strangers(p, POSITION_FIELDS).forEach(function (n) { hold.push("The " + name + " position has a name the governor does not know: " + n + "."); });
+      var row = { qty: number(get(p, "qty")) };
+      if (row.qty === null) mine.push("The " + name + " position needs a qty (found " + found(get(p, "qty")) + ").");
+      ["price", "cost_basis"].forEach(function (k) {
+        row[k] = number(get(p, k), 0);
+        if (row[k] === null && get(p, k) !== null) hold.push("The " + name + " " + k + " must be a number, 0 or more (found " + found(p[k]) + ").");
+      });
+      var settles = get(p, "funds_settle_on"), given = settles !== null && settles !== "";
+      row.funds_settle_on = given ? day(settles) : null;
+      if (row.funds_settle_on === null && given) mine.push("The " + name + " funds_settle_on must be a date (found " + found(settles) + ").");
+      if (name === symbol) got.held = row;
+    });
+
+    function rows(key, needed, label, known) {
+      var v = get(a, key), good = [];
+      if (!Array.isArray(v)) { if (needed || v !== null) hold.push(key + " must be a list ([] for none; found " + found(v) + ")."); return good; }
+      v.forEach(function (row, i) {
+        var name = label + " " + (i + 1);
+        if (!isObject(row)) { hold.push(name + " must be an object (found " + found(row) + ")."); return; }
+        strangers(row, known).forEach(function (n) { hold.push(name + " has a name the governor does not know: " + n + "."); });
+        good.push([name, row]);
+      });
+      return good;
+    }
+
+    // Orders already placed that the numbers above do not show yet. Buys take up room and cash.
+    // Sells only take shares away: they free nothing until they fill and you update the account.
+    got.bought = got.sold = got.spent = 0; got.lossSales = []; got.buys = [];
+    rows("pending_orders", false, "Placed order", PENDING_FIELDS).forEach(function (x) {
+      var row = x[1], name = ticker(get(row, "symbol")), side = word(get(row, "side")), n = number(get(row, "qty")), price = aboveZero(get(row, "limit_price")), buying = side === "buy";
+      if (!name || !isIn(["buy", "sell", "sell_short"], side) || !n || n < 0 || (price === null && (buying || get(row, "limit_price") !== null))) {
+        (name && name !== symbol ? hold : stop).push(x[0] + " cannot be counted: it needs a plain symbol, a side, a qty and a limit_price. Update your account numbers, then take it off the list."); return;
+      }
+      got.spent += buying ? n * price : 0;
+      if (name !== symbol) return;
+      if (buying) { got.bought += n; got.buys.push({ on: today, row: row }); return; }
+      got.sold += n;
+      var basis = got.held.cost_basis;
+      if (price !== null && basis !== null && price < basis) got.lossSales.push({ on: today, loss: (basis - price) * n });
+    });
+
+    var guard = r.wash_sale_guard === true;
+    [["recent_loss_sales", "Loss sale", LOSS_FIELDS, got.lossSales], ["recent_buys", "Recent buy", BUY_FIELDS, got.buys]].forEach(function (kind) {
+      rows(kind[0], guard, kind[1], kind[2]).forEach(function (x) {
+        var name = x[0], row = x[1], stock = ticker(get(row, "symbol")), on = day(get(row, "date")), loss = number(get(row, "loss"), 0);
+        if (!stock && !optionRoot(get(row, "symbol"))) hold.push(name + " needs a symbol (found " + found(get(row, "symbol")) + ").");
+        if (on === null || on > today) hold.push(name + " needs its date, not later than today (found " + found(get(row, "date")) + ").");
+        if (loss === null && get(row, "loss") !== null) hold.push(name + " needs its loss as a number, 0 or more (found " + found(row.loss) + ").");
+        if (stock && stock === symbol && on !== null && on <= today) kind[3].push({ on: on, loss: loss, row: row });
+      });
+    });
+    return got;
+  }
+
+  function lossToday(got, today) { // how far down since today's open, now or at the day's low; null if not known
+    var opened = got.start_of_day_equity, now = got.equity, low = got.day_low_equity;
+    if (opened === null || now === null || got.as_of === null || dayOf(got.as_of) !== today) return null;
+    return (opened - (low === null ? now : Math.min(now, low))) / opened;
+  }
+  function lossStopHit(c, a, now) { // true if these numbers are at or past the daily loss stop; callers save it for the day
+    var at = clock(now), r = readRules(c, [], []);
+    if (at === null || get(r, "max_daily_loss_pct") === null || !isObject(a)) return false;
+    var loss = lossToday(readAccount(a, r, null, dayOf(at), [], []), dayOf(at));
+    return loss !== null && loss >= r.max_daily_loss_pct / 100;
+  }
+
+  /* ---- The rules. now is the current New York time, as text; the account's own as_of only says how old its numbers are. ---- */
+  function check(order, c, account, now) {
+    var out = [], stop = [], hold = [];
     function block(rule, why) { out.push({ level: "BLOCK", rule: rule, why: why }); }
     function warn(rule, why) { out.push({ level: "WARN", rule: rule, why: why }); }
-    function verdict(d) { return { decision: d, order: order, findings: out }; }
-    var sym = String(get(order, "symbol", "")).toUpperCase().trim();
-    var side = String(get(order, "side", "")).toLowerCase();
-    var qty = get(order, "qty", null), price = get(order, "limit_price", null);
-    var instrument = String(get(order, "instrument", "stock")).toLowerCase();
-    var now = clock(a.as_of), today = Math.floor(now / DAY), equity = Number(a.equity);
-    var positions = {}; Object.keys(get(a, "positions", {}) || {}).forEach(function (k) { positions[k.toUpperCase()] = a.positions[k]; });
-    var held = positions[sym] || {}, heldQty = Number(get(held, "qty", 0));
+    function verdict() { return { decision: out.some(function (f) { return f.level === "BLOCK"; }) ? "BLOCK" : "APPROVE", order: order, findings: out }; }
 
-    if (!sym || ["buy", "sell", "sell_short"].indexOf(side) < 0) { block("well-formed", "Order needs a symbol and a side of buy, sell or sell_short."); return verdict("BLOCK"); }
-    if (typeof qty !== "number" || !(qty > 0)) { block("well-formed", "Quantity must be a positive number."); return verdict("BLOCK"); }
-    if (!(equity > 0)) { block("well-formed", "Account equity must be above zero. Update the account snapshot first."); return verdict("BLOCK"); }
-    if (price == null) {
-      if (truthy(get(c, "require_limit_orders", true))) { block("limit-orders-only", "Market orders are off. Give a limit_price, so a fast market cannot fill you somewhere you never agreed to."); return verdict("BLOCK"); }
-      price = get(held, "price", null) || get(order, "est_price", null);
-      if (price == null) { block("well-formed", "No limit_price and no current price to size the order."); return verdict("BLOCK"); }
+    // 0. Can everything be read?
+    var at = clock(now === undefined || now === null ? newYorkNow() : now);
+    if (at === null) { block("well-formed", "The current New York time cannot be read, so no rule about time can be checked."); return verdict(); }
+    var today = dayOf(at), o = readOrder(order, stop), sym = o ? o.symbol : null, r = readRules(c, stop, hold), a = readAccount(account, r, sym, today, stop, hold);
+    if (stop.length) { stop.concat(hold).forEach(function (why) { block("well-formed", why); }); return verdict(); }
+
+    var side = o.side, qty = o.qty, price = o.price, heldQty = a.held.qty;
+    var canSell = heldQty - a.sold, couldHold = heldQty + a.bought; // canSell: shares not already promised to a placed sell
+    var isShort = side === "sell_short" || (side === "sell" && qty > canSell + 1e-9);
+    var isCover = side === "buy" && couldHold + qty <= 1e-9; // buying back part or all of a short
+    var addsRisk = isShort || (side === "buy" && !isCover);
+    var risk = addsRisk ? block : warn; // for rules that never stop an order that reduces risk
+    var mayGo = addsRisk ? "" : " This order only reduces risk, so it may go.";
+
+    // 1. Restricted list: hard stop, checked first.
+    if (isIn(r.restricted_symbols, sym)) block("restricted-list", sym + " is on your restricted list (firm clients, adversaries, anything you may hold inside information about). United States v. O'Hagan, 521 U.S. 642 (1997), was a law-firm partner trading on a firm client's deal. A bot does not know who your clients are unless you tell it here.");
+    if (r.restrictedOff) warn("restricted-list", "Your restricted list is switched off (null). If you have no restricted names, write [] instead.");
+
+    // 2. Universe.
+    if (r.allowed_symbols.length && !isIn(r.allowed_symbols, sym)) block("universe", sym + " is outside the allowed list. Add it to the constitution on purpose, not in the middle of a trade.");
+
+    // 3. Instruments and direction. Options and shorts always block until they can be sized.
+    r.oldSettings.forEach(function (n) { warn("old-setting", n + " in your rules no longer does anything. The governor cannot size options or short sales yet, so it always blocks them. Remove it from your rules."); });
+    if (o.option) { block("instrument", "This is an option. The governor cannot size options yet, so it always blocks them."); return verdict(); }
+    if (isShort) block("no-shorts", "This would leave you short " + sym + " (selling " + plain(qty) + ", holding " + plain(heldQty) + (a.sold ? ", " + plain(a.sold) + " of them already in a placed sell" : "") + "). The governor cannot size short sales yet, so it always blocks them.");
+    if (o.account === "unknown") risk("account-type", "The governor does not know this kind of account (found " + o.accountText + "). Use taxable, ira, roth_ira or 401k. It matters because a wash sale into a retirement account loses the tax loss for good." + mayGo);
+
+    // 4. A price to size the order with. The order's own est_price is never trusted for this.
+    if (price === null) {
+      if (r.require_limit_orders) { block("limit-orders-only", "Market orders are off. Give a limit_price, so a fast market cannot fill you somewhere you never agreed to."); return verdict(); }
+      price = a.held.price;
+      if (!price) { block("well-formed", "No limit_price, and no price for " + sym + " in the account to size the order with."); return verdict(); }
     }
-    price = Number(price);
-    var notional = price * qty, isShort = side === "sell_short" || (side === "sell" && qty > heldQty), addsRisk = side === "buy" || isShort;
+    hold.forEach(function (why) { risk("well-formed", why + mayGo); });
+    if (hold.length && addsRisk) return verdict();
+    var notional = price * qty;
 
-    var restricted = (get(c, "restricted_symbols", []) || []).map(function (s) { return String(s).toUpperCase(); });
-    if (restricted.indexOf(sym) >= 0) block("restricted-list", sym + " is on your restricted list (firm clients, adversaries, anything you may hold inside information about). United States v. O'Hagan, 521 U.S. 642 (1997), was a law-firm partner trading on a firm client's deal. A bot does not know who your clients are unless you tell it here.");
+    // 5. Old numbers: every rule below is only as good as the account it reads.
+    if (a.as_of !== null) {
+      var age = at - a.as_of, limit = r.max_account_age_minutes, from = minuteText(a.as_of);
+      if (age < -60) risk("account-age", "The account numbers are dated " + from + ", which is after the current time, " + minuteText(at) + ". Correct as_of." + mayGo);
+      else if (dayOf(a.as_of) !== today) risk("account-age", "The account numbers are from " + from + ", not from today. Update them before you take new risk." + mayGo);
+      else if (limit !== null && age > limit * 60) risk("account-age", "The account numbers are from " + from + ", " + Math.floor(age / 60) + " minutes ago; the limit is " + plain(limit) + ". Update them before you take new risk." + mayGo);
+    }
 
-    var allowed = (truthy(get(c, "allowed_symbols", null)) ? c.allowed_symbols : []).map(function (s) { return String(s).toUpperCase(); });
-    if (allowed.length && allowed.indexOf(sym) < 0) block("universe", sym + " is outside the allowed list. Add it to the constitution on purpose, not in the middle of a trade.");
+    // 6. Size.
+    var equity = a.equity, maxOrder = addsRisk ? r.max_order_pct : null, maxPos = addsRisk && side === "buy" ? r.max_position_pct : null;
+    if (maxOrder !== null && notional > equity * maxOrder / 100) block("order-size", "Order is " + money(notional) + ", " + pct(notional / equity, 1) + " of equity; the cap is " + plain(maxOrder) + "%.");
+    if (maxPos !== null) { var after = (couldHold + qty) * price; if (after > equity * maxPos / 100) block("position-size", sym + " would be " + money(after) + ", " + pct(after / equity, 1) + " of equity; the cap per name is " + plain(maxPos) + "%."); }
 
-    if (instrument === "option" && !truthy(get(c, "allow_options", false))) block("instrument", "Options are off in this constitution.");
-    else if (instrument !== "stock" && instrument !== "option") block("instrument", "Unknown instrument '" + instrument + "'.");
-    if (isShort && !truthy(get(c, "allow_short", false))) block("no-shorts", "This would leave you short " + sym + " (selling " + g6(qty) + ", holding " + g6(heldQty) + "). Shorting is off.");
+    // 7. Daily loss stop: once hit, only risk-reducing orders pass for the rest of the day.
+    var maxLoss = get(r, "max_daily_loss_pct");
+    if (maxLoss !== null) {
+      var loss = lossToday(a, today), rest = mayGo || " Closing or reducing positions is still allowed. New risk waits for tomorrow.";
+      if (loss !== null && loss >= maxLoss / 100) risk("daily-loss-stop", "Down " + pct(loss, 2) + " today; the stop is " + plain(maxLoss) + "%." + rest);
+      else if (a.loss_stop_hit_on === today) risk("daily-loss-stop", "The " + plain(maxLoss) + "% daily loss stop was hit earlier today, and a bounce does not lift it." + rest);
+    }
 
-    var maxOrder = get(c, "max_order_pct", null);
-    if (maxOrder != null && addsRisk && notional > equity * maxOrder / 100) block("order-size", "Order is " + money(notional) + ", " + pct(notional / equity, 1) + " of equity; the cap is " + num(maxOrder) + "%.");
-    var maxPos = get(c, "max_position_pct", null);
-    if (maxPos != null && side === "buy") { var after = (heldQty + qty) * price; if (after > equity * maxPos / 100) block("position-size", sym + " would be " + money(after) + ", " + pct(after / equity, 1) + " of equity; the cap per name is " + num(maxPos) + "%."); }
+    // 8. Tilt guard: a cooling-off period after a losing trade closes.
+    var cool = get(r, "cooldown_after_loss_minutes"), lost = a.last_loss_closed_at;
+    if (cool && lost !== null && addsRisk && at - lost < cool * 60) block("tilt-cooldown", "A losing trade closed at " + minuteText(lost).slice(11) + ". No new risk until " + minuteText(lost + Math.trunc(cool * 60)).slice(11) + ". Revenge trading is a poker leak with a ticker.");
 
-    var sod = Number(get(a, "start_of_day_equity", equity)), maxLoss = get(c, "max_daily_loss_pct", null);
-    if (maxLoss != null && sod > 0) { var dayPnl = (equity - sod) / sod; if (dayPnl <= -maxLoss / 100 && addsRisk) block("daily-loss-stop", "Down " + pct(-dayPnl, 2) + " today; the stop is " + num(maxLoss) + "%. Closing or reducing positions is still allowed. New risk waits for tomorrow."); }
+    // 9. Throttle.
+    var maxOrders = addsRisk ? r.max_orders_per_day : null;
+    if (maxOrders !== null && a.orders_today >= maxOrders) block("order-count", plain(a.orders_today) + " orders already today; the cap is " + plain(maxOrders) + ".");
 
-    var cool = get(c, "cooldown_after_loss_minutes", null), lastLoss = get(a, "last_loss_closed_at", null);
-    if (truthy(cool) && truthy(lastLoss) && addsRisk) { var ready = clock(lastLoss) + cool * 60000; if (now < ready) block("tilt-cooldown", "A losing trade closed at " + hm(clock(lastLoss)) + ". No new risk until " + hm(ready) + ". Revenge trading is a poker leak with a ticker."); }
+    // 10. Trading window (skip the opening and closing scramble, and days the market is shut).
+    if (r.window) {
+      var date = dayText(today), year = date.slice(0, 4), monthDay = date.slice(5), second = at % DAY, weekday = new Date(at * 1000).getUTCDay(), hm = minuteText(at).slice(11);
+      if (!has(HOLIDAYS, year)) risk("trading-window", "The governor has no market holidays for " + year + ", so it cannot tell if the market is open. Its holiday table needs updating." + mayGo);
+      if (weekday === 0 || weekday === 6) block("trading-window", "It is the weekend and the market is shut. An order placed now waits for the opening scramble.");
+      else if (get(HOLIDAYS, year, "").indexOf(monthDay) >= 0) block("trading-window", "The market is shut today, " + date + ", for a holiday. An order placed now waits for the opening scramble.");
+      else if (get(EARLY_CLOSES, year, "").indexOf(monthDay) >= 0 && second >= 13 * 3600) block("trading-window", "It is " + hm + ", and the market closed early today, at 13:00 New York time.");
+      else if (!(r.window[0] <= second && second <= r.window[1])) block("trading-window", "It is " + hm + "; orders go in between " + r.windowText[0] + " and " + r.windowText[1] + " New York time.");
+    }
 
-    var maxOrders = get(c, "max_orders_per_day", null);
-    var done = Math.trunc(Number(get(a, "orders_today", 0)));
-    if (maxOrders != null && done >= maxOrders && addsRisk) block("order-count", done + " orders already today; the cap is " + num(maxOrders) + ".");
-
-    var w = get(c, "trading_window", null);
-    if (truthy(w)) { var t = Math.floor((now % DAY) / 1000); if (!(secs(w.start) <= t && t <= secs(w.end))) block("trading-window", "It is " + hm(now) + "; orders go in between " + w.start + " and " + w.end + " New York time."); }
-
-    if (truthy(get(c, "cash_account", false))) {
-      var settled = Number(get(a, "settled_cash", 0)), unsettled = Number(get(a, "unsettled_cash", 0));
-      if (side === "buy") {
-        if (notional > settled + unsettled) block("buying-power", "Order needs " + money(notional) + "; settled plus unsettled cash is " + money(settled + unsettled) + ".");
-        else if (notional > settled) warn("good-faith", "This buy uses " + money(notional - settled) + " of unsettled cash. Do not sell " + sym + " until those funds settle, or it is a good-faith violation. Repeat violations get a cash account restricted to settled funds for 90 days at most brokers; check Schwab's current policy.");
+    // 11. Cash-account settlement (US stocks settle T+1 since May 28, 2024).
+    if (r.cash_account) {
+      if (side === "buy" && a.settled_cash !== null && a.unsettled_cash !== null) {
+        var settled = a.settled_cash - a.spent, total = settled + a.unsettled_cash;
+        if (notional > total) risk("buying-power", "Order needs " + money(notional) + "; settled plus unsettled cash is " + money(total) + "." + mayGo);
+        else if (notional > settled) warn("good-faith", "This buy uses " + money(Math.min(notional, notional - settled)) + " of unsettled cash. Do not sell " + sym + " until those funds settle, or it is a good-faith violation. Repeat violations get a cash account restricted to settled funds for 90 days at most brokers; check Schwab's current policy.");
       }
-      if (side === "sell") { var locked = get(held, "funds_settle_on", null); if (truthy(locked) && today < dayOf(locked)) block("good-faith", sym + " was bought with funds that settle " + locked + ". Selling before then is a good-faith violation."); }
+      var locked = a.held.funds_settle_on;
+      if (side === "sell" && locked !== null && today < locked) block("good-faith", sym + " was bought with funds that settle " + dayText(locked) + ". Selling before then is a good-faith violation.");
     }
 
-    if (truthy(get(c, "wash_sale_guard", true))) {
-      if (side === "buy") (get(a, "recent_loss_sales", []) || []).forEach(function (s) {
-        if (String(s.symbol).toUpperCase() !== sym) return;
-        var gap = today - dayOf(s.date);
-        if (0 <= gap && gap <= WASH_DAYS) {
-          var acct = String(get(order, "account", "taxable")), loss = Number(get(s, "loss", 0));
-          if (["ira", "roth", "roth_ira", "401k"].indexOf(acct.toLowerCase()) >= 0) block("wash-sale-ira", "You sold " + sym + " at a " + money(loss) + " loss on " + s.date + ". Buying it back in a retirement account inside 30 days does not defer the loss, it deletes it (Rev. Rul. 2008-5).");
-          else warn("wash-sale", "Loss sale of " + sym + " on " + s.date + " (" + money(loss) + "). Rebuying now (" + gap + " days later) disallows that loss and moves it into the new shares' basis. Clean date: " + dayStr(dayOf(s.date) + WASH_DAYS + 1) + ".");
-        }
+    // 12. Wash sales (IRC 1091). The window is 30 days before, the day itself, and 30 days after.
+    var guard = r.wash_sale_guard === true, basis = a.held.cost_basis;
+    if (guard && side === "buy") a.lossSales.forEach(function (s) {
+      var gap = today - s.on; if (gap > WASH_DAYS) return;
+      var sold = "You sold " + sym + (s.loss === null ? " at a loss" : " at a " + money(s.loss) + " loss") + " on " + dayText(s.on) + ". ";
+      if (o.account === "retirement") block("wash-sale-ira", sold + "Buying it back in a retirement account inside 30 days does not defer the loss, it deletes it (Rev. Rul. 2008-5, on IRAs).");
+      else warn("wash-sale", sold + "Rebuying now (" + gap + " days later) disallows that loss and moves it into the new shares' basis. Clean date: " + dayText(s.on + WASH_DAYS + 1) + "." + (o.accountNamed ? "" : " This assumes a taxable account; in an IRA the loss would be gone for good."));
+    });
+    if (guard && side === "sell" && basis !== null && price < basis && heldQty > 0) {
+      var told = [];
+      a.buys.forEach(function (b) {
+        var gap = today - b.on, name = get(b.row, "account", "taxable"), kind = accountKind(name);
+        if (gap > WASH_DAYS || isIn(told, kind)) return;
+        told.push(kind); // one warning for each kind of account
+        var bought = "Selling " + sym + " at a ~" + money((basis - price) * Math.min(qty, heldQty)) + " loss, but you bought " + sym + " on " + dayText(b.on) + " (" + (gap === 0 ? "today" : gap + " days ago") + ", account: " + found(name) + ").";
+        if (kind === "taxable") warn("wash-sale", bought + " Part or all of this loss may be washed.");
+        else warn("wash-sale-ira", bought + " That " + (kind === "retirement" ? "is" : "may be") + " a retirement account. The part of the loss that buy washes is not deferred, it is gone for good (Rev. Rul. 2008-5, on IRAs). Think hard before you sell at a loss today.");
       });
-      if (side === "sell" && get(held, "cost_basis", null) != null) {
-        var basis = Number(held.cost_basis);
-        if (price < basis) {
-          var lossAmt = (basis - price) * Math.min(qty, heldQty), buys = get(a, "recent_buys", []) || [];
-          for (var i = 0; i < buys.length; i++) { var b = buys[i], gp = today - dayOf(b.date); if (String(b.symbol).toUpperCase() === sym && 0 < gp && gp <= WASH_DAYS) { warn("wash-sale", "Selling " + sym + " at a ~" + money(lossAmt) + " loss, but you bought " + sym + " on " + b.date + " (" + gp + " days ago, account: " + get(b, "account", "taxable") + "). Part or all of this loss may be washed."); break; } }
-          warn("wash-sale-reminder", "If this sells at a loss, do not buy " + sym + " (or anything substantially identical) in ANY account, IRA included, before " + dayStr(today + WASH_DAYS + 1) + ".");
-        }
-      }
+      warn("wash-sale-reminder", "If this sells at a loss, do not buy " + sym + " (or anything substantially identical) in ANY account, IRA included, before " + dayText(today + WASH_DAYS + 1) + ".");
     }
-    return verdict(out.some(function (f) { return f.level === "BLOCK"; }) ? "BLOCK" : "APPROVE");
+    return verdict();
   }
-  return { check: check, fixed: fixed, clock: clock };
+
+  /* ---- The page's own bookkeeping, kept here so it can be tested without a browser ---- */
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function parse(text) { // { value } or { error }
+    if (!trim(String(text))) return { error: "The box is empty, so nothing was changed." };
+    try { return { value: JSON.parse(text) }; } catch (e) { return { error: "That isn't valid JSON, so nothing was changed: " + e.message }; }
+  }
+  function rulesTrouble(c) { var p = []; readRules(c, p, p); return p; }
+  function loadRules(text) {
+    var got = parse(text); if (got.error) return got;
+    var p = rulesTrouble(got.value);
+    return p.length ? { error: "Those rules can't be used, so nothing was changed. " + p.slice(0, 3).join(" ") + (p.length > 3 ? " And " + (p.length - 3) + " more." : "") } : got;
+  }
+  // An unfinished account may be loaded (its blanks then block new risk), but not a damaged or different file.
+  function loadAccount(text, now) {
+    var got = parse(text); if (got.error) return got;
+    var a = got.value, p = [];
+    if (isObject(a)) {
+      var probe = clone(a); if (!get(a, "as_of")) probe.as_of = now; if (!get(a, "equity")) probe.equity = 1;
+      if (get(a, "start_of_day_equity") === 0) delete probe.start_of_day_equity;
+      readAccount(probe, {}, null, dayOf(clock(now)), p, p);
+    } else p.push("An account is one JSON object.");
+    if (p.length) return { error: "That account can't be used, so nothing was changed. " + p.slice(0, 3).join(" ") };
+    // The form has no zones, so store New York times and plain dates.
+    a.as_of = get(a, "as_of") ? stamp(clock(a.as_of)) : "";
+    a.last_loss_closed_at = get(a, "last_loss_closed_at") ? stamp(clock(a.last_loss_closed_at)) : "";
+    Object.keys(a.positions).forEach(function (k) { var row = a.positions[k]; if (ticker(k) && row.funds_settle_on) row.funds_settle_on = dayText(day(row.funds_settle_on)); });
+    ["recent_loss_sales", "recent_buys"].forEach(function (k) { a[k] = get(a, k, []) || []; a[k].forEach(function (row) { row.date = dayText(day(row.date)); }); });
+    return { value: a };
+  }
+  function loadJournal(text, kept) { // adds to the journal; nothing already in it is lost
+    var got = parse(text);
+    if (got.error) { try { got = { value: String(text).split("\n").filter(trim).map(function (l) { return JSON.parse(l); }) }; if (!got.value.length) throw 0; } catch (e) { return parse(text); } }
+    var lines = Array.isArray(got.value) ? got.value : [got.value], real = [], have = kept.map(function (j) { return JSON.stringify(j); });
+    for (var i = 0; i < lines.length; i++) {
+      var j = lines[i], note = isObject(j) && j.decision === "NOTE";
+      if (!isObject(j) || !(note || (isIn(["APPROVE", "BLOCK"], j.decision) && isObject(j.order)))) return { error: "Entry " + (i + 1) + " is not a journal entry, so nothing was changed." };
+      if (!j.practice) real.push(j);
+    }
+    if (!lines.length) return { error: "There are no entries in that, so nothing was changed." };
+    var fresh = real.filter(function (j) { return !isIn(have, JSON.stringify(j)); });
+    var when = function (j) { return String(j.logged_at || j.logged_for || ""); };
+    return { value: kept.concat(fresh).sort(function (x, y) { return when(x) < when(y) ? -1 : when(x) > when(y) ? 1 : 0; }), note: "Added " + fresh.length + ". " + (real.length - fresh.length) + " already here." + (lines.length > real.length ? " " + (lines.length - real.length) + " practice left out." : "") };
+  }
+  // Several rows for one stock are one position: shares added, cost averaged by share, latest settlement date.
+  function lots(rows) {
+    var out = {}, groups = {}, order = [];
+    rows.forEach(function (row) {
+      var name = ticker(get(row, "symbol")) || String(get(row, "symbol", ""));
+      if (!name && Object.keys(row).length === 0) return; // an untouched blank row
+      if (!has(groups, name)) { groups[name] = []; order.push(name); }
+      groups[name].push(row);
+    });
+    order.forEach(function (name) {
+      var g = groups[name], p = {};
+      function all(k) { return g.map(function (row) { return get(row, k); }); }
+      function bad(k) { return all(k).filter(function (v) { return v !== null && (k === "funds_settle_on" ? day(v) === null : number(v) === null); })[0]; }
+      var qty = all("qty"), cost = all("cost_basis").filter(function (v) { return v !== null; }), price = all("price").filter(function (v) { return v !== null; }), settles = all("funds_settle_on").filter(function (v) { return v !== null; });
+      var total = qty.reduce(function (s, v) { return s + (number(v) || 0); }, 0);
+      if (bad("qty") !== undefined) p.qty = bad("qty"); else if (!isIn(qty, null)) p.qty = total; // a row still missing its shares leaves qty out, which blocks
+      if (price.length) p.price = bad("price") !== undefined ? bad("price") : price[price.length - 1];
+      if (cost.length) p.cost_basis = bad("cost_basis") !== undefined ? bad("cost_basis") : g.length === 1 ? cost[0] : cost.length === g.length && total ? g.reduce(function (s, row) { return s + row.qty * row.cost_basis; }, 0) / total : Math.max.apply(null, cost);
+      if (settles.length) p.funds_settle_on = bad("funds_settle_on") !== undefined ? bad("funds_settle_on") : settles.sort()[settles.length - 1];
+      out[name] = p;
+    });
+    return out;
+  }
+  // The day's own figures do not carry over. True if anything changed.
+  function newDay(a, today) {
+    if (a._day === today) return false;
+    var asOf = clock(get(a, "as_of")), known = !!a._day;
+    a._day = today;
+    if (!known && asOf !== null && dayText(dayOf(asOf)) === today) return true; // numbers already from today
+    delete a.start_of_day_equity; delete a.day_low_equity; delete a.loss_stop_hit_on;
+    if (known) a.orders_today = 0; else delete a.orders_today; // a count from an unknown day must be typed again
+    return true;
+  }
+  // An order you placed counts against the limits until you say the account numbers include it.
+  function place(a, order) {
+    var row = {};
+    PENDING_FIELDS.forEach(function (k) { if (get(order, k) !== null) row[k] = order[k]; });
+    if (word(get(order, "instrument", "stock")) !== "stock") row.instrument = order.instrument; // not countable, so it blocks
+    a.pending_orders = (Array.isArray(a.pending_orders) ? a.pending_orders : []).concat([row]);
+    if (number(get(a, "orders_today"), 0) !== null) a.orders_today += 1;
+  }
+
+  return { check: check, lossStopHit: lossStopHit, fixed: fixed, clock: clock, now: newYorkNow, isObject: isObject, rulesTrouble: rulesTrouble, loadRules: loadRules, loadAccount: loadAccount, loadJournal: loadJournal, lots: lots, newDay: newDay, place: place };
 })();
 if (typeof module !== "undefined") module.exports = Gov;
 </script>
 
 <script>
 {
-const EXAMPLE_RULES = {max_order_pct: 5, max_position_pct: 10, max_daily_loss_pct: 2, max_orders_per_day: 6, cooldown_after_loss_minutes: 30, require_limit_orders: true, allow_short: false, allow_options: false, cash_account: true, wash_sale_guard: true, trading_window: {start: "09:45", end: "15:45"}, allowed_symbols: [], restricted_symbols: ["ACME"]};
+const EXAMPLE_RULES = {max_order_pct: 5, max_position_pct: 10, max_daily_loss_pct: 2, max_orders_per_day: 6, cooldown_after_loss_minutes: 30, max_account_age_minutes: 15, require_limit_orders: true, cash_account: true, wash_sale_guard: true, trading_window: {start: "09:45", end: "15:45"}, allowed_symbols: [], restricted_symbols: ["ACME"]};
 const SAMPLE_ACCOUNT = {_sample: true, as_of: "2026-12-07T10:15:00", equity: 30000, start_of_day_equity: 30200, settled_cash: 4000, unsettled_cash: 2500, orders_today: 2, last_loss_closed_at: "2026-12-07T09:20:00",
   positions: {VTI: {qty: 5, price: 300, cost_basis: 280}, AAPL: {qty: 5, price: 230, cost_basis: 210, funds_settle_on: "2026-12-08"}, MSFT: {qty: 10, price: 400, cost_basis: 420}},
   recent_loss_sales: [{symbol: "TSLA", date: "2026-11-20", loss: 640, account: "taxable"}], recent_buys: [{symbol: "MSFT", date: "2026-11-25", account: "taxable"}]};
-const BLANK_ACCOUNT = {as_of: "", equity: 0, settled_cash: 0, unsettled_cash: 0, orders_today: 0, last_loss_closed_at: "", positions: {}, recent_loss_sales: [], recent_buys: []};
+const BLANK_ACCOUNT = {as_of: "", last_loss_closed_at: "", positions: {}, recent_loss_sales: [], recent_buys: []};
 const SAMPLES = [
   ["A plain, sized buy", {symbol: "VTI", side: "buy", qty: 4, limit_price: 300}],
   ["Too big", {symbol: "NVDA", side: "buy", qty: 40, limit_price: 180}],
@@ -377,43 +736,68 @@ const SAMPLES = [
   ["Rebuy after a loss, in the IRA", {symbol: "TSLA", side: "buy", qty: 1, limit_price: 400, account: "ira"}],
   ["Sell before funds settle", {symbol: "AAPL", side: "sell", qty: 5, limit_price: 230}],
   ["Accidental short", {symbol: "MSFT", side: "sell", qty: 20, limit_price: 400}]];
-const RULE_NAMES = {"well-formed": "Incomplete order", "limit-orders-only": "Limit orders only", "restricted-list": "Restricted list", "universe": "Outside your list", "instrument": "Instrument", "no-shorts": "No shorts", "order-size": "Order size", "position-size": "Position size", "daily-loss-stop": "Daily loss stop", "tilt-cooldown": "Tilt cooldown", "order-count": "Too many orders today", "trading-window": "Trading window", "buying-power": "Buying power", "good-faith": "Good-faith violation", "wash-sale": "Wash sale", "wash-sale-ira": "Wash sale in a retirement account", "wash-sale-reminder": "Wash-sale calendar"};
+const RULE_NAMES = {"well-formed": "Missing or unreadable", "example-rules": "Example rules", "account-age": "Old account numbers", "account-type": "Kind of account", "old-setting": "Old setting", "limit-orders-only": "Limit orders only", "restricted-list": "Restricted list", "universe": "Outside your list", "instrument": "Instrument", "no-shorts": "No shorts", "order-size": "Order size", "position-size": "Position size", "daily-loss-stop": "Daily loss stop", "tilt-cooldown": "Tilt cooldown", "order-count": "Too many orders today", "trading-window": "Trading window", "buying-power": "Buying power", "good-faith": "Good-faith violation", "wash-sale": "Wash sale", "wash-sale-ira": "Wash sale in a retirement account", "wash-sale-reminder": "Wash-sale calendar"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-const store = {get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
+// What is saved in this browser. If the browser refuses to save, memory stands in and the page says so.
+const memory = {};
+const store = {
+  raw(k) { if (k in memory) return memory[k]; try { return localStorage.getItem(k); } catch (e) { return null; } },
+  // d if nothing is saved; null if what is saved cannot be read, which the governor then blocks on.
+  get(k, d) { const v = store.raw(k); if (v == null) return d; try { return JSON.parse(v); } catch (e) { return null; } },
+  set(k, v) { const text = JSON.stringify(v); try { localStorage.setItem(k, text); delete memory[k]; } catch (e) { memory[k] = text; } return !(k in memory); },
+  drop(k) { delete memory[k]; try { localStorage.removeItem(k); } catch (e) {} }
+};
 const usd = (x, d = 0) => "$" + Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
-function nyNow() {
-  const p = {}; new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"}).formatToParts(new Date()).forEach(x => p[x.type] = x.value);
-  return `${p.year}-${p.month}-${p.day}T${p.hour === "24" ? "00" : p.hour}:${p.minute}:${p.second}`;
+const isObj = Gov.isObject;
+function human(s) { const t = Gov.clock(s); return t === null ? "an unknown time" : new Date(t * 1000).toLocaleString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}).replace(/\s(AM|PM)/, (m, x) => x === "AM" ? " a.m." : " p.m."); }
+
+let rules, acct, journal;
+function reload() { // another tab may have saved something newer, so this runs before every write too
+  rules = store.get("tg.rules", clone(EXAMPLE_RULES));
+  acct = store.get("tg.account", clone(SAMPLE_ACCOUNT));
+  const j = store.get("tg.journal", []);
+  if (!Array.isArray(j) && store.raw("tg.journal.damaged") == null) store.set("tg.journal.damaged", store.raw("tg.journal"));
+  journal = Array.isArray(j) ? j.filter(isObj) : [];
 }
-function human(s) { const d = new Date(Gov.clock(s)); return d.toLocaleString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}).replace(/\s(AM|PM)/, (m, x) => x === "AM" ? " a.m." : " p.m."); }
+reload();
+const SAMPLE_ORDER = Object.assign({account: "taxable", instrument: "stock"}, SAMPLES[0][1]);
+let order = store.get("tg.order", SAMPLE_ORDER); if (!isObj(order)) order = clone(SAMPLE_ORDER);
+let last = null, lastDecision = null, logged = null;
+const isSample = () => isObj(acct) && !!acct._sample;
+const saveAcct = () => store.set("tg.account", acct);
+function safely(f) { try { f(); return true; } catch (e) { console.error(e); return false; } }
 
-let rules = store.get("tg.rules", clone(EXAMPLE_RULES));
-let acct = store.get("tg.account", clone(SAMPLE_ACCOUNT));
-let journal = store.get("tg.journal", []);
-let order = store.get("tg.order", Object.assign({account: "taxable", instrument: "stock"}, SAMPLES[0][1]));
-let last = null, lastDecision = null, logged = null, posRows = [];
-
+// The sample is frozen at its own time. Your own account is always checked at the real New York time.
+const nowText = () => isSample() ? acct.as_of : Gov.now();
 function effective() {
-  const a = clone(acct);
-  if (!a.as_of) {
-    a.as_of = nyNow();
-    if (acct._orders_day && acct._orders_day !== a.as_of.slice(0, 10)) { acct.orders_today = 0; acct._orders_day = a.as_of.slice(0, 10); store.set("tg.account", acct); a.orders_today = 0; }
+  if (isSample() || !isObj(acct)) return clone(acct);
+  const today = Gov.now().slice(0, 10);
+  if (acct._day !== today) {
+    reload();
+    if (isObj(acct) && Gov.newDay(acct, today)) { saveAcct(); ["orders_today", "start_of_day_equity"].forEach(k => { if (document.activeElement !== $("a-" + k)) $("a-" + k).value = acct[k] ?? ""; }); }
   }
+  const a = clone(acct);
+  if (isObj(a) && store.get("tg.stop", "") === today) a.loss_stop_hit_on = today;
   return a;
 }
 function showWho() {
-  const a = effective();
-  $("who").innerHTML = acct._sample ? `<b>Sample account</b>, frozen at ${esc(human(a.as_of))} New York time` : acct.as_of ? `<b>Your account</b>, as of ${esc(human(a.as_of))} New York time` : `<b>Your account</b>, live: ${esc(human(a.as_of))} New York time`;
-  $("mine").hidden = !acct._sample; $("loser").hidden = !!acct._sample || !!acct.as_of;
+  $("who").innerHTML = (isSample() ? `<b>Sample account</b>, frozen at ${esc(human(acct.as_of))} New York time` : `<b>Your account</b>. ${acct?.as_of ? `Numbers from ${esc(human(acct.as_of))}` : "Numbers not confirmed"}; now ${esc(human(Gov.now()))} New York time`) + (Object.keys(memory).length ? `. <b>This browser is not saving your entries</b>` : "");
+  $("mine").hidden = !isSample(); $("loser").hidden = $("update").hidden = isSample();
 }
 
 /* ---------- Check ---------- */
+// What a box says: a number, text, "" when empty, or "unreadable" when half typed. Never a silent blank.
+function boxValue(el) {
+  if (el.validity.badInput) return "unreadable";
+  const v = el.value.trim();
+  return v === "" || el.type !== "number" ? v : Number(v);
+}
 function readTicket() {
-  const q = $("o-qty").value, p = $("o-px").value;
-  order = {symbol: $("o-sym").value.trim().toUpperCase(), side: order.side, qty: q === "" ? null : Number(q), account: $("o-acct").value, instrument: $("o-inst").value};
-  if (p !== "") order.limit_price = Number(p);
+  const q = boxValue($("o-qty")), p = boxValue($("o-px"));
+  order = {symbol: $("o-sym").value.trim().toUpperCase(), side: order.side, qty: q === "" ? null : q, account: $("o-acct").value, instrument: $("o-inst").value};
+  if (p !== "") order.limit_price = p;
   store.set("tg.order", order); logged = null; runCheck();
 }
 function fillTicket() {
@@ -421,143 +805,220 @@ function fillTicket() {
   $("o-acct").value = order.account || "taxable"; $("o-inst").value = order.instrument || "stock";
   document.querySelectorAll(".sides button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.side === order.side)));
 }
+function verdictNow() {
+  const v = Gov.check(clone(order), rules, effective(), nowText());
+  if (!isSample() && store.raw("tg.rules") == null) {
+    v.findings.unshift({level: "BLOCK", rule: "example-rules", why: "These are still the example rules, with ACME as the only restricted name. Open My rules and set your own, or say there that you want to keep these."});
+    v.decision = "BLOCK";
+  }
+  return v;
+}
+// Blocked until proven otherwise: whatever goes wrong in here, the stamp never shows an older order's verdict.
 function runCheck() {
-  const a = effective(), o = clone(order);
-  if (o.qty == null) delete o.qty;
-  last = Gov.check(o, rules, a);
-  const blocks = last.findings.filter(f => f.level === "BLOCK").length, warns = last.findings.length - blocks, ok = last.decision === "APPROVE";
-  $("tno").textContent = "No. " + String(journal.length + 1).padStart(4, "0");
-  const px = o.limit_price ?? (a.positions || {})[o.symbol]?.price;
-  $("val").innerHTML = o.qty && px ? `Order value<br><b>${esc(usd(px * o.qty))}</b>` + (a.equity > 0 ? ` · ${esc((px * o.qty / a.equity * 100).toFixed(1))}% of the account` : "") : o.qty && o.limit_price == null ? "Market order:<br>no price on the ticket" : "Fill in the ticket";
+  last = {decision: "BLOCK", order: clone(order), findings: [{level: "BLOCK", rule: "well-formed", why: "The governor could not check this order, so treat it as blocked."}]};
+  safely(() => paint(last));
+  try { last = verdictNow(); paint(last); }
+  catch (e) { console.error(e); last = {decision: "BLOCK", order: clone(order), findings: [{level: "BLOCK", rule: "well-formed", why: "The governor could not check this order (" + e.message + "), so treat it as blocked. Look at My rules and My account."}]}; safely(() => paint(last)); }
+  safely(showWho);
+  const st = $("stamp"); if (lastDecision !== last.decision) { void st.offsetWidth; st.classList.add("press"); lastDecision = last.decision; }
+}
+function paint(v) {
+  const blocks = v.findings.filter(f => f.level === "BLOCK").length, warns = v.findings.length - blocks, ok = v.decision === "APPROVE", o = v.order;
   const st = $("stamp"); st.textContent = ok ? "APPROVED" : "BLOCKED"; st.className = "stamp " + (ok ? "ok" : "no");
-  if (lastDecision !== last.decision) { void st.offsetWidth; st.classList.add("press"); lastDecision = last.decision; }
   const vh = $("vh"); vh.className = ok ? "ok" : "no";
   vh.textContent = ok ? (warns ? `Approved, with ${warns} warning${warns > 1 ? "s" : ""}` : "Approved") : `Blocked: ${blocks} reason${blocks > 1 ? "s" : ""}`;
   $("vs").textContent = ok ? (warns ? "It may go out, but read the warning before you place it." : "No rule touched. It may go out as written.") : "Do not place this order. Each reason below would have to change first.";
-  $("find").innerHTML = last.findings.map(f => `<li><span class="tag ${f.level}">${f.level === "BLOCK" ? "Block" : "Warning"}</span><b>${esc(RULE_NAMES[f.rule] || f.rule)}</b><p>${esc(f.why)}</p></li>`).join("");
+  $("find").innerHTML = v.findings.map(f => `<li><span class="tag ${f.level}">${f.level === "BLOCK" ? "Block" : "Warning"}</span><b>${esc(RULE_NAMES[f.rule] || f.rule)}</b><p>${esc(f.why)}</p></li>`).join("");
   $("bar").className = "bar" + (ok ? "" : " no"); $("bar-t").textContent = vh.textContent;
+  $("tno").textContent = "No. " + String(journal.length + 1).padStart(4, "0");
+  const above = x => typeof x === "number" && x > 0, px = o.limit_price ?? acct?.positions?.[o.symbol]?.price, equity = acct?.equity;
+  $("val").innerHTML = above(o.qty) && above(px) && o.instrument !== "option" ? `Order value<br><b>${esc(usd(px * o.qty))}</b>` + (above(equity) ? ` · ${esc((px * o.qty / equity * 100).toFixed(1))}% of the account` : "") : above(o.qty) && o.limit_price == null ? "Market order:<br>no price on the ticket" : "Fill in the ticket";
   renderDid();
 }
 function renderDid() {
   const d = $("did");
-  if (acct._sample) { d.innerHTML = `<b>Practice mode.</b> <p class="note">This is the sample account. Switch to your own numbers and every check you act on goes into the journal.</p><div class="row"><button type="button" class="primary" data-act="mine">Use my own numbers</button></div>`; return; }
-  if (logged) { d.innerHTML = `<b>Logged as ${logged.action === "placed" ? "placed" : "not placed"}.</b><p class="note ${logged.breach ? "bad" : ""}">${logged.breach ? "That was a breach: you placed an order the governor blocked. A breach drops the mission one rung on the ladder." : `${journal.length} checks in the journal.`}</p>`; return; }
+  if (isSample()) { d.innerHTML = `<b>Practice mode.</b> <p class="note">This is the sample account. Switch to your own numbers and every check you act on goes into the journal.</p><div class="row"><button type="button" class="primary" data-act="mine">Use my own numbers</button></div>`; return; }
+  if (logged) { d.innerHTML = `<b>Logged as ${logged.action === "placed" ? "placed" : "not placed"}.</b><p class="note ${logged.breach ? "bad" : ""}">${logged.breach ? "That was a breach: you placed an order the governor blocked. A breach drops the mission one rung on the ladder." : `${journal.length} in the journal.`}</p>${logged.action === "placed" ? `<p class="note">It now counts toward your limits until you update My account. The verdict above is for placing it a second time.</p>` : ""}`; return; }
   d.innerHTML = `<b>What did you do with it?</b><div class="row"><button type="button" data-act="placed">I placed it</button><button type="button" data-act="skipped">I didn't place it</button></div><p class="note">Logging it scores the governor: what it stopped, and whether it was right.</p>`;
 }
 function logIt(action) {
-  const a = effective(), breach = action === "placed" && last.decision === "BLOCK";
-  journal.push({logged_at: nyNow(), logged_for: a.as_of, decision: last.decision, order: last.order, findings: last.findings, action});
+  runCheck(); // judge what is on the ticket now, never an older verdict
+  const v = last, breach = action === "placed" && v.decision === "BLOCK", at = Gov.now();
+  reload();
+  journal.push({logged_at: at, logged_for: acct?.as_of || "", decision: v.decision, order: v.order, findings: v.findings, action});
   store.set("tg.journal", journal);
-  if (action === "placed") { acct.orders_today = (Number(acct.orders_today) || 0) + 1; acct._orders_day = nyNow().slice(0, 10); store.set("tg.account", acct); }
+  if (action === "placed" && isObj(acct)) { Gov.place(acct, v.order); saveAcct(); $("a-orders_today").value = acct.orders_today ?? ""; renderFresh(); }
   logged = {action, breach}; runCheck(); renderJournal(); desktopTick();
 }
 
 /* ---------- Rules ---------- */
-const NUMS = ["max_order_pct", "max_position_pct", "max_daily_loss_pct", "max_orders_per_day", "cooldown_after_loss_minutes"];
-const BOOLS = ["require_limit_orders", "allow_short", "allow_options", "cash_account", "wash_sale_guard"];
+const NUMS = ["max_order_pct", "max_position_pct", "max_daily_loss_pct", "max_orders_per_day", "cooldown_after_loss_minutes", "max_account_age_minutes"];
+const BOOLS = ["require_limit_orders", "cash_account", "wash_sale_guard"];
 const list = s => s.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
 function fillRules() {
-  NUMS.forEach(k => $("r-" + k).value = rules[k] ?? "");
-  BOOLS.forEach(k => $("r-" + k).checked = !!(rules[k] ?? (k === "require_limit_orders" || k === "wash_sale_guard")));
-  $("r-start").value = rules.trading_window?.start || ""; $("r-end").value = rules.trading_window?.end || "";
-  $("r-restricted").value = (rules.restricted_symbols || []).join(", "); $("r-allowed").value = (rules.allowed_symbols || []).join(", ");
+  const r = isObj(rules) ? rules : {}, text = v => Array.isArray(v) ? v.join(", ") : "", w = isObj(r.trading_window) ? r.trading_window : {};
+  NUMS.forEach(k => $("r-" + k).value = r[k] ?? (k === "max_account_age_minutes" && r[k] === undefined ? 15 : ""));
+  BOOLS.forEach(k => $("r-" + k).checked = r[k] === true);
+  $("r-start").value = w.start || ""; $("r-end").value = w.end || "";
+  $("r-restricted").value = text(r.restricted_symbols); $("r-allowed").value = text(r.allowed_symbols);
+  renderRulesMsg();
 }
-function readRules() {
-  NUMS.forEach(k => { const v = $("r-" + k).value; rules[k] = v === "" ? null : Number(v); });
-  BOOLS.forEach(k => rules[k] = $("r-" + k).checked);
-  const s = $("r-start").value, e = $("r-end").value; rules.trading_window = s && e ? {start: s, end: e} : null;
-  rules.restricted_symbols = list($("r-restricted").value); rules.allowed_symbols = list($("r-allowed").value);
-  store.set("tg.rules", rules); runCheck();
+function renderRulesMsg() {
+  const trouble = Gov.rulesTrouble(rules), own = store.raw("tg.rules") != null;
+  const old = isObj(rules) && ("allow_short" in rules || "allow_options" in rules) ? `<div class="did"><b>Options and short sales are always blocked now.</b><p class="note">Your rules still hold the old switches for them. They do nothing.</p><div class="row"><button type="button" id="drop-old">Remove the old switches</button></div></div>` : "";
+  $("rules-msg").innerHTML = old + (trouble.length ? `<p class="note bad">${trouble.map(esc).join("<br>")}</p>` : own ? "" : `<div class="did"><b>These are the example rules.</b><p class="note">Change them to yours, above all the restricted symbols. Orders on your own account are blocked until you do.</p><div class="row"><button type="button" id="keep-rules">Keep these rules as they are</button></div></div>`);
+}
+// Saves only the box that changed, on top of the newest saved rules.
+function readRules(e) {
+  const id = e.target.id, k = id.slice(2);
+  reload(); if (!isObj(rules)) rules = {};
+  if (NUMS.includes(k)) { const v = boxValue(e.target); rules[k] = v === "" ? null : v; }
+  else if (BOOLS.includes(k)) rules[k] = e.target.checked;
+  else if (id === "r-restricted") rules.restricted_symbols = list(e.target.value);
+  else if (id === "r-allowed") rules.allowed_symbols = list(e.target.value);
+  else if (id === "r-start" || id === "r-end") { // half a window is kept as half a window, which blocks until it is finished
+    const s = boxValue($("r-start")), f = boxValue($("r-end")); rules.trading_window = s === "" && f === "" ? null : {start: s, end: f};
+  } else return;
+  store.set("tg.rules", rules); logged = null; renderRulesMsg(); runCheck();
 }
 
 /* ---------- Account ---------- */
-const val = (id) => $(id).value;
+const MONEY = ["equity", "start_of_day_equity", "settled_cash", "unsettled_cash", "orders_today"];
+const view = {pos: [], losses: [], buys: []}; // the table rows as typed
 function fillAccount() {
-  ["equity", "start_of_day_equity", "settled_cash", "unsettled_cash", "orders_today"].forEach(k => $("a-" + k).value = acct[k] ?? "");
-  $("a-live").checked = !acct.as_of; $("a-as_of").disabled = !acct.as_of; $("a-as_of").value = (acct.as_of || "").slice(0, 16);
-  $("a-last_loss_closed_at").value = (acct.last_loss_closed_at || "").slice(0, 16);
-  posRows = Object.entries(acct.positions || {}).map(([s, p]) => Object.assign({symbol: s}, p));
-  drawRows();
+  const a = isObj(acct) ? acct : {}, rowsIn = v => Array.isArray(v) ? v.filter(isObj) : [];
+  MONEY.forEach(k => $("a-" + k).value = a[k] ?? "");
+  $("a-last_loss_closed_at").value = String(a.last_loss_closed_at || "").slice(0, 16);
+  view.pos = Object.entries(isObj(a.positions) ? a.positions : {}).map(([s, p]) => Object.assign({symbol: s}, isObj(p) ? p : {}));
+  view.losses = rowsIn(a.recent_loss_sales); view.buys = rowsIn(a.recent_buys);
+  drawRows(); renderFresh();
 }
 const cell = (k, v, type = "text", extra = "") => `<td><input data-k="${k}" type="${type}" value="${esc(v ?? "")}" ${type === "number" ? 'step="any" inputmode="decimal"' : ""} ${extra} aria-label="${k}"></td>`;
-const acctSel = (v) => `<td><select data-k="account" aria-label="account">${[["taxable", "Taxable"], ["ira", "IRA"], ["roth_ira", "Roth IRA"], ["401k", "401(k)"]].map(([k, l]) => `<option value="${k}"${k === (v || "taxable") ? " selected" : ""}>${l}</option>`).join("")}</select></td>`;
+const KINDS = [["taxable", "Taxable"], ["ira", "IRA"], ["roth_ira", "Roth IRA"], ["401k", "401(k)"]];
+const acctSel = (v = "taxable") => `<td><select data-k="account" aria-label="account">${(KINDS.some(([k]) => k === v) ? KINDS : [...KINDS, [v, v]]).map(([k, l]) => `<option value="${esc(k)}"${k === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></td>`;
 const del = `<td><button type="button" data-del aria-label="Remove row">✕</button></td>`;
 function drawRows() {
-  $("pos").innerHTML = posRows.map(p => `<tr>${cell("symbol", p.symbol, "text", 'style="text-transform:uppercase"')}${cell("qty", p.qty, "number")}${cell("price", p.price, "number")}${cell("cost_basis", p.cost_basis, "number")}${cell("funds_settle_on", p.funds_settle_on, "date")}${del}</tr>`).join("") || `<tr><td colspan="6" class="muted">No positions yet.</td></tr>`;
-  $("losses").innerHTML = (acct.recent_loss_sales || []).map(s => `<tr>${cell("symbol", s.symbol, "text", 'style="text-transform:uppercase"')}${cell("date", s.date, "date")}${cell("loss", s.loss, "number")}${acctSel(s.account)}${del}</tr>`).join("") || `<tr><td colspan="5" class="muted">None in the last 30 days.</td></tr>`;
-  $("buys").innerHTML = (acct.recent_buys || []).map(b => `<tr>${cell("symbol", b.symbol, "text", 'style="text-transform:uppercase"')}${cell("date", b.date, "date")}${acctSel(b.account)}${del}</tr>`).join("") || `<tr><td colspan="4" class="muted">None in the last 30 days.</td></tr>`;
+  $("pos").innerHTML = view.pos.map(p => `<tr>${cell("symbol", p.symbol, "text", 'style="text-transform:uppercase"')}${cell("qty", p.qty, "number")}${cell("price", p.price, "number")}${cell("cost_basis", p.cost_basis, "number")}${cell("funds_settle_on", p.funds_settle_on, "date")}${del}</tr>`).join("") || `<tr><td colspan="6" class="muted">No positions yet.</td></tr>`;
+  $("losses").innerHTML = view.losses.map(s => `<tr>${cell("symbol", s.symbol, "text", 'style="text-transform:uppercase"')}${cell("date", s.date, "date")}${cell("loss", s.loss, "number")}${acctSel(s.account)}${del}</tr>`).join("") || `<tr><td colspan="5" class="muted">None in the last 30 days.</td></tr>`;
+  $("buys").innerHTML = view.buys.map(b => `<tr>${cell("symbol", b.symbol, "text", 'style="text-transform:uppercase"')}${cell("date", b.date, "date")}${acctSel(b.account)}${del}</tr>`).join("") || `<tr><td colspan="4" class="muted">None in the last 30 days.</td></tr>`;
+  // The sample is for looking at. Typing over it would mix its made-up holdings with yours.
+  $("acct").querySelectorAll("input,select,button").forEach(el => el.disabled = isSample());
 }
-function rowsOf(tbody, numKeys) {
+function rowsOf(tbody) {
   return [...$(tbody).querySelectorAll("tr")].filter(tr => tr.querySelector("[data-k]")).map(tr => {
-    const o = {}; tr.querySelectorAll("[data-k]").forEach(el => { const k = el.dataset.k, v = el.value.trim(); if (v === "") return; o[k] = numKeys.includes(k) ? Number(v) : k === "symbol" ? v.toUpperCase() : v; }); return o; });
+    const o = {}; tr.querySelectorAll("[data-k]").forEach(el => { const v = boxValue(el); if (v !== "") o[el.dataset.k] = el.dataset.k === "symbol" ? v.toUpperCase() : v; }); return o; });
 }
-function readAccount() {
-  ["equity", "settled_cash", "unsettled_cash", "orders_today"].forEach(k => acct[k] = Number(val("a-" + k)) || 0);
-  const sod = val("a-start_of_day_equity"); if (sod === "") delete acct.start_of_day_equity; else acct.start_of_day_equity = Number(sod);
-  const live = $("a-live").checked; $("a-as_of").disabled = live;
-  acct.as_of = live ? "" : (val("a-as_of") || nyNow().slice(0, 16)) + ":00"; if (!live && !val("a-as_of")) $("a-as_of").value = acct.as_of.slice(0, 16);
-  const ll = val("a-last_loss_closed_at"); acct.last_loss_closed_at = ll ? ll + ":00" : "";
-  posRows = rowsOf("pos", ["qty", "price", "cost_basis"]);
-  acct.positions = {}; posRows.filter(p => p.symbol).forEach(p => { const {symbol, ...rest} = p; acct.positions[symbol] = Object.assign({qty: 0}, rest); });
-  acct.recent_loss_sales = rowsOf("losses", ["loss"]); acct.recent_buys = rowsOf("buys", []);
-  delete acct._sample; store.set("tg.account", acct); showWho(); runCheck();
+// Saves only the box or table that changed. A changed number has to be confirmed again before it can approve new risk.
+function readAccount(target) {
+  if (isSample()) return;
+  effective(); reload(); if (!isObj(acct)) acct = Object.assign(clone(BLANK_ACCOUNT), {_day: Gov.now().slice(0, 10)});
+  const was = JSON.stringify(acct), k = target.id.slice(2), table = target.id in view ? target.id : target.closest("tbody")?.id;
+  if (MONEY.includes(k)) { const v = boxValue(target); if (v === "") delete acct[k]; else acct[k] = v; }
+  else if (k === "last_loss_closed_at") acct[k] = String(acct[k] || "").slice(0, 16) === boxValue(target) ? acct[k] : boxValue(target);
+  else if (table in view) {
+    view[table] = rowsOf(table);
+    if (table === "pos") acct.positions = Gov.lots(view.pos); else acct[table === "losses" ? "recent_loss_sales" : "recent_buys"] = view[table];
+  } else return;
+  if (JSON.stringify(acct) === was) return;
+  acct.as_of = ""; saveAcct(); logged = null; showWho(); renderFresh(); runCheck();
 }
+function renderFresh() {
+  const box = $("fresh");
+  if (isSample()) { box.innerHTML = `<b>This is the sample account.</b><p class="note">It is only for looking at. Start your own to type numbers in.</p><div class="row"><button type="button" class="primary" data-f="mine">Use my own numbers</button></div>`; return; }
+  const placed = Array.isArray(acct?.pending_orders) ? acct.pending_orders : [], stopped = store.get("tg.stop", "") === Gov.now().slice(0, 10);
+  box.innerHTML = `<b>${acct?.as_of ? `Confirmed ${esc(human(acct.as_of))} New York time` : "Not confirmed yet"}</b><p class="note">Check every number below against Schwab, then confirm. Until you do, new risk is blocked.</p><div class="row"><button type="button" class="primary" data-f="confirm">These numbers are right, as of now</button></div>`
+    + (placed.length ? `<p style="margin-top:16px"><b>Placed, not in these numbers yet</b></p><p class="note">These count toward your limits. Once the shares and cash below include them, say so. If one was cancelled, take it off.</p><ul class="placed">${placed.map((p, i) => `<li>${esc(`${p?.side} ${p?.qty} ${p?.symbol} @ ${p?.limit_price ?? "market"}`)} <button type="button" class="link" data-f="off" data-i="${i}">Take it off: cancelled</button></li>`).join("")}</ul><div class="row"><button type="button" data-f="include">My numbers now include all of these</button></div>` : "")
+    + (stopped ? `<p style="margin-top:16px"><b>Today's loss stop is on</b></p><p class="note">It stays on until tomorrow. Clear it only if it came from a wrong number. Clearing it goes in the journal.</p><div class="row"><button type="button" data-f="clear">A number was wrong: clear the stop</button></div>` : "");
+}
+function noteStop() { // saves today's loss stop, so a bounce cannot lift it
+  if (!isSample() && isObj(acct) && (Gov.lossStopHit(rules, acct, Gov.now()) || acct.loss_stop_hit_on === Gov.now().slice(0, 10))) store.set("tg.stop", Gov.now().slice(0, 10));
+}
+function twice(btn) { // a second tap to confirm
+  if (btn.dataset.armed === "1") return true;
+  btn.dataset.armed = "1"; btn.dataset.was = btn.textContent; btn.textContent = "Tap again to confirm"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = btn.dataset.was; }, 4000); return false;
+}
+$("fresh").addEventListener("click", e => {
+  const btn = e.target.closest("button"), f = btn?.dataset.f; if (!f) return;
+  if (f === "mine") { useMine(); return; }
+  if ((f === "include" || f === "clear") && !twice(btn)) return;
+  effective(); reload(); if (!isObj(acct)) return;
+  if (f === "off") acct.pending_orders = (acct.pending_orders || []).filter((p, i) => i !== Number(btn.dataset.i));
+  if (f === "include") acct.pending_orders = [];
+  if (f === "clear") { store.drop("tg.stop"); delete acct.loss_stop_hit_on; journal.push({logged_at: Gov.now(), decision: "NOTE", note: "Cleared today's loss stop: a number was wrong"}); store.set("tg.journal", journal); renderJournal(); }
+  if (f === "confirm" || f === "include") { acct.as_of = Gov.now(); noteStop(); }
+  saveAcct(); logged = null; showWho(); renderFresh(); runCheck();
+});
 
 /* ---------- Journal ---------- */
+function journalRow(j) {
+  const o = isObj(j.order) ? j.order : {}, when = `<td data-l="When">${esc(human(j.logged_at || j.logged_for))}</td>`;
+  if (j.decision === "NOTE") return `<tr>${when}<td data-l="Order" colspan="3">${esc(j.note || "")}</td></tr>`;
+  const why = (Array.isArray(j.findings) ? j.findings : []).filter(f => f?.level === "BLOCK").map(f => RULE_NAMES[f.rule] || f.rule).join(", ");
+  return `<tr>${when}<td data-l="Order">${esc(`${o.side ?? "?"} ${o.qty ?? "?"} ${o.symbol ?? "?"} @ ${o.limit_price ?? "market"}`)}</td><td data-l="Verdict">${j.decision === "BLOCK" ? `<span class="tag BLOCK">Blocked</span> ${esc(why)}` : "Approved"}</td><td data-l="What you did">${j.action === "placed" ? (j.decision === "BLOCK" ? "<b style=\"color:var(--red)\">Placed it anyway</b>" : "Placed it") : j.action === "skipped" ? "Didn't place it" : "Not recorded"}</td></tr>`;
+}
 function renderJournal() {
-  const real = journal, placed = real.filter(j => j.action === "placed"), blocked = real.filter(j => j.decision === "BLOCK"), breaches = placed.filter(j => j.decision === "BLOCK");
+  const real = journal.filter(j => j.decision === "APPROVE" || j.decision === "BLOCK"), blocked = real.filter(j => j.decision === "BLOCK"), breaches = blocked.filter(j => j.action === "placed");
   $("figs").innerHTML = [[real.length, "orders checked"], [blocked.length, "blocked"], [blocked.length - breaches.length, "blocks you obeyed"], [breaches.length, "breaches (must stay 0)"]].map(([n, l], i) => `<div><b class="${i === 3 && n ? "bad" : ""}">${n}</b><span>${l}</span></div>`).join("");
-  $("jrows").innerHTML = real.slice().reverse().map(j => { const o = j.order || {}; return `<tr><td data-l="When">${esc(human(j.logged_at))}</td><td data-l="Order">${esc(`${o.side} ${o.qty} ${o.symbol} @ ${o.limit_price ?? "market"}`)}</td><td data-l="Verdict">${j.decision === "BLOCK" ? `<span class="tag BLOCK">Blocked</span> ${esc(j.findings.filter(f => f.level === "BLOCK").map(f => RULE_NAMES[f.rule] || f.rule).join(", "))}` : "Approved"}</td><td data-l="What you did">${j.action === "placed" ? (j.decision === "BLOCK" ? "<b style=\"color:var(--red)\">Placed it anyway</b>" : "Placed it") : "Didn't place it"}</td></tr>`; }).join("") || `<tr><td colspan="4" class="muted">Nothing yet. Check an order on your own numbers and say what you did.</td></tr>`;
+  $("jrows").innerHTML = journal.slice().reverse().map(journalRow).join("") || `<tr><td colspan="4" class="muted">Nothing yet. Check an order on your own numbers and say what you did.</td></tr>`;
 }
 
 /* ---------- Backups: copy out, paste in ---------- */
-function backup(boxId, label, getObj, setObj, extra) {
+// load(text) returns { error } and changes nothing, or saves it and returns { saved, note }.
+function backup(boxId, label, getText, load, extra, reset) {
   const box = $(boxId);
-  box.innerHTML = `<h3>Back up or move</h3><p class="note">Copies as JSON, in the same format the command-line governor reads${label}.</p><div class="actions"><button type="button" data-b="copy">Copy</button><button type="button" data-b="paste">Paste a backup</button>${extra || ""}</div><div data-b="area" hidden><textarea aria-label="JSON"></textarea><div class="actions"><button type="button" class="primary" data-b="load">Load it</button><button type="button" data-b="cancel">Cancel</button></div></div><p class="note" data-b="msg" aria-live="polite"></p>`;
+  box.innerHTML = `<h3>Back up or move</h3><p class="note">Copies as JSON, in the same format the command-line governor reads${label}.</p><div class="actions"><button type="button" data-b="copy">Copy</button><button type="button" data-b="paste">Paste a backup</button>${extra}</div><div data-b="area" hidden><textarea aria-label="JSON"></textarea><div class="actions"><button type="button" class="primary" data-b="load">Load it</button><button type="button" data-b="cancel">Cancel</button></div></div><p class="note" data-b="msg" aria-live="polite"></p>`;
   const area = box.querySelector("[data-b=area]"), ta = box.querySelector("textarea"), msg = box.querySelector("[data-b=msg]");
   box.addEventListener("click", async e => {
-    const b = e.target.closest("button")?.dataset.b; if (!b) return;
-    if (b === "copy") { const text = typeof getObj() === "string" ? getObj() : JSON.stringify(getObj(), null, 2); try { await navigator.clipboard.writeText(text); msg.textContent = "Copied."; } catch (err) { area.hidden = false; ta.value = text; ta.select(); msg.textContent = "Copying was refused here; the text is selected, so copy it by hand."; } }
+    const btn = e.target.closest("button"), b = btn?.dataset.b; if (!b) return;
+    if (b === "copy") { const text = getText(); try { await navigator.clipboard.writeText(text); msg.textContent = "Copied."; } catch (err) { area.hidden = false; ta.value = text; ta.select(); msg.textContent = "Copying was refused here; the text is selected, so copy it by hand."; } }
     if (b === "paste") { area.hidden = false; ta.value = ""; ta.focus(); msg.textContent = ""; }
     if (b === "cancel") { area.hidden = true; msg.textContent = ""; }
-    if (b === "load") { let o; try { o = JSON.parse(ta.value); } catch (err) { try { o = ta.value.split("\n").filter(l => l.trim()).map(l => JSON.parse(l)); } catch (err2) { msg.textContent = "That isn't valid JSON: " + err.message; return; } } setObj(o); area.hidden = true; msg.textContent = "Loaded."; }
-    if (b === "reset" || b === "clear") {
-      const btn = e.target.closest("button"); if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.dataset.was = btn.textContent; btn.textContent = "Tap again to confirm"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = btn.dataset.was; }, 4000); return; }
-      setObj(null); msg.textContent = "Done.";
+    if (b === "load") {
+      const got = load(ta.value); if (got.error) { msg.textContent = got.error; return; }
+      logged = null; refill(); runCheck(); area.hidden = true; msg.textContent = (got.saved ? "Loaded. " : "Loaded for now, but this browser did not save it. ") + (got.note || "");
     }
+    if (b === "reset") { if (!twice(btn)) return; reset(); reload(); logged = null; refill(); runCheck(); msg.textContent = "Done."; }
   });
 }
 
 /* ---------- Wiring ---------- */
+function refill() { [fillTicket, fillRules, fillAccount, showWho, renderJournal].forEach(safely); }
 function show(v) { document.querySelectorAll("nav [role=tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v))); ["check", "rules", "account", "journal"].forEach(x => $("v-" + x).hidden = x !== v); $("bar").style.visibility = v === "check" ? "visible" : "hidden"; store.set("tg.tab", v); }
-function useMine() { acct = clone(BLANK_ACCOUNT); store.set("tg.account", acct); fillAccount(); showWho(); runCheck(); show("account"); $("a-equity").focus(); }
+function useMine() { acct = Object.assign(clone(BLANK_ACCOUNT), {_day: Gov.now().slice(0, 10)}); saveAcct(); logged = null; fillAccount(); showWho(); runCheck(); show("account"); $("a-equity").focus(); }
 document.querySelector("nav").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) show(b.dataset.v); });
 $("ticket").addEventListener("input", readTicket);
 $("ticket").addEventListener("submit", e => e.preventDefault());
-document.querySelector(".sides").addEventListener("click", e => { const b = e.target.closest("[data-side]"); if (b) { order.side = b.dataset.side; fillTicket(); readTicket(); } });
+document.querySelector(".sides").addEventListener("click", e => { const b = e.target.closest("[data-side]"); if (b) { order.side = b.dataset.side; document.querySelectorAll(".sides button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); readTicket(); } });
 $("chips").innerHTML = SAMPLES.map(([l], i) => `<button type="button" data-i="${i}">${esc(l)}</button>`).join("");
 $("chips").addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (!b) return; order = Object.assign({account: "taxable", instrument: "stock"}, clone(SAMPLES[b.dataset.i][1])); store.set("tg.order", order); logged = null; fillTicket(); runCheck(); });
 $("did").addEventListener("click", e => { const a = e.target.closest("[data-act]")?.dataset.act; if (a === "mine") useMine(); else if (a) logIt(a); });
 $("mine").addEventListener("click", useMine);
+$("update").addEventListener("click", () => show("account"));
 function startCooldown() {
-  if (acct._sample || acct.as_of) { show("account"); return; }
-  acct.last_loss_closed_at = nyNow(); store.set("tg.account", acct); fillAccount(); runCheck(); $("loser").textContent = "Cooldown started"; desktopTick();
+  if (isSample() || !isObj(acct)) { show("account"); return; }
+  reload(); acct.last_loss_closed_at = Gov.now(); saveAcct(); $("a-last_loss_closed_at").value = acct.last_loss_closed_at.slice(0, 16); logged = null; runCheck(); $("loser").textContent = "Cooldown started"; desktopTick();
 }
 $("loser").addEventListener("click", startCooldown);
 $("bar-go").addEventListener("click", () => $("verdict").scrollIntoView({behavior: "smooth", block: "start"}));
 $("rules").addEventListener("input", readRules); $("rules").addEventListener("change", readRules); $("rules").addEventListener("submit", e => e.preventDefault());
-$("acct").addEventListener("change", readAccount); $("acct").addEventListener("submit", e => e.preventDefault());
-$("acct").addEventListener("click", e => {
-  const id = e.target.closest("button")?.id;
-  if (e.target.closest("[data-del]")) { e.target.closest("tr").remove(); readAccount(); drawRows(); return; }
-  if (id === "add-pos") { posRows.push({symbol: "", qty: "", price: ""}); drawRows(); $("pos").querySelector("tr:last-child input").focus(); }
-  if (id === "add-loss") { readAccount(); acct.recent_loss_sales.push({symbol: "", date: nyNow().slice(0, 10), loss: 0, account: "taxable"}); drawRows(); $("losses").querySelector("tr:last-child input").focus(); }
-  if (id === "add-buy") { readAccount(); acct.recent_buys.push({symbol: "", date: nyNow().slice(0, 10), account: "taxable"}); drawRows(); $("buys").querySelector("tr:last-child input").focus(); }
+$("rules-msg").addEventListener("click", e => {
+  if (e.target.id === "drop-old") { reload(); if (!isObj(rules)) return; delete rules.allow_short; delete rules.allow_options; } else if (e.target.id !== "keep-rules") return;
+  store.set("tg.rules", rules); renderRulesMsg(); runCheck();
 });
-backup("rules-backup", " (constitution.json)", () => rules, o => { rules = o && typeof o === "object" ? o : clone(EXAMPLE_RULES); store.set("tg.rules", rules); fillRules(); runCheck(); }, `<button type="button" data-b="reset">Reset to the example rules</button>`);
-backup("acct-backup", " (account.json)", () => { const {_sample, _orders_day, ...a} = acct; return a; }, o => { acct = o && typeof o === "object" ? o : clone(SAMPLE_ACCOUNT); store.set("tg.account", acct); fillAccount(); showWho(); runCheck(); }, `<button type="button" data-b="reset">Load the sample account</button>`);
-backup("j-backup", " (journal.jsonl, one check per line)", () => journal.map(j => JSON.stringify(j)).join("\n"), o => { journal = Array.isArray(o) ? o : []; store.set("tg.journal", journal); renderJournal(); runCheck(); }, `<button type="button" data-b="clear">Clear the journal</button>`);
-setInterval(() => { if (!acct.as_of) { showWho(); runCheck(); } desktopTick(); }, 30000);
+// focusout as well: a half-typed date or number does not always send a change.
+["change", "focusout"].forEach(n => $("acct").addEventListener(n, e => { if (e.target.matches("input,select")) readAccount(e.target); }));
+$("acct").addEventListener("submit", e => e.preventDefault());
+$("acct").addEventListener("click", e => {
+  const btn = e.target.closest("button"), body = btn?.closest("tbody"), blank = {symbol: "", date: Gov.now().slice(0, 10), account: "taxable"};
+  if (btn && "del" in btn.dataset) { btn.closest("tr").remove(); readAccount(body); drawRows(); return; }
+  const add = {"add-pos": ["pos", {}], "add-loss": ["losses", blank], "add-buy": ["buys", blank]}[btn?.id]; if (!add) return;
+  view[add[0]] = [...rowsOf(add[0]), add[1]]; drawRows(); $(add[0]).querySelector("tr:last-child input").focus();
+});
+backup("rules-backup", " (constitution.json)", () => JSON.stringify(rules, null, 2), text => { const got = Gov.loadRules(text); return got.error ? got : (rules = got.value, {saved: store.set("tg.rules", rules)}); }, `<button type="button" data-b="reset">Reset to the example rules</button>`, () => store.drop("tg.rules"));
+backup("acct-backup", " (account.json)", () => { const {_sample, _day, _orders_day, ...a} = effective() || {}; return JSON.stringify(a, null, 2); }, text => { const got = Gov.loadAccount(text, Gov.now()); if (got.error) return got; acct = got.value; delete acct._sample; delete acct._day; const saved = saveAcct(); noteStop(); return {saved, note: "New risk stays blocked until the numbers are from today and confirmed."}; }, `<button type="button" data-b="reset">Load the sample account</button>`, () => store.drop("tg.account"));
+backup("j-backup", " (journal.jsonl, one check per line)", () => journal.map(j => JSON.stringify(j)).join("\n"), text => { reload(); const got = Gov.loadJournal(text, journal); return got.error ? got : (journal = got.value, {saved: store.set("tg.journal", journal), note: got.note}); }, `<button type="button" data-b="reset">Clear the journal</button>`, () => store.set("tg.journal", []));
+window.addEventListener("storage", e => { if (e.key !== null && !["tg.rules", "tg.account", "tg.journal", "tg.stop"].includes(e.key)) return; reload(); logged = null; [fillRules, fillAccount, showWho, renderJournal].forEach(safely); runCheck(); });
+setInterval(() => { if (!isSample()) { safely(showWho); runCheck(); } desktopTick(); }, 30000);
 
 /* ---------- Mac app (Claude desktop app: Install as app) ---------- */
 let D = null, trayOn = false, trayIconUrl = null;
@@ -581,18 +1042,18 @@ function menuBarIcon() { // a template image: macOS paints it in the menu bar's 
   return trayIconUrl || (trayIconUrl = square(36, (g) => { g.strokeStyle = "#000"; g.lineWidth = 3.5; rrect(g, 5, 8, 26, 20, 4); g.stroke(); g.fillStyle = "#000"; g.fillRect(10, 15, 16, 3); g.fillRect(10, 21, 10, 3); }));
 }
 function cooldown() {
-  const mins = Number(rules.cooldown_after_loss_minutes) || 0;
-  if (acct._sample || acct.as_of || !acct.last_loss_closed_at || !mins) return null;
-  const ready = Gov.clock(acct.last_loss_closed_at) + mins * 60000, now = Gov.clock(nyNow());
+  const mins = Number(rules?.cooldown_after_loss_minutes) || 0, lost = Gov.clock(acct?.last_loss_closed_at);
+  if (isSample() || lost === null || !mins) return null;
+  const ready = (lost + mins * 60) * 1000, now = Gov.clock(Gov.now()) * 1000;
   const hhmm = new Date(ready).toLocaleTimeString("en-US", {timeZone: "UTC", hour: "numeric", minute: "2-digit"}).replace(/\s(AM|PM)/, (m, x) => x === "AM" ? " a.m." : " p.m.");
   return {left: Math.max(0, Math.ceil((ready - now) / 60000)), since: now - ready, at: hhmm};
 }
 function focusOn(view) { show(view); D.window.show().catch(() => {}); }
 function trayMenu(cd) {
-  const cap = rules.max_orders_per_day != null ? ` of ${rules.max_orders_per_day}` : "";
+  const cap = rules?.max_orders_per_day != null ? ` of ${rules.max_orders_per_day}` : "";
   return [
     {label: cd && cd.left ? `Cooldown: no new risk until ${cd.at}` : "No cooldown running", enabled: false},
-    {label: acct._sample ? "Sample account" : `Orders today: ${Number(acct.orders_today) || 0}${cap}`, enabled: false},
+    {label: isSample() ? "Sample account" : `Orders today: ${acct?.orders_today ?? "not filled in"}${cap}`, enabled: false},
     {type: "separator"},
     {label: "Check an order", click: () => focusOn("check")},
     {label: "I just closed a losing trade", click: () => { startCooldown(); D.window.show().catch(() => {}); }},
@@ -663,7 +1124,7 @@ async function desktopInit() {
   offer(await d.install.state().catch(() => "unavailable"));
 }
 
-fillTicket(); fillRules(); fillAccount(); showWho(); runCheck(); renderJournal(); show(store.get("tg.tab", "check"));
+refill(); runCheck(); const tab = store.get("tg.tab", "check"); show(["check", "rules", "account", "journal"].includes(tab) ? tab : "check");
 desktopInit();
 }
 </script>

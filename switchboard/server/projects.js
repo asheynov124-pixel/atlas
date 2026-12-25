@@ -24,7 +24,7 @@ const MAX_INBOX = 40;
 const UPDATE_MEMORY = {
   name: 'update_project_memory',
   description:
-    'Replace this project\'s shared memory with the complete text every thread should know from now on. Keep anything that is still true, and drop what the work has superseded. The next message in every thread is shown the new memory.',
+    'Replace this project\'s shared memory with the complete text every thread should know from now on. Keep anything that is still true, and drop what the work has superseded. If another thread changed the memory after you last saw it, nothing is replaced and you are shown the newer text to merge into. The next message in every thread is shown the new memory.',
   input_schema: {
     type: 'object',
     properties: {
@@ -180,6 +180,7 @@ export class ProjectStore {
       instructions: cleanLong(instructions, MAX_INSTRUCTIONS, 'Those instructions are too long.'),
       memory: '',
       revision: 1,
+      memoryRevision: 1,
       coordinatorId: null,
       threads: [],
       library: [],
@@ -201,6 +202,19 @@ export class ProjectStore {
   async update(project, patch) {
     if (!patch || typeof patch !== 'object') return project;
     let content = false;
+    // Checked and replaced with nothing awaited in between, so two writers
+    // that started from the same memory cannot both succeed.
+    if (typeof patch.memory === 'string') {
+      const memory = cleanLong(patch.memory, MAX_MEMORY, 'That memory is too long.');
+      if (memory !== project.memory) {
+        if (patch.memoryRevision !== undefined && patch.memoryRevision !== project.memoryRevision) {
+          throw new HttpError(409, 'The memory changed after this page loaded it. Nothing was replaced.');
+        }
+        project.memory = memory;
+        project.memoryRevision += 1;
+        content = true;
+      }
+    }
     if (typeof patch.title === 'string') {
       const title = cleanTitle(patch.title, { required: true });
       if (title !== project.title) {
@@ -216,10 +230,6 @@ export class ProjectStore {
     }
     if (typeof patch.instructions === 'string') {
       project.instructions = cleanLong(patch.instructions, MAX_INSTRUCTIONS, 'Those instructions are too long.');
-      content = true;
-    }
-    if (typeof patch.memory === 'string') {
-      project.memory = cleanLong(patch.memory, MAX_MEMORY, 'That memory is too long.');
       content = true;
     }
     if (content) project.revision += 1;
@@ -390,6 +400,7 @@ export class ProjectStore {
         instructions: project.instructions,
         memory: project.memory,
         revision: project.revision,
+        memoryRevision: project.memoryRevision,
         coordinatorId: project.coordinatorId,
         createdAt: project.createdAt,
         updatedAt: project.updatedAt,
@@ -436,6 +447,7 @@ export class ProjectStore {
     if (call.name === 'update_project_memory') {
       if (typeof call.input?.memory !== 'string' || call.input.memory.length > MAX_MEMORY) return null;
       if (project.memory !== call.input.memory) return null;
+      conv.memorySeen = project.memoryRevision;
       return { ...base, output: 'Memory updated. Every thread will see this version.' };
     }
     if (call.name === 'save_to_library') {
@@ -486,12 +498,15 @@ export class ProjectStore {
   }
 
   // Called when a user message is stored. Returns text to prepend once per
-  // change, and records that this conversation has seen that revision.
+  // change, and records that this conversation has seen that revision. The
+  // memory has its own number: filing a reply moves the revision on for the
+  // thread that wrote it, and must not hide a memory it was never shown.
   preface(conv) {
     if (!conv?.projectId) return '';
     const project = this.cache.get(conv.projectId);
-    if (!project || conv.projectSeen === project.revision) return '';
+    if (!project || (conv.projectSeen === project.revision && memorySeen(conv, project) === project.memoryRevision)) return '';
     conv.projectSeen = project.revision;
+    conv.memorySeen = project.memoryRevision;
     const files = project.library.map((file) => `- ${file.name} (${file.kind}, id ${file.id})`).join('\n');
     return [
       '[Project context shared by every thread. Current as of this message.]',
@@ -510,7 +525,18 @@ export class ProjectStore {
     try {
       if (call.name === 'update_project_memory') {
         if (typeof call.input?.memory !== 'string') return { ...base, output: 'Send an object with a "memory" string.', isError: true };
-        await this.update(project, { memory: call.input.memory });
+        // The whole text is replaced, so it has to start from the latest one.
+        if (call.input.memory !== project.memory && memorySeen(conv, project) !== project.memoryRevision) {
+          conv.memorySeen = project.memoryRevision;
+          return {
+            ...base,
+            output: `Not updated. The memory changed after you last saw it. This is the memory now:\n<project_memory>\n${project.memory.trim() || '(empty)'}\n</project_memory>\nMerge your change into it and send the complete text again.`,
+            isError: true,
+          };
+        }
+        const saving = this.update(project, { memory: call.input.memory });
+        conv.memorySeen = project.memoryRevision;
+        await saving;
         return { ...base, output: 'Memory updated. Every thread will see this version.', isError: false };
       }
       if (call.name === 'read_library_file') {
@@ -633,10 +659,18 @@ function normalize(project) {
   project.memory = typeof project.memory === 'string' ? project.memory : '';
   project.title = typeof project.title === 'string' ? project.title : '';
   project.revision = Number(project.revision) || 1;
+  project.memoryRevision = Number(project.memoryRevision) || 1;
   project.threads = Array.isArray(project.threads) ? project.threads : [];
   project.library = Array.isArray(project.library) ? project.library : [];
   project.inbox = Array.isArray(project.inbox) ? project.inbox : [];
   return project;
+}
+
+// A conversation saved before the memory had its own number has seen the
+// current one if it has seen the project's current revision.
+function memorySeen(conv, project) {
+  if (Number.isInteger(conv.memorySeen)) return conv.memorySeen;
+  return conv.projectSeen === project.revision ? project.memoryRevision : 0;
 }
 
 function publicFile(file) {

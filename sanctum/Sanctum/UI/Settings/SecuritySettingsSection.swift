@@ -1,72 +1,40 @@
 import SwiftUI
 import LocalAuthentication
 
-/// Face ID, passcode backup, PIN, Recovery Key and decoy vault. Primary vault only.
+/// Face ID, passcode backup, PIN, Recovery Key and decoy vault. The same rows and words in every vault; what they
+/// read and change is `VaultControls`' business.
 struct SecuritySettingsSection: View {
+    let store: VaultStore
+
     @Environment(AppModel.self) private var app
 
     @State private var biometricsOn = false
     @State private var passcodeOn = false
-    @State private var hasDecoy = false
     @State private var isBusy = false
     @State private var confirmsNewRecoveryKey = false
     @State private var confirmsRemoveDecoy = false
-    @State private var recoverySheet: RecoveryKeySheet? = nil
+    @State private var replacesRecoveryKey = false
+    @State private var ownerCheck: OwnerCheckRequest? = nil
 
     private var lock: LockManager { app.lock }
+    private var controls: VaultControls { VaultControls(lock: app.lock, store: store) }
     private var hasBiometry: Bool { lock.biometryType != LABiometryType.none }
     private var biometryName: String { BiometryInfo.name(for: lock.biometryType) }
 
     var body: some View {
         Section {
-            if hasBiometry {
-                Toggle(isOn: Binding(get: { biometricsOn }, set: { value in Task { await setBiometrics(value) } })) {
-                    SettingsLabel("Unlock with \(biometryName)", symbol: BiometryInfo.symbol(for: lock.biometryType) ?? "faceid")
-                }
-                .disabled(isBusy)
-            }
-            Toggle(isOn: Binding(get: { passcodeOn }, set: { value in Task { await setPasscode(value) } })) {
-                SettingsLabel("iPhone passcode as backup", symbol: "iphone")
-            }
-            .disabled(isBusy)
-
-            NavigationLink {
-                ChangePINView()
-            } label: {
-                SettingsLabel("Change PIN", symbol: "circle.grid.3x3")
-            }
-
-            Button {
-                confirmsNewRecoveryKey = true
-            } label: {
-                SettingsLabel("New Recovery Key", symbol: "key.horizontal")
-            }
-            .disabled(isBusy)
-            .accessibilityIdentifier(AXID.settingsRecoveryKey)
-
-            if hasDecoy {
-                Button(role: .destructive) {
-                    confirmsRemoveDecoy = true
-                } label: {
-                    SettingsLabel("Remove decoy vault", symbol: "theatermasks", tint: Theme.danger)
-                }
-                .disabled(isBusy)
-            } else {
-                NavigationLink {
-                    DecoyPINView { refresh() }
-                } label: {
-                    SettingsLabel("Set up a decoy PIN", symbol: "theatermasks")
-                }
+            ForEach(controls.securityRows(hasBiometry: hasBiometry)) { row in
+                rowView(row)
             }
         } header: {
             Eyebrow("Security")
         } footer: {
-            Text(footerText)
+            Text("A decoy PIN opens a second vault, separate from this one. Your Recovery Key is the last way in if you forget your PIN.")
         }
         .listRowBackground(Theme.surface)
         .onAppear(perform: refresh)
         .confirmationDialog("Replace your Recovery Key?", isPresented: $confirmsNewRecoveryKey, titleVisibility: .visible) {
-            Button("Continue") { showRecoveryKeyCandidate() }
+            Button("Continue") { replacesRecoveryKey = true }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The new key replaces your current one for unlocking this iPhone, once you've confirmed you saved it. Your vault's encryption key stays the same, so backups you've already made still open with your current key. Delete those backups, or keep them as safe as that key.")
@@ -77,30 +45,81 @@ struct SecuritySettingsSection: View {
         } message: {
             Text("The decoy PIN stops working and everything in the decoy vault is deleted.")
         }
-        .sheet(item: $recoverySheet) { sheet in
-            switch sheet.content {
-            case .candidate(let key):
-                RecoveryKeyView(key: key, isFirstTime: false, confirmationRequired: true,
-                                onCancel: { recoverySheet = nil },
-                                onFinished: { Task { await commitRecoveryKey(key) } })
-                    .disabled(isBusy)
-                    .interactiveDismissDisabled()
-            case .freshBackup:
-                FreshBackupSheet(store: app.store) { recoverySheet = nil }
-                    .interactiveDismissDisabled()
+        .sheet(isPresented: $replacesRecoveryKey) {
+            RecoveryKeyReplacementView(isFirstKey: false) { replacesRecoveryKey = false }
+        }
+        .sheet(item: $ownerCheck) { request in
+            OwnerPINCheckSheet(purpose: request.purpose) {
+                ownerCheck = nil
+                Task {
+                    if request.purpose == .biometricUnlock {
+                        await setBiometrics(true)
+                    } else {
+                        await setPasscode(true)
+                    }
+                }
             }
         }
     }
 
-    private var footerText: String {
-        let biometrySentence = hasBiometry ? " \(biometryName) always opens your real one." : ""
-        return "A decoy PIN opens a separate, believable vault — useful if you're ever made to unlock.\(biometrySentence) Your Recovery Key is the last way in if you forget your PIN."
+    @ViewBuilder
+    private func rowView(_ row: SecurityRowID) -> some View {
+        switch row {
+        case .biometrics:
+            Toggle(isOn: Binding(get: { biometricsOn }, set: { value in
+                if value {
+                    ownerCheck = OwnerCheckRequest(purpose: .biometricUnlock)
+                } else {
+                    Task { await setBiometrics(false) }
+                }
+            })) {
+                SettingsLabel("Unlock with \(biometryName)", symbol: BiometryInfo.symbol(for: lock.biometryType) ?? "faceid")
+            }
+            .disabled(isBusy || !controls.canUseBiometrics)
+        case .passcodeBackup:
+            Toggle(isOn: Binding(get: { passcodeOn }, set: { value in
+                if value {
+                    ownerCheck = OwnerCheckRequest(purpose: .passcodeBackup)
+                } else {
+                    Task { await setPasscode(false) }
+                }
+            })) {
+                SettingsLabel("iPhone passcode as backup", symbol: "iphone")
+            }
+            .disabled(isBusy)
+        case .changePIN:
+            NavigationLink {
+                ChangePINView(store: store)
+            } label: {
+                SettingsLabel("Change PIN", symbol: "circle.grid.3x3")
+            }
+        case .recoveryKey:
+            Button {
+                confirmsNewRecoveryKey = true
+            } label: {
+                SettingsLabel("New Recovery Key", symbol: "key.horizontal")
+            }
+            .disabled(isBusy)
+            .accessibilityIdentifier(AXID.settingsRecoveryKey)
+        case .setUpDecoy:
+            NavigationLink {
+                DecoyPINView(store: store)
+            } label: {
+                SettingsLabel("Set up a decoy PIN", symbol: "theatermasks")
+            }
+        case .removeDecoy:
+            Button(role: .destructive) {
+                confirmsRemoveDecoy = true
+            } label: {
+                SettingsLabel("Remove decoy vault", symbol: "theatermasks", tint: Theme.danger)
+            }
+            .disabled(isBusy)
+        }
     }
 
     private func refresh() {
-        biometricsOn = lock.isBiometricUnlockEnabled
-        passcodeOn = lock.isPasscodeFallbackEnabled
-        hasDecoy = lock.hasDecoy
+        biometricsOn = controls.isBiometricUnlockOn
+        passcodeOn = controls.isPasscodeBackupOn
     }
 
     // MARK: Actions
@@ -111,9 +130,10 @@ struct SecuritySettingsSection: View {
         defer { isBusy = false }
         biometricsOn = enabled
         do {
-            try await lock.setBiometricUnlock(enabled)
+            try await controls.setBiometricUnlock(enabled)
             Haptics.success()
         } catch {
+            guard app.isShowing(store) else { return }
             Haptics.error()
             app.showToast("Couldn't change \(biometryName)")
         }
@@ -126,39 +146,14 @@ struct SecuritySettingsSection: View {
         defer { isBusy = false }
         passcodeOn = enabled
         do {
-            try await lock.setPasscodeFallback(enabled)
+            try await controls.setPasscodeBackup(enabled)
             Haptics.success()
         } catch {
+            guard app.isShowing(store) else { return }
             Haptics.error()
             app.showToast("Couldn't change the passcode backup")
         }
         refresh()
-    }
-
-    /// Phase 1 (DL-6): show a candidate key. Nothing is written until the user passes the check.
-    private func showRecoveryKeyCandidate() {
-        do {
-            let key = try lock.makeRecoveryKeyCandidate()
-            recoverySheet = RecoveryKeySheet(content: .candidate(key))
-        } catch {
-            Haptics.error()
-            app.showToast("Couldn't create a new Recovery Key")
-        }
-    }
-
-    /// Phase 2: the user saved and typed back the key; only now is the new envelope written.
-    private func commitRecoveryKey(_ key: RecoveryKey) async {
-        guard !isBusy else { return }
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            try await lock.commitRecoveryKey(key)
-            recoverySheet = RecoveryKeySheet(content: .freshBackup)
-        } catch {
-            Haptics.error()
-            recoverySheet = nil
-            app.showToast("Couldn't save the new key. Your current Recovery Key still works.")
-        }
     }
 
     private func removeDecoy() async {
@@ -166,79 +161,22 @@ struct SecuritySettingsSection: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await lock.setDecoyPIN(nil)
-            // The decoy's own Mac pairing, Studio settings, mirror id and records go with it; the primary's are
-            // untouched.
-            await app.eraseExtrasState(for: .decoy)
+            try await controls.removeDecoy()
+            // The decoy's own Mac pairing, Studio settings, mirror id, records and exported backups go with it; the
+            // primary's are untouched.
+            if controls.isPrimary { await app.eraseExtrasState(for: .decoy) }
+            guard app.isShowing(store) else { return }
             Haptics.success()
             app.showToast("Decoy vault removed")
         } catch {
+            guard app.isShowing(store) else { return }
             Haptics.error()
             app.showToast("Couldn't remove the decoy vault")
         }
-        refresh()
     }
 }
 
-private struct RecoveryKeySheet: Identifiable {
-    enum Content {
-        case candidate(RecoveryKey)
-        case freshBackup
-    }
+private struct OwnerCheckRequest: Identifiable {
     let id = UUID()
-    let content: Content
-}
-
-/// After a Recovery Key change: says plainly which key opens which backup and offers a backup made with the new key.
-private struct FreshBackupSheet: View {
-    let store: VaultStore?
-    let onDone: () -> Void
-
-    @State private var exporter = BackupExportModel()
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Eyebrow("New Recovery Key saved", color: Theme.accent)
-                Text("Make a fresh backup")
-                    .font(SanctumFont.display(30))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Your new key now unlocks this iPhone. Your vault's encryption key hasn't changed, so backups you made earlier still open with your previous Recovery Key, and the new key can't open them. Make a fresh backup now, then delete the old ones, or keep them as safe as the old key.")
-                    .font(SanctumFont.body(16))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let store {
-                    if exporter.isExporting {
-                        ProgressView(value: exporter.progress)
-                            .tint(Theme.accent)
-                    } else if exporter.exportedURL == nil {
-                        Button("Make a fresh backup now") {
-                            Task { await exporter.export(store: store) }
-                        }
-                        .buttonStyle(SanctumButtonStyle(kind: .primary))
-                    }
-                    if let url = exporter.exportedURL {
-                        ShareLink(item: url, preview: SharePreview("Sanctum backup", image: Image(systemName: "lock.doc"))) {
-                            Label("Save or share the backup", systemImage: "square.and.arrow.up")
-                        }
-                        .buttonStyle(SanctumButtonStyle(kind: .primary))
-                    }
-                    if let error = exporter.errorMessage {
-                        Text(error)
-                            .font(SanctumFont.body(14))
-                            .foregroundStyle(Theme.danger)
-                    }
-                }
-
-                Button(exporter.exportedURL == nil ? "Not now" : "Done") { onDone() }
-                    .buttonStyle(SanctumButtonStyle(kind: .plain))
-                    .frame(maxWidth: .infinity)
-                    .disabled(exporter.isExporting)
-            }
-            .padding(.horizontal, Theme.gutter)
-            .padding(.vertical, 28)
-        }
-        .sanctumBackground()
-    }
+    let purpose: OwnerCheckPurpose
 }

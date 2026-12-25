@@ -10,8 +10,8 @@ enum PhotoLibraryResourceExporter {
         let main: PHAssetResource
         let paired: PHAssetResource?
         /// Non-nil when the asset has resources this selection leaves out (the other version of an edit, a RAW,
-        /// extra parts) or its Live Photo motion is missing. Deleting the asset from Photos would lose them, so
-        /// such an asset is never offered for deletion. The text completes "kept in Photos: …".
+        /// extra parts), its Live Photo motion is missing, or it is one shot of a burst. Deleting the asset from
+        /// Photos would lose them, so such an asset is never offered for deletion. The text completes "kept in Photos: …".
         var keepInPhotosReason: String? = nil
     }
 
@@ -85,77 +85,52 @@ enum PhotoLibraryResourceExporter {
         )
     }
 
-    /// Chooses which resources to keep:
-    /// - photos: the current full-size edit, else the original, else the RAW (`.alternatePhoto`) when it is the only one;
-    /// - Live Photos: plus the motion that matches the chosen still;
-    /// - videos: the full-size edit, else the original.
-    /// With `preferUnedited`, originals win over edits.
+    /// Reads the asset's resources and burst from Photos; `PhotosOriginalRule` decides what is exported and whether
+    /// the original must stay in Photos.
     static func selectResources(for asset: PHAsset, preferUnedited: Bool) -> Selection? {
+        guard asset.mediaType == .image || asset.mediaType == .video else { return nil }
         let resources = PHAssetResource.assetResources(for: asset)
-        func first(_ types: [PHAssetResourceType]) -> PHAssetResource? {
-            for type in types {
-                if let match = resources.first(where: { $0.type == type }) { return match }
-            }
-            return nil
-        }
-
-        switch asset.mediaType {
-        case .video:
-            let order: [PHAssetResourceType] = preferUnedited ? [.video, .fullSizeVideo] : [.fullSizeVideo, .video]
-            guard let main = first(order) else { return nil }
-            var selection = Selection(main: main, paired: nil)
-            selection.keepInPhotosReason = keepReason(resources: resources, main: main, paired: nil,
-                                                      missingMotion: false)
-            return selection
-
-        case .image:
-            let order: [PHAssetResourceType] = preferUnedited
-                ? [.photo, .fullSizePhoto, .alternatePhoto]
-                : [.fullSizePhoto, .photo, .alternatePhoto]
-            guard let main = first(order) else { return nil }
-            var paired: PHAssetResource? = nil
-            let isLive = asset.mediaSubtypes.contains(.photoLive)
-            if isLive {
-                let stillIsEdited = main.type == .fullSizePhoto
-                paired = first(stillIsEdited ? [.fullSizePairedVideo, .pairedVideo] : [.pairedVideo, .fullSizePairedVideo])
-            }
-            var selection = Selection(main: main, paired: paired)
-            selection.keepInPhotosReason = keepReason(resources: resources, main: main, paired: paired,
-                                                      missingMotion: isLive && paired == nil)
-            return selection
-
-        default:
-            return nil
-        }
+        guard let choice = PhotosOriginalRule.select(
+            from: resources.map { role(of: $0.type) },
+            isVideo: asset.mediaType == .video,
+            isLivePhoto: asset.mediaSubtypes.contains(.photoLive),
+            preferUnedited: preferUnedited,
+            burst: burst(of: asset)
+        ) else { return nil }
+        return Selection(
+            main: resources[choice.main],
+            paired: choice.paired.map { resources[$0] },
+            keepInPhotosReason: choice.keepReason
+        )
     }
 
-    /// Resource types that only exist because the asset was edited in Photos.
-    private static let editResourceTypes: Set<PHAssetResourceType> = [
-        .fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo, .adjustmentData,
-        .adjustmentBasePhoto, .adjustmentBasePairedVideo, .adjustmentBaseVideo
-    ]
+    /// The picker shows a burst as one tile and hands over one asset, so the other shots are looked up here. An
+    /// asset keeps its burst identifier after "Keep Only Favourites", so only the count tells whether others exist.
+    private static func burst(of asset: PHAsset) -> PhotosOriginalRule.Burst {
+        guard let identifier = asset.burstIdentifier else { return .none }
+        // Limited access lists only the shots the owner allowed.
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return .unknownSize }
+        let options = PHFetchOptions()
+        options.includeAllBurstAssets = true
+        let count = PHAsset.fetchAssets(withBurstIdentifier: identifier, options: options).count
+        return count > 0 ? .shots(count) : .unknownSize
+    }
 
-    /// Deleting a PHAsset removes every resource it has, so the asset is deletable only when the vault gets all
-    /// of them. Safest rule (DL-4): every resource must be the exported still/video or its paired motion.
-    /// An edited asset always stays in Photos: the vault keeps one version (the edit, or the unedited original
-    /// with `preferUnedited`) and Photos keeps the other together with the edit history.
-    static func keepReason(resources: [PHAssetResource], main: PHAssetResource, paired: PHAssetResource?,
-                           missingMotion: Bool) -> String? {
-        let leftOut = resources.filter { resource in resource !== main && resource !== paired }
-        if resources.contains(where: { editResourceTypes.contains($0.type) }) {
-            let kept = editResourceTypes.contains(main.type) ? "the edited version" : "the unedited original"
-            return "it's edited in Photos, and Sanctum stored only \(kept)"
+    private static func role(of type: PHAssetResourceType) -> PhotosResourceRole {
+        switch type {
+        case .photo: return .photo
+        case .video: return .video
+        case .alternatePhoto: return .alternatePhoto
+        case .pairedVideo: return .pairedVideo
+        case .fullSizePhoto: return .fullSizePhoto
+        case .fullSizeVideo: return .fullSizeVideo
+        case .fullSizePairedVideo: return .fullSizePairedVideo
+        case .adjustmentData: return .adjustmentData
+        case .adjustmentBasePhoto: return .adjustmentBasePhoto
+        case .adjustmentBasePairedVideo: return .adjustmentBasePairedVideo
+        case .adjustmentBaseVideo: return .adjustmentBaseVideo
+        default: return .other
         }
-        if leftOut.contains(where: { $0.type == .alternatePhoto }) {
-            return "it has a RAW file Sanctum doesn't store"
-        }
-        if missingMotion {
-            return "its Live Photo motion couldn't be found"
-        }
-        if !leftOut.isEmpty {
-            return "it has parts Sanctum doesn't store"
-        }
-        return nil
     }
 
     static func fileExtension(for resource: PHAssetResource) -> String {

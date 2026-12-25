@@ -146,7 +146,9 @@ enum APIKeyStore {
     static let providerIDs = ["xai", "openai", "gemini", "elevenlabs"]
 
     /// Forgets one slot's keys. Other slots keep theirs.
+    /// Jobs still waiting to be collected with those keys go too.
     static func clear(slot: VaultSlot, secrets: any StudioKeySecretStore = StudioKeychainStore()) {
+        StudioJobMemory.shared.clear(slot: slot)
         for id in providerIDs { secrets.deleteKey(account: account(for: id, slot: slot)) }
     }
 

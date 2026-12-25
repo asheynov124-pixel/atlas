@@ -76,9 +76,10 @@ export function hopCopy(
 ): HopCopy {
   const labels = manifest.hopCopy;
   if (status === 'unborn') {
+    // An unborn record has no name yet, so its title never reaches the copy.
     return {
       title: labels?.unbornTitle ?? 'This has not happened yet',
-      body: fill(labels?.unbornBody ?? '{title} first appears after {unit} {clock}.', rec, clock),
+      body: fill(labels?.unbornBody ?? 'This first appears after {unit} {clock}.', { spoil: rec.spoil }, clock),
       stay: labels?.stay ?? 'Stay',
     };
   }

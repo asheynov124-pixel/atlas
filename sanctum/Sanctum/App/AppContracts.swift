@@ -15,6 +15,7 @@ enum AppSheet: Identifiable, Equatable {
     case importer               // photo picker + progress + delete-originals prompt
     case camera                 // private camera
     case settings
+    case recoveryKey(isFirstKey: Bool)  // a new Recovery Key, start to finish (notice after an unlock)
     case editor(UUID)           // on-device touch-up editor for an item
     case studioComposer(UUID?)  // generator, optionally seeded with an item to edit / animate
     case nightShift([UUID])     // restyle on the paired Mac overnight (sheet)
@@ -25,6 +26,7 @@ enum AppSheet: Identifiable, Equatable {
         case .importer: return "importer"
         case .camera: return "camera"
         case .settings: return "settings"
+        case .recoveryKey: return "recovery-key"
         case .editor(let id): return "editor-\(id)"
         case .studioComposer(let id): return "composer-\(id?.uuidString ?? "new")"
         case .nightShift: return "nightshift"
@@ -33,6 +35,10 @@ enum AppSheet: Identifiable, Equatable {
         }
     }
 }
+
+/// Erase Everything destroyed the vaults and keys, but an exported backup file is still there. The next launch tries
+/// again.
+struct BackupsNotErased: Error {}
 
 @MainActor
 @Observable
@@ -53,6 +59,8 @@ final class AppModel {
 
     /// Demo mode (launch argument `-SanctumDemo`): isolated temp vault, PIN "1470", seeded with sample media.
     let isDemo: Bool
+    /// Where exported backups wait to be saved or shared.
+    let backups: BackupFolder
 
     // MARK: Shell state (design-shell additions)
 
@@ -100,6 +108,7 @@ final class AppModel {
     init(isDemo: Bool = ProcessInfo.processInfo.arguments.contains("-SanctumDemo")) {
         self.isDemo = isDemo
         self.attachesToSystem = true
+        self.backups = isDemo ? .temporary("sanctum-demo-backups") : .documents
         let arguments = ProcessInfo.processInfo.arguments
         if isDemo {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("sanctum-demo", isDirectory: true)
@@ -122,12 +131,18 @@ final class AppModel {
         attachToSystem()
     }
 
-    /// Unit tests: an AppModel over an injected LockManager, detached from scenes, windows and notifications.
-    init(lock: LockManager) {
-        self.isDemo = false
-        self.attachesToSystem = false
+    /// Unit tests: an AppModel over an injected LockManager, detached from scenes, windows and notifications, with
+    /// its own folder for exported backups.
+    init(lock: LockManager, isDemo: Bool = false, attachesToSystem: Bool = false, backups: BackupFolder? = nil) {
+        self.isDemo = isDemo
+        self.attachesToSystem = attachesToSystem
+        self.backups = backups ?? .temporary("sanctum-test-backups-\(UUID().uuidString)")
         self.lock = lock
     }
+
+    /// The pairings, API keys, share-sheet inbox, panic and disguise switches outside the vault folder belong to the
+    /// real vault. Demo mode runs over a throwaway vault and test instances over a temporary one: neither clears them.
+    private var ownsDeviceState: Bool { attachesToSystem && !isDemo }
 
     var isUnlocked: Bool {
         if case .unlocked = lock.state { return true }
@@ -153,7 +168,7 @@ final class AppModel {
                 return
             case .lockForScreenCapture:
                 lockNow()
-                showToast("Stop screen recording to open Sanctum")
+                showToast("Stop screen recording to open Sanctum", evenWhenLocked: true)
                 Haptics.warning()
                 return
             }
@@ -208,6 +223,8 @@ final class AppModel {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             sheet = nil
+            // A banner about this vault must not stay above the lock screen or the calculator cover.
+            clearToast()
         }
         store = nil
         importer = nil
@@ -238,7 +255,11 @@ final class AppModel {
         return isUnlocked && self.store === store
     }
 
-    func showToast(_ text: String) {
+    /// Banners are about the open vault, so nothing is shown once it has locked: work that ends late stays silent.
+    /// `evenWhenLocked` is for the few that explain the lock screen itself and name nothing in a vault. Work that
+    /// outlives a screen also checks `isShowing(_:)`, because another vault may be open by then.
+    func showToast(_ text: String, evenWhenLocked: Bool = false) {
+        guard evenWhenLocked || isUnlocked else { return }
         let token = UUID()
         toastToken = token
         toast = text
@@ -247,6 +268,11 @@ final class AppModel {
             guard let self, self.toastToken == token else { return }
             self.toast = nil
         }
+    }
+
+    private func clearToast() {
+        toastToken = UUID()
+        toast = nil
     }
 
     // MARK: Session
@@ -282,6 +308,8 @@ final class AppModel {
     /// (LOCK-05): a lock, a failed open or an unlock into another slot bumps or changes the session.
     private func openCurrentSession(startBackgroundWork: Bool) async {
         guard isUnlocked, let session = lock.session else { return }
+        // Disguise and panic switches changed from the decoy were only on loan (DeviceSwitchLoan).
+        if session.slot == .primary { DeviceSwitchLoan.returnToOwner() }
         if let existing = store {
             if existing.session.directory == session.directory { return }
             closeStoreForSessionChange()
@@ -300,7 +328,7 @@ final class AppModel {
             biometricGate.disarm()   // no Face ID loop: prompt → open fails → new lock screen → prompt (LOCK-10)
             lock.lock()
             updateShield()
-            showToast("Sanctum couldn't open your vault. Try again.")
+            showToast("Sanctum couldn't open your vault. Try again.", evenWhenLocked: true)
             Haptics.error()
             return
         }
@@ -312,6 +340,9 @@ final class AppModel {
 
         self.store = store
         mirrorLockSettings(from: store)
+        if session.slot == .decoy, let switches = store.settings.ownSwitches?.device {
+            DeviceSwitchLoan.lend(switches)
+        }
         importer = ImportCoordinator(store: store)
         let indexer = SearchIndexer(store: store)
         self.indexer = indexer
@@ -337,10 +368,10 @@ final class AppModel {
         if attachesToSystem, !isDemo {
             inboxTask = Task { [weak self] in
                 guard let self, self.isCurrentStore(store, generation) else { return }
-                let collected = await InboxImporter.runAfterUnlock(store: store)
+                await InboxImporter.runAfterUnlock(store: store)
                 guard !Task.isCancelled, self.isCurrentStore(store, generation) else { return }
-                if collected > 0 {
-                    self.showToast(collected == 1 ? "1 item arrived in your vault" : "\(collected) items arrived in your vault")
+                if let message = InboxImporter.report(for: store).message {
+                    self.showToast(message)
                 }
                 await MirrorEngine.shared.mirrorIfDue(store: store)
             }
@@ -386,6 +417,7 @@ final class AppModel {
         store = nil
         importer = nil
         indexer = nil
+        clearToast()
         StudioPromptMemory.clear()
     }
 
@@ -414,6 +446,7 @@ final class AppModel {
         } catch {
             logger.error("Break-in photos not yet saved: \(String(describing: error), privacy: .private)")
         }
+        guard isShowing(store) else { return }   // locked, or another vault opened, during the import
         Haptics.warning()
         showToast("Someone tried to open Sanctum")
     }
@@ -423,6 +456,7 @@ final class AppModel {
         if lock.state == .needsSetup {
             do {
                 _ = try await lock.setUp(pin: Self.demoPIN, enableBiometrics: false, enablePasscodeFallback: false)
+                lock.confirmRecoveryKeySaved()   // the demo's throwaway key is nobody's to save
             } catch {
                 logger.error("Demo vault setup failed: \(String(describing: error), privacy: .public)")
                 return
@@ -442,8 +476,9 @@ final class AppModel {
 
     // MARK: Shell helpers (design-shell additions)
 
-    /// Onboarding finished showing the Recovery Key.
+    /// The owner has passed onboarding's Recovery Key check.
     func finishOnboarding() async {
+        lock.confirmRecoveryKeySaved()
         await didUnlock()
         isCompletingOnboarding = false
     }
@@ -592,6 +627,8 @@ final class AppModel {
         if lock.session?.slot == .decoy {
             throw LockManagerError.unavailableInThisVault
         }
+        // An export that finished after the erase would leave a copy of the vault behind.
+        await BackupExports.stop()
         sessionGeneration &+= 1
         opensWhenActive = false
         autoLockTask?.cancel()
@@ -606,15 +643,50 @@ final class AppModel {
         importer?.cancel()
         if let store { await store.tearDown() }
         sheet = nil
+        clearToast()
         store = nil
         importer = nil
         indexer = nil
         hasChosenNewPIN = false
         StudioPromptMemory.clear()
-        // The extras' state outside the vault folder goes too (test instances never touch it).
-        if attachesToSystem { await eraseExtrasState() }
-        try lock.eraseEverything()
+        // The extras' state outside the vault folder goes too.
+        await eraseExtrasState()
+        // The vaults and the exported backups are erased independently: one that can't be deleted never saves the
+        // other. The error comes last, once everything that can go is gone.
+        let folder = backups
+        let backupsErased = await Task.detached(priority: .userInitiated) { () -> Bool in
+            do { try folder.removeAll() } catch { return false }
+            return true
+        }.value
+        if ownsDeviceState { UserDefaults.standard.set(!backupsErased, forKey: Self.eraseBackupsAgainKey) }
+        do {
+            try lock.eraseEverything()
+        } catch {
+            // Back to the lock screen, where the owner can get in and try again.
+            lock.lock()
+            updateShield()
+            throw error
+        }
         updateShield()
+        if !backupsErased { throw BackupsNotErased() }
+    }
+
+    private static let eraseBackupsAgainKey = "backups.eraseAgain"
+
+    /// At launch: finishes an erase that couldn't delete the exported backups, and drops forgotten ones.
+    private func cleanUpBackupsAtLaunch() {
+        let folder = backups
+        let retryKey = Self.eraseBackupsAgainKey
+        let erasesAll = !isDemo && UserDefaults.standard.bool(forKey: retryKey)
+        Task.detached(priority: .utility) {
+            guard erasesAll else {
+                folder.cleanUpAtLaunch()
+                return
+            }
+            if (try? folder.removeAll()) != nil {
+                UserDefaults.standard.removeObject(forKey: retryKey)
+            }
+        }
     }
 
     /// Everything the extras keep outside the vault folder: every slot's Mac pairing (Keychain token, host),
@@ -623,6 +695,7 @@ final class AppModel {
     /// and disguise switches. A new vault set up afterwards starts clean: the extension can't keep sealing to the
     /// old key and the night mirror can't overwrite the old Mac copy under the old mirror id.
     private func eraseExtrasState() async {
+        guard ownsDeviceState else { return }
         await MirrorEngine.shared.eraseLocalState()
         HarborSettings.clearAll()
         LocalBackendSettings.clearAll()
@@ -632,14 +705,22 @@ final class AppModel {
         InboxImporter.eraseSharedState()
         PanicSettings.resetToDefaults()
         DisguiseSettings.resetToDefaults()
+        DeviceSwitchLoan.forget()
     }
 
     /// After the decoy vault is removed: forgets the per-slot state the extras kept for it outside the vault
     /// folder (its Mac pairing, Studio addresses and API keys, mirror id, mirror run record and hash cache, Night
-    /// shift jobs), so a decoy created later starts like a new vault and never mirrors over the old one's copy on
-    /// the Mac. The primary's are untouched. Test instances never touch the system's state.
+    /// shift jobs) and its exported backups, so a decoy created later starts like a new vault and never mirrors over
+    /// the old one's copy on the Mac. The primary's are untouched.
     func eraseExtrasState(for slot: VaultSlot) async {
-        guard attachesToSystem, slot != .primary else { return }
+        guard slot != .primary else { return }
+        await BackupExports.stop(for: slot)
+        do {
+            try backups.removeAll(for: slot)
+        } catch {
+            logger.error("Exported backups not deleted: \(String(describing: error), privacy: .private)")
+        }
+        guard ownsDeviceState else { return }
         await MirrorEngine.shared.eraseLocalState(for: slot)
         HarborSettings.clear(slot: slot)
         LocalBackendSettings.clear(slot: slot)
@@ -688,6 +769,7 @@ final class AppModel {
     private func attachToSystem() {
         // Plaintext left behind by a previous run (crash, jetsam, suspension) goes at launch.
         VaultFiles.wipeAllPlaintextTemp()
+        cleanUpBackupsAtLaunch()
         StudioPromptMemory.purgeLegacyDefaults()
         shieldWindow = PrivacyShieldWindow()
         LibrarySharePresenter.currentStore = { [weak self] in self?.store }

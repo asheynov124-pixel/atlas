@@ -22,6 +22,28 @@ enum LockManagerError: Error, Equatable {
     /// A decoy vault exists but its escrowed key can't be read, so changing its PIN would have to start an empty
     /// decoy (deleting its contents). Remove the decoy explicitly first if that is what the user wants.
     case decoyEscrowUnreadable
+    /// The change needs the vault's PIN first: `LockManager.confirmOwner(pin:for:)`.
+    case ownerCheckRequired
+    /// A wrong-PIN pause is running.
+    case tooManyAttempts
+}
+
+/// A change that can give someone lasting access to the vault, or take the owner's away. Each needs the PIN first,
+/// even while the vault is open.
+enum OwnerCheckPurpose: Equatable, Sendable {
+    case changePIN
+    case replaceRecoveryKey
+    case passcodeBackup
+    case biometricUnlock
+    case decoyPIN
+}
+
+/// What the app tells the owner about the Recovery Key after a primary unlock.
+enum RecoveryKeyNotice: Equatable, Sendable {
+    /// Setup ended before the owner confirmed having saved the key.
+    case neverConfirmed
+    /// A replacement key was shown but never activated: the current key still works, the new one doesn't.
+    case replacementNotActivated
 }
 
 /// A break-in photo opened from `<slot>/intruders/`. The sealed file stays on disk until the caller has saved the
@@ -90,6 +112,8 @@ final class LockManager {
     /// Face ID / Touch ID was switched off because the enrolled faces or fingers changed (CK-2). The app shows a
     /// one-time notice after the next primary unlock; only turning it on again in Settings restores it.
     private(set) var biometricEnrolmentNoticePending: Bool = false
+    /// Decided at each primary unlock, nil in the decoy and while locked.
+    private(set) var recoveryKeyNotice: RecoveryKeyNotice? = nil
 
     var biometryType: LABiometryType {
         let context = LAContext()
@@ -101,6 +125,8 @@ final class LockManager {
     var isPasscodeFallbackEnabled: Bool { passcodeEnabled }
     var hasDecoy: Bool { decoyKeys != nil }
     var pinLength: Int { primaryKeys?.pinLength ?? 6 }
+    /// The length of the PIN that opens the vault that is open now.
+    var openVaultPINLength: Int { session.flatMap { keyFile(for: $0.slot)?.pinLength } ?? pinLength }
 
     /// The lengths of the PINs that exist (the primary's and, when set up, the decoy's). The calculator cover
     /// tries only digit runs of these lengths, so ordinary sums never count as wrong PINs.
@@ -149,12 +175,23 @@ final class LockManager {
     @ObservationIgnored private var lockEpoch = 0
     /// The running lockout: seconds still to serve, measured from (wall, monotonic). Nil when not locked out.
     @ObservationIgnored private var lockoutAnchor: LockoutAnchor? = nil
+    /// The last right PIN given to `confirmOwner(pin:for:)`, until it is used, expires or the vault locks.
+    @ObservationIgnored private var ownerProof: OwnerProof? = nil
 
     private struct LockoutAnchor {
         var remaining: TimeInterval
         var wall: Date
         var monotonic: TimeInterval
     }
+
+    private struct OwnerProof {
+        let purpose: OwnerCheckPurpose
+        let epoch: Int
+        let monotonic: TimeInterval
+    }
+
+    /// Long enough to write a Recovery Key down and type its last group.
+    static let ownerProofLifetime: TimeInterval = 10 * 60
 
     private static let attemptsBeforeLockout = 5
     /// Version of the biometric Keychain copy's access control (2 = .biometryCurrentSet).
@@ -185,6 +222,10 @@ final class LockManager {
                                         recoveryKey: recoveryKey)
         }
         try FileManager.default.createDirectory(at: slotDirectory(.primary), withIntermediateDirectories: true)
+        // Written before the vault exists: if the app dies before the owner has confirmed the Recovery Key, the next
+        // unlock knows. A vault without this mark (every older one) counts as confirmed.
+        UserDefaults.standard.removeObject(forKey: defaultsPrefix + Self.candidateShownSuffix)
+        UserDefaults.standard.set(true, forKey: defaultsPrefix + Self.unconfirmedKeySuffix)
         try file.write(to: keyFileURL(.primary))
         primaryKeys = file
 
@@ -350,6 +391,7 @@ final class LockManager {
     func unlock(recoveryKey: RecoveryKey) async -> Bool {
         reloadKeyFilesIfNeeded()
         guard let masterKey = primaryKeys?.openRecovery(with: recoveryKey) else { return false }
+        confirmRecoveryKeySaved()   // whoever typed it has it
         establishSession(.primary, masterKey: masterKey, requiresNewPIN: true)
         return true
     }
@@ -357,6 +399,8 @@ final class LockManager {
     func lock() {
         lockEpoch &+= 1
         session = nil
+        ownerProof = nil
+        recoveryKeyNotice = nil
         mustChooseNewPIN = false
         state = primaryExists ? .locked : .needsSetup
     }
@@ -374,13 +418,71 @@ final class LockManager {
         setBiometricEnrolmentNotice(false)
     }
 
-    // MARK: - Changes while unlocked (primary slot)
+    // MARK: - Owner check (an open vault is not proof of being its owner)
 
+    /// Checks `pin` against the vault that is open, without opening, switching or locking anything. A right PIN allows
+    /// one change of the given kind, for a few minutes and only until the next lock. Counted like a PIN typed on the
+    /// lock screen: charged before the derivation, with the same pauses and break-in photo (LOCK-14). The other
+    /// vault's PIN is simply a wrong PIN here.
+    func confirmOwner(pin: String, for purpose: OwnerCheckPurpose) async -> PINCheck {
+        ownerProof = nil
+        if evaluateLockout() != nil, let until = lockedOutUntil {
+            return PINCheck(result: .lockedOut(until: until), interrupted: false)
+        }
+        guard let slot = session?.slot, let file = keyFile(for: slot) else {
+            return PINCheck(result: .wrong(attemptsBeforeLockout: max(0, Self.attemptsBeforeLockout - failedAttempts)),
+                            interrupted: true)
+        }
+        let store = secretStore
+        let pepper = account(slot, "pepper")
+        let epoch = lockEpoch
+        let charge = chargeAttempt()
+        let isRight = await Self.detachedValue {
+            VaultKeyOps.openPIN(file, pin: pin, pepperAccount: pepper, store: store) != nil
+        }
+        guard epoch == lockEpoch, session?.slot == slot else {
+            let result = chargedAttemptResult()
+            if !isRight { captureIntruderIfNeeded() }
+            return PINCheck(result: result, interrupted: true)
+        }
+        guard isRight else {
+            let result = chargedAttemptResult()
+            captureIntruderIfNeeded()
+            return PINCheck(result: result, interrupted: false)
+        }
+        // As on the lock screen: only the real vault's PIN clears earlier failures (CK-1).
+        if slot == .primary { clearFailedAttempts() } else { refundDecoyCharge(charge) }
+        ownerProof = OwnerProof(purpose: purpose, epoch: epoch, monotonic: clock.monotonic())
+        return PINCheck(result: .success, interrupted: false)
+    }
+
+    /// Uses up the proof from `confirmOwner(pin:for:)`. Not needed right after a Recovery Key or passcode unlock:
+    /// the PIN is presumed forgotten and the app is asking for a new one.
+    private func requireOwner(for purpose: OwnerCheckPurpose) throws {
+        if mustChooseNewPIN { return }
+        guard let proof = ownerProof, proof.purpose == purpose, proof.epoch == lockEpoch else {
+            throw LockManagerError.ownerCheckRequired
+        }
+        ownerProof = nil
+        let age = clock.monotonic() - proof.monotonic
+        guard age >= 0, age <= Self.ownerProofLifetime else { throw LockManagerError.ownerCheckRequired }
+    }
+
+    // MARK: - Changes while unlocked
+
+    /// Needs `confirmOwner(pin:for: .changePIN)` first, except while `mustChooseNewPIN`.
     func changePIN(to newPIN: String) async throws {
         guard let current = session else { throw LockManagerError.notUnlocked }
         try Self.validate(newPIN)
         let slot = current.slot
         guard var file = keyFile(for: slot) else { throw LockManagerError.keyFileMissing }
+        try requireOwner(for: .changePIN)
+        if slot == .decoy {
+            // The lock screen tries every PIN on the real vault first, so a new decoy PIN is also a guess at the real
+            // one. It is charged as such, and no decoy unlock takes the charge back.
+            guard evaluateLockout() == nil else { throw LockManagerError.tooManyAttempts }
+            _ = chargeAttempt()
+        }
 
         // From the primary, refuse a PIN that already opens the decoy (one of them would become unreachable).
         let conflicting = slot == .primary ? decoyKeys : nil
@@ -409,6 +511,7 @@ final class LockManager {
         guard let current = session else { throw LockManagerError.notUnlocked }
         guard current.slot == .primary else { return }   // the decoy silently ignores ladder changes
         if enabled {
+            try requireOwner(for: .biometricUnlock)
             try storeBiometricCopy(of: current.masterKey)
         } else {
             KeychainStore.delete(account: account(.primary, "mk.biometry"))
@@ -422,6 +525,7 @@ final class LockManager {
         guard let current = session else { throw LockManagerError.notUnlocked }
         guard current.slot == .primary else { return }
         if enabled {
+            try requireOwner(for: .passcodeBackup)
             try storePasscodeCopy(of: current.masterKey)
         } else {
             KeychainStore.delete(account: account(.primary, "mk.passcode"))
@@ -429,13 +533,45 @@ final class LockManager {
         }
     }
 
-    /// Step 1 of replacing the Recovery Key: a fresh key to show the user. Nothing is written, so the current
-    /// key keeps opening this vault until `commitRecoveryKey(_:)` (DL-6). Primary vault only.
+    /// Step 1 of replacing the Recovery Key: a fresh key to show the user. The vault isn't touched, so the current
+    /// key keeps opening it until `commitRecoveryKey(_:)` (DL-6). Only the fact that a key was shown is remembered
+    /// (never the key), so a lock before the last step can be explained after the next unlock. Primary vault only.
     func makeRecoveryKeyCandidate() throws -> RecoveryKey {
         guard let current = session else { throw LockManagerError.notUnlocked }
         guard current.slot == .primary else { throw LockManagerError.unavailableInThisVault }
         guard primaryKeys != nil else { throw LockManagerError.keyFileMissing }
+        UserDefaults.standard.set(true, forKey: defaultsPrefix + Self.candidateShownSuffix)
+        recoveryKeyNotice = nil
         return RecoveryKey.generate()
+    }
+
+    /// The owner chose to keep the current key: the one that was shown is forgotten, with nothing left to explain.
+    func discardRecoveryKeyCandidate() {
+        guard session?.slot == .primary else { return }
+        UserDefaults.standard.removeObject(forKey: defaultsPrefix + Self.candidateShownSuffix)
+    }
+
+    /// The owner has proven that the current Recovery Key is saved (end of setup, or it was just typed in).
+    func confirmRecoveryKeySaved() {
+        UserDefaults.standard.removeObject(forKey: defaultsPrefix + Self.unconfirmedKeySuffix)
+        UserDefaults.standard.removeObject(forKey: defaultsPrefix + Self.candidateShownSuffix)
+        recoveryKeyNotice = nil
+    }
+
+    /// The owner has seen the notice. A key that was never confirmed is asked about again after the next unlock.
+    func acknowledgeRecoveryKeyNotice() {
+        recoveryKeyNotice = nil
+        UserDefaults.standard.removeObject(forKey: defaultsPrefix + Self.candidateShownSuffix)
+    }
+
+    private static let unconfirmedKeySuffix = "recoveryUnconfirmed"
+    private static let candidateShownSuffix = "recoveryCandidate"
+
+    private func pendingRecoveryKeyNotice() -> RecoveryKeyNotice? {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: defaultsPrefix + Self.unconfirmedKeySuffix) { return .neverConfirmed }
+        if defaults.bool(forKey: defaultsPrefix + Self.candidateShownSuffix) { return .replacementNotActivated }
+        return nil
     }
 
     /// Step 2, after the user has saved and confirmed `recoveryKey`: re-wraps this vault's MasterKey under it.
@@ -445,9 +581,11 @@ final class LockManager {
         guard let current = session else { throw LockManagerError.notUnlocked }
         guard current.slot == .primary else { throw LockManagerError.unavailableInThisVault }
         guard var file = primaryKeys else { throw LockManagerError.keyFileMissing }
+        try requireOwner(for: .replaceRecoveryKey)
         file.recovery = try VaultKeyOps.makeRecoveryEnvelope(masterKey: current.masterKey, recoveryKey: recoveryKey)
         try file.write(to: keyFileURL(.primary))
         primaryKeys = file
+        confirmRecoveryKeySaved()
     }
 
     /// Creates, re-keys (same decoy contents) or, with nil, deletes the decoy vault and everything in it.
@@ -484,13 +622,16 @@ final class LockManager {
             }
             let rounds = iterations ?? KeyDerivation.calibratedIterations()
             if var updated = existing {
+                updated.recovery = updated.recovery ?? VaultKeyOps.standInRecoveryEnvelope()
                 updated.pin = try VaultKeyOps.makePINEnvelope(masterKey: decoyMasterKey, pin: pin, pepper: pepper,
                                                               iterations: rounds, slot: .decoy)
                 updated.pinLength = pin.count
                 return updated
             }
-            return try VaultKeyOps.makeKeyFile(slot: .decoy, masterKey: decoyMasterKey, pin: pin, pepper: pepper,
-                                               iterations: rounds, recoveryKey: nil)
+            var created = try VaultKeyOps.makeKeyFile(slot: .decoy, masterKey: decoyMasterKey, pin: pin,
+                                                      pepper: pepper, iterations: rounds, recoveryKey: nil)
+            created.recovery = VaultKeyOps.standInRecoveryEnvelope()
+            return created
         }
 
         // Escrow first: a decoy key file is never on disk without a matching escrow (CK-10).
@@ -506,6 +647,28 @@ final class LockManager {
         if (try? secretStore.get(account: panicAccount)) != nil {
             try? secretStore.set(decoyMasterKey.rawRepresentation, account: panicAccount)
         }
+    }
+
+    /// Decoys set up by older builds have no recovery envelope: add the stand-in (`VaultKeyOps`), once.
+    private func addStandInRecoveryEnvelopeIfNeeded() {
+        guard var file = decoyKeys, file.recovery == nil else { return }
+        file.recovery = VaultKeyOps.standInRecoveryEnvelope()
+        do {
+            try file.write(to: keyFileURL(.decoy))
+            decoyKeys = file
+        } catch {
+            lockLogger.notice("Key file not updated")
+        }
+    }
+
+    /// The decoy's half of "New Recovery Key": its key file changes as the real one's does. Never the primary's.
+    func renewStandInRecoveryEnvelope() throws {
+        guard let current = session else { throw LockManagerError.notUnlocked }
+        guard current.slot == .decoy, var file = decoyKeys else { throw LockManagerError.unavailableInThisVault }
+        try requireOwner(for: .replaceRecoveryKey)
+        file.recovery = VaultKeyOps.standInRecoveryEnvelope()
+        try file.write(to: keyFileURL(.decoy))
+        decoyKeys = file
     }
 
     /// Opens the sealed break-in photos for the unlocked slot, oldest first. Nothing is deleted here: once a photo
@@ -542,12 +705,15 @@ final class LockManager {
         for slot in VaultSlot.allCases { deleteKeychainItems(for: slot) }
         for suffix in ["failed", "until", "lockRemaining", "lockWall", "lockMono", "intruderEnabled",
                        "intruderThreshold", "biometricWanted", "biometryPolicy", "biometryState", "biometryStateHash",
-                       "biometryNotice", "lockOnCapture", "pepperAccessV2"] {
+                       "biometryNotice", "lockOnCapture", "pepperAccessV2",
+                       Self.unconfirmedKeySuffix, Self.candidateShownSuffix] {
             UserDefaults.standard.removeObject(forKey: defaultsPrefix + suffix)
         }
         Self.prepareDirectory(root)
         lockEpoch &+= 1
         session = nil
+        ownerProof = nil
+        recoveryKeyNotice = nil
         primaryKeys = nil
         decoyKeys = nil
         biometricEnabled = false
@@ -574,15 +740,22 @@ final class LockManager {
         session = VaultSession(slot: slot, masterKey: masterKey, directory: directory)
         state = .unlocked(slot)
         mustChooseNewPIN = requiresNewPIN
+        ownerProof = nil
+        recoveryKeyNotice = slot == .primary ? pendingRecoveryKeyNotice() : nil
         tightenPepperAccessIfNeeded()
+        if slot == .decoy { addStandInRecoveryEnvelopeIfNeeded() }
         // Only the real vault clears the wrong-PIN counter and lockout. A decoy unlock leaves them exactly as they
         // were, so knowing the decoy PIN gives no extra guesses at the primary one (CK-1 / LOCK-03).
         guard slot == .primary else { return }
+        clearFailedAttempts()
+        renewBiometricCopyIfNeeded(masterKey)
+    }
+
+    private func clearFailedAttempts() {
         failedAttempts = 0
         lockedOutUntil = nil
         lockoutAnchor = nil
         saveLockout()
-        renewBiometricCopyIfNeeded(masterKey)
     }
 
     private func finishKeychainUnlock(_ raw: Data, requiresNewPIN: Bool) -> Bool {

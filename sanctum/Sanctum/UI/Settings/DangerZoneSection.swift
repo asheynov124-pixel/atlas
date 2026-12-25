@@ -29,7 +29,7 @@ struct DangerZoneSection: View {
         } header: {
             Eyebrow("Danger zone", color: Theme.danger)
         } footer: {
-            Text("Deletes every vault, key and backup secret on this iPhone. Without a backup and its Recovery Key, nothing can be recovered.")
+            Text("Deletes every vault, key and exported backup in Sanctum on this iPhone. Without a backup saved somewhere else and its Recovery Key, nothing can be recovered.")
         }
         .listRowBackground(Theme.surface)
         .confirmationDialog("Erase everything in Sanctum?", isPresented: $confirmsFirst, titleVisibility: .visible) {
@@ -39,7 +39,7 @@ struct DangerZoneSection: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All photos, videos, Studio creations, albums and keys will be destroyed.")
+            Text("All photos, videos, Studio creations, albums and keys will be destroyed. Only backups you saved outside Sanctum survive.")
         }
         .alert("Type \(Self.confirmationWord) to confirm", isPresented: $confirmsSecond) {
             TextField(Self.confirmationWord, text: $typed)
@@ -67,7 +67,9 @@ struct DangerZoneSection: View {
             Haptics.warning()
         } catch {
             Haptics.error()
-            app.showToast("Couldn't erase everything. Try again.")
+            app.showToast(error is BackupsNotErased
+                ? "Your vaults are erased. An exported backup is still being deleted."
+                : "Couldn't erase everything. Try again.", evenWhenLocked: true)
         }
     }
 }

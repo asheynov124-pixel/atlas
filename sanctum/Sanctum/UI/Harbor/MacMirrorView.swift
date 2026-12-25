@@ -20,6 +20,10 @@ struct MacMirrorView: View {
     }
 
     private var engine: MirrorEngine { MirrorEngine.shared }
+    private var controls: VaultControls? {
+        guard let store = app.store, store.session.slot == slot else { return nil }
+        return VaultControls(lock: app.lock, store: store)
+    }
 
     var body: some View {
         ScrollView {
@@ -36,9 +40,9 @@ struct MacMirrorView: View {
                     }
                 } else {
                     statusCard
-                    // Automatic mirroring is one switch and mirrors only the primary vault: the decoy neither
-                    // shows nor changes it, so it can't learn the real vault's setting.
-                    if slot == .primary { automaticCard }
+                    // Automatic mirroring mirrors only the primary vault. The decoy's switch is its own
+                    // (`VaultControls`): it neither shows nor changes the real one.
+                    automaticCard
                     macCard
                     unpairButton
                 }
@@ -142,10 +146,10 @@ struct MacMirrorView: View {
     private var automaticCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
-                get: { engine.isAutomatic },
+                get: { controls?.mirrorsAtNight ?? false },
                 set: { newValue in
                     Haptics.tap()
-                    engine.isAutomatic = newValue
+                    controls?.setMirrorsAtNight(newValue)
                 }
             )) {
                 Text("Mirror automatically at night")
@@ -356,10 +360,8 @@ struct MacMirrorView: View {
     private func unpair() {
         // Only this vault's Mac. Another vault's pairing, its run and automatic mirroring (primary only) stay.
         if engine.isRunning(for: slot) { engine.cancel() }
-        if slot == .primary {
-            engine.isAutomatic = false
-            MirrorBackground.cancel()
-        }
+        controls?.setMirrorsAtNight(false)
+        if slot == .primary { MirrorBackground.cancel() }
         HarborSettings.clear(slot: slot)
         withAnimation(Theme.spring) {
             pairing = nil

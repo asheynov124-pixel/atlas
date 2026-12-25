@@ -168,14 +168,7 @@ enum MediaProcessor {
                 try SNC1.encryptFile(at: pairedVideo, to: paths.blobURL(for: id, variant: .livePhotoVideo),
                                      key: masterKey.blobKey(for: id, variant: .livePhotoVideo))
             }
-            if let preview = analysis.previewJPEG {
-                try SNC1.encrypt(preview, to: paths.blobURL(for: id, variant: .preview),
-                                 key: masterKey.blobKey(for: id, variant: .preview))
-            }
-            if let thumbnail = analysis.thumbnailJPEG {
-                try SNC1.encrypt(thumbnail, to: paths.blobURL(for: id, variant: .thumbnail),
-                                 key: masterKey.blobKey(for: id, variant: .thumbnail))
-            }
+            try sealRenditions(id: id, analysis: analysis, paths: paths, masterKey: masterKey)
             let ciphertext = BlobVariant.allCases.reduce(Int64(0)) { total, variant in
                 total + (VaultFiles.fileSize(at: paths.blobURL(for: id, variant: variant)) ?? 0)
             }
@@ -183,6 +176,25 @@ enum MediaProcessor {
         } catch {
             VaultFiles.removeBlobs(of: id, paths: paths)
             throw error
+        }
+    }
+
+    /// Encrypts the preview and thumbnail, replacing any that are there.
+    static func sealRenditions(id: UUID, analysis: MediaAnalysis, paths: VaultPaths, masterKey: MasterKey) throws {
+        if let preview = analysis.previewJPEG {
+            try SNC1.encrypt(preview, to: paths.blobURL(for: id, variant: .preview),
+                             key: masterKey.blobKey(for: id, variant: .preview))
+        }
+        if let thumbnail = analysis.thumbnailJPEG {
+            try SNC1.encrypt(thumbnail, to: paths.blobURL(for: id, variant: .thumbnail),
+                             key: masterKey.blobKey(for: id, variant: .thumbnail))
+        }
+    }
+
+    /// Ciphertext bytes of an item's preview and thumbnail.
+    static func renditionBytes(of id: UUID, paths: VaultPaths) -> Int64 {
+        [BlobVariant.preview, BlobVariant.thumbnail].reduce(Int64(0)) { total, variant in
+            total + (VaultFiles.fileSize(at: paths.blobURL(for: id, variant: variant)) ?? 0)
         }
     }
 }

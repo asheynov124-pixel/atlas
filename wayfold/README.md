@@ -1,12 +1,12 @@
 # Wayfold
 
-A multiverse chat app: a crew of seven Claude-powered agents, a Portal button that forks a chat into a new dimension (or asks three agents at once, or rerolls an answer), and a daily tank of portal fluid that measures spend.
+A multiverse chat app: a crew of seven Claude-powered agents, a Portal button that forks a chat into a new dimension (or asks three agents at once, or rerolls an answer), and a daily tank of portal fluid that measures spend. The tank is a meter, not a limit.
 
 ## Run it
 
 ```
 npm install
-WAYFOLD_PASSCODE=pick-one AI_GATEWAY_API_KEY=... npm run dev
+WAYFOLD_PASSCODE=... AI_GATEWAY_API_KEY=... npm run dev
 ```
 
 On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the deployment's OIDC token.
@@ -15,11 +15,23 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 
 | Variable | What it does |
 |---|---|
-| `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required) |
-| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5) |
+| `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required). Make it long: 16 characters or more. Letter case doesn't matter |
+| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5). Only a gauge: nothing stops at 0% |
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
 | `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
+
+## Before you put it online
+
+Anyone who gets in spends your money, so set these up first:
+
+1. **A long passcode.** Four or five random words are easy to type and hard to guess. If yours is short, the server log says so.
+2. **A spending limit where the bill is.** Set a budget on your AI Gateway key in Vercel, or a spend limit in the Anthropic Console if you use `ANTHROPIC_API_KEY`. Wayfold has no limit of its own: the portal fluid tank only measures, in your browser.
+3. **A firewall rate limit.** In Vercel, open the project's Firewall and add a rate limit rule for paths that start with `/api/`.
+
+Wayfold also slows down wrong passcodes: after a few, that address has to wait, longer each time. A device that is already signed in is never held up. Changing the passcode or `WAYFOLD_SKILLS_KEY` signs every device out.
+
+Pressing Stop ends the request to Claude, so it stops costing money. On Vercel that needs the `supportsCancellation` lines in `vercel.json`.
 
 ## Skills
 
@@ -40,12 +52,13 @@ Tap Keep under a Research answer to follow that question. In Kept (the sidebar),
 - `src/lib/crew.ts`: the seven agents, their prompts, models and prices
 - `src/app/api/chat/route.ts`: streams a reply from Claude through AI Gateway and reports its cost
 - `src/app/api/check/route.ts`: checks one kept question for changes
+- `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
 - `src/components/Wayfold.tsx`: the whole app UI (sidebar, chat, Portal, fluid meter)
-- `src/proxy.ts`, `src/app/api/login`: the passcode lock
+- `src/proxy.ts`, `src/app/api/login`, `src/lib/auth.ts`, `src/lib/throttle.ts`: the passcode lock
 
 ## Where chats live
 
