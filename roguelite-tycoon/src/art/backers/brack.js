@@ -121,8 +121,8 @@ export function blade(p,w0,w1,path=new Path2D()){const L=[],R=[],n=p.length;for(
 const HOUND={
  rear:{p:'-62,-182 -67,-191 -84,-193 -92,-203 -99,-201 -130,-216 -113,-190~2 -119,-176~5 -138,-150~6 -158,-118~6 -178,-84~3 -188,-73~4 -208,-90 -203,-101~4 -226,-134 -213,-98 -217,-84 -196,-55~2 -199,-40 -215,-24 -207,0 -185,0 -198,-9 -203,-22 -182,-36 -171,-45 -181,-24 -173,0 -149,0 -164,-9 -168,-22 -149,-38~2 -145,-58~3 -150,-78~4 -137,-97~4 -112,-104 -104,-112 -85,-98 -88,-88 -66,-76 -73,-92 -70,-103 -93,-122 -94,-131 -71,-122 -72,-111 -49,-103 -57,-119 -56,-131~3 -93,-145~2 -99,-155 -92,-164 -67,-157 -84,-168 -61,-173',
   eye:'-92,-184! -80,-182! -88,-176!',in:[[-104,-172,-142,-122],[-142,-122,-180,-62]],arc:[[-146,-152,-176,-196],[-60,-176,-40,-196],[-180,-90,-222,-44],[-126,-184,-150,-226]]},
- sit:{p:'-50,-24 -56,-36 -80,-42 -90,-56 -99,-55 -112,-60 -128,-50 -134,-28 -124,-20 -114,-34 -120,-52~1 -140,-62~5 -172,-72~6 -206,-64~5 -228,-40~3 -240,-18 -262,-24 -284,-16 -262,-10 -248,0 -192,0 -190,-9 -204,-16 -186,-30~2 -168,-14~3 -146,-10 -140,0 -62,0 -56,-8 -70,-15 -98,-15 -92,-21 -56,-18',
-  eye:'-94,-42! -78,-36! -90,-35!',in:[[-136,-46,-176,-44],[-176,-44,-222,-30]],arc:[[-160,-66,-172,-104],[-212,-58,-236,-88]]}};
+ sit:{p:'-224,-17 -208,-30 -190,-34 -182,-50 -166,-58~2 -150,-54 -132,-40 -128,-14 -144,-26 -150,-38 -138,-46 -120,-62~4 -92,-70~6 -62,-64~5 -34,-68~5 -12,-46~2 -4,-24 16,-16 38,-26 24,-8 -4,-4 -8,0 -60,0 -62,-8 -46,-15 -60,-30~2 -82,-16~3 -104,-13 -106,0 -204,0 -210,-7 -219,-9',
+  eye:'-190,-37! -174,-42! -177,-34!',in:[[-206,-10,-152,-12],[-122,-48,-96,-30],[-60,-30,-34,-44]],arc:[[-90,-66,-102,-100],[-38,-62,-22,-92]]}};
 for(const k in HOUND)HOUND[k].q=HOUND[k].p.split(' ').map(q=>{const[a,j]=q.split('~'),[x,y]=a.split(',');return[+x,+y,+(j||0)]});
 const D={next:-1,k:'',body:null,arcs:null,inn:null,eye:null};
 function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;D.n=(D.n||0)+1;D.k=k;const H=HOUND[k],HP=H.q,r=Math.random,br=sin(t*6)*(k==='sit'?.8:1.6),Q=p=>[p[0],p[1]+br*min(1,p[1]/-70)];
@@ -130,7 +130,7 @@ function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;
   const arcs=new Path2D();for(const[a,b,x,y]of H.arc)if(r()<.62*wild)blade(boltPts(a,b+br,x+(r()-.5)*14,y+br+(r()-.5)*18,15,r,3),3.8,.8,arcs);
   const inn=new Path2D();for(const[a,b,x,y]of H.in)blade(boltPts(a,b+br,x,y+br,11,r,3),4,1,inn);
   D.body=body;D.arcs=arcs;D.inn=inn;D.eye=H.e||(H.e=spl(H.eye))}
-// the dog alone, feet on y=0, nose about x=-50, tail about x=-226. pose 'rear', or 'sit' (flat out, chin on paws)
+// the dog alone, feet on y=0, nose about x=-50, tail about x=-226. pose 'rear', or 'sit' (flat out, chin on paws, back turned on his master, nose at x=-224)
 export function drawDog(c,t,pose='rear',wild=1){dogTick(t,pose,wild);const{body,arcs,inn,eye}=D;c.lineJoin='miter';c.miterLimit=2.4;c.strokeStyle=INK;c.lineWidth=9;c.stroke(body);c.stroke(arcs);c.save();c.translate(-3,2.5);c.fillStyle=RED;c.strokeStyle=RED;c.lineWidth=3;c.stroke(body);c.fill(body);c.stroke(arcs);c.restore();c.fillStyle=PALE;c.fill(body);c.fill(arcs);c.fillStyle=RED;c.fill(inn);c.fill(eye)}
 
 // redrawn only when the lightning strikes again, eleven times a second
@@ -158,9 +158,9 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,dog=true,calm=false}=o,m=ok(o.
     const fl=(m==='idle'||m==='pleased')&&sin(t*.83)*sin(t*2.17)>.93;put(c,A.eyes[fl||gust>.8?'flash':m]);
     c.save();if(m==='sour')c.translate(-2*k,7*k);if(m==='laugh')c.translate(3,-5-abs(sh)*1.5);put(c,A.hat);c.restore();c.restore()}
   if(layer!=='back'){put(c,A.fist);
-    if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-198:-128+dx*2,ey=s?606:524+br*2;c.lineCap='round';
+    if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-140:-128+dx*2,ey=s?618:524+br*2;c.lineCap='round';
       const rope=spl(s?[[-122,602,1],[-136,632,0],[-172,632,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
-      c.save();c.translate(s?-78:0,OY);dogPlate(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
+      c.save();c.translate(0,OY);dogPlate(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
   c.restore()}
 // still head for portraits
 function still(c,m='idle'){const S=vaneSprites(2);drawVanes(c,.6,S,0);face(c);beard(c);MOUTH[m][0](c);tash(c,m);gogglesAndHat(c);EYES[m](c);hat(c)}
