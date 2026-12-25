@@ -63,7 +63,7 @@ const GLASS = '-37,46! 37,46! 48,72 48,106 36,133! -36,133! -48,106 -48,72';
 // Hung from (0,0), about 100 wide and 154 tall. o: {clear, kind, weather, colour, out}
 export function lantern(c, o) {
   c.lineJoin = 'round'; c.beginPath(); c.arc(0, 8, 7, 0, TAU); c.lineWidth = 8; c.strokeStyle = BONE; c.stroke(); c.lineWidth = 3.6; c.strokeStyle = INK; c.stroke();
-  const body = spl(GLASS); key(c, body, INK, 7.5, BONE); c.lineWidth = 8; c.strokeStyle = INK; c.stroke(body); glass(c, o.out ? 'blue' : o.colour, body, o.clear);
+  const body = spl(GLASS); key(c, body, INK, 7.5, BONE); c.lineWidth = 8; c.strokeStyle = INK; c.stroke(body); if (o.out) key(c, body, INK); else glass(c, o.colour, body, o.clear);
   key(c, spl('-11,14! 11,14! 14,23 34,32 46,40! 48,49! -48,49! -46,40! -34,32 -14,23'), INK, 3); key(c, spl('-42,131! 42,131! 47,140! 30,146! 25,153! -25,153! -30,146! -47,140!'), INK, 3);
   c.fillStyle = BONE; c.fill(cut('-36,41 0,38 36,41 2.8 .5; -9,19 -14,28 -28,34 2.4 .5; -34,137 0,134 34,137 2.6 .5'));
   if (o.clear) { c.save(); c.translate(-33, 57); c.scale(.66, .66); sign(c, o.kind, o.weather); c.restore() }

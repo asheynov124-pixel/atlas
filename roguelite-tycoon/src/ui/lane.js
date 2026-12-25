@@ -1,7 +1,7 @@
 // The Lantern Lane: a rope of lanterns over the bare seabed to the wall of water. Two rows can be read, the rest are only colours.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, NUM, LAB, TAU, PI, sin, cos, min, max, abs, floor, clamp, lerp, rng, spl, cut, wedge, key, halftone, txt, measure, wrap, fit } from '../art/ink.js';
 import { kit, region, press, hover, focused, ease, setEase, bump, pulse } from './kit.js';
-import { inks, sheet, nail, rays, rule, cached, board, woodLines, woodType, woodH, para, drawHead } from './props.js';
+import { inks, sheet, nail, rays, rule, cached, board, woodLines, woodType, woodH, para, pearl } from './props.js';
 import { drawWave } from './shore.js';
 import { lantern, sign } from './signs.js';
 
@@ -19,11 +19,11 @@ function plan(L, v) {
   const hz = land ? 330 : L.top + lerp(168, 196, tall);
   for (let r = r0; r < ln.rows.length; r++) {
     const d = r - r0, row = ln.rows[r], mid = row.reduce((a, n) => a + n.col, 0) / row.length;
-    if (r > last || d > 3) { row.forEach((n, i) => far.push({ n, d, r, i, m: row.length })); continue }
+    if (r > last || d > (tall > .55 || land ? land ? 3 : 2 : 3)) { row.forEach((n, i) => far.push({ n, d, r, i, m: row.length })); continue }
     for (const n of row) {
       const q = n.col - mid, j = rng(r * 31 + n.col * 7 + 3)() - .5;
-      if (land) { const k = [1.42, .86, .54, .37][d], X = [236, 566, 782, 916][d], base = [H - 236, 566, 452, 396][d]; near.push({ n, d, k, x: X + q * [184, 128, 76, 46][d], foot: base + q * [22, 30, 18, 10][d] + j * 10 * k, len: (40 + abs(q) * 8 + j * 16) * k }) }
-      else { const k = [.92, .54, .34, .23][d], base = [note.y - 18, note.y - lerp(158, 176, tall), hz + lerp(58, 68, tall), hz + 26][d]; near.push({ n, d, k, x: W / 2 + q * [122, 96, 72, 52][d] + j * 12 * k, foot: base + q * q * -6 * k + j * 14 * k, len: (24 + j * 18) * k }) }
+      if (land) { const k = [1.42, .86, .54, .37][d], X = [mid === 1 && row.length > 2 ? 306 : 252, 640, 838, 946][d], base = [H - 236, 566, 452, 396][d]; near.push({ n, d, k, x: X + q * [186, 124, 76, 46][d], foot: base + q * [22, 30, 18, 10][d] + j * 10 * k, len: (40 + abs(q) * 8 + j * 16) * k }) }
+      else { const k = [.9, .52, .33, .23][d], base = [note.y - 16, note.y - lerp(152, 178, tall), hz + (tall > .55 ? 110 : 58), hz + 26][d]; near.push({ n, d, k, x: W / 2 + q * [122, 96, 72, 52][d] + j * 12 * k, foot: base + q * q * -6 * k + j * 14 * k, len: (24 + j * 18) * k }) }
     }
   }
   for (const p of near) { p.top = p.foot - p.len - 154 * p.k; p.id = p.n.id }
@@ -66,7 +66,7 @@ const screen = {
     if (S.go >= 0) { S.go += dt; if (S.go > GO) { S.go = -1; const r = app.act({ type: 'chooseStop', node: S.sel }); if (r && !r.ok && app.toast) app.toast(r.why); } }
     const a = t - S.t0;
     cached(c, 'lane' + act + '|' + G.end + '|' + G.hz, L.W, L.H, 0, 0, c => ground(c, L, act, G));
-    this.garland(c, L, G, I, t, act); this.wall(c, L, v, G, I, t, act);
+    this.garland(c, L, G, I, t, act); this.purse(c, L, G, v, I, act); this.wall(c, L, v, G, I, t, act);
     region('lanebg', 0, 0, L.W, L.H, { block: true });
     // the rope, lantern to lantern
     const at = new Map(G.near.map(p => [p.id, p])), sway = p => kit.calm ? 0 : sin(t * 1.5 + p.x * .05 + p.d) * .035 + sin(t * 3.7 + p.x) * .008;
@@ -74,12 +74,12 @@ const screen = {
     const hx = p => p.x + 56 * p.k, hy = p => p.top + 10 * p.k; c.lineCap = 'round';
     for (const red of [0, 1]) for (const p of G.near) for (const q of p.n.to) { const e = at.get(q); if (!e) continue; const on = p.id === S.sel; if (on !== !!red) continue; const dead = p.d === 0 && !ln.choices.includes(p.id); if (dead) continue; rope(hx(p), hy(p), hx(e), hy(e), (on ? 4.2 : 2) * (land ? 1.5 : 1) * lerp(p.k, 1, .3), on ? RED : I.ink, land ? 26 * p.k : 20 * p.k) }
     { const e = land ? [-20, L.H - 420] : [L.W * .5, L.H + 10]; if (land) for (const p of G.near) if (p.d === 0 && ln.choices.includes(p.id)) rope(e[0], e[1], hx(p), hy(p), p.id === S.sel ? 6 : 3, p.id === S.sel ? RED : I.ink, 30) }
+    { const p = at.get(S.sel); if (p) { const u = ease('halo' + p.id, 1, 9), k = p.k * (1 + pulse('hl', 5) * .1); c.save(); c.translate(p.x, p.top + 90 * k); c.rotate(kit.calm ? 0 : t * .1); c.scale(k * u, k * u); cached(c, 'halo' + act, 300, 300, 0, 0, c => { const p = new Path2D(); for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, l = i % 3 ? i % 3 === 1 ? 104 : 116 : 142; wedge(p, cos(a) * 66, sin(a) * 66, cos(a) * 84, sin(a) * 84, cos(a) * l, sin(a) * l, 9, .25) } key(c, p, GOLD[3], 1.6, I.ink) }, -150, -150); c.restore() } }
     // far to near
     for (const p of [...G.near].sort((x, y) => y.d - x.d || x.foot - y.foot)) {
       const ok = p.d === 0 && ln.choices.includes(p.id), out = p.d === 0 && !ok, sel = p.id === S.sel, u = ease('lz' + p.id, sel ? 1 : 0, 12), kk = pulse('ln' + p.id, 4.5), q = press('ln' + p.id), k = p.k * (1 + u * .1 + kk * .08 - q * .05), in0 = kit.calm ? 1 : clamp((a - (3 - p.d) * .07 - .02) / .28);
       if (in0 <= 0) continue; c.save(); c.translate(p.x, p.foot); c.scale(1, 1 - (1 - in0) * (1 - in0)); c.translate(0, -p.foot + p.top);
       c.save(); c.scale(p.k, p.k); cached(c, ['crook', act, p.id, floor(p.len / p.k)].join('|'), 230, 154 + p.len / p.k + 60, 0, 0, c => crook(c, I, p.len / p.k, p.n.row * 9 + p.n.col), -30, -40); c.restore();
-      if (u > .02) { c.save(); c.translate(0, 90 * k); c.rotate(kit.calm ? 0 : t * .12); c.scale(k * u, k * u); cached(c, 'halo' + act, 300, 300, 0, 0, c => { const p = new Path2D(); for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, l = i % 3 ? i % 3 === 1 ? 104 : 116 : 142; wedge(p, cos(a) * 66, sin(a) * 66, cos(a) * 84, sin(a) * 84, cos(a) * l, sin(a) * l, 9, .25) } key(c, p, GOLD[3], 1.6, I.ink) }, -150, -150); c.restore() }
       c.rotate(sway(p) + kk * sin(t * 18) * .16); c.scale(k, k); cached(c, lantK(p.n, out), 118, 172, 0, 0, c => { if (out) { lantern(c, { ...p.n, clear: false, out: true }); return } lantern(c, { clear: p.n.clear, kind: p.n.kind, weather: p.n.weather, colour: p.n.colour }) }, -59, -6);
       c.restore();
       const w = max(44 * (land ? 1.2 : 1), 112 * p.k), h = max(48, (150 + p.len / p.k) * p.k + 8); region('ln' + p.id, p.x - w / 2, p.top - 6, w, h, { tap: () => screen.pick(app, p.id), label: p.n.clear ? p.n.name : LIGHT[p.n.colour] || 'A light' });
@@ -93,19 +93,28 @@ const screen = {
     const LL = woodLines(b.name, iw, land ? 158 : b.name.length > 12 ? 40 : 64, sy), z = land ? 27 : 15.5, tz = land ? 28 : 17, ls = wrap(c, b.tell, tz, iw, LAB, .1), h = z * 1.5 + woodH(LL) + ls.length * tz * 1.16 + pad * (land ? 2 : 1.9), sw = near && !kit.calm ? 1 + max(0, sin(t * 3)) ** 8 * .015 : 1;
     c.save(); c.translate(x + w / 2, y); c.rotate(bob - .012); c.scale(sw, sw); c.translate(-w / 2, 0);
     cached(c, ['flag', act, b.name, G.left].join('|'), w + 40, h + 40, 0, 0, c => {
-      const p = sheet(w, h, b.name.length + 3, land ? 3 : 2.2, land ? 16 : 9); c.save(); c.translate(5 * m, 6 * m); c.fillStyle = INK; c.fill(p); c.restore(); key(c, p, RED, 2.6 * m, PALE); c.save(); c.clip(p); rays(c, w * .5, h * .5, 0, 20, 900, RED2, .5); halftone(c, null, [0, h * .55, w, h], 6.5 * m, .42, INK, (X, Y) => clamp((Y / h - .62) / .5) * .7); c.restore();
+      const p = sheet(w, h, b.name.length + 3, land ? 3 : 2.2, land ? 16 : 9); c.save(); c.translate(5 * m, 6 * m); c.fillStyle = INK; c.fill(p); c.restore(); key(c, p, RED, 2.6 * m, PALE); c.save(); c.clip(p); rays(c, w * .5, h * .42, 0, 22, 900, RED2, .2); halftone(c, null, [0, h * .55, w, h], 6.5 * m, .42, INK, (X, Y) => clamp((Y / h - .62) / .5) * .7); c.restore();
       let yy = pad * .55; const tw = measure(c, when, z, LAB, .8); c.fillStyle = INK; c.fill(spl(`${w / 2 - tw / 2 - 9},${yy}! ${w / 2 + tw / 2 + 11},${yy - 2}! ${w / 2 + tw / 2 + 5},${yy + z * .62}! ${w / 2 + tw / 2 + 12},${yy + z * 1.25}! ${w / 2 - tw / 2 - 11},${yy + z * 1.22}! ${w / 2 - tw / 2 - 5},${yy + z * .6}!`)); txt(c, when, w / 2, yy + z * .97, z, PALE, { f: LAB, a: 'center', ls: .8 });
       yy += z * 1.25 + 2 * m; yy = woodType(c, LL, pad, yy, iw, sy, PALE, PALE, [INK, 2.8 * m, 2.8 * m]); ls.forEach((q, i) => txt(c, q, w / 2, yy + tz * 1.02 + i * tz * 1.16, tz, PALE, { f: LAB, a: 'center', ls: .1 })); nail(c, 9 * m, 9 * m, .8 * m); nail(c, w - 9 * m, 10 * m, .8 * m);
     }, -10, -10); c.restore(); G.flag = { x, y, w, h };
   },
   // and after that: only a garland of colours
   garland(c, L, G, I, t, act) {
-    if (!G.far.length) return; const land = L.land, k = land ? .3 : .165, rows = [...new Set(G.far.map(f => f.r))], gap = land ? 20 : 7, sp = land ? 36 : 17.5, W = G.far.length * sp + (rows.length - 1) * gap, x0 = land ? 60 : max(8, (L.W - W) / 2), y0 = land ? 62 : G.hz - 34, sag = land ? 46 : 12;
+    const land = L.land; if (!G.far.length || !land && G.note.y - G.hz < 330) return; const k = land ? .3 : .18, rows = [...new Set(G.far.map(f => f.r))], gap = land ? 20 : 7, sp = land ? 36 : min(19, (L.W - 24 - (rows.length - 1) * 7) / G.far.length), W = G.far.length * sp + (rows.length - 1) * gap, x0 = land ? 60 : max(8, (L.W - W) / 2), y0 = land ? 62 : G.hz + 7, sag = land ? 46 : 9;
     cached(c, ['gar', act, G.far.map(f => f.n.id + f.n.colour).join()].join('|'), W + 60, 200, x0, y0, c => {
       const Y = x => sag * 4 * (x / W) * (1 - x / W); c.lineWidth = land ? 3 : 1.6; c.strokeStyle = I.ink; c.beginPath(); c.moveTo(-20, -4); for (let i = 0; i <= 20; i++) c.lineTo(i / 20 * W, Y(i / 20 * W)); c.lineTo(W + 20, -4); c.stroke();
       let x = sp / 2, last = rows[0]; for (const f of G.far) { if (f.r !== last) { if (BOSS_LEG.includes(f.r)) { c.fillStyle = RED; const q = land ? 9 : 4.5, cx = x + gap / 2 - sp / 2; c.fill(spl(`${cx},${Y(x) - q}! ${cx + q},${Y(x)}! ${cx},${Y(x) + q}! ${cx - q},${Y(x)}!`)) } x += gap; last = f.r } c.save(); c.translate(x, Y(x)); c.scale(k, k); lantern(c, { colour: f.n.colour }); c.restore(); x += sp }
       if (land) txt(c, 'LATER TONIGHT', 0, -22, 22, I.ink, { f: LAB, ls: .8 });
     }, -30, -48);
+  },
+  // lamps and pearls in hand: half of the choices are about them
+  purse(c, L, G, v, I, act) {
+    const land = L.land, x = land ? 46 : 12, y = land ? 166 : G.hz - 84, n = v.lampsMax || 3;
+    cached(c, ['purse', act, v.lamps, n, v.pearls, y].join('|'), land ? 760 : 130, land ? 150 : 84, x, y, c => {
+      if (land) { txt(c, 'WHICH LIGHT?', 0, 92, 92, I.ink, { sy: 1.2 }); c.translate(measure(c, 'WHICH LIGHT?', 92) + 40, 14) }
+      const k = land ? .42 : .235, sp = land ? 48 : 26; for (let i = 0; i < n; i++) { c.save(); c.translate(sp * (i + .5), 2); c.scale(k, k); lantern(c, { colour: 'lamp', out: i >= v.lamps }); c.restore() }
+      const z = land ? 46 : 26, py = land ? 100 : 66, px0 = land ? n * sp + 18 : 0; if (land) { pearl(c, px0 + 20, 36, 19); txt(c, String(v.pearls), px0 + 50, 53, z, I.ink, { sy: 1.12 }) } else { pearl(c, 14, py - 6, 9.5); txt(c, String(v.pearls), 29, py + 4, z, I.ink, { sy: 1.12, w: 6, kc: I.light }) }
+    }, -4, -4);
   },
   notice(app, c, L, G, v, I, t) {
     const n = v.lane.rows.flat().find(n => n.id === S.sel); if (!n) return; const { x, y, w, h } = G.note, land = L.land, ok = v.lane.choices.includes(n.id), m = land ? 1.55 : 1, small = !land && h < 204;
