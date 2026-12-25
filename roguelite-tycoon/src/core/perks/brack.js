@@ -11,8 +11,8 @@ const pastBrim = (c, e) => Math.max(0, e.ringN - c.s.rings);
 export default [
   {
     id: 'brack.no_stopper', backer: 'brack', name: 'No Stopper', rarity: 0,
-    text: 'The brim no longer cracks the glass: it keeps doubling, a third of the crowd leaves for every ring past it, and it bursts when you are alone.',
-    gild: 'Only a quarter of the crowd leaves for every ring past the brim.',
+    text: 'The glass keeps doubling past the brim, but a third of the crowd leaves for every ring, and it bursts once you are alone.',
+    gild: 'Only a quarter leaves for every ring.',
     hooks: {
       crackAt(c, e) {
         // Count the rings until only you are left. The burst is as visible as any crack.
@@ -36,7 +36,7 @@ export default [
   },
   {
     id: 'brack.forked', backer: 'brack', name: 'Forked', rarity: 1, opens: 'shelf',
-    text: 'Let go at the brim and lightning strikes your shelf: every bottle on it ages a year on the spot.',
+    text: 'Let go at the brim and lightning strikes your shelf: every bottle on it ages a year.',
     gild: 'Struck bottles can grow two years older than the shelf allows.',
     hooks: {
       afterSale(c, e) {
@@ -48,8 +48,8 @@ export default [
   },
   {
     id: 'brack.second_neck', backer: 'brack', name: 'Second Neck', rarity: 1,
-    text: 'At the brim, slide your thumb sideways to start a second fill: the brim is then paid once for every ring in it.',
-    gild: 'You can slide again at the second brim for a third fill.',
+    text: 'At the brim, slide sideways and the overflow fills a second glass: the brim is paid once for every ring in that one.',
+    gild: 'Slide again at the second brim for a third glass.',
     init: { fills: 0, rings: 0 },
     counter: c => (c.me.fills ? { n: c.me.fills, max: c.g ? 2 : 1, label: 'necks' } : null),
     hooks: {
@@ -71,22 +71,23 @@ export default [
   },
   {
     id: 'brack.loaded_weather', backer: 'brack', name: 'Loaded Weather', rarity: 0,
-    text: 'Every honest pour loads the next greedy one with x1 more, up to x10.',
-    gild: 'Up to x25, and a dead-centre pour loads two.',
+    text: 'Every honest pour loads the next greedy one: x2, x3, x4, up to x10.',
+    gild: 'Up to x25, and dead centre loads two.',
     init: { n: 0 },
-    counter: c => ({ n: c.me.n, max: c.g ? 25 : 10, label: 'loaded' }),
+    counter: c => ({ n: 1 + c.me.n, max: c.g ? 25 : 10, label: 'loaded' }),
     hooks: {
       saleMult(c, e) { if (e.src === 'thumb' && e.verdict === 'greedy' && c.me.n > 0) e.mult(1 + c.me.n, 'Loaded Weather'); },
       afterSale(c, e) {
         if (e.src !== 'thumb') return;
         if (e.verdict === 'greedy') { if (c.me.n) c.h.fire('discharged', 1 + c.me.n); c.me.n = 0; }
-        else if (e.verdict === 'honest' || e.verdict === 'true') c.me.n = Math.min(c.g ? 25 : 10, c.me.n + (c.g && e.verdict === 'true' ? 2 : 1));
+        else if (e.verdict === 'honest' || e.verdict === 'true') c.me.n = Math.min(c.g ? 24 : 9, c.me.n + (c.g && e.verdict === 'true' ? 2 : 1));
       },
+      onCrack(c, e) { if (!e.fell) c.me.n = 0; },       // a break is greed too: the load goes with the glass
     },
   },
   {
     id: 'brack.last_gasp', backer: 'brack', name: 'Last Gasp', rarity: 0,
-    text: 'Let go in the last tenth of a second before the glass would break and the sale pays x4.',
+    text: 'Let go in the last tenth of a second before the glass breaks and the sale pays x4.',
     gild: 'It pays x9.',
     hooks: {
       saleMult(c, e) { if (e.src === 'thumb' && e.msToCrack != null && e.msToCrack <= 110) e.mult(c.g ? 9 : 4, 'Last Gasp'); },
@@ -95,7 +96,7 @@ export default [
   },
   {
     id: 'brack.thunder_follows', backer: 'brack', name: 'Thunder Follows', rarity: 0,
-    text: 'After a brim sale the next two customers pay the brim price for whatever you pour them.',
+    text: 'After a brim, the next two customers pay for a brim whatever you pour them.',
     gild: 'The next four.',
     init: { n: 0 },
     counter: c => ({ n: c.me.n, max: c.g ? 4 : 2, label: 'still ringing' }),
@@ -112,7 +113,7 @@ export default [
   },
   {
     id: 'brack.half_full', backer: 'brack', name: 'Half Full', rarity: 1,
-    text: 'Every bottle arrives already filled to the third ring, so small orders are now your problem.',
+    text: 'Every bottle arrives already filled to the third ring. What to do about small orders is your problem.',
     gild: 'Nobody asks for less than three rings any more.',
     needs: s => s.rings >= 5,
     hooks: {
@@ -122,7 +123,7 @@ export default [
   },
   {
     id: 'brack.storm_sits', backer: 'brack', name: 'The Storm Sits Down', rarity: 2,
-    text: 'Three brims in a row and the storm sits on your stall: for eight seconds nothing cracks, nobody leaves and all pours pay the brim.',
+    text: 'Three brims in a row and the storm sits down: for eight seconds nothing breaks, nobody leaves and every tap pays the brim.',
     gild: 'It stays for fourteen seconds.',
     init: { n: 0, until: 0 },
     counter: c => (c.me.until > c.s.t ? { n: Math.ceil((c.me.until - c.s.t) / 1000), label: 'seconds of storm' } : { n: c.me.n, max: 3, label: 'brims' }),
