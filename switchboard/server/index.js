@@ -272,6 +272,7 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     everyHours: store.settings.schedule.everyHours,
     lastCheckAt: scheduler.state.lastCheckAt,
     nextCheckAt: scheduler.nextCheckAt(),
+    lastCheckError: scheduler.state.lastError?.message || '',
   }));
 
   route('PATCH', '/api/settings', async (c) => {
