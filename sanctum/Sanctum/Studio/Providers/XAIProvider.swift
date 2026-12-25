@@ -20,6 +20,10 @@ struct XAIProvider: StudioProvider {
     let requiresAPIKey = true
     /// The vault whose saved API key this provider uses (`APIKeyStore` is per slot).
     let slot: VaultSlot
+    /// Tests answer requests without a network; nil uses `StudioHTTP`'s own sessions.
+    var customSession: URLSession? = nil
+    /// Remembers videos that were paid for but not collected yet.
+    var jobMemory: StudioJobMemory = .shared
 
     static let baseURL = URL(string: "https://api.grok.com/v1")
     static let defaultImageModel = "grok-imagine-image-2.0"
@@ -33,7 +37,7 @@ struct XAIProvider: StudioProvider {
         StudioModel(id: "grok-imagine-video", displayName: "Imagine Video (classic)", capabilities: [.textToVideo, .imageToVideo]),
     ]
 
-    private var http: StudioHTTP { StudioHTTP(serviceName: displayName) }
+    private var http: StudioHTTP { StudioHTTP(serviceName: displayName, customSession: customSession) }
 
     func isReady() -> Bool { StudioKeys.has(id, slot: slot) }
 
@@ -111,7 +115,7 @@ struct XAIProvider: StudioProvider {
 
     // MARK: - Video
 
-    private func generateVideo(_ request: StudioRequest, key: String, base: URL, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
+    func generateVideo(_ request: StudioRequest, key: String, base: URL, progress: @escaping StudioProgress) async throws -> [StudioOutput] {
         let prompt = StudioPrompt.combined(request)
         var body: [String: Any] = [
             "model": StudioRequestCheck.model(request, default: Self.defaultVideoModel),
@@ -129,16 +133,30 @@ struct XAIProvider: StudioProvider {
 
         progress(0, "Starting video…")
         let start = try StudioHTTP.jsonRequest(base.appending(path: "videos/generations"), headers: headers(key), body: body)
-        let started = try await http.jsonObject(for: start)
-        guard let requestID = StudioJSON.string(started["request_id"]),
-              let pollURL = URL(string: base.absoluteString + "/videos/" + requestID) else {
-            throw StudioError.invalidResponse("Grok Imagine did not return a video job id.")
+        let service = http
+        let jobKey = StudioJobMemory.key(providerID: id, slot: slot, apiKey: key, request: request)
+        let output = try await StudioJobs.run(key: jobKey, memory: jobMemory) { () async throws -> String in
+            // Billed from here on: sent once, never repeated.
+            let started = try await service.jsonObject(for: start)
+            guard let requestID = StudioJSON.string(started["request_id"]) else {
+                throw StudioError.invalidResponse("Grok Imagine did not return a video job id.")
+            }
+            return requestID
+        } collect: { (requestID: String) async throws -> StudioOutput in
+            try await collectVideo(requestID, key: key, base: base, progress: progress)
         }
+        return [output]
+    }
 
+    /// Waits for a video job, then downloads its file.
+    private func collectVideo(_ requestID: String, key: String, base: URL, progress: @escaping StudioProgress) async throws -> StudioOutput {
+        guard let pollURL = URL(string: base.absoluteString + "/videos/" + requestID) else {
+            throw StudioJobEnded(error: StudioError.invalidResponse("Grok Imagine did not return a video job id."))
+        }
         let pollRequest = StudioHTTP.request(pollURL, headers: headers(key))
         let service = http
-        let videoURL = try await StudioPolling.run(progress: progress) { () async throws -> StudioPollResult<URL> in
-            let json = try await service.jsonObject(for: pollRequest)
+        let videoURL = try await StudioPolling.wait(progress: progress) { () async throws -> StudioPollResult<URL> in
+            let json = try await service.pollObject(for: pollRequest)
             let status = (StudioJSON.string(json["status"]) ?? "pending").lowercased()
             switch status {
             case "done":
@@ -164,7 +182,7 @@ struct XAIProvider: StudioProvider {
         progress(1, "Downloading…")
         // Ephemeral vidgen host: plain GET, never send the API key there.
         let file = try await http.download(videoURL)
-        return [StudioMedia.videoOutput(file.data, mimeType: file.mimeType)]
+        return StudioMedia.videoOutput(file.data, mimeType: file.mimeType)
     }
 
     /// Video aspect ratios accepted: 1:1, 16:9, 9:16, 4:3, 3:4 (and others not used here).

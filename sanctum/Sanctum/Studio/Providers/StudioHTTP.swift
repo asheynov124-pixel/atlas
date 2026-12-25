@@ -9,6 +9,16 @@
 import Foundation
 import os
 
+/// Why a request failed, with what a retry needs to know. Only used between `StudioHTTP` and the polling loop;
+/// providers and screens see the plain `StudioError`.
+struct StudioRequestFailure: Error {
+    let error: StudioError
+    /// The connection dropped, or the service was busy or briefly broken: the same GET may work a moment later.
+    var isTransient = false
+    /// Seconds the service asked to wait (`Retry-After`).
+    var retryAfter: TimeInterval? = nil
+}
+
 struct StudioHTTP: Sendable {
     enum Profile: Sendable {
         /// 120 s idle per request, 600 s for the whole transfer.
@@ -25,6 +35,8 @@ struct StudioHTTP: Sendable {
     /// ignore any system or VPN-profile HTTP proxy, and checks MagicDNS names before sending (see `data(for:)`).
     /// Cloud providers leave it off and keep the system's proxy settings.
     var ownComputer = false
+    /// Used instead of the sessions below when set (tests answer requests without a network).
+    var customSession: URLSession? = nil
 
     private static let logger = Logger(subsystem: "app.sanctum", category: "studio.http")
 
@@ -49,6 +61,7 @@ struct StudioHTTP: Sendable {
     }
 
     private var session: URLSession {
+        if let customSession { return customSession }
         switch (profile, ownComputer) {
         case (.standard, false): return Self.standardSession
         case (.long, false): return Self.longSession
@@ -110,8 +123,17 @@ struct StudioHTTP: Sendable {
 
     // MARK: - Sending
 
-    /// Sends the request and returns the body of a 2xx answer.
+    /// Sends the request once and returns the body of a 2xx answer.
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await send(request)
+        } catch let failure as StudioRequestFailure {
+            throw failure.error
+        }
+    }
+
+    /// `data(for:)` for callers that may ask again: every error is a `StudioRequestFailure`.
+    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let name = serviceName
         do {
             try Task.checkCancellation()
@@ -123,18 +145,38 @@ struct StudioHTTP: Sendable {
             guard (200..<300).contains(http.statusCode) else {
                 let status = http.statusCode
                 Self.logger.error("\(name, privacy: .public) answered HTTP \(status, privacy: .public)")
-                throw StudioError.http(status: status, message: Self.errorMessage(from: data, status: status))
+                throw StudioRequestFailure(
+                    error: .http(status: status, message: Self.errorMessage(from: data, status: status)),
+                    isTransient: Self.isTransient(status: status),
+                    retryAfter: Self.seconds(retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
+                )
             }
             return (data, http)
+        } catch let failure as StudioRequestFailure {
+            throw failure
         } catch let error as StudioError {
-            throw error
+            throw StudioRequestFailure(error: error)
         } catch is CancellationError {
-            throw StudioError.cancelled
+            throw StudioRequestFailure(error: .cancelled)
         } catch let error as URLError {
-            throw Self.map(error, serviceName: name)
+            throw StudioRequestFailure(error: Self.map(error, serviceName: name), isTransient: Self.isTransient(error.code))
         } catch {
-            if Task.isCancelled { throw StudioError.cancelled }
-            throw StudioError.invalidResponse(error.localizedDescription)
+            if Task.isCancelled { throw StudioRequestFailure(error: .cancelled) }
+            throw StudioRequestFailure(error: .invalidResponse(error.localizedDescription))
+        }
+    }
+
+    /// One status check inside `StudioPolling`: a failure arrives as `StudioRequestFailure`, so the loop can tell a
+    /// dropped connection from a final answer. Only for GETs that are safe to repeat.
+    func pollObject(for request: URLRequest) async throws -> [String: Any] {
+        var request = request
+        request.timeoutInterval = StudioPolling.requestTimeout
+        let (data, _) = try await send(request)
+        do {
+            return try StudioJSON.object(from: data, service: serviceName)
+        } catch let error as StudioError {
+            // A half-received or proxy-made page says nothing about the job.
+            throw StudioRequestFailure(error: error, isTransient: true)
         }
     }
 
@@ -145,16 +187,56 @@ struct StudioHTTP: Sendable {
     }
 
     /// Downloads a generated file. Pass headers only when the URL is on the provider's own
-    /// API host; signed storage URLs must never receive the API key.
+    /// API host; signed storage URLs must never receive the API key. The file is already made (and paid for), so a
+    /// dropped connection or a busy server is tried again a few times.
     func download(_ url: URL, headers: [String: String] = [:]) async throws -> (data: Data, mimeType: String?) {
-        let (data, http) = try await data(for: Self.request(url, headers: headers))
-        guard !data.isEmpty else {
-            throw StudioError.invalidResponse("\(serviceName) returned an empty file.")
+        var request = Self.request(url, headers: headers)
+        request.timeoutInterval = 120
+        var attempt = 1
+        while true {
+            do {
+                let (data, http) = try await send(request)
+                guard !data.isEmpty else {
+                    throw StudioError.invalidResponse("\(serviceName) returned an empty file.")
+                }
+                return (data, http.mimeType)
+            } catch let failure as StudioRequestFailure {
+                guard failure.isTransient, attempt < Self.downloadAttempts else { throw failure.error }
+                let pause = StudioPolling.backoff(after: attempt, interval: 1, retryAfter: failure.retryAfter)
+                try await StudioPolling.sleep(min(pause, StudioPolling.maxBackoff))
+                attempt += 1
+            }
         }
-        return (data, http.mimeType)
     }
 
+    static let downloadAttempts = 4
+
     // MARK: - Errors
+
+    /// Request timeout, too early, rate limit, and server-side trouble. Everything else is a real answer.
+    static func isTransient(status: Int) -> Bool {
+        switch status {
+        case 408, 425, 429, 500, 502, 503, 504: return true
+        default: return false
+        }
+    }
+
+    static func isTransient(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .timedOut, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff,
+             .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// `Retry-After` in seconds. The date form is ignored; the growing pause covers it.
+    static func seconds(retryAfter value: String?) -> TimeInterval? {
+        guard let value, let seconds = Double(value.trimmingCharacters(in: .whitespaces)),
+              seconds.isFinite, seconds >= 0 else { return nil }
+        return min(seconds, 3600)
+    }
 
     private static func map(_ error: URLError, serviceName: String) -> StudioError {
         switch error.code {
