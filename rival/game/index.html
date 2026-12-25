@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Half the City</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="description" content="Two moguls, one city, a river between them.">
+<meta name="theme-color" content="#070b14">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Half the City">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23070b14'/%3E%3Cpath d='M9 64V27h5V15l4-6 4 6v12h7v37z' fill='%23f0a544'/%3E%3Cpath d='M35 64V21h6l5-13 5 13h5v43z' fill='%23a9d5f5'/%3E%3Cg fill='%23070b14'%3E%3Cpath d='M13 32h3v5h-3zM20 32h3v5h-3zM13 42h3v5h-3zM20 42h3v5h-3zM13 52h3v5h-3zM20 52h3v5h-3zM40 27h3v5h-3zM48 27h3v5h-3zM40 37h3v5h-3zM48 37h3v5h-3zM40 47h3v5h-3zM48 47h3v5h-3z'/%3E%3C/g%3E%3C/svg%3E">
+<!--ICON-->
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#070b14;color:#f3e6cd;overscroll-behavior:none;touch-action:none;-webkit-text-size-adjust:100%;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+body{position:fixed;inset:0}
+#city{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#ui{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#ui>*{pointer-events:auto}
+[hidden]{display:none!important}
+#veil{position:absolute;inset:0;z-index:200;background:#0a1120;transition:opacity 1.1s ease .15s}
+#veil canvas{position:absolute;inset:0;width:100%;height:100%}
+#veil.gone{opacity:0;pointer-events:none}
+#veil h1{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 13vh);margin:0;padding:0 24px;text-align:center;font:400 clamp(44px,13.4vw,104px)/.94 Didot,"Bodoni 72","Hoefler Text","Noto Serif Display","Playfair Display",Georgia,serif;letter-spacing:-.022em;color:#f6e7c8;text-shadow:0 2px 26px rgba(7,11,20,.75)}
+#veil h1 i{display:block;font-size:.4em;letter-spacing:.005em;line-height:1.25;color:#c9bfae}
+.note-over{position:absolute;inset:0;z-index:300;display:grid;place-items:center;padding:24px;background:rgba(5,8,15,.78);font-family:"Hoefler Text",Baskerville,"Iowan Old Style",Georgia,serif}
+.note-over>div{max-width:350px;padding:28px 26px 24px;color:#231a14;background:radial-gradient(130% 120% at 22% 0%,#f3e5c6 0%,#e3cfa6 52%,#c2a677 100%);box-shadow:0 22px 60px rgba(0,0,0,.6);transform:rotate(-.6deg)}
+.note-over h2{margin:0 0 10px;font:400 27px/1.1 Didot,"Bodoni 72","Noto Serif Display",Georgia,serif;letter-spacing:-.01em}
+.note-over p{margin:0 0 20px;font-size:17px;line-height:1.4;color:#4a3623}
+.note-over button{appearance:none;-webkit-appearance:none;border:0;min-height:48px;padding:9px 22px 11px;font:400 20px/1.1 Didot,"Bodoni 72","Noto Serif Display",Georgia,serif;color:#f8e3b8;background:#7a2c12;box-shadow:inset 0 0 0 2px #7a2c12,inset 0 0 0 3px #c98a55;cursor:pointer}
+.note-over button:focus-visible{outline:2px solid #7a2c12;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){#veil{transition-duration:.25s}}
+</style>
+</head>
+<body>
+<canvas id="city" aria-label="The city"></canvas>
+<div id="ui"></div>
+<div id="veil" role="img" aria-label="Half the City. The lights are coming on."><canvas></canvas><h1><i>half</i>the City</h1></div>
+<div id="elsewhere" class="note-over" hidden><div role="alertdialog" aria-labelledby="ew"><h2 id="ew">The city is open somewhere else</h2><p>You opened it again in another tab, and it can only have one owner at a time. Everything is safe over there.</p><button id="here">Play here instead</button></div></div>
+<div id="trouble" class="note-over" hidden><div role="alertdialog"><h2>The lights did not come on</h2><p></p><button onclick="location.reload()">Try again</button></div></div>
+<noscript><div class="note-over"><div><h2>The city needs JavaScript</h2><p>Turn it on for this page and the lights will come up.</p></div></div></noscript>
+<script>
+/* The waiting picture: the far bank before anybody has lit a window. One comes on with every step of the way. */
+(function(){
+  var v=document.getElementById('veil'),c=v.querySelector('canvas'),x=c.getContext('2d'),W,H,d,wins=[],lit=0,want=0,seed=11,his=null
+  function r(){seed=(seed*16807)%2147483647;return seed/2147483647}
+  function tower(px,base,w,h,col,far,k){
+    var tiers=h>w*2.2?3:h>w*1.3?2:1,y=base,ww=w,cx=px+w/2,hh=h,i,t
+    for(t=0;t<tiers;t++){var th=t===tiers-1?hh:hh*(.5+r()*.14);var g=x.createLinearGradient(0,y-th,0,y);g.addColorStop(0,col[0]);g.addColorStop(1,col[1]);x.fillStyle=g;x.fillRect(cx-ww/2,y-th,ww,th+1);x.fillStyle=col[2];x.fillRect(cx-ww/2,y-th,ww,Math.max(1,k*.9))
+      if(!far){var sx=k*7.2,sy=k*10.5,n=Math.floor((ww-k*8)/sx),m=Math.floor((th-k*12)/sy),ox=cx-(n-1)*sx/2,a,b;for(b=0;b<m;b++)for(a=0;a<n;a++){var wx=ox+a*sx-k*1.7,wy=y-th+k*9+b*sy;x.fillStyle='rgba(116,146,190,'+(.05+r()*.075).toFixed(3)+')';x.fillRect(wx,wy,k*3.4,k*5.4);wins.push([wx,wy,k,r()])}}
+      y-=th;hh-=th;ww*=.62+r()*.16}
+    if(tiers===3){x.fillStyle=col[0];x.beginPath();x.moveTo(cx-ww*.5,y);x.lineTo(cx,y-w*.55);x.lineTo(cx+ww*.5,y);x.fill();x.fillRect(cx-k*.5,y-w*.95,k,w*.45)}
+    else if(tiers===2&&r()<.5){x.fillStyle=col[0];x.beginPath();x.arc(cx,y,ww*.42,Math.PI,0);x.fill()}
+    else if(!far){for(i=0;i<3;i++){x.fillStyle=col[0];x.fillRect(px+w*(.12+r()*.7),y-k*(4+r()*7),k*(3+r()*4),k*12)}}}
+  function draw(){
+    var q=W/390,k=Math.max(.95,Math.min(1.7,Math.sqrt(q))),shore=H*.735,i
+    seed=11;wins=[];d=Math.min(2,window.devicePixelRatio||1);c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)
+    var g=x.createLinearGradient(0,0,0,shore);g.addColorStop(0,'#0a1122');g.addColorStop(.42,'#142341');g.addColorStop(.78,'#2b4268');g.addColorStop(1,'#4a5d7e');x.fillStyle=g;x.fillRect(0,0,W,shore+2)
+    for(i=0;i<46;i++){x.fillStyle='rgba(214,226,244,'+(r()*.38).toFixed(2)+')';x.fillRect(r()*W,r()*r()*H*.34,1,1)}
+    var px=-20;while(px<W+20){var w=k*(20+r()*34);tower(px,shore,w,k*(70+r()*150)*(H/844),['#293c5e','#3a4f73','#3d5277'],1,k*.8);px+=w*(.82+r()*.3)}
+    g=x.createLinearGradient(0,shore-H*.2,0,shore);g.addColorStop(0,'rgba(74,95,130,0)');g.addColorStop(1,'rgba(92,112,146,.42)');x.fillStyle=g;x.fillRect(0,shore-H*.2,W,H*.2)
+    px=-14;i=0;while(px<W+10){w=k*(44+r()*46);var mid=Math.abs((px+w/2)/W-.5)<.09;tower(px,shore,w,k*(mid?34+r()*18:64+r()*r()*215)*(H/844),['#121c31','#0d1526','#2b3d5d'],0,k);px+=w+k*(r()<.25?9:1);i++}
+    // quay and river
+    x.fillStyle='#0a101e';x.fillRect(0,shore-k*3,W,k*8);x.fillStyle='rgba(150,172,206,.22)';x.fillRect(0,shore-k*3,W,1)
+    g=x.createLinearGradient(0,shore,0,H);g.addColorStop(0,'#16233d');g.addColorStop(.35,'#101a2f');g.addColorStop(1,'#070b15');x.fillStyle=g;x.fillRect(0,shore+k*5,W,H)
+    for(i=0;i<260;i++){var y=shore+k*7+Math.pow(r(),1.5)*(H-shore),s=(y-shore)/(H-shore);x.fillStyle='rgba(136,164,206,'+(.02+r()*.05).toFixed(3)+')';x.fillRect(r()*W,y,(8+r()*46)*(.4+s),1)}
+    // choose the windows that will light: yours on the left, spread about; the very last is his, on the right
+    var hi=shore*.42,L=wins.filter(function(a){return a[0]<W*.47&&a[0]>8&&a[1]>hi&&a[1]<shore-k*12}).sort(function(a,b){return a[3]-b[3]}),R=wins.filter(function(a){return a[0]>W*.62&&a[0]<W-20&&a[1]>hi&&a[1]<shore-k*40}).sort(function(a,b){return a[3]-b[3]})
+    wins=L.slice(0,26);his=R[0]||null}
+  function glow(a,rgb,core,shore){
+    var X=a[0]+a[2]*1.7,Y=a[1]+a[2]*2.7,R=a[2]*19,g=x.createRadialGradient(X,Y,0,X,Y,R);x.globalCompositeOperation='lighter'
+    g.addColorStop(0,'rgba('+rgb+',.46)');g.addColorStop(.25,'rgba('+rgb+',.15)');g.addColorStop(1,'rgba('+rgb+',0)');x.fillStyle=g;x.fillRect(X-R,Y-R,R*2,R*2)
+    var top=shore+a[2]*6,len=Math.min(H-top,(shore-Y)*.62+40),i;for(i=0;i<len;i+=3){var f=1-i/len;x.fillStyle='rgba('+rgb+','+(.2*f*f).toFixed(3)+')';var w=a[2]*(3.4+i*.035)*(.55+.45*Math.abs(Math.sin(i*1.7+a[3]*9)));x.fillRect(X-w/2+Math.sin(i*.9)*i*.012,top+i,w,2)}
+    x.globalCompositeOperation='source-over';x.fillStyle=core;x.fillRect(a[0],a[1],a[2]*3.4,a[2]*5.4)}
+  function paint(){var n=Math.min(wins.length,Math.ceil(Math.min(want,.98)*wins.length)),s=H*.735;while(lit<n)glow(wins[lit++],'255,170,72','#ffe3a6',s);if(want>=1&&his){glow(his,'138,200,248','#e6f4ff',s);his=null}}
+  function size(){W=innerWidth||390;H=innerHeight||844;lit=0;draw();paint()}
+  size();addEventListener('resize',function(){if(v.parentNode)size()})
+  window.__veil=function(f){if(f>want){want=f;paint()}if(f>=1)setTimeout(function(){v.classList.add('gone');setTimeout(function(){v.remove();window.__veil=null},1500)},260)}
+})()
+</script>
+<!--APP-->
+</body>
+</html>

@@ -45,21 +45,19 @@ export interface First { buys: number; gaps: number[]; news: { t: number; what: 
 /** The first hour, seen by a careful newcomer who does not leave. */
 export function first(seed: number, seconds = 3600): First {
   const f: First = { buys: 0, gaps: [0, 0, 0], news: [{ t: 0, what: 'start' }], drought: 0 }
-  let last = 0, un = 1, say = 0, run = 0, tier = 0, big = 0
+  let run = 0
   const seen = new Set<string>()
   const add = (t: number, what: string) => { if (!seen.has(what)) { seen.add(what); f.news.push({ t, what }) } }
   career(seed, { id: 'x', name: '', on: () => true }, STYLES.mixed, seconds, P => {
     const g = P.g, s = g.s, t = s.t
     for (let k = 1; k < 9; k++) if (S.unlocked(g, k)) add(t, E.TYPES[k])
-    if (S.runners(g) > run) { run = S.runners(g); add(t, 'runner ' + run) }
+    if (S.runners(g) > run) { const run0 = run; run = S.runners(g); for (let i = run0 + 1; i <= run; i++) add(t, 'runner ' + i) }
     let m = 0; for (let p = 0; p < N; p++) if (s.own[p] === 0) { m = Math.max(m, s.lv[p]); if (s.trb[p] >= 10) add(t, 'first trouble') }
     for (const x of [10, 20]) if (m >= x) add(t, 'level ' + x)
     for (const x of g.say) add(x.t, 'say ' + x.key)
-    if (s.earn[0] >= 15e4) add(t, 'renovate')
+    if (s.earn[0] >= ((S as any).RENOVATE_AT || 15e4)) add(t, 'renovate')
     if (g.event) add(t, 'question ' + g.event.kind)
-  }, (what) => { void what })
-  career(seed, { id: 'x', name: '', on: () => true }, STYLES.mixed, seconds, P => { void P }, (what) => { void what })
-  void last; void un; void say; void tier; void big
+  })
   // gaps between things done, taps not counted
   const g2: number[] = [0]
   let now = 0

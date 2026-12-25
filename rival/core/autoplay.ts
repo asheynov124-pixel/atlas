@@ -1,7 +1,7 @@
 // Simulated players: used to prove the pacing, and to make test cities. They only use what a person could do.
 import * as E from './engine.ts'
 import * as S from './solo.ts'
-import { N, W } from './map.ts'
+import { N, HOME } from './map.ts'
 import { hash01 } from './math.ts'
 
 /** How somebody plays: what they like to build and which parts of the game they use. */
@@ -58,7 +58,7 @@ export function choices(g: S.Game, st: Style, patience: number): Choice[] {
       let c = 0; for (let i = 0; i < n; i++) c += E.COST[k0] * E.GP[L + i]
       push('grow', p, k0, n, c, s.rate[p] * (E.FL[L + n] / E.FL[L] - 1) * (E.NEED[k0] ? 0.85 : 1), like)
       push('grow', p, k0, 1, E.COST[k0] * E.GP[L], s.rate[p] * (E.FL[L + 1] / E.FL[L] - 1), like)
-      if ((!s.unlocks || s.earn[0] >= 15e4) && p !== s.landmark && ((s.t / 10 | 0) + p) % 6 === 0) {
+      if ((!s.unlocks || s.earn[0] >= ((S as any).RENOVATE_AT || 15e4)) && p !== s.landmark && !(g.heirloom === 1 && p === HOME[0]) && ((s.t / 10 | 0) + p) % 6 === 0) {
         const { out: o, ext } = E.estimate(s, 0, p), old = s.rate[p] + ext[k0] * (E.EMIT[k0] ? 1 + ((L / 10) | 0) : 1)
         for (let k = 0; k < 9; k++) {
           if (k === k0 || k === 6 || !st.taste[k] || !S.unlocked(g, k)) continue
@@ -90,8 +90,8 @@ export function choices(g: S.Game, st: Style, patience: number): Choice[] {
 /** What a choice really brings to me, using the same preview the player sees. */
 function truth(g: S.Game, c: Choice): number { let x = 0; for (const [, d, o] of S.preview(g, c.p, c.k)) if (o === 0) x += d; return x }
 export type Seen = (what: string, p: number, k: number) => void
-export interface Player { g: S.Game; st: Style; want: Choice | null; quick: number; redraw: number; lines: number; era: number }
-export const player = (g: S.Game, st: Style): Player => ({ g, st, want: null, quick: 0, redraw: -1, lines: 0, era: g.era })
+export interface Player { g: S.Game; st: Style; want: Choice | null; since: number; redraw: number; lines: number; era: number }
+export const player = (g: S.Game, st: Style): Player => ({ g, st, want: null, since: -1, redraw: -1, lines: 0, era: g.era })
 
 function drawRoutes(P: Player, see?: Seen): void {
   const { g, st } = P, s = g.s, n = S.runners(g)
@@ -154,6 +154,7 @@ export function look(P: Player, hands: number, see?: Seen): number {
   const t: number[] = []
   for (let p = 0; p < N; p++) if (s.own[p] === 0 && E.peekTill(s, p, s.t) > s.cash[0] * 0.02) t.push(p)
   t.sort((a, b) => E.peekTill(s, b, s.t) - E.peekTill(s, a, s.t))
+  if (g.guest >= 0) { if (see) see('guest', g.guest, 0); S.tap(g, g.guest) }
   for (const p of t.slice(0, 6)) S.tap(g, p)
   for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.trb[p] >= 10 && E.calmCost(s, p) < s.cash[0] * 0.2) { S.calm(g, p); break }
   const B = S as any
@@ -172,13 +173,17 @@ export function look(P: Player, hands: number, see?: Seen): number {
     const top = cs.slice(0, 4).map(c => (c.kind === 'build' && c.k !== 6 ? { ...c, score: c.score * Math.min(1.5, Math.max(0.05, truth(g, c) / Math.max(1e-9, c.gain) * E.FL[c.n])) } : c)).sort((a, b) => b.score - a.score)
     const c = top[0]
     if (c.cost > s.cash[0]) {
+      if (P.since < 0) P.since = s.t
       P.want = c
+      // tired of saving: take the best thing within reach
+      const now = s.t - P.since >= patience ? cs.find(x => x.cost <= s.cash[0]) : undefined
+      if (now) { P.since = -1; if (!buy(P, now, see)) break; made++; continue }
       // while saving, small change still goes to small things
       const small = cs.find(x => x.cost < s.cash[0] * 0.15 && x.score > 0.4 * c.score)
       if (!small || !buy(P, small, see)) break
       made++; continue
     }
-    P.want = null
+    P.want = null; P.since = -1
     if (!buy(P, c, see)) break
     made++
   }

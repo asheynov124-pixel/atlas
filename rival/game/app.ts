@@ -5,7 +5,7 @@ import { N, HOME } from '../core/map.ts'
 import { createFinale, advanceFinale } from '../core/finale.ts'
 import { City } from './city/city.ts'
 import { createUI } from './ui/ui.ts'
-import { CityAudio } from './audio.ts'
+import { CityAudio, type Mood } from './audio.ts'
 import { gather, type Rival } from './champions.ts'
 import { league } from 'virtual:league'
 import fallback from './fallback-champion.json'
@@ -45,7 +45,7 @@ let diary = new Diary()
 const tame = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const DEFAULTS: Settings = { sound: 0.8, music: 0.6, quality: 'auto', calm: tame, haptics: true }
 let settings: Settings = { ...DEFAULTS }
-let view: CityView, ui: UI, audio: any = null
+let view: CityView, ui: UI, audio: CityAudio | null = null
 let saved = { at: 0, ok: true, note: '' }
 let asleep = false                   // another tab has the city
 
@@ -73,7 +73,7 @@ let asked = false
 const door = new V.Door(shelf, () => { save(true); asleep = true; sleep() })
 function sleep(): void {
   asleep = true
-  audio?.pause?.(true)
+  audio?.suspend()
   const n = dom('elsewhere'); if (n) n.hidden = false
 }
 
@@ -109,7 +109,7 @@ function look(g: Game): void {
     let i = sy.length
     while (i > 0 && sy[i - 1] !== seenSay) i--
     seenSay = sy[sy.length - 1]
-    for (; i < sy.length; i++) { if (SPOT[sy[i].key]) { flash(SPOT[sy[i].key], sy[i].a); app.sound(sy[i].key) } tell({ kind: 'say', say: sy[i] }) }
+    for (; i < sy.length; i++) { if (SPOT[sy[i].key]) { flash(SPOT[sy[i].key], sy[i].a); app.sound(sy[i].key) } if (sy[i].key === 'he-bids') app.sound('he-bids'); else if (sy[i].key.startsWith('arrive')) app.sound('arrive'); else if (sy[i].key === 'letter') app.sound('letter'); tell({ kind: 'say', say: sy[i] }) }
   }
   if (g.mem.length > seenMem) { const m = g.mem[g.mem.length - 1]; seenMem = g.mem.length; flash('defeat', HOME[1]); app.sound('defeat'); tell({ kind: 'defeat', mogul: m.mogul, how: m.how }) }
   const k = kinds(g)
@@ -117,7 +117,7 @@ function look(g: Game): void {
   const r = S.runners(g)
   if (r !== seenRunners) { if (r > seenRunners) tell({ kind: 'runners', count: r }); seenRunners = r }
   const e = g.event
-  if (e !== seenEvent) { seenEvent = e; if (e && e.choice < 0 && !e.done) tell({ kind: 'event', event: e }) }
+  if (e !== seenEvent) { seenEvent = e; if (e && e.choice < 0 && !e.done) { app.sound('event'); tell({ kind: 'event', event: e }) } }
   const t = S.canTurn(g); if (t !== seenTurn) { seenTurn = t; if (t) tell({ kind: 'canTurn' }) }
   const f = S.canFinale(g); if (f !== seenFinale) { seenFinale = f; if (f) tell({ kind: 'canFinale' }) }
 }
@@ -220,7 +220,7 @@ function startFinale(id?: string): string | null {
   tape = newTape(seed, r.id, r.name, Date.now())
   game = createFinale(seed, r.brain); duelClock = 0; paused = false; speed = FINALE_SPEED
   at = wall() - (clock - Math.floor(clock)) * 1000
-  catchUp(game); setMode('finale'); view.select(-1); view.overlay(null); save(true); audio?.finale?.(true)
+  catchUp(game); setMode('finale'); view.select(-1); view.overlay(null); save(true)
   return null
 }
 function finaleEnds(): void {
@@ -229,14 +229,14 @@ function finaleEnds(): void {
   if (t.won === 0) { long.champion++; long.flags.won = 1 }
   tape = null
   save(true)
-  app.sound(t.won === 0 ? 'triumph' : 'defeat')
+  app.sound(t.won === 0 ? 'win' : 'lose')
   tell({ kind: 'finaleOver', record: duelOf(t) })
 }
 /** The eight newest, and always the best win. */
 function keep(a: Tape[]): Tape[] { const b = a.slice(0, 8), best = a.filter(t => t.won === 0).sort((x, y) => y.score[0] / (y.score[1] + 1) - x.score[0] / (x.score[1] + 1))[0]; if (best && !b.includes(best)) b.push(best); return b }
 function backToCity(): void {
   game = long; tape = null; paused = false; speed = 1
-  setMode('city'); view.select(-1); view.overlay(null); audio?.finale?.(false)
+  setMode('city'); view.select(-1); view.overlay(null)
   catchUp(long); seenEvent = null
   const gone = (wall() - at) / 1000
   if (gone > 1.5) depart(gone)
@@ -276,7 +276,7 @@ const app: App = {
   rivals, get duels() { return tapes.map(duelOf) }, get paused() { return paused }, get speed() { return speed }, get saved() { return saved },
   do: commands,
   set(s) { settings = { ...settings, ...s }; albumDue = true; apply(); soon() },
-  sound(name, amount) { try { audio?.play?.(name, amount) } catch (e) { report(e) } },
+  sound(name, amount) { try { ring(name, amount) } catch (e) { report(e) } },
   startFinale, leaveFinale() { if (mode === 'finale') backToCity() },
   pause(on) { if (mode === 'finale') { paused = on; if (on) save() } else if (mode === 'watch' || mode === 'time') playing = !on },
   setSpeed(x) { if (mode === 'finale') speed = Math.max(1, Math.min(60, x)) },
@@ -300,7 +300,8 @@ const app: App = {
 function apply(): void {
   document.documentElement.classList.toggle('calm', settings.calm)
   if (settings.quality !== 'auto') { quality = settings.quality === 'low' ? 0.55 : 1; view?.setQuality(quality) }
-  try { audio?.volume?.(settings.sound, settings.music) } catch (e) { report(e) }
+  if (!audio) return
+  try { audio.volume(Math.max(settings.sound, settings.music)); audio.music(settings.music > 0); audio.effects(settings.sound > 0) } catch (e) { report(e) }
 }
 function fresh(): void {
   // a new city needs a number nobody chose; the core never sees where it came from
@@ -324,7 +325,7 @@ function seat(c: V.City): void {
 
 // ---------- the loop ----------
 let prev = 0, lastSave = 0, slow = 0, frames = 0, spent = 0, quality = 1, faults = 0, soundAt = 0, quietUntil = 0
-let audioState: any = {}
+let audioState: Mood = { era: 1, mogul: 0, lead: 0, heat: 0, wealth: 0, night: 0, duel: false, title: true }
 const hush = (): void => { quietUntil = performance.now() + 400 }
 const seenFaults = new Set<string>()
 function report(e: any): void {
@@ -387,8 +388,8 @@ function listen(now: number): void {
   const s = game.s, a = income(s, 0), b = income(s, 1)
   let hot = 0
   for (let p = 0; p < N; p++) if (s.own[p] === 0 && s.trb[p] >= 10) hot += s.trb[p] >= 20 ? 2 : 1
-  audioState = { era: long.era, mogul: game.phase === 1 ? game.mogul : -1, lead: a + b > 0 ? (a - b) / (a + b) : 0, trouble: Math.min(1, hot / 8), wealth: Math.min(1, Math.log10(1 + a) / 12), night: s.night && s.phase === 1 ? 1 : 0, finale: mode === 'finale', time: s.t }
-  audio.set?.(audioState)
+  audioState = { era: long.era, mogul: game.phase === 1 ? game.mogul : 0, lead: a + b > 0 && s.cnt[1] ? (a - b) / (a + b) : 0, heat: Math.min(1, hot / 8), wealth: Math.min(1, Math.log10(1 + a) / 12), night: s.night && s.phase === 1 ? 1 : 0, duel: mode === 'finale' || mode === 'watch', title: false }
+  audio.set(audioState)
 }
 /** Give up a little sharpness before giving up smoothness. */
 function pace(dt: number): void {
@@ -403,6 +404,18 @@ function pace(dt: number): void {
   frames = 0; slow = 0; spent = 0
 }
 let ups = 0, meter = { ms: 0, work: 0, quality: 1 }
+
+/** The composer's names for things. Coins climb while the taps keep coming. */
+const CALLED: Record<string, string> = { route: 'runner', rail: 'tunnel', square: 'lamp', renovate: 'build', answer: 'card', triumph: 'win' }
+let climb = 0, climbAt = 0
+function ring(name: string, x = 0): void {
+  if (!audio || settings.sound <= 0) return
+  let pitch: number | undefined
+  if (name === 'collect') { const t = performance.now(); climb = t - climbAt < 700 ? Math.min(1, climb + 0.09) : 0.15; climbAt = t; pitch = climb }
+  else if (name === 'upgrade') pitch = (x % 10) / 10
+  else if (name === 'he-bids') { name = 'bid'; pitch = -1 }
+  audio.sfx(CALLED[name] || name, pitch === undefined ? undefined : { pitch })
+}
 
 // ---------- opening the doors ----------
 async function start(): Promise<void> {
@@ -435,8 +448,8 @@ async function start(): Promise<void> {
   if (first) tell({ kind: 'begin' }); else if (!job) look(long)
 }
 function wire(): void {
-  const hide = () => { if (mode === 'finale') paused = true; if (mode === 'city' && !job) { settle(); at = wall() - (clock - Math.floor(clock)) * 1000 } save(true); audio?.pause?.(true) }
-  const show = () => { if (asleep) return; resumeFrom(); if (!asleep) audio?.pause?.(false) }
+  const hide = () => { if (mode === 'finale') paused = true; if (mode === 'city' && !job) { settle(); at = wall() - (clock - Math.floor(clock)) * 1000 } save(true); audio?.suspend() }
+  const show = () => { if (asleep) return; resumeFrom(); if (!asleep) audio?.resume() }
   document.addEventListener('visibilitychange', () => (document.hidden ? hide() : show()))
   addEventListener('pagehide', hide)
   addEventListener('pageshow', e => { if ((e as PageTransitionEvent).persisted) show() })
@@ -445,7 +458,7 @@ function wire(): void {
   const fit = () => { cancelAnimationFrame(r); r = requestAnimationFrame(() => { view.resize(); ui.resize?.() }) }
   addEventListener('resize', fit); addEventListener('orientationchange', fit); window.visualViewport?.addEventListener('resize', fit)
   // sound may only begin with a touch
-  const wake = () => { try { audio?.unlock?.() } catch (e) { report(e) } }
+  const wake = () => { try { audio?.unlock() } catch (e) { report(e) } }
   addEventListener('pointerdown', wake, { capture: true }); addEventListener('keydown', wake, { capture: true })
   // one thumb, no accidental zooming or rubber bands
   for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false })

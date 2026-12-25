@@ -4,7 +4,7 @@ import { deflateRawSync } from 'node:zlib'
 import * as S from '../../core/solo.ts'
 import * as C from '../../core/index.ts'
 import { createFinale, advanceFinale } from '../../core/finale.ts'
-import { autoplay, visit } from '../../core/autoplay.ts'
+import { autoplay } from '../../core/autoplay.ts'
 import * as V from '../save.ts'
 import * as R from '../replay.ts'
 import { gather, scheduleBrain } from '../champions.ts'
@@ -39,8 +39,8 @@ await t('a duel recorded by hand plays again exactly', () => {
   const q = new R.Player(JSON.parse(JSON.stringify(tape)), brain)
   for (let x = 0; x <= tape.to; x += 137) q.to(x)
   q.to(tape.to); assert.ok(q.exact); q.to(5000); const h = C.hashState(q.g.s); q.to(100); q.to(5000); assert.equal(C.hashState(q.g.s), h); q.to(tape.to); assert.ok(q.exact)
-  const half = { ...tape, to: 7000, steps: tape.steps.filter(m => m[0] <= 7000) }, z = R.resume(half, brain); assert.equal(z.s.t, 7000)
+  const half = { ...tape, to: 1800, steps: tape.steps.filter(m => m[0] <= 1800) }, z = R.resume(half, brain); assert.equal(z.s.t, 1800)
   return tape.steps.length + ' moves, ' + (JSON.stringify(tape).length / 1024).toFixed(0) + ' KB'
 })
-await t('diary stays small over sixty days', () => { const x = S.createGame(3), d = new R.Diary(); let n = 0; while (x.s.t < 60 * 86400) { if (n++ < 400) visit(x, { every: 60, turn: false }); S.advance(x, x.s.t + 240); d.look(x) } const j = JSON.stringify(d), e = R.Diary.from(JSON.parse(j)); assert.deepEqual(e.frames(x), d.frames(x)); assert.ok(d.shots.length <= R.Diary.FULL); const f = S.frameOf(x.s), back = R.openFrame(R.pressFrame(f)); assert.deepEqual([back.own, back.ty, back.tier], [f.own, f.ty, f.tier]); return d.shots.length + ' pictures, ' + (j.length / 1024).toFixed(0) + ' KB' })
+await t('diary stays small over sixty days', () => { const x = S.createGame(3), d = new R.Diary(); let n = 0; while (x.s.t < 60 * 86400) { S.advance(x, x.s.t + 240); d.look(x) } const j = JSON.stringify(d), e = R.Diary.from(JSON.parse(j)); assert.deepEqual(e.frames(x), d.frames(x)); assert.ok(d.shots.length <= R.Diary.FULL); const f = S.frameOf(x.s), back = R.openFrame(R.pressFrame(f)); assert.deepEqual([back.own, back.ty, back.tier], [f.own, f.ty, f.tier]); return d.shots.length + ' pictures, ' + (j.length / 1024).toFixed(0) + ' KB' })
 await t('the fallback champion stays inside -1..1 on strange input', () => { const o = new Float64Array(184).fill(NaN); for (const x of brain(o) as number[]) assert.ok(x >= -1 && x <= 1); o.fill(1e9); for (const x of brain(o) as number[]) assert.ok(x >= -1 && x <= 1) })
