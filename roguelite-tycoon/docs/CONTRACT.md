@@ -112,6 +112,7 @@ All have `e` (name) and `t` (run clock ms). Money amounts are numbers; format th
 | `extraTime` | `ms, why` | `mercy`, or `lamp` (last leg only: a lamp buys 40 s) |
 | `pearls` | `delta, pearls, why` | |
 | `perkTaken` `perkLost` `perkGilded` | `id` | |
+| `bell` | `every` | Pim and Odd's handbell rings (perk On the Bell), every `every` ms; letting go within 140 ms of it pays |
 | `perkFired` | `id, note?, x?` | a perk's rule did something. Jerk its string. `note` is a few words fit to float up |
 | `draft` | `backer, cards:[ids]` | |
 | `field` | `added:[ids]` or `gone:[ids]` | things on the sand |
