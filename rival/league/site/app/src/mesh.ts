@@ -73,8 +73,8 @@ export function building(type: number, tier: number, v: number): Built {
 }
 type Draw = (g: Mesh, t: number, v: number, vents: V3[]) => void;
 const kiosk: Draw = (g, t) => { // an eight-sided bandstand under a striped skirt and an onion roof; it stacks up like a pagoda
-  const n = 1 + Math.min(5, Math.floor((t + 1) / 2)); let r = 0.19 + Math.min(t, 8) * 0.011, y = 0.02; g.lathe(0, 0, [[r + 0.07, 0.02], [r + 0.07, 0.05]], M.STONE, 8); g.lathe(0, 0, [[r + 0.07, 0.05], [0.01, 0.05]], M.STONE, 8); y = 0.05;
-  for (let i = 0; i < n; i++) { const h = i ? 0.15 : 0.2; g.lathe(0, 0, [[r, y], [r, y + h]], M.ARCADE, 8); skirt(g, 0, 0, r * 0.98, y + h + 0.05, 0.11, 0.085, 8); y += h + 0.05; r *= 0.84; }
+  const n = 1 + Math.min(9, Math.floor((t + 1) / 2.5)); let r = 0.19 + Math.min(t, 8) * 0.011, y = 0.02; g.lathe(0, 0, [[r + 0.07, 0.02], [r + 0.07, 0.05]], M.STONE, 8); g.lathe(0, 0, [[r + 0.07, 0.05], [0.01, 0.05]], M.STONE, 8); y = 0.05;
+  for (let i = 0; i < n; i++) { const h = i ? 0.15 : 0.2; g.lathe(0, 0, [[r, y], [r, y + h]], M.ARCADE, 8); skirt(g, 0, 0, r * 0.98, y + h + 0.05, 0.11, 0.085, 8); y += h + 0.05; r *= 0.89; }
   g.lathe(0, 0, [[r * 1.05, y - 0.02], [r * 1.25, y + 0.05], [r * 0.95, y + 0.13], [r * 0.3, y + 0.2], [0.001, y + 0.3]], M.ROOF, 12); g.flag(0, y + 0.24, 0, 0.17);
   const c: [number, number][] = [[0.34, 0.34], [-0.34, 0.34], [0.34, -0.34], [-0.34, -0.34]]; c.forEach(([x, z], i) => { if (i < Math.floor((t + 1) / 1.5)) { g.walls(x - 0.06, z - 0.06, x + 0.06, z + 0.06, 0.02, 0.13, M.STONE); g.frustum(x - 0.095, z - 0.095, x + 0.095, z + 0.095, 0.12, 0.1, 0.09, M.AWNING); spike(g, x, 0.2, z, 0.07, 0.008); } else g.tree(x, z, 0.75); });
 };

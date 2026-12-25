@@ -1,291 +1,295 @@
-# Round 1 report for mirror.v1
+# Round 2 report for mirror.v1
 
 ## Standings
-1. mirror.v1  2353 (95% 2265..2551)  games 480
-2. feral.v1  2008 (95% 1929..2191)  games 480
-3. meridian.v1  1995 (95% 1932..2169)  games 480
-4. foresight.v1  1954 (95% 1888..2135)  games 480
-5. hearth.v1  1750 (95% 1697..1907)  games 480
-6. actuary.v1  1661 (95% 1589..1837)  games 480
-7. reader.v1  855 (95% 523..948)  games 480
-8. steady.v1  563 (95% 195..697)  games 480
-9. dice.v1  359 (95% 2..530)  games 480
+1. actuary.v2  2213 (95% 2145..2319)  games 465
+2. meridian.v2  2138 (95% 2068..2254)  games 465
+3. famine.v1  2082 (95% 2015..2171)  games 465
+4. mirror.v1  2054 (95% 1993..2140)  games 945
+5. feral.v2  1893 (95% 1836..1982)  games 465
+6. hearth.v2  1729 (95% 1671..1818)  games 465
+7. foresight.v2  1694 (95% 1642..1786)  games 465
+8. allin.v1  1689 (95% 1615..1782)  games 465
+9. reader.v1  499 (95% 147..664)  games 945
+10. steady.v1  188 (95% -161..360)  games 945
+11. dice.v1  -32 (95% -412..158)  games 945
 
 ## Your head to head (win rate, 95% interval, maps)
-- feral.v1: 83% [72-91] over 60
-- meridian.v1: 92% [82-96] over 60
-- actuary.v1: 95% [86-98] over 60
-- foresight.v1: 97% [89-99] over 60
-- hearth.v1: 97% [89-99] over 60
-- dice.v1: 100% [94-100] over 60
-- reader.v1: 100% [94-100] over 60
-- steady.v1: 100% [94-100] over 60
+- actuary.v2: 30% [18-45] over 40
+- meridian.v2: 40% [26-55] over 40
+- famine.v1: 43% [28-58] over 40
+- feral.v2: 78% [63-88] over 40
+- allin.v1: 83% [68-91] over 40
+- foresight.v2: 88% [74-95] over 40
+- hearth.v2: 93% [80-97] over 40
+- dice.v1: 100% [96-100] over 100
+- reader.v1: 100% [96-100] over 100
+- steady.v1: 100% [96-100] over 100
 
-Errors thrown: 0. Slowest match: 6 ms of CPU.
+Errors thrown: 0. Slowest match: 8 ms of CPU.
 
-## A loss to feral.v1, seed 2063003255, you are side A
+## A loss to actuary.v2, seed 2550545636, you are side B
 ```
 day 1: A built Café x2, B built Café x2, A built Homes, B built Homes
-day 2: A grew Kiosk, A built Café x3, B built Workshop x3
-day 3: A built Market, B built Café x2, A built Homes x2, B built Homes
-day 4: B grew Kiosk x2, A built Market x2, B built Café, A grew Homes x2, A built Homes, B built Theatre, B built Homes
-day 5: A built Theatre x2, B built Theatre, A built Homes, B built Homes x2, A grew Kiosk, B grew Kiosk
-   A: collected 322.5k, cash 90.4k, income 2652/s, 16 plots [1Kio 5Hom 5Caf 3Mar 2The], leads 4 districts, orders [-0.8 -0.9 -1.0 -1.0 -0.2 1.0 0.8 1.0 0.1 0.9 -1.0 0.6 -0.4 -0.1 0.9 0.2]
-   B: collected 394.8k, cash 194.7k, income 2075/s, 16 plots [1Kio 5Hom 5Caf 3Wor 2The], leads 2 districts, orders [-1.0 -1.0 -1.0 -0.6 -1.0 -0.1 1.0 0.6 0.2 -0.3 -1.0 0.3 -0.0 -0.3 0.7 0.4]
-day 6: A built Theatre x3, B built Homes, A grew Kiosk x2, B built Theatre x2, A renovated into Homes, B renovated into Homes
-day 7: B grew Homes, B grew Café x2, A built Theatre x2, B built Theatre x3, A built Hotel
-day 8: B grew Café x2, A grew Café, B grew Homes, A built Hotel x2, B built Hotel x2, A built Depot, B built Depot
-day 9: A grew Homes x3, A grew Café x2, B grew Kiosk, A built Depot, B built Depot, B grew Homes x3, B grew Café, A built Hotel x2, B built Hotel, A renovated into Homes, B renovated into Homes
-day 10: A grew Homes, B grew Homes x2, A built Depot, B built Tower, A grew Café, A built Tower
-   A: collected 8.18M, cash 919.0k, income 17.7k/s, 30 plots [7Hom 4Caf 3Mar 7The 3Dep 5Hot 1Tow], leads 4 districts, orders [0.5 -0.6 1.0 -1.0 -0.8 -0.5 1.0 0.4 1.0 0.2 -1.0 0.8 1.0 0.6 1.0 0.1]
-   B: collected 7.06M, cash 1.19M, income 16.8k/s, 28 plots [8Hom 5Caf 2Wor 7The 2Dep 3Hot 1Tow], leads 2 districts, orders [-0.9 -1.0 -1.0 -0.3 -1.0 -0.3 1.0 0.1 0.6 -0.6 -1.0 0.2 0.7 -0.7 0.9 0.3]
-day 11: A grew Homes x2, B grew Homes x3, B grew Workshop x2, B grew Café x2, A built Tower, B built Depot, A announces bid for Workshop in Gardens
-day 12: B grew Café, A built Tower, B grew Homes, A renovated into Homes, B renovated into Market
-day 13: B grew Homes, A built Tower x2, B built Tower x2, B built Depot, A grew Homes
-day 14: A grew Homes x4, A built Tower, B built Tower, B grew Homes, A grew Café x2, B grew Café
-day 15: B grew Homes x2, B built Tower, A grew Market, B grew Café, A built Depot, A renovated into Homes, B renovated into Market
-   A: collected 38.12M, cash 11.09M, income 37.2k/s, 36 plots [9Hom 2Caf 3Mar 7The 4Dep 5Hot 6Tow], leads 4 districts, orders [0.4 -0.4 0.3 -1.0 -0.2 -0.3 1.0 -0.7 0.7 -0.3 -0.9 0.4 1.0 1.0 0.9 0.5]
-   B: collected 32.63M, cash 6.37M, income 30.2k/s, 34 plots [8Hom 3Caf 2Wor 2Mar 7The 4Dep 3Hot 5Tow], leads 3 districts, orders [-1.0 -0.8 -0.9 -0.3 -1.0 -0.6 1.0 0.0 0.7 -0.5 -1.0 -0.1 0.9 -1.0 1.0 0.5]
-day 16: B built Tower, B grew Café, A grew Café, A grew Homes x3, B grew Theatre x2, B grew Homes
-day 17: B grew Theatre x2, B grew Workshop x4, A grew Market x2, B built Depot, B grew Homes x2, B built Tower
-day 18: B grew Theatre x2, A grew Café, B grew Market, A grew Homes x2, B grew Homes, B built Tower, A grew Theatre, A renovated into Theatre, B renovated into Theatre
-day 19: A grew Market, B grew Homes x3, A built Tower x2, B grew Café, A grew Homes x2
-day 20: A grew Theatre x2, A grew Homes, B grew Market, B grew Homes x3, A grew Café, A built Tower
-   A: collected 83.26M, cash 16.93M, income 49.7k/s, 39 plots [8Hom 2Caf 3Mar 8The 4Dep 5Hot 9Tow], leads 5 districts, orders [0.1 -0.3 -0.0 -1.0 -0.2 -0.1 1.0 -0.8 0.6 -0.2 -1.0 -0.0 1.0 1.0 0.6 0.8]
-   B: collected 78.93M, cash 21.31M, income 46.7k/s, 38 plots [8Hom 2Caf 2Wor 2Mar 8The 5Dep 3Hot 8Tow], leads 2 districts, orders [-1.0 -0.8 -1.0 -0.7 -1.0 -0.5 1.0 -0.5 0.5 -0.4 -1.0 0.1 0.8 -1.0 1.0 0.7]
-day 21: B grew Homes x2, B built Tower x2, A grew Theatre, A announces bid for Workshop in Gardens, A renovated into Theatre, B renovated into Homes
-day 22: B grew Homes x3, A grew Homes x2, A grew Theatre, B grew Café, B grew Theatre x2
-day 23: A grew Homes x3, A built Tower, B grew Homes x2, A grew Theatre x2, A grew Café, B grew Workshop, B grew Market, A built Depot
-day 24: B grew Theatre x4, A grew Theatre x2, A grew Market, B grew Homes x2, A built Tower, A grew Homes, A renovated into Tower, B renovated into Tower
-day 25: A grew Theatre x3, A grew Market, B grew Theatre x2, B grew Homes, B built Tower
-   A: collected 144.50M, cash 7.70M, income 66.3k/s, 42 plots [8Hom 1Caf 3Mar 9The 5Dep 4Hot 12Tow], leads 4 districts, orders [0.2 -0.3 0.2 -1.0 -1.0 0.2 1.0 -0.3 0.5 0.3 -1.0 -0.6 1.0 0.7 0.6 1.0]
-   B: collected 141.89M, cash 11.27M, income 65.0k/s, 41 plots [8Hom 1Caf 2Wor 2Mar 8The 5Dep 3Hot 12Tow], leads 3 districts, orders [-1.0 -0.9 -1.0 -0.7 -1.0 -0.2 1.0 -0.7 0.4 -0.3 -1.0 -0.1 1.0 -0.8 1.0 0.8]
-day 26: B grew Homes x4, A grew Hotel, B grew Café, B grew Market, B grew Theatre
-day 27: A grew Theatre, A grew Hotel x2, B grew Workshop, A grew Market, B grew Homes, A renovated into Theatre, B renovated into Theatre
-day 28: B grew Theatre x2, A grew Homes x2
-day 29: A grew Homes, B grew Homes x2, A grew Market, A grew Theatre
-day 30: B grew Homes, A grew Homes x3, B grew Hotel x2, A grew Hotel, A grew Café, A grew Theatre, A renovated into Tower, B renovated into Tower
-   A: collected 223.79M, cash 5.05M, income 81.3k/s, 42 plots [7Hom 1Caf 2Mar 10The 5Dep 4Hot 13Tow], leads 4 districts, orders [0.1 -0.4 0.1 -1.0 -1.0 0.2 1.0 -0.1 0.5 0.3 -1.0 -1.0 1.0 0.7 0.8 1.0]
-   B: collected 221.69M, cash 17.35M, income 79.8k/s, 41 plots [8Hom 1Caf 2Wor 1Mar 9The 5Dep 2Hot 13Tow], leads 3 districts, orders [-1.0 -0.7 -1.0 -0.9 -1.0 -0.1 1.0 -0.5 0.3 -0.4 -1.0 -0.3 1.0 -0.5 1.0 0.8]
-day 31: B grew Homes x3, A grew Theatre, A grew Market, B grew Hotel
-day 32: A grew Theatre, B grew Homes x3, B grew Theatre, B grew Market, B grew Workshop
-day 33: A grew Theatre x2, B grew Homes, A renovated into Tower, B renovated into Tower
-day 34: A grew Homes, B grew Homes, A grew Café
-day 35: A grew Market, A grew Homes, B grew Theatre, A grew Theatre x2, B grew Homes x2
-   A: collected 317.45M, cash 5.98M, income 95.8k/s, 42 plots [7Hom 1Caf 2Mar 10The 5Dep 3Hot 14Tow], leads 4 districts, orders [-0.0 -0.4 -0.4 -1.0 -1.0 0.2 1.0 -0.4 0.2 -0.0 -1.0 -1.0 1.0 1.0 0.7 1.0]
-   B: collected 318.09M, cash 23.97M, income 93.4k/s, 41 plots [8Hom 1Caf 1Wor 1Mar 9The 5Dep 2Hot 14Tow], leads 3 districts, orders [-1.0 -0.6 -1.0 -1.0 -1.0 -0.1 1.0 -0.2 0.2 -0.6 -1.0 -0.4 1.0 -0.3 1.0 0.7]
-day 36: A grew Homes x2, B grew Café, B grew Homes x2, A grew Market, A grew Theatre, B grew Theatre, A renovated into Tower, B renovated into Theatre
-day 37: A grew Theatre x2, B grew Theatre x5, B grew Workshop
-day 38: A grew Homes x2, B grew Theatre x3, A grew Theatre x2, B grew Homes, B grew Market
-day 39: A grew Theatre, A renovated into Tower, B renovated into Tower
-day 40: B grew Homes x3, B grew Theatre, A grew Homes
-   A: collected 434.89M, cash 3.06M, income 108.1k/s, 42 plots [7Hom 1Caf 1Mar 10The 5Dep 2Hot 16Tow], leads 2 districts, orders [-0.1 -0.3 -0.7 -1.0 -1.0 0.1 1.0 -0.7 -0.1 -0.3 -1.0 -1.0 1.0 1.0 0.6 1.0]
-   B: collected 435.48M, cash 15.64M, income 121.8k/s, 41 plots [7Hom 1Caf 1Mar 10The 5Dep 2Hot 15Tow], leads 5 districts, orders [-1.0 -1.0 -1.0 -0.8 -1.0 -0.1 1.0 -0.4 0.2 -0.8 -1.0 -0.7 0.7 -0.8 1.0 0.9]
-day 41: B grew Café, B grew Homes, A grew Theatre
-day 42: B grew Homes, A grew Homes, A renovated into Homes, B renovated into Tower
-day 43: A grew Theatre, A grew Café, B grew Homes
-day 44: A grew Homes, B grew Theatre, B grew Homes
-day 45: A renovated into Homes, B renovated into Tower
-   A: collected 557.91M, cash 4.57M, income 118.8k/s, 42 plots [9Hom 1Caf 10The 5Dep 2Hot 15Tow], leads 3 districts, orders [-0.1 -0.2 -0.8 -1.0 -1.0 0.2 0.8 -0.9 -0.4 -0.4 -1.0 -1.0 1.0 1.0 0.7 1.0]
-   B: collected 575.30M, cash 10.98M, income 134.3k/s, 41 plots [5Hom 1Caf 1Mar 10The 5Dep 2Hot 17Tow], leads 4 districts, orders [-1.0 -1.0 -1.0 -0.9 -1.0 0.0 1.0 -0.7 0.2 -1.0 -1.0 -0.8 0.7 -0.5 1.0 1.0]
-day 46: A grew Homes, A grew Theatre, B grew Homes
-day 47: A grew Homes x2, B grew Café
-day 48: B grew Homes x2, A built Theatre, A renovated into Homes, B renovated into Tower
-day 49: A grew Homes
-day 50: A grew Theatre, A grew Café
-   A: collected 696.73M, cash 9.08M, income 127.3k/s, 43 plots [10Hom 1Caf 11The 5Dep 2Hot 14Tow], leads 3 districts, orders [0.2 -0.2 -0.3 -1.0 -1.0 0.5 0.8 -0.8 -0.4 -0.1 -1.0 -1.0 1.0 1.0 0.8 0.5]
-   B: collected 730.28M, cash 8.03M, income 142.9k/s, 41 plots [5Hom 1Caf 1Mar 10The 5Dep 1Hot 18Tow], leads 4 districts, orders [-1.0 -0.9 -1.0 -0.9 -1.0 0.1 1.0 -0.7 0.1 -1.0 -1.0 -1.0 0.7 -0.2 1.0 1.0]
-day 51: A renovated into Homes, B renovated into Homes
-day 52: A grew Theatre, A grew Homes, B grew Theatre
-day 53: B grew Homes
-day 54: A renovated into Theatre
-day 55: A grew Theatre
-   A: collected 846.00M, cash 4.27M, income 139.3k/s, 43 plots [11Hom 1Caf 12The 5Dep 2Hot 12Tow], leads 4 districts, orders [0.4 -0.1 0.1 -1.0 -1.0 0.8 0.7 -0.8 -0.2 0.2 -1.0 -1.0 1.0 1.0 1.0 0.1]
-   B: collected 901.05M, cash 4.79M, income 155.2k/s, 41 plots [6Hom 1Caf 1Mar 10The 5Dep 1Hot 17Tow], leads 3 districts, orders [-1.0 -0.9 -1.0 -0.6 -1.0 0.1 1.0 -0.4 0.1 -0.7 -1.0 -1.0 0.5 -0.2 1.0 0.9]
-day 56: A grew Homes x2, A built Theatre
-day 57: A grew Homes, B built Tower, A renovated into Theatre, B renovated into Tower
-day 58: A grew Theatre
-day 59: A grew Theatre, B built Depot, B built Tower
-day 60: B grew Homes, A renovated into Theatre, B renovated into Tower
-   A: collected 1.00B, cash 16.74M, income 145.6k/s, 44 plots [10Hom 1Caf 15The 5Dep 1Hot 12Tow], leads 5 districts, orders [0.6 -0.1 0.3 -1.0 -1.0 1.0 0.9 -0.8 -0.2 0.3 -1.0 -0.8 1.0 1.0 0.9 -0.3]
-   B: collected 1.08B, cash 33.23M, income 156.6k/s, 44 plots [4Hom 1Caf 1Mar 10The 6Dep 1Hot 21Tow], leads 3 districts, orders [-1.0 -1.0 -0.9 -0.8 -1.0 -0.2 1.0 -0.5 0.2 -0.6 -1.0 -0.4 0.8 -0.3 1.0 1.0]
-RESULT winner B by money on day 60: 1.00B - 1.08B, lead changes 3. Replay on the real core exact
+day 2: B grew Kiosk, A built Café x3, B built Café x3
+day 3: A built Market x2, B built Market x2, A built Homes, B built Homes
+day 4: A built Homes x2, B built Homes x2, A built Theatre, B built Theatre
+day 5: A built Theatre x3, B built Theatre x3
+   A: collected 468.1k, cash 92.8k, income 3597/s, 16 plots [1Kio 4Hom 5Caf 2Mar 4The], leads 4 districts, orders [-0.9 -1.0 -1.0 -0.8 -0.2 1.0 0.9 -0.1 -0.0 -0.5 -1.0 0.4 -0.5 -0.4 0.8 -0.3]
+   B: collected 599.6k, cash 220.6k, income 3760/s, 16 plots [1Kio 4Hom 5Caf 2Mar 4The], leads 3 districts, orders [-0.7 -0.9 -1.0 -1.0 -0.2 1.0 1.0 1.0 0.4 0.7 -1.0 0.5 -0.4 0.1 1.0 0.4]
+day 6: A grew Homes, B grew Homes, A built Theatre x3, B built Theatre x3, B grew Café x2, A grew Kiosk, A renovated into Homes, B renovated into Homes
+day 7: A built Theatre x3, B built Theatre x3, B grew Homes
+day 8: B built Hotel, B grew Kiosk, B grew Homes, B built Depot x2, A grew Café, B grew Café
+day 9: B grew Homes x2, B built Tower, A grew Homes, B grew Café, A grew Café, B built Depot, A grew Kiosk, A renovated into Homes, B renovated into Homes
+day 10: B grew Homes x4, A built Depot x2, A grew Café x2, A grew Homes, A built Tower, B built Tower
+   A: collected 6.46M, cash 2.04M, income 11.8k/s, 25 plots [6Hom 4Caf 2Mar 10The 2Dep 1Tow], leads 4 districts, orders [-0.2 -0.7 -0.7 -0.8 -0.7 -0.2 0.9 0.4 1.0 -0.6 -1.0 0.5 0.4 -0.2 0.8 -0.1]
+   B: collected 10.08M, cash 1.64M, income 18.7k/s, 28 plots [6Hom 4Caf 2Mar 10The 3Dep 1Hot 2Tow], leads 3 districts, orders [0.4 -0.6 0.9 -1.0 -0.3 -0.6 1.0 0.1 1.0 -0.2 -0.8 0.7 1.0 0.9 1.0 0.3]
+day 11: A grew Homes x2, A built Depot x2, A built Tower, B built Tower
+day 12: A grew Homes x3, B grew Café x2, B built Depot, A built Tower, A renovated into Homes, B renovated into Homes
+day 13: B grew Homes, A built Depot, A grew Homes, A built Tower, A grew Café, A grew Market, B grew Café, B built Tower
+day 14: B grew Market, A grew Café, A grew Homes x2, A built Tower, B built Tower x3, A grew Market, A built Depot
+day 15: A grew Café, A grew Homes x2, B grew Homes x2, A built Tower x2, B built Tower x2, A renovated into Homes, B renovated into Homes
+   A: collected 32.53M, cash 3.59M, income 38.3k/s, 35 plots [8Hom 2Caf 2Mar 10The 6Dep 7Tow], leads 3 districts, orders [0.2 -0.6 -0.3 -0.6 -0.1 -0.2 0.9 -0.2 0.6 -0.1 -1.0 0.0 0.7 -0.2 0.5 0.1]
+   B: collected 36.33M, cash 2.36M, income 41.1k/s, 36 plots [8Hom 2Caf 2Mar 10The 4Dep 1Hot 9Tow], leads 5 districts, orders [0.2 -0.3 0.1 -1.0 0.3 -0.3 1.0 -0.7 1.0 -0.5 -0.9 0.4 1.0 1.0 0.9 0.5]
+day 16: A grew Homes, B grew Market, A built Tower x2, B grew Café, B grew Homes x2
+day 17: A grew Homes x2, A built Tower x2, B grew Homes x3
+day 18: A grew Café, B built Tower, B grew Café x2, A grew Homes, B grew Homes
+day 19: A grew Market, B built Tower, A grew Homes, B grew Market, A grew Theatre
+day 20: B grew Theatre x2, A grew Theatre x2, A grew Café, B built Tower x2, B grew Homes
+   A: collected 88.11M, cash 31.46M, income 54.1k/s, 39 plots [8Hom 2Caf 2Mar 10The 6Dep 11Tow], leads 4 districts, orders [0.1 -0.3 -0.2 -0.3 -0.2 -0.0 1.0 -0.3 0.4 -0.0 -1.0 -0.1 1.0 -0.1 0.4 0.2]
+   B: collected 85.55M, cash 16.83M, income 54.9k/s, 40 plots [8Hom 2Caf 2Mar 10The 4Dep 1Hot 13Tow], leads 4 districts, orders [-0.0 -0.1 -0.2 -1.0 0.2 -0.2 1.0 -0.7 0.8 -0.4 -1.0 -0.1 1.0 1.0 0.5 0.7]
+day 21: A grew Theatre x2, B grew Theatre x4, A grew Café, A built Tower, B grew Homes, B built Tower, A renovated into Homes
+day 22: A grew Theatre, B built Tower, B grew Homes, B grew Café, B grew Theatre x2
+day 23: B grew Theatre x2, B grew Café, A grew Theatre, A grew Homes
+day 24: B grew Homes, A grew Market, B grew Market, A grew Café, B built Tower, A grew Theatre, A renovated into Homes, B renovated into Tower
+day 25: B grew Market, A grew Theatre x4, A grew Homes, B built Tower, A grew Café
+   A: collected 155.75M, cash 63.03M, income 67.7k/s, 40 plots [10Hom 1Caf 1Mar 10The 6Dep 12Tow], leads 4 districts, orders [-0.2 -0.1 -0.6 -0.3 -0.6 0.1 1.0 0.1 0.4 -0.3 -1.0 -0.2 1.0 -0.2 0.7 0.2]
+   B: collected 155.85M, cash 7.64M, income 71.1k/s, 44 plots [8Hom 2Caf 2Mar 9The 4Dep 1Hot 18Tow], leads 4 districts, orders [0.1 -0.2 0.0 -1.0 -0.6 0.1 1.0 -0.3 0.8 0.0 -1.0 -0.7 1.0 0.8 0.6 1.0]
+day 26: B grew Theatre x2, A grew Theatre
+day 27: B grew Hotel, B grew Café, B grew Homes x2, B grew Theatre, A grew Homes, A grew Theatre, A renovated into Hotel, B renovated into Tower
+day 28: B grew Homes, B grew Café, B grew Theatre x2, A grew Theatre
+day 29: A grew Homes x2, A grew Theatre
+day 30: B grew Market, B grew Theatre x3, A grew Theatre x3, A grew Market, A grew Homes, B renovated into Tower
+   A: collected 240.27M, cash 43.15M, income 83.1k/s, 40 plots [10Hom 1Mar 10The 6Dep 1Hot 12Tow], leads 4 districts, orders [-0.5 -0.1 -0.7 -0.3 -0.9 0.2 1.0 0.3 0.4 -0.5 -1.0 -0.3 0.9 -0.4 0.9 0.2]
+   B: collected 241.40M, cash 4.52M, income 89.0k/s, 44 plots [8Hom 2Caf 2Mar 7The 4Dep 1Hot 20Tow], leads 4 districts, orders [0.1 -0.3 -0.0 -1.0 -1.0 0.1 1.0 -0.1 0.7 0.2 -1.0 -1.0 1.0 0.7 0.7 1.0]
+day 31: A grew Theatre x3, A grew Homes x3, B grew Market, B grew Homes, A built Depot
+day 32: A grew Homes x2, B grew Café x2, A grew Hotel, A grew Theatre, A built Tower, B grew Homes
+day 33: B grew Homes x2, A built Tower, B grew Theatre, A grew Homes x2, A renovated into Tower, B renovated into Tower
+day 34: A grew Theatre x2, A grew Homes, B grew Theatre, B grew Homes
+day 35: B grew Theatre, A grew Theatre x2, A grew Homes, B grew Homes
+   A: collected 355.96M, cash 20.29M, income 114.8k/s, 43 plots [10Hom 10The 7Dep 1Hot 15Tow], leads 4 districts, orders [-0.7 -0.4 -0.6 -0.5 -0.8 0.2 1.0 0.1 0.3 -0.4 -1.0 -0.5 0.6 -0.4 0.8 0.2]
+   B: collected 343.16M, cash 7.66M, income 108.0k/s, 44 plots [8Hom 2Caf 1Mar 7The 4Dep 1Hot 21Tow], leads 4 districts, orders [-0.0 -0.3 -0.3 -1.0 -1.0 0.2 1.0 -0.4 0.1 -0.0 -1.0 -1.0 1.0 1.0 0.6 1.0]
+day 36: B grew Theatre x3, A grew Homes x2, A grew Theatre x2, B renovated into Theatre
+day 37: B grew Theatre, A grew Homes x2
+day 38: B grew Café, A grew Homes
+day 39: B grew Theatre, B grew Café, B grew Homes, B renovated into Homes
+day 40: B grew Homes x4, A grew Homes x2
+   A: collected 499.61M, cash 18.62M, income 131.2k/s, 43 plots [10Hom 10The 7Dep 1Hot 15Tow], leads 4 districts, orders [-0.9 -0.4 -0.4 -0.6 -0.7 0.2 1.0 0.0 0.1 -0.3 -0.9 -0.8 0.4 -0.4 0.6 0.1]
+   B: collected 468.33M, cash 7.93M, income 127.1k/s, 44 plots [8Hom 2Caf 1Mar 8The 4Dep 1Hot 20Tow], leads 4 districts, orders [-0.1 -0.2 -0.6 -1.0 -1.0 0.2 0.9 -0.7 -0.4 -0.2 -1.0 -1.0 1.0 1.0 0.6 1.0]
+day 41: A grew Homes x3, A grew Theatre
+day 42: B grew Homes, A built Depot, A grew Homes, B renovated into Homes
+day 43: A grew Homes x2, B grew Theatre
+day 44: B grew Café
+day 45: A renovated into Tower, B renovated into Homes
+   A: collected 657.57M, cash 11.01M, income 136.3k/s, 44 plots [9Hom 10The 8Dep 1Hot 16Tow], leads 4 districts, orders [-1.0 -0.4 -0.4 -0.7 -0.7 0.2 1.0 0.0 -0.0 -0.3 -0.9 -0.8 0.3 -0.4 0.7 0.1]
+   B: collected 607.44M, cash 2.98M, income 144.2k/s, 44 plots [10Hom 2Caf 1Mar 8The 4Dep 1Hot 18Tow], leads 4 districts, orders [-0.1 -0.3 -0.6 -1.0 -1.0 0.3 0.8 -0.9 -0.6 -0.3 -1.0 -1.0 1.0 1.0 0.6 0.9]
+day 46: A grew Homes x4
+day 47: 
+day 48: B grew Homes x3, B grew Theatre x2, A renovated into Homes, B renovated into Homes
+day 49: B grew Homes, A built Depot
+day 50: A grew Homes
+   A: collected 821.10M, cash 16.24M, income 148.6k/s, 45 plots [10Hom 10The 9Dep 1Hot 15Tow], leads 4 districts, orders [-1.0 -0.3 -0.4 -0.6 -0.8 0.1 1.0 0.1 -0.0 -0.3 -1.0 -0.7 0.2 -0.6 1.0 0.1]
+   B: collected 768.04M, cash 2.57M, income 162.0k/s, 44 plots [11Hom 2Caf 1Mar 8The 4Dep 1Hot 17Tow], leads 4 districts, orders [0.2 -0.2 -0.3 -1.0 -1.0 0.6 0.8 -0.9 -0.3 -0.1 -1.0 -1.0 1.0 1.0 0.7 0.4]
+day 51: A grew Homes x3, B grew Homes x2, A grew Hotel, A renovated into Homes, B renovated into Theatre
+day 52: A grew Homes x3
+day 53: A grew Homes x2, B grew Theatre, B grew Homes
+day 54: A grew Homes, A grew Theatre, B renovated into Theatre
+day 55: B grew Homes, A grew Homes, B grew Market, B built Tower
+   A: collected 1.01B, cash 22.53M, income 167.2k/s, 45 plots [11Hom 10The 9Dep 1Hot 14Tow], leads 4 districts, orders [-1.0 -0.2 -0.5 -0.6 -0.7 -0.0 1.0 0.3 -0.1 -0.3 -1.0 -0.7 0.5 -0.4 1.0 -0.1]
+   B: collected 953.71M, cash 1.35M, income 184.9k/s, 45 plots [11Hom 2Caf 1Mar 10The 4Dep 1Hot 16Tow], leads 4 districts, orders [0.5 -0.1 0.0 -1.0 -1.0 0.8 0.9 -0.9 -0.1 0.1 -1.0 -0.9 0.9 1.0 0.7 -0.0]
+day 56: B grew Theatre, A grew Homes x2, B grew Homes
+day 57: A grew Homes x2, A grew Theatre, A renovated into Theatre, B renovated into Homes
+day 58: A grew Homes x2, A built Tower
+day 59: A grew Theatre, B grew Theatre
+day 60: A grew Homes x2, A renovated into Hotel, B renovated into Theatre
+   A: collected 1.22B, cash 18.84M, income 190.8k/s, 46 plots [11Hom 11The 9Dep 2Hot 13Tow], leads 4 districts, orders [-1.0 -0.0 -0.5 -0.5 -0.7 -0.1 1.0 0.4 -0.1 -0.3 -1.0 -0.7 0.5 -0.4 1.0 -0.1]
+   B: collected 1.16B, cash 3.98M, income 200.0k/s, 45 plots [11Hom 2Caf 1Mar 11The 4Dep 1Hot 15Tow], leads 4 districts, orders [0.6 -0.1 0.2 -1.0 -1.0 1.0 0.9 -0.9 0.1 0.3 -1.0 -0.8 0.8 1.0 0.8 -0.3]
+RESULT winner A by money on day 60: 1.22B - 1.16B, lead changes 1. Replay on the real core exact
 ```
 
-## A loss to meridian.v1, seed 1582179388, you are side A
+## A loss to meridian.v2, seed 3944281440, you are side B
 ```
-day 1: A built Café x2, B built Café x2, A built Homes, B built Homes
-day 2: A built Café x3, B built Café x3, A grew Kiosk
-day 3: A built Market, B built Market x2, A built Homes x2, B built Homes
-day 4: A built Market, B built Market x3, A built Theatre, A built Homes
-day 5: A built Theatre x3, B built Theatre x3, A grew Homes, B announces bid for Café in Market Cross
-   A: collected 466.2k, cash 88.0k, income 3799/s, 16 plots [1Kio 4Hom 5Caf 2Mar 4The], leads 3 districts, orders [-0.8 -0.8 -1.0 -1.0 0.0 1.0 1.0 1.0 0.4 0.7 -1.0 0.5 -0.5 0.1 1.0 0.3]
-   B: collected 402.1k, cash 61.4k, income 3100/s, 16 plots [1Kio 2Hom 5Caf 5Mar 3The], leads 5 districts, orders [-0.7 -1.0 -0.5 -0.7 0.4 1.0 0.3 1.0 -0.0 0.3 -0.7 0.4 -0.7 1.0 1.0 1.0]
-day 6: A grew Kiosk x3, A built Theatre x3, B built Theatre x3
-day 7: A grew Café, A built Hotel x3, B built Theatre x3, B grew Homes x2
-day 8: A built Depot x2, B built Theatre x3, A built Hotel
-day 9: A grew Café x4, both both wanted , B grew Café, A built Hotel, B built Hotel, B built Theatre, A announces bid for Theatre in Harbour, A renovated into Homes, B renovated into Homes
-day 10: A grew Homes, A announces bid for Theatre in Market Cross
-   A: collected 9.78M, cash 6.11M, income 13.7k/s, 26 plots [5Hom 5Caf 2Mar 7The 2Dep 5Hot], leads 3 districts, orders [0.1 -0.5 0.7 -1.0 0.1 -0.6 1.0 0.2 1.0 -0.2 -0.9 0.7 1.0 0.8 1.0 0.2]
-   B: collected 7.74M, cash 5.28M, income 11.6k/s, 27 plots [1Kio 3Hom 4Caf 5Mar 13The 1Hot], leads 5 districts, orders [-0.9 -0.6 -0.5 -0.5 -0.5 -0.7 0.4 0.0 0.2 0.2 -1.0 0.5 0.3 1.0 0.9 0.3]
-day 11: A grew Homes x2, A grew Café, B grew Café, A built Market, B built Tower, A announces bid for Theatre in Old Town
-day 12: B grew Market, A grew Homes x2, B grew Café, A built Tower, B built Tower, A grew Café, B grew Homes, A built Depot, B built Depot, A renovated into Market, B renovated into Homes
-day 13: B grew Market x4, A grew Café, A grew Homes x2, B built Tower, A built Tower, B grew Kiosk, A announces bid for Theatre in Market Cross
-day 14: A built Tower x3, B built Tower, A grew Market, A announces bid for Theatre in Old Town
-day 15: B built Tower x2, B grew Café, A built Tower x2, A grew Market, A announces bid for Theatre in Market Cross, A renovated into Market, B renovated into Homes
-   A: collected 30.01M, cash 1.19M, income 34.7k/s, 35 plots [5Hom 3Caf 5Mar 7The 3Dep 5Hot 7Tow], leads 4 districts, orders [-0.1 -0.3 -0.1 -1.0 0.7 -0.4 1.0 -0.7 1.0 -0.6 -1.0 0.5 1.0 1.0 0.7 0.5]
-   B: collected 30.91M, cash 3.00M, income 37.6k/s, 34 plots [1Kio 5Hom 2Caf 5Mar 13The 1Dep 1Hot 6Tow], leads 4 districts, orders [-0.6 -0.4 -0.7 0.2 -0.1 -0.4 -0.1 0.1 0.9 -0.0 -0.8 0.3 0.0 0.6 1.0 1.0]
-day 16: A grew Homes x2, B grew Café, A grew Market, A grew Café, B built Tower, A announces bid for Theatre in Old Town
-day 17: B grew Homes x2, A grew Homes, A announces bid for Theatre in Market Cross
-day 18: B grew Market x2, A built Tower, B built Tower x2, B grew Kiosk, A renovated into Homes, B renovated into Hotel
-day 19: A grew Café x2, A built Tower, A grew Homes x2, B grew Theatre x3, B built Tower, A announces bid for Theatre in Harbour
-day 20: B grew Theatre, B grew Market, A grew Theatre, A grew Market x2, B grew Homes x2, A built Tower x2, B built Tower, B grew Café, A announces bid for Theatre in Market Cross
-   A: collected 69.09M, cash 10.19M, income 50.4k/s, 39 plots [6Hom 3Caf 5Mar 6The 3Dep 5Hot 11Tow], leads 3 districts, orders [-0.3 -0.4 -0.5 -0.9 0.8 -0.3 1.0 -0.5 1.0 -0.6 -1.0 0.0 1.0 1.0 0.6 0.8]
-   B: collected 74.29M, cash 10.74M, income 57.8k/s, 39 plots [1Kio 5Hom 2Caf 4Mar 13The 1Dep 2Hot 11Tow], leads 5 districts, orders [-0.4 -0.2 -0.6 0.4 0.0 -0.0 -0.3 0.2 1.0 0.0 -0.8 0.1 -0.1 0.4 1.0 1.0]
-day 21: B grew Theatre x3, A grew Market, B grew Market, A built Tower x2, A announces bid for Theatre in Old Town, A renovated into Market, B renovated into Homes
-day 22: A grew Homes, A grew Market x2, A grew Theatre, B built Tower x2, A grew Café, B grew Theatre, B announces bid for Market in Market Cross
-day 23: B grew Theatre x5, B grew Café, A grew Theatre x2, B grew Homes, A built Tower, A grew Café, B TOOK OVER Market in Market Cross, A announces bid for Theatre in Market Cross
-day 24: A built Tower, B grew Market, A announces bid for Theatre in Harbour, A renovated into Homes, B renovated into Homes
-day 25: B grew Market, A grew Market, B grew Café, A built Tower, A announces bid for Theatre in Market Cross
-   A: collected 127.90M, cash 3.07M, income 64.3k/s, 43 plots [7Hom 1Caf 5Mar 6The 3Dep 5Hot 16Tow], leads 3 districts, orders [-0.3 -0.5 -0.4 -1.0 0.2 -0.1 1.0 -0.0 1.0 -0.2 -1.0 -0.5 1.0 0.9 0.7 1.0]
-   B: collected 134.96M, cash 23.26M, income 70.2k/s, 42 plots [7Hom 2Caf 4Mar 13The 1Dep 2Hot 13Tow], leads 5 districts, orders [-0.5 -0.1 -0.2 0.2 -0.2 0.0 -0.2 0.1 0.7 0.3 -1.0 0.1 0.2 0.5 1.0 0.6]
-day 26: A grew Café, A grew Theatre, B grew Café, B grew Homes, A announces bid for Theatre in Old Town
-day 27: B grew Theatre, A grew Theatre x2, B grew Market x2, B grew Homes, B built Tower, A TOOK OVER Theatre in Old Town, A renovated into Hotel, B renovated into Tower
-day 28: A grew Market, B grew Homes x3, A grew Theatre, A announces bid for Theatre in Old Town
-day 29: B grew Theatre x2, A grew Theatre
-day 30: A grew Homes x2, A grew Theatre, B grew Theatre, B built Tower, A renovated into Tower, B renovated into Homes
-   A: collected 194.29M, cash 3.89M, income 77.6k/s, 44 plots [7Hom 1Caf 4Mar 7The 3Dep 5Hot 17Tow], leads 4 districts, orders [-0.2 -0.4 -0.3 -1.0 -0.5 0.0 1.0 0.0 0.8 -0.0 -1.0 -0.9 1.0 0.7 0.7 1.0]
-   B: collected 203.55M, cash 18.93M, income 88.2k/s, 43 plots [8Hom 2Caf 3Mar 11The 1Dep 2Hot 16Tow], leads 4 districts, orders [-0.4 0.0 -0.0 0.2 -0.3 -0.2 -0.2 0.0 0.6 0.3 -1.0 -0.0 0.3 0.4 1.0 0.6]
-day 31: B grew Café, A grew Market x2
-day 32: A grew Café, B grew Café, B grew Homes, A grew Hotel x3, A grew Homes, B grew Theatre
-day 33: B grew Market, A grew Hotel, A grew Homes, A grew Market, B grew Theatre, A renovated into Tower, B renovated into Tower
-day 34: A grew Theatre, B grew Homes x3, B grew Theatre x2, B grew Hotel
-day 35: A grew Theatre, B grew Hotel, B grew Homes, A grew Hotel, A grew Market
-   A: collected 278.25M, cash 4.99M, income 95.8k/s, 44 plots [7Hom 1Caf 3Mar 7The 3Dep 5Hot 18Tow], leads 3 districts, orders [-0.2 -0.3 -0.5 -1.0 -0.8 0.1 1.0 -0.5 0.4 -0.2 -1.0 -1.0 1.0 1.0 0.5 1.0]
-   B: collected 286.30M, cash 29.81M, income 103.0k/s, 43 plots [8Hom 2Caf 3Mar 10The 1Dep 2Hot 17Tow], leads 5 districts, orders [-0.1 0.1 0.0 0.5 -0.3 -0.4 -0.2 -0.0 0.7 0.0 -1.0 -0.2 0.3 0.2 1.0 0.9]
-day 36: B grew Café, A grew Homes, B grew Market, B FIRE at Theatre, A renovated into Tower, B renovated into Tower
-day 37: B grew Homes, A grew Homes, B grew Market, B built Tower, A grew Café, A announces bid for Theatre in Harbour
-day 38: A grew Theatre x3
-day 39: B grew Café, B grew Homes x2, A grew Theatre x2, A announces bid for Theatre in Harbour, B renovated into Tower
-day 40: 
-   A: collected 384.74M, cash 7.08M, income 110.3k/s, 44 plots [7Hom 1Caf 2Mar 7The 3Dep 5Hot 19Tow], leads 3 districts, orders [-0.2 -0.3 -0.8 -1.0 -1.0 0.1 1.0 -0.8 -0.0 -0.4 -1.0 -1.0 1.0 1.0 0.5 1.0]
-   B: collected 385.60M, cash 29.14M, income 117.4k/s, 44 plots [8Hom 2Caf 3Mar 8The 1Dep 2Hot 20Tow], leads 5 districts, orders [0.2 0.2 0.0 0.7 -0.3 -0.7 -0.1 -0.0 0.8 -0.2 -1.0 -0.3 0.3 -0.1 0.8 1.0]
-day 41: B grew Theatre x4, B grew Café, B grew Homes, B announces bid for Hotel in Old Town
-day 42: A grew Market, B grew Theatre x2, B grew Homes x2, B TOOK OVER Hotel in Old Town, A renovated into Tower, B renovated into Homes
-day 43: B grew Theatre, A grew Homes, B grew Café
-day 44: A grew Market, A grew Theatre, B grew Homes, B grew Theatre
-day 45: A grew Theatre, A grew Homes, B grew Homes, A grew Café, A renovated into Tower, B renovated into Homes
-   A: collected 499.70M, cash 6.61M, income 127.4k/s, 43 plots [7Hom 1Caf 1Mar 7The 3Dep 3Hot 21Tow], leads 2 districts, orders [-0.2 -0.2 -0.9 -1.0 -1.0 0.2 0.9 -0.9 -0.1 -0.5 -1.0 -1.0 1.0 1.0 0.6 1.0]
-   B: collected 508.58M, cash 30.01M, income 135.6k/s, 45 plots [10Hom 2Caf 2Mar 7The 1Dep 3Hot 20Tow], leads 6 districts, orders [0.3 0.3 0.0 0.8 -0.2 -0.7 -0.0 -0.1 0.7 -0.3 -1.0 -0.4 0.4 -0.2 0.7 1.0]
-day 46: B grew Café, A announces bid for Homes in Harbour
-day 47: B grew Homes x2, A grew Homes, A TOOK OVER Homes in Harbour
-day 48: A renovated into Homes, B renovated into Workshop
-day 49: B grew Homes x2, A grew Theatre, B grew Workshop, B grew Café, B announces bid for Tower in Gardens
-day 50: 
-   A: collected 623.36M, cash 9.50M, income 133.4k/s, 44 plots [9Hom 1Caf 1Mar 7The 3Dep 2Hot 21Tow], leads 2 districts, orders [0.0 -0.2 -0.7 -1.0 -1.0 0.4 1.0 -0.8 0.3 -0.4 -1.0 -1.0 0.9 1.0 0.8 0.5]
-   B: collected 654.79M, cash 48.79M, income 154.8k/s, 44 plots [9Hom 2Caf 1Wor 2Mar 7The 1Dep 2Hot 20Tow], leads 6 districts, orders [0.3 0.3 0.0 0.6 -0.0 -0.3 0.1 -0.2 0.3 -0.3 -1.0 -0.3 0.6 -0.1 0.7 1.0]
-day 51: B grew Café, A grew Homes, B grew Homes, B renovated into Homes
-day 52: A grew Homes x2, B grew Homes
-day 53: A grew Homes, A grew Market
-day 54: A renovated into Theatre, B renovated into Workshop
-day 55: A grew Homes, A grew Theatre
-   A: collected 749.35M, cash 9.45M, income 141.5k/s, 44 plots [8Hom 1Caf 1Mar 8The 3Dep 2Hot 21Tow], leads 2 districts, orders [0.3 0.0 -0.3 -1.0 -1.0 0.7 1.0 -0.8 0.5 -0.2 -1.0 -1.0 0.7 1.0 0.7 -0.0]
-   B: collected 822.55M, cash 60.15M, income 169.0k/s, 44 plots [9Hom 2Caf 2Wor 2Mar 7The 1Dep 2Hot 19Tow], leads 6 districts, orders [0.3 0.3 -0.0 0.3 0.1 0.1 0.2 -0.3 -0.2 -0.2 -1.0 -0.3 0.9 0.0 0.8 0.9]
-day 56: B announces bid for Homes in Old Town
-day 57: B TOOK OVER Homes in Old Town, A renovated into Theatre, B renovated into Theatre
-day 58: A grew Theatre, A built Tower
-day 59: B grew Homes, A built Tower, B grew Theatre
-day 60: B grew Homes x4, A renovated into Theatre, B renovated into Theatre
-   A: collected 885.85M, cash 10.75M, income 155.4k/s, 45 plots [7Hom 1Caf 1Mar 10The 3Dep 23Tow], leads 2 districts, orders [0.4 0.0 -0.2 -1.0 -1.0 0.9 1.0 -0.8 0.6 -0.1 -1.0 -0.9 0.6 1.0 0.8 -0.2]
-   B: collected 984.70M, cash 61.03M, income 172.3k/s, 45 plots [10Hom 2Caf 2Wor 2Mar 9The 1Dep 2Hot 17Tow], leads 6 districts, orders [0.4 0.3 -0.0 0.1 0.3 0.5 0.4 -0.4 -0.6 -0.1 -1.0 -0.2 1.0 0.1 0.8 0.7]
-RESULT winner B by money on day 60: 885.85M - 984.70M, lead changes 3. Replay on the real core exact
+day 1: A built Café x2, B built Café x2, B built Homes
+day 2: B grew Kiosk, A built Café x3, B built Café x3
+day 3: A built Market x2, B built Market, A built Homes, B built Homes x2
+day 4: A built Homes, B built Market x3, A built Market x2
+day 5: A built Theatre x3, B built Theatre x2, B built Homes
+   A: collected 366.5k, cash 53.8k, income 3325/s, 15 plots [1Kio 2Hom 5Caf 4Mar 3The], leads 4 districts, orders [-1.0 -1.0 -1.0 -0.7 -0.0 1.0 1.0 1.0 0.7 -0.3 -1.0 1.0 -0.4 1.0 1.0 0.7]
+   B: collected 293.0k, cash 49.1k, income 2357/s, 16 plots [1Kio 4Hom 5Caf 4Mar 2The], leads 4 districts, orders [-0.9 -0.8 -1.0 -0.9 0.2 1.0 1.0 1.0 0.5 0.6 -1.0 0.4 -0.5 0.1 1.0 0.4]
+day 6: A built Theatre x3, B built Theatre x3, A announces bid for Café in Gardens, B announces bid for Market in Station, B renovated into Homes
+day 7: A built Theatre x3, B built Theatre x2, B grew Homes, B grew Kiosk, B built Hotel, A TOOK OVER Café in Gardens, B TOOK OVER Market in Station
+day 8: B built Hotel x2, A grew Café, A built Depot, B built Theatre, B grew Café, A built Hotel, A announces bid for Homes in Gardens, B announces bid for Café in Old Town
+day 9: B grew Café, A built Depot x2, B built Hotel x2, B grew Homes x2, A built Hotel, B built Depot, A announces bid for Theatre in Old Town, B announces bid for Theatre in Gardens, A renovated into Homes, B renovated into Café
+day 10: A grew Café, A built Tower, A built Depot x2, A grew Homes, B announces bid for Theatre in Lights
+   A: collected 7.49M, cash 1.90M, income 15.0k/s, 29 plots [3Hom 6Caf 3Mar 9The 5Dep 2Hot 1Tow], leads 3 districts, orders [-1.0 -1.0 -1.0 0.1 -0.8 -1.0 1.0 0.2 0.8 -0.4 -1.0 0.7 1.0 1.0 1.0 0.3]
+   B: collected 7.38M, cash 3.64M, income 12.8k/s, 28 plots [5Hom 4Caf 5Mar 8The 1Dep 5Hot], leads 5 districts, orders [0.2 -0.5 0.9 -1.0 -0.0 -0.6 1.0 0.4 1.0 -0.1 -1.0 0.8 1.0 0.5 1.0 0.0]
+day 11: A grew Café, B grew Homes x3, A built Depot, B built Tower, B grew Café x2, A built Tower, B announces bid for Theatre in Lights
+day 12: A built Tower, B built Tower, B announces bid for Café in Old Town, A renovated into Café
+day 13: A grew Café x3, A built Tower, B built Tower x2, B grew Homes
+day 14: A built Tower x3, B grew Café, A announces bid for Theatre in Old Town, B announces bid for Theatre in Gardens
+day 15: A grew Café, B grew Café x2, B grew Market, B built Depot, B announces bid for Theatre in Lights, B renovated into Market
+   A: collected 36.49M, cash 7.78M, income 37.5k/s, 36 plots [2Hom 7Caf 3Mar 9The 6Dep 2Hot 7Tow], leads 4 districts, orders [-0.4 -1.0 -0.5 0.7 0.1 0.4 1.0 0.4 0.7 -0.9 -1.0 0.2 1.0 1.0 1.0 0.9]
+   B: collected 29.65M, cash 10.70M, income 28.3k/s, 33 plots [5Hom 3Caf 6Mar 8The 2Dep 5Hot 4Tow], leads 4 districts, orders [-0.3 -0.2 -0.0 -0.8 0.9 -0.5 0.9 -0.2 0.7 -0.4 -1.0 0.5 1.0 0.9 0.7 0.2]
+day 16: A grew Homes, A grew Market, B built Tower, A grew Café, B grew Market x2, B grew Homes, B announces bid for Theatre in Lights
+day 17: B grew Homes x2, A grew Market x3, B grew Market, A grew Café x2, A grew Homes, B announces bid for Café in Station
+day 18: B grew Café, B grew Homes x2, B grew Theatre, B TOOK OVER Café in Station, A renovated into Homes, B renovated into Homes
+day 19: B grew Homes, A grew Homes x2, A grew Theatre x2, B grew Café x2, A grew Café, A built Tower, B grew Market, B grew Theatre, A grew Market, A announces bid for Theatre in Old Town, B announces bid for Theatre in Gardens
+day 20: A grew Theatre, B grew Theatre x3, A grew Café x2, B grew Homes, B built Tower, B grew Café, B grew Market, A announces bid for Homes in Gardens, B announces bid for Theatre in Gardens
+   A: collected 83.87M, cash 24.94M, income 46.3k/s, 36 plots [3Hom 5Caf 3Mar 9The 6Dep 2Hot 8Tow], leads 4 districts, orders [-1.0 -1.0 -0.8 0.7 -0.5 0.4 1.0 0.2 0.9 -1.0 -1.0 -0.1 1.0 1.0 1.0 0.8]
+   B: collected 67.25M, cash 22.98M, income 40.6k/s, 36 plots [6Hom 3Caf 6Mar 8The 2Dep 5Hot 6Tow], leads 4 districts, orders [-0.5 -0.4 -0.4 -0.8 0.9 -0.3 1.0 -0.1 0.5 -0.4 -1.0 0.2 1.0 0.9 0.4 0.5]
+day 21: A grew Market, A grew Theatre x3, A grew Homes, B grew Theatre, B built Tower, B grew Market, A renovated into Theatre, B renovated into Market
+day 22: A grew Homes x2, B grew Homes x3, B grew Theatre, A grew Hotel, A grew Theatre, A built Tower, B built Tower, B grew Market, A grew Café
+day 23: A grew Theatre x2, B grew Market x2, A grew Café x2, B grew Homes, B built Tower x2, A grew Hotel, B announces bid for Café in Old Town
+day 24: B grew Market, A grew Homes, B grew Café x2, A built Depot, A grew Theatre x2, A built Tower, B TOOK OVER Café in Old Town, A announces bid for Market in Gardens, A renovated into Workshop, B renovated into Tower
+day 25: A grew Market x2, A grew Workshop, B grew Theatre, B grew Café, A grew Theatre, A TOOK OVER Market in Gardens, B announces bid for Theatre in Lights
+   A: collected 147.34M, cash 7.41M, income 67.7k/s, 39 plots [3Hom 3Caf 1Wor 3Mar 10The 7Dep 2Hot 10Tow], leads 4 districts, orders [-1.0 -0.9 -0.5 0.9 -0.8 0.3 1.0 -0.3 0.3 -0.7 -1.0 -0.8 1.0 1.0 1.0 0.3]
+   B: collected 119.25M, cash 11.68M, income 60.7k/s, 40 plots [6Hom 3Caf 6Mar 7The 2Dep 5Hot 11Tow], leads 4 districts, orders [-0.4 -0.5 -0.3 -0.9 0.3 -0.2 1.0 0.2 0.8 -0.2 -1.0 -0.5 1.0 0.6 0.6 0.9]
+day 26: B grew Market, B grew Theatre x2, B built Tower, A grew Theatre x2, B grew Homes, B announces bid for Café in Station
+day 27: B grew Market x2, A grew Homes, A grew Workshop, A grew Theatre, A grew Café, B TOOK OVER Café in Station, A announces bid for Homes in Gardens, A renovated into Tower, B renovated into Homes
+day 28: B grew Market x2, A grew Theatre, B grew Café x2, A grew Homes, B grew Homes x4, B grew Hotel
+day 29: B grew Theatre x2, A built Depot, A built Tower, A grew Café, A grew Theatre, B grew Hotel, A announces bid for Homes in Gardens
+day 30: A grew Workshop, A grew Homes, A grew Theatre, B grew Café, A TOOK OVER Homes in Gardens, A renovated into Homes, B renovated into Tower
+   A: collected 235.37M, cash 9.11M, income 87.4k/s, 41 plots [5Hom 1Caf 1Wor 2Mar 10The 8Dep 2Hot 12Tow], leads 5 districts, orders [-1.0 -0.4 -0.3 0.8 -0.9 0.0 1.0 -0.4 0.2 -0.5 -1.0 -0.9 1.0 1.0 1.0 0.3]
+   B: collected 185.90M, cash 6.13M, income 79.7k/s, 41 plots [6Hom 3Caf 5Mar 7The 2Dep 5Hot 13Tow], leads 3 districts, orders [-0.5 -0.6 -0.4 -0.9 0.0 -0.1 1.0 0.5 0.7 -0.0 -1.0 -0.8 1.0 0.5 0.8 1.0]
+day 31: B grew Market, B grew Hotel, A grew Homes x2, A grew Theatre x2, B grew Café
+day 32: A grew Workshop, B grew Hotel x2, B grew Market, B grew Theatre
+day 33: B built Depot, B grew Theatre, A built Tower, A grew Homes, A renovated into Tower, B renovated into Homes
+day 34: A grew Theatre x3, B grew Market, A grew Workshop, B grew Café, A grew Market, A grew Homes
+day 35: A grew Theatre x4, B grew Market, B grew Theatre, A grew Market
+   A: collected 349.35M, cash 11.28M, income 112.4k/s, 42 plots [5Hom 1Caf 1Wor 2Mar 9The 8Dep 2Hot 14Tow], leads 5 districts, orders [-1.0 -0.4 -0.2 0.9 -0.7 -0.2 1.0 -0.3 0.4 -0.7 -1.0 -0.8 1.0 0.9 1.0 0.6]
+   B: collected 269.95M, cash 2.99M, income 94.6k/s, 42 plots [7Hom 2Caf 5Mar 7The 3Dep 5Hot 13Tow], leads 3 districts, orders [-0.4 -0.4 -0.6 -1.0 -0.4 0.0 1.0 -0.1 0.4 -0.2 -1.0 -1.0 1.0 1.0 0.6 1.0]
+day 36: B grew Homes, B grew Market, A grew Market, A grew Homes, B grew Café, A renovated into Homes, B renovated into Tower
+day 37: A grew Homes x2, A grew Theatre, A built Tower
+day 38: A grew Homes
+day 39: B grew Theatre x2, A grew Homes x2, A grew Workshop, B grew Café, A grew Café, A renovated into Tower, B renovated into Tower
+day 40: B grew Theatre x2
+   A: collected 496.05M, cash 12.29M, income 128.6k/s, 43 plots [6Hom 1Caf 1Wor 1Mar 9The 8Dep 1Hot 16Tow], leads 5 districts, orders [-0.9 -0.3 0.1 1.0 -0.5 -0.5 1.0 -0.2 0.5 -0.8 -1.0 -0.7 1.0 0.8 1.0 1.0]
+   B: collected 368.67M, cash 2.63M, income 106.5k/s, 42 plots [7Hom 2Caf 4Mar 7The 3Dep 4Hot 15Tow], leads 3 districts, orders [-0.3 -0.2 -0.8 -1.0 -1.0 0.1 0.8 -0.7 -0.1 -0.4 -1.0 -1.0 1.0 1.0 0.6 1.0]
+day 41: A built Tower, A grew Homes, B grew Theatre x2, B grew Market, B grew Homes
+day 42: A built Tower, A grew Homes, A renovated into Tower, B renovated into Homes
+day 43: A grew Homes
+day 44: B grew Homes, A grew Homes x2
+day 45: B built Depot, A renovated into Homes, B renovated into Homes
+   A: collected 649.92M, cash 14.32M, income 129.8k/s, 45 plots [6Hom 1Caf 1Wor 1Mar 9The 8Dep 1Hot 18Tow], leads 5 districts, orders [-0.6 -0.3 0.3 1.0 -0.4 -0.6 1.0 -0.2 0.4 -0.7 -1.0 -0.7 1.0 0.8 1.0 1.0]
+   B: collected 493.67M, cash 3.46M, income 117.7k/s, 43 plots [9Hom 2Caf 3Mar 7The 4Dep 3Hot 15Tow], leads 3 districts, orders [-0.2 -0.3 -0.8 -1.0 -1.0 0.2 0.8 -0.9 -0.3 -0.4 -1.0 -1.0 1.0 1.0 0.6 1.0]
+day 46: A grew Theatre, B grew Homes
+day 47: B grew Café, B grew Homes
+day 48: B grew Café, A renovated into Workshop, B renovated into Homes
+day 49: A grew Market, B grew Market
+day 50: B grew Homes x2, A grew Workshop, B built Theatre
+   A: collected 808.70M, cash 14.02M, income 141.4k/s, 45 plots [6Hom 1Caf 2Wor 1Mar 9The 8Dep 1Hot 17Tow], leads 5 districts, orders [-0.4 -0.4 0.1 0.8 -0.3 -0.0 1.0 -0.3 -0.2 -0.7 -1.0 -0.8 1.0 1.0 1.0 0.8]
+   B: collected 621.15M, cash 1.17M, income 129.0k/s, 44 plots [10Hom 2Caf 3Mar 8The 4Dep 3Hot 14Tow], leads 3 districts, orders [0.1 -0.1 -0.5 -1.0 -1.0 0.5 0.8 -0.9 -0.0 -0.2 -1.0 -1.0 1.0 1.0 0.6 0.5]
+day 51: B grew Theatre, A renovated into Homes, B renovated into Theatre
+day 52: A grew Hotel, B grew Theatre
+day 53: B grew Theatre, B grew Homes, B grew Café, A grew Theatre
+day 54: B grew Homes, A renovated into Homes, B renovated into Theatre
+day 55: B grew Homes
+   A: collected 979.99M, cash 5.66M, income 160.1k/s, 45 plots [8Hom 1Caf 2Wor 1Mar 9The 8Dep 1Hot 15Tow], leads 4 districts, orders [0.3 -0.3 0.3 0.4 -0.1 0.8 1.0 -0.2 -0.9 -0.8 -1.0 -1.0 1.0 1.0 1.0 0.4]
+   B: collected 754.45M, cash 8.88M, income 134.8k/s, 44 plots [10Hom 2Caf 3Mar 10The 4Dep 2Hot 13Tow], leads 4 districts, orders [0.3 0.0 -0.0 -1.0 -1.0 0.8 0.7 -0.9 0.0 0.1 -1.0 -1.0 0.9 1.0 0.8 0.0]
+day 56: A grew Homes, B grew Homes
+day 57: A grew Theatre, B built Theatre, A renovated into Theatre, B renovated into Theatre
+day 58: A grew Homes
+day 59: B grew Homes, A grew Homes
+day 60: A grew Theatre, B grew Theatre, B grew Café, A renovated into Theatre, B renovated into Homes
+   A: collected 1.18B, cash 2.97M, income 169.6k/s, 45 plots [7Hom 1Caf 2Wor 1Mar 11The 8Dep 1Hot 14Tow], leads 4 districts, orders [0.5 -0.5 0.2 0.1 -0.3 1.0 1.0 -0.4 -1.0 -0.8 -1.0 -1.0 1.0 1.0 1.0 0.1]
+   B: collected 895.96M, cash 8.20M, income 147.5k/s, 45 plots [11Hom 2Caf 2Mar 12The 4Dep 2Hot 12Tow], leads 4 districts, orders [0.5 -0.0 0.2 -1.0 -1.0 1.0 0.7 -0.9 0.2 0.2 -1.0 -0.9 0.8 1.0 1.0 -0.2]
+RESULT winner A by money on day 60: 1.18B - 895.96M, lead changes 1. Replay on the real core exact
 ```
 
-## A loss to actuary.v1, seed 1337334270, you are side B
+## A loss to famine.v1, seed 2027286010, you are side A
 ```
 day 1: A built Café x2, B built Café x2, A built Homes, B built Homes
-day 2: B grew Kiosk, A built Homes x2, B built Café x3, A built Café
-day 3: A built Café x2, B built Market, B built Homes x2, A built Homes
-day 4: B grew Homes x2, A built Market, B built Market x2, A grew Homes, A built Homes x2, B built Homes
-day 5: A built Workshop, B built Theatre x2, A grew Kiosk, A grew Homes, A built Market, B built Homes, A built Theatre
-   A: collected 164.6k, cash 24.5k, income 1660/s, 16 plots [1Kio 6Hom 5Caf 1Wor 2Mar 1The], leads 2 districts, orders [-0.3 -0.3 -0.8 -0.4 -0.0 0.9 -0.1 0.1 -0.4 -0.1 -1.0 0.2 0.4 0.1 1.0 0.2]
-   B: collected 292.2k, cash 64.7k, income 2656/s, 16 plots [1Kio 5Hom 5Caf 3Mar 2The], leads 4 districts, orders [-0.5 -1.0 -1.0 -1.0 -0.6 1.0 1.0 1.0 0.3 0.9 -1.0 0.6 -0.4 0.1 1.0 0.2]
-day 6: A grew Café, A grew Homes, A built Homes, B built Theatre x3, A built Theatre x2, A renovated into Homes, B renovated into Homes
-day 7: A built Theatre x3, B built Theatre x3
-day 8: B grew Homes, A built Theatre x3, B built Hotel x2, A grew Café, A grew Homes x4, B built Depot
-day 9: A grew Café x2, A grew Kiosk, B built Depot, B grew Homes, A grew Homes x2, B grew Kiosk, B built Hotel x2, A built Hotel, A renovated into Homes, B renovated into Homes
-day 10: B grew Café x4, B grew Homes x3, A built Hotel x3, A grew Café, B built Tower
-   A: collected 5.59M, cash 1.99M, income 13.9k/s, 29 plots [9Hom 4Caf 1Wor 2Mar 9The 4Hot], leads 2 districts, orders [0.1 -0.2 -0.2 -0.6 -0.5 0.0 0.0 0.6 0.4 -0.3 -1.0 0.3 0.3 0.1 1.0 0.3]
-   B: collected 7.83M, cash 1.39M, income 16.6k/s, 29 plots [7Hom 4Caf 3Mar 8The 2Dep 4Hot 1Tow], leads 5 districts, orders [0.6 -0.5 1.0 -1.0 -1.0 -0.4 1.0 0.2 1.0 0.3 -1.0 0.7 1.0 0.7 1.0 0.2]
-day 11: A grew Workshop, A grew Homes, B grew Café x2, B built Tower, B built Depot
-day 12: A built Tower, A grew Market x2, B built Tower, A renovated into Market, B renovated into Homes
-day 13: A grew Homes x3, B grew Homes x3, A built Tower, A grew Café, B grew Café
-day 14: A grew Café, A grew Homes x4, B built Depot, A built Tower
-day 15: A grew Homes x4, B grew Homes x2, A grew Café, A renovated into Homes, B renovated into Theatre
-   A: collected 23.15M, cash 5.02M, income 29.9k/s, 32 plots [10Hom 2Caf 1Wor 3Mar 9The 4Hot 3Tow], leads 2 districts, orders [0.2 -0.1 -0.1 -0.2 0.1 -0.1 0.2 -0.0 0.4 0.0 -1.0 -0.0 0.6 0.2 0.8 0.4]
-   B: collected 33.41M, cash 17.58M, income 26.9k/s, 33 plots [8Hom 4Caf 1Mar 9The 4Dep 4Hot 3Tow], leads 5 districts, orders [0.4 -0.4 0.4 -1.0 -0.5 -0.2 1.0 -0.8 0.6 -0.2 -1.0 0.4 1.0 1.0 1.0 0.6]
-day 16: B grew Café, A built Tower x2, B grew Homes x2, A built Depot
-day 17: B grew Homes x2, B grew Café, A built Tower, A grew Café
-day 18: B grew Café, B grew Homes x3, A built Tower, B built Depot, A grew Market, A grew Workshop, A renovated into Homes, B renovated into Homes
-day 19: B grew Market, B grew Theatre, A grew Homes x6, A built Tower, A grew Café, B grew Café, B grew Homes, B built Tower
-day 20: A grew Theatre x2, A grew Homes, B grew Café, B grew Homes x3, B built Tower x2, A grew Market, B grew Theatre x2, A built Tower
-   A: collected 60.88M, cash 5.39M, income 49.7k/s, 39 plots [11Hom 2Caf 3Mar 9The 1Dep 4Hot 9Tow], leads 3 districts, orders [0.2 -0.0 -0.1 -0.1 0.1 -0.0 0.3 -0.1 0.4 0.1 -1.0 -0.2 0.6 0.2 0.8 0.4]
-   B: collected 66.21M, cash 15.28M, income 39.1k/s, 37 plots [9Hom 3Caf 1Mar 9The 5Dep 4Hot 6Tow], leads 4 districts, orders [0.2 -0.2 0.1 -1.0 -0.6 0.0 1.0 -1.0 0.6 -0.1 -1.0 -0.2 1.0 1.0 0.9 1.0]
-day 21: B grew Homes x4, A grew Homes x2, A grew Theatre x3, A grew Café, A grew Market, B built Tower, B grew Theatre, A renovated into Hotel, B renovated into Homes
-day 22: B grew Theatre x3, A grew Homes x2, B grew Café, B built Tower, A grew Theatre x2, B grew Homes, A built Tower
-day 23: B grew Homes x2, A grew Theatre x2, B grew Theatre, B built Tower
-day 24: A grew Café, B grew Theatre, A grew Homes x4, B built Tower, B grew Café, A renovated into Hotel, B renovated into Theatre
-day 25: B grew Café, A grew Homes, B built Tower, A grew Theatre, B grew Homes
-   A: collected 121.48M, cash 15.97M, income 63.7k/s, 40 plots [10Hom 2Caf 2Mar 9The 1Dep 6Hot 10Tow], leads 3 districts, orders [0.1 0.0 -0.2 -0.2 -0.1 0.2 0.4 0.1 0.4 -0.1 -0.9 -0.2 0.6 0.2 1.0 0.4]
-   B: collected 119.97M, cash 2.60M, income 56.0k/s, 42 plots [9Hom 3Caf 10The 5Dep 4Hot 11Tow], leads 4 districts, orders [0.2 -0.3 0.1 -1.0 -1.0 0.1 1.0 -0.3 0.7 0.2 -1.0 -0.7 1.0 1.0 0.8 1.0]
-day 26: A grew Café, B grew Café, B grew Theatre x2, B grew Homes x2, A grew Theatre
-day 27: A grew Theatre x3, A grew Homes, A grew Market, B grew Homes, A renovated into Homes, B renovated into Tower
-day 28: A grew Market, A grew Homes x4, B grew Homes, B grew Theatre x4, A grew Theatre x2, B grew Café
-day 29: A grew Café, B grew Theatre x3, A grew Homes x3, B grew Café, A grew Theatre, B grew Homes, B grew Hotel
-day 30: B grew Café, B grew Theatre, B grew Homes x2, B grew Hotel, A renovated into Tower, B renovated into Tower
-   A: collected 192.61M, cash 15.90M, income 84.2k/s, 40 plots [11Hom 1Caf 1Mar 9The 1Dep 6Hot 11Tow], leads 3 districts, orders [0.0 0.0 -0.3 -0.3 -0.2 0.3 0.4 0.2 0.4 -0.2 -0.8 -0.3 0.5 0.1 1.0 0.4]
-   B: collected 192.79M, cash 3.60M, income 75.9k/s, 42 plots [9Hom 3Caf 10The 5Dep 2Hot 13Tow], leads 4 districts, orders [0.1 -0.4 0.0 -1.0 -1.0 0.2 1.0 0.0 0.6 0.3 -1.0 -1.0 1.0 0.8 0.9 1.0]
-day 31: B grew Hotel, B grew Homes
-day 32: A grew Homes x4, B grew Theatre
-day 33: A grew Homes x3, A grew Hotel x3, B grew Café, A grew Theatre, A renovated into Theatre, B renovated into Tower
-day 34: A grew Hotel, A grew Homes x2, B grew Homes x2, A grew Café
-day 35: A grew Hotel, B grew Homes, A grew Theatre, B grew Café
-   A: collected 285.93M, cash 20.82M, income 100.5k/s, 40 plots [10Hom 1Caf 1Mar 10The 1Dep 6Hot 11Tow], leads 3 districts, orders [0.0 -0.1 -0.3 -0.4 -0.2 0.3 0.4 0.2 0.3 -0.2 -0.8 -0.4 0.4 0.1 0.9 0.4]
-   B: collected 288.03M, cash 4.95M, income 90.8k/s, 42 plots [9Hom 2Caf 10The 5Dep 2Hot 14Tow], leads 4 districts, orders [-0.0 -0.5 -0.3 -1.0 -1.0 0.2 1.0 -0.3 0.1 0.0 -1.0 -1.0 1.0 1.0 0.8 1.0]
-day 36: A grew Homes, B grew Theatre, B grew Homes, A grew Market, A grew Hotel, A renovated into Tower, B renovated into Tower
-day 37: B grew Homes, A grew Homes x2, B grew Theatre x2, A grew Theatre
-day 38: B grew Theatre x2, B grew Homes x2, B built Depot
-day 39: A grew Homes x4, A built Hotel, A built Tower, A renovated into Tower, B renovated into Homes
-day 40: A grew Theatre, A grew Homes, B grew Theatre x2
-   A: collected 394.58M, cash 17.01M, income 119.5k/s, 42 plots [9Hom 1Caf 1Mar 10The 1Dep 6Hot 14Tow], leads 3 districts, orders [-0.0 -0.1 -0.3 -0.6 -0.1 0.3 0.4 0.1 0.2 -0.2 -0.7 -0.5 0.2 0.1 0.8 0.4]
-   B: collected 404.99M, cash 2.63M, income 112.7k/s, 43 plots [10Hom 10The 6Dep 2Hot 15Tow], leads 4 districts, orders [-0.1 -0.4 -0.6 -1.0 -1.0 0.2 1.0 -0.6 -0.4 -0.2 -1.0 -1.0 1.0 1.0 0.7 1.0]
-day 41: B grew Homes x2, B grew Theatre, A grew Homes
-day 42: B grew Homes, A grew Hotel, B grew Theatre x2, A grew Theatre, A renovated into Tower, B renovated into Homes
-day 43: A grew Theatre x4, B grew Homes
-day 44: A grew Theatre
-day 45: B grew Homes x2, A grew Theatre x2, A grew Homes, B renovated into Theatre
-   A: collected 522.86M, cash 17.25M, income 141.2k/s, 42 plots [8Hom 1Caf 1Mar 10The 1Dep 6Hot 15Tow], leads 3 districts, orders [-0.1 -0.1 -0.3 -0.6 -0.1 0.3 0.5 0.1 0.1 -0.2 -0.7 -0.6 0.2 0.1 0.7 0.4]
-   B: collected 537.05M, cash 2.47M, income 127.3k/s, 43 plots [11Hom 11The 6Dep 2Hot 13Tow], leads 4 districts, orders [-0.0 -0.4 -0.6 -1.0 -1.0 0.3 0.9 -0.8 -0.7 -0.2 -1.0 -1.0 1.0 1.0 0.7 1.0]
-day 46: A grew Theatre, A grew Homes x2, B grew Theatre
-day 47: B grew Homes x2
-day 48: A built Hotel, B grew Homes, A renovated into Homes, B renovated into Theatre
-day 49: B grew Theatre x2
-day 50: B grew Homes, A grew Café
-   A: collected 683.57M, cash 23.38M, income 162.0k/s, 43 plots [9Hom 1Caf 1Mar 10The 1Dep 7Hot 14Tow], leads 3 districts, orders [-0.2 0.0 -0.3 -0.6 -0.0 0.2 0.5 0.1 0.0 -0.1 -0.8 -0.5 0.3 0.0 0.8 0.3]
-   B: collected 687.46M, cash 8.64M, income 138.2k/s, 43 plots [11Hom 12The 6Dep 2Hot 12Tow], leads 4 districts, orders [0.2 -0.3 -0.3 -1.0 -1.0 0.5 0.9 -0.8 -0.4 -0.1 -1.0 -0.9 1.0 1.0 0.7 0.5]
-day 51: A grew Homes x3, B renovated into Theatre
-day 52: B grew Theatre, B grew Homes
-day 53: B grew Homes, A grew Homes
-day 54: B grew Homes, B built Tower, A grew Homes, A renovated into Homes, B renovated into Tower
-day 55: 
-   A: collected 853.64M, cash 28.86M, income 175.0k/s, 43 plots [10Hom 1Caf 1Mar 10The 1Dep 6Hot 14Tow], leads 3 districts, orders [-0.3 0.1 -0.3 -0.5 -0.0 0.2 0.6 0.2 -0.0 -0.1 -0.9 -0.5 0.3 -0.0 0.9 0.3]
-   B: collected 844.56M, cash 11.06M, income 150.3k/s, 44 plots [10Hom 13The 6Dep 1Hot 14Tow], leads 4 districts, orders [0.4 -0.2 -0.0 -1.0 -1.0 0.8 1.0 -0.7 -0.2 0.1 -1.0 -0.8 1.0 1.0 0.8 0.1]
-day 56: A grew Hotel, A grew Theatre
-day 57: B grew Homes x2, A grew Homes, A renovated into Homes, B renovated into Theatre
-day 58: B built Theatre, A built Hotel, A built Tower
+day 2: A grew Kiosk, A built Café x3, B built Workshop x3, B grew Kiosk
+day 3: A built Market x2, B built Market, A built Homes, B built Homes, B built Workshop
+day 4: A built Homes x2, B built Theatre, A built Market, B built Market x2
+day 5: A built Theatre x3, B built Theatre x3
+   A: collected 345.0k, cash 26.5k, income 3228/s, 16 plots [1Kio 4Hom 5Caf 3Mar 3The], leads 4 districts, orders [-0.9 -0.7 -1.0 -0.9 0.0 1.0 0.7 1.0 0.1 0.8 -1.0 0.5 -0.4 -0.0 0.9 0.2]
+   B: collected 545.8k, cash 148.8k, income 3819/s, 16 plots [1Kio 2Hom 2Caf 4Wor 3Mar 4The], leads 4 districts, orders [-0.7 -1.0 -0.5 -1.0 -0.1 1.0 0.9 0.8 -0.5 -0.4 -0.5 1.0 -0.0 0.5 1.0 1.0]
+day 6: A built Theatre x3, B built Theatre x3, A grew Kiosk, B grew Kiosk, A grew Café x3, A renovated into Homes, B renovated into Homes
+day 7: A grew Homes, A built Hotel x2, B built Hotel x2, B grew Homes, A built Theatre, B built Depot
+day 8: A built Depot, B built Depot x2, A built Hotel x2, B built Hotel, A grew Homes
+day 9: A grew Café, B grew Homes x3, A built Hotel x2, B built Depot x2, B grew Café, A built Depot, B built Tower, A renovated into Café, B renovated into Homes
+day 10: B grew Homes, A built Tower, A grew Homes, A grew Café, B built Theatre
+   A: collected 10.29M, cash 2.86M, income 18.6k/s, 29 plots [5Hom 5Caf 3Mar 7The 2Dep 6Hot 1Tow], leads 4 districts, orders [0.1 -0.6 0.8 -1.0 -0.1 -0.6 1.0 0.6 1.0 -0.0 -1.0 0.8 1.0 0.7 1.0 0.1]
+   B: collected 10.54M, cash 4.28M, income 16.0k/s, 29 plots [4Hom 1Caf 4Wor 3Mar 8The 5Dep 3Hot 1Tow], leads 4 districts, orders [-0.3 -0.9 -0.5 -1.0 -0.8 -0.1 1.0 0.1 0.3 -0.4 -0.5 0.7 0.4 0.6 0.8 1.0]
+day 11: A built Tower x2, B built Tower x2, A grew Café x2, A built Depot, B grew Workshop
+day 12: B grew Homes x3, B grew Workshop, A built Depot, B built Depot, A grew Homes x2, B built Tower, A built Tower, A renovated into Homes, B renovated into Market
+day 13: B grew Homes x2, A grew Café x4, A grew Homes x2, A built Tower, B built Tower x2, B grew Workshop, B built Depot
+day 14: A grew Homes x4, B grew Workshop, A built Tower x2, B grew Market x3, B grew Homes
+day 15: A grew Homes x2, B built Tower x2, A renovated into Market, B renovated into Homes
+   A: collected 44.55M, cash 13.52M, income 41.1k/s, 37 plots [6Hom 3Caf 4Mar 7The 4Dep 6Hot 7Tow], leads 4 districts, orders [-0.1 -0.4 0.0 -0.9 0.6 -0.5 1.0 -0.2 0.9 -0.4 -1.0 0.5 1.0 1.0 0.8 0.3]
+   B: collected 45.99M, cash 5.08M, income 45.8k/s, 38 plots [5Hom 4Wor 3Mar 8The 7Dep 3Hot 8Tow], leads 4 districts, orders [-0.1 -0.6 0.2 -0.4 -0.3 -0.9 1.0 -1.0 0.8 0.4 -0.4 0.1 1.0 1.0 0.7 1.0]
+day 16: B grew Market, B built Tower x2, B grew Homes, A grew Café
+day 17: A grew Market x3, B grew Workshop, B grew Homes
+day 18: B grew Theatre, B built Tower x2, A grew Market, A grew Café, A grew Homes x2, B grew Market x2, A renovated into Theatre, B renovated into Homes
+day 19: A grew Homes x4, B grew Theatre x2, A built Tower, A grew Theatre x2
+day 20: A grew Theatre x3, A grew Café x3, B grew Theatre x2, A built Tower x2, B grew Homes, B grew Market, B grew Workshop
+   A: collected 95.25M, cash 19.08M, income 56.7k/s, 40 plots [6Hom 2Caf 4Mar 8The 4Dep 6Hot 10Tow], leads 4 districts, orders [-0.2 -0.2 -0.3 -1.0 0.4 -0.2 0.9 -0.4 0.6 -0.3 -1.0 0.0 1.0 1.0 0.4 0.6]
+   B: collected 109.95M, cash 18.45M, income 63.0k/s, 42 plots [6Hom 4Wor 3Mar 7The 7Dep 3Hot 12Tow], leads 4 districts, orders [-0.4 -0.1 -0.2 -0.1 0.0 -0.8 0.4 -1.0 0.4 0.1 -0.6 -0.5 1.0 1.0 0.7 1.0]
+day 21: B grew Theatre x2, B grew Market, A grew Homes x2, B built Tower, B grew Homes, A grew Café, A grew Market, A renovated into Homes, B renovated into Tower
+day 22: A built Tower x2, A grew Homes
+day 23: A grew Market x2, A grew Homes, B grew Hotel, B grew Workshop, A grew Theatre, B grew Homes, B grew Market
+day 24: B grew Hotel, A grew Homes, B grew Theatre x2, B grew Workshop, A built Tower, A renovated into Tower, B renovated into Tower
+day 25: B grew Market, A grew Market, B grew Workshop, A built Tower, B grew Theatre, B grew Homes
+   A: collected 166.72M, cash 5.65M, income 74.5k/s, 44 plots [6Hom 1Caf 4Mar 8The 4Dep 6Hot 15Tow], leads 4 districts, orders [-0.2 -0.3 -0.1 -1.0 -0.1 -0.0 1.0 0.1 0.8 0.0 -1.0 -0.5 1.0 0.6 0.6 0.9]
+   B: collected 188.43M, cash 8.06M, income 75.8k/s, 43 plots [6Hom 4Wor 3Mar 7The 7Dep 1Hot 15Tow], leads 4 districts, orders [-0.0 -0.6 -0.7 0.1 0.2 -0.6 -0.0 -0.2 0.5 -0.4 -1.0 -1.0 1.0 0.5 0.9 0.8]
+day 26: A grew Theatre x5, A grew Café, B grew Theatre x3, A grew Homes, B grew Market
+day 27: A grew Hotel x2, A grew Market, A grew Homes x2, A grew Theatre, B grew Homes, A renovated into Hotel
+day 28: B grew Workshop x4, A grew Theatre, B grew Theatre, A grew Homes, B grew Homes x2
+day 29: B grew Market, A grew Theatre, A grew Homes, A grew Hotel
+day 30: B grew Theatre, A grew Homes x2, A grew Hotel, A grew Café, B grew Market, A renovated into Hotel, B renovated into Tower
+   A: collected 259.61M, cash 4.24M, income 94.0k/s, 44 plots [6Hom 1Caf 2Mar 8The 4Dep 8Hot 15Tow], leads 4 districts, orders [-0.3 -0.4 -0.1 -1.0 -0.5 0.1 1.0 0.2 0.6 0.1 -1.0 -0.9 1.0 0.5 0.7 1.0]
+   B: collected 281.39M, cash 2.69M, income 94.1k/s, 43 plots [5Hom 4Wor 3Mar 7The 7Dep 1Hot 16Tow], leads 4 districts, orders [0.1 -0.9 -0.9 -0.0 0.4 -0.2 -0.1 0.6 0.3 -0.5 -1.0 -1.0 0.6 0.5 1.0 0.7]
+day 31: A grew Market, A grew Hotel, B grew Theatre
+day 32: A grew Hotel x2, A grew Homes, A grew Theatre x2, B grew Market
+day 33: A grew Market, B grew Homes, B grew Workshop x2, B grew Theatre, A renovated into Hotel, B renovated into Homes
+day 34: B grew Homes, A grew Homes, B grew Theatre
+day 35: A grew Theatre x2, A grew Homes x2, B grew Workshop x2
+   A: collected 373.25M, cash 5.41M, income 110.7k/s, 44 plots [5Hom 1Caf 2Mar 8The 4Dep 9Hot 15Tow], leads 4 districts, orders [-0.4 -0.5 -0.4 -1.0 -0.7 0.1 1.0 -0.1 0.1 -0.1 -1.0 -1.0 1.0 0.8 0.9 1.0]
+   B: collected 402.46M, cash 128.7k, income 119.3k/s, 43 plots [6Hom 4Wor 3Mar 7The 7Dep 1Hot 15Tow], leads 4 districts, orders [0.2 -0.8 -0.2 -0.4 0.6 0.4 0.4 0.6 -0.6 0.1 -1.0 -1.0 -0.0 0.5 1.0 0.7]
+day 36: A grew Café, B grew Theatre, A renovated into Tower, B renovated into Homes
+day 37: A grew Theatre x2, A grew Hotel, B grew Homes x2, B grew Market
+day 38: B built Theatre, A grew Theatre, B grew Workshop x2
+day 39: A grew Homes, A renovated into Tower, B renovated into Hotel
+day 40: A grew Theatre x3, B grew Theatre, B grew Homes x2
+   A: collected 513.80M, cash 3.50M, income 135.3k/s, 44 plots [5Hom 1Caf 1Mar 8The 4Dep 8Hot 17Tow], leads 4 districts, orders [-0.2 -0.4 -0.6 -1.0 -1.0 0.1 0.9 -0.7 -0.3 -0.3 -1.0 -1.0 1.0 1.0 0.7 1.0]
+   B: collected 544.81M, cash 8.00M, income 131.7k/s, 44 plots [7Hom 4Wor 3Mar 8The 7Dep 2Hot 13Tow], leads 4 districts, orders [0.2 -1.0 0.5 -0.7 0.6 0.5 0.9 0.5 -0.2 0.8 -1.0 -1.0 -0.3 0.5 1.0 0.8]
+day 41: B grew Theatre, A grew Homes
+day 42: B grew Homes, B grew Theatre, A grew Homes x2, A renovated into Tower, B renovated into Homes
+day 43: B grew Homes, B grew Workshop, B grew Theatre
+day 44: B grew Workshop, A grew Homes
+day 45: B grew Workshop, A grew Homes, A renovated into Homes, B renovated into Theatre
+   A: collected 679.68M, cash 4.23M, income 148.1k/s, 44 plots [6Hom 1Caf 1Mar 8The 4Dep 6Hot 18Tow], leads 4 districts, orders [-0.1 -0.3 -0.6 -1.0 -1.0 0.3 0.8 -0.9 -0.5 -0.3 -1.0 -1.0 1.0 1.0 0.7 1.0]
+   B: collected 699.84M, cash 2.84M, income 141.5k/s, 44 plots [7Hom 4Wor 3Mar 9The 7Dep 2Hot 12Tow], leads 4 districts, orders [0.1 -1.0 0.8 -0.9 0.8 0.5 1.0 0.5 -0.5 1.0 -1.0 -1.0 -0.5 0.8 1.0 0.7]
+day 46: B grew Homes x2
+day 47: B grew Homes x2, B grew Theatre, A grew Homes
+day 48: A grew Homes, B grew Homes, A built Depot, A renovated into Homes, B renovated into Homes
+day 49: A grew Market
+day 50: B grew Workshop, B grew Market
+   A: collected 853.46M, cash 3.49M, income 155.3k/s, 45 plots [7Hom 1Caf 1Mar 8The 5Dep 5Hot 18Tow], leads 4 districts, orders [0.2 -0.3 -0.2 -1.0 -1.0 0.6 0.8 -1.0 -0.3 -0.1 -1.0 -1.0 1.0 1.0 0.9 0.6]
+   B: collected 861.01M, cash 3.22M, income 158.6k/s, 44 plots [8Hom 4Wor 3Mar 9The 7Dep 2Hot 11Tow], leads 4 districts, orders [-0.3 -1.0 0.6 -1.0 0.9 0.3 0.8 0.5 -0.4 1.0 -1.0 -1.0 -0.3 1.0 1.0 0.7]
+day 51: A grew Homes, B grew Homes, B built Hotel, A renovated into Homes, B renovated into Homes
+day 52: A grew Café
+day 53: A grew Homes
+day 54: B grew Workshop, B grew Homes, A grew Theatre, A renovated into Theatre, B renovated into Homes
+day 55: B grew Homes, A grew Homes
+   A: collected 1.04B, cash 719.1k, income 167.2k/s, 45 plots [8Hom 1Caf 1Mar 9The 5Dep 3Hot 18Tow], leads 4 districts, orders [0.4 -0.2 0.1 -1.0 -1.0 0.9 0.8 -0.9 -0.1 0.2 -1.0 -1.0 0.9 1.0 1.0 0.2]
+   B: collected 1.05B, cash 1.91M, income 173.4k/s, 45 plots [10Hom 4Wor 3Mar 9The 7Dep 3Hot 9Tow], leads 4 districts, orders [-0.9 -1.0 0.3 -1.0 1.0 0.3 0.3 0.7 -0.5 1.0 -1.0 -1.0 -0.2 1.0 1.0 0.3]
+day 56: A built Theatre, B grew Market
+day 57: B grew Hotel, B grew Homes, A grew Homes, B built Hotel, A grew Hotel, A renovated into Theatre, B renovated into Homes
+day 58: B grew Homes, A grew Theatre, B grew Market
 day 59: 
-day 60: A grew Homes, A grew Hotel, B grew Theatre, A renovated into Homes, B renovated into Homes
-   A: collected 1.03B, cash 30.58M, income 194.1k/s, 45 plots [12Hom 1Caf 1Mar 10The 1Dep 6Hot 14Tow], leads 4 districts, orders [-0.4 0.3 -0.2 -0.5 0.0 0.1 0.6 0.2 -0.1 -0.1 -1.0 -0.4 0.4 -0.1 1.0 0.2]
-   B: collected 1.01B, cash 16.56M, income 160.7k/s, 45 plots [10Hom 15The 6Dep 1Hot 13Tow], leads 4 districts, orders [0.6 -0.1 0.1 -1.0 -1.0 0.9 1.0 -0.7 0.0 0.2 -1.0 -0.8 0.9 1.0 0.9 -0.2]
-RESULT winner A by money on day 60: 1.03B - 1.01B, lead changes 5. Replay on the real core exact
+day 60: A grew Hotel, A grew Homes, B grew Market, A renovated into Homes, B renovated into Market
+   A: collected 1.24B, cash 15.05M, income 182.7k/s, 46 plots [9Hom 1Caf 1Mar 11The 5Dep 2Hot 17Tow], leads 4 districts, orders [0.5 -0.1 0.3 -1.0 -1.0 1.0 0.8 -0.9 0.1 0.2 -1.0 -0.9 0.8 1.0 1.0 -0.2]
+   B: collected 1.26B, cash 900.3k, income 198.9k/s, 46 plots [10Hom 4Wor 4Mar 9The 7Dep 4Hot 8Tow], leads 4 districts, orders [-1.0 -0.7 0.3 -1.0 1.0 -0.4 -0.2 0.4 0.3 1.0 -1.0 -0.8 0.2 1.0 1.0 0.5]
+RESULT winner B by money on day 60: 1.24B - 1.26B, lead changes 3. Replay on the real core exact
 ```

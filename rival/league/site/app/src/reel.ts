@@ -35,7 +35,7 @@ export function reel(m: any, name: (id: string) => string): Reel {
   const W = m.winner, by = V.result(s).byDistricts ? 'districts' : 'money', turnText = m.turnText && !/^SAMPLE/.test(m.turnText) ? String(m.turnText).split(/(?<=[a-z0-9])\. (?=[A-Z])/)[0].replace(/\.$/, '') : W >= 0 ? `${names[W]} goes ahead for good` : 'the last change of lead';
   if (m.turnDay) { for (let i = all.length; i--;) if (Math.abs(all[i].day - m.turnDay) < 0.6 && /goes in front/.test(all[i].html)) all.splice(i, 1); add(m.turnDay, W, `The turning point. ${esc(cap(turnText))}.`, 5.8); }
   // say less: strong lines always, weaker ones only when there is room to read them
-  const chosen: Line[] = []; for (const l of [...all].sort((a, b) => b.w - a.w || a.day - b.day)) { const gap = l.w >= 5.5 ? 0 : l.w >= 5 ? 0.9 : l.w >= 4 ? 1.5 : l.w >= 3 ? 2.2 : 3; if (!chosen.some((c) => Math.abs(c.day - l.day) < gap)) chosen.push(l); }
+  const chosen: Line[] = []; for (const l of all.filter((l) => l.day <= n - 1.5 || l.w >= 5).sort((a, b) => b.w - a.w || a.day - b.day)) { const gap = l.w >= 5.5 ? 0 : l.w >= 5 ? 0.9 : l.w >= 4 ? 1.5 : l.w >= 3 ? 2.2 : 3; if (!chosen.some((c) => Math.abs(c.day - l.day) < gap)) chosen.push(l); }
   const e = apart(m.score[Math.max(0, W)], m.score[1 - Math.max(0, W)]); chosen.push({ day: n, side: W, html: W < 0 ? `Level after ${n} days. A draw.` : by === 'districts' ? `Three days held. ${N(W)} wins on day ${n}.` : `Time. ${N(W)} wins, ${e[0]} to ${e[1]}.`, w: 7, plot: -1, tag: '' }); chosen.sort((a, b) => a.day - b.day || a.w - b.w);
   return { m, names, track: T, views, earn, share, lines: chosen, days: n, ok: V.hash(s) === m.hash, flips, turnText, by };
 }

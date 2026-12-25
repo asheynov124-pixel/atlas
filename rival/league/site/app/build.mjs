@@ -10,4 +10,6 @@ const js = (await build({ entryPoints: [new URL('src/main.ts', here).pathname], 
 const extra = fs.readdirSync(new URL('src', here)).filter((f) => f.endsWith('.css') && f !== 'style.css').sort(); // sections may bring their own sheet
 const css = ['style.css', ...extra].map((f) => rd('src/' + f)).join('\n').replace('%IMBUE%', b64('fonts/imbue-900.woff2')).replace('%INST%', b64('fonts/instrument.woff2'));
 const out = rd('src/page.html').replace('/*CSS*/', () => css).replace('"DATA"', () => JSON.stringify(data).replace(/</g, '\\u003c')).replace('/*JS*/', () => js.replace(/<\/script/g, '<\\/script'));
-const to = process.argv[3] ? new URL(process.argv[3], 'file://' + process.cwd() + '/') : new URL('index.html', here); fs.writeFileSync(to, out); console.log(to.pathname, (out.length / 1024).toFixed(0) + ' KB, sections:', good.join(' ') || 'none');
+// the embedded faces carry plain letters only
+const plain = out.replace(/é/g, 'e').replace(/É/g, 'E').replace(/\\xe9/g, 'e');
+const to = process.argv[3] ? new URL(process.argv[3], 'file://' + process.cwd() + '/') : new URL('index.html', here); fs.writeFileSync(to, plain); console.log(to.pathname, (out.length / 1024).toFixed(0) + ' KB, sections:', good.join(' ') || 'none');

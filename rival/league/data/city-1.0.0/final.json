@@ -506,6 +506,26 @@
     "feral.v1|foresight.v1": "aabaaaaabbaaaaabbbbabaaabaabaaaaaaaaaaaaababbaaaabbbabbaabbaaaaaaaaaaabaabaaaabaabaaaaabaaaaaaaabbbaaaabbbbaabaaabbababbaaaaababaaabbaabbaaaaabaaabababaaaaaaaaaabaaaabaababbbbaaaaabaaaababaaabaaaaaababababaaaaaaaabaaaabaaaabaaaabaaabaaabbabaaababaaabaaabaabaababababbaababaaaaaaabbabababbababaabbaaaabaaaaaaababbbbbbbaabbabaaaabbababbbbbabbabaabbbaaaabbbaaababaabaaaabbaaaaaabbbaaabbaabaababbbabaaaaa",
     "meridian.v1|foresight.v1": "abbaaabbaaabaabaabbbbbbbabbbbabbbaaabbaabaaaabaabbaabaaaaababaabababbabbbbbbaaabbbbbbbbbaabbabaaaaaaaaaabaaaabbbbbababbaabaaaabaaabbbbbabaabaaabaabaaaababababbaaaabaababbbabaabbbabbaabbbbabbbbbaabbbaabbbaaababbaabbbaaababaabababbbababbaaaababbababaaabbbaabbbabbaaabbaaaabaaaaabbabaabaaaababaaabbaaabbababbbababababaaabababababbbbbaaabaaaabbbaaaaaaaabaaaaaaaabbbbababbbbaaaababaaabaabaaabbbaabaaaabbbb"
    }
+  },
+  {
+   "number": 2,
+   "core": "city-1.0.0",
+   "ids": [
+    "actuary.v2",
+    "meridian.v2",
+    "famine.v1",
+    "mirror.v1"
+   ],
+   "sha": [
+    "f5534b8409dc",
+    "fb047eaca05a",
+    "73aea5601367",
+    "2d145fb0b8ae"
+   ],
+   "maps": 400,
+   "alphaPerPairing": 0.001388888888888889,
+   "status": "started",
+   "startedAt": "2026-12-25T05:07:59.099Z"
   }
  ]
 }
