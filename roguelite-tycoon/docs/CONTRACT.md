@@ -86,7 +86,7 @@ All have `e` (name) and `t` (run clock ms). Money amounts are numbers; format th
 |---|---|---|
 | `phase` | `from, to` | any phase change |
 | `coin` | | the coin is spent |
-| `customer` | `line, kind, seq` | next customer steps up. `kind`: `plain`, `dare` (no line), or one a boss/perk made |
+| `customer` | `line, kind, seq` | next customer steps up. `kind`: `plain`, `dare` (no line), or one a boss/perk made. `smash` (Crake's Broken to Order, no line): wants the bottle broken, pays nothing for a whole one |
 | `press` | `ware` | a pour begins |
 | `ring` | `ring, value` | the fill passes a ring (also rings past the brim) |
 | `tell` | `ms, style` | the glass begins to complain; it breaks in `ms` |
