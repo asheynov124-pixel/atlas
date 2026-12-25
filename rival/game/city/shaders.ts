@@ -80,9 +80,11 @@ void main(){
  float ao=mix(1.,mix(.34,1.,smoothstep(0.,26.,vP.y)),wall);
  vec3 sky=mix(vec3(.022,.030,.050),vec3(.060,.080,.128),N.y*.5+.5)*ao;
  vec3 dusk=vec3(.105,.062,.075)*max(0.,dot(N,normalize(vec3(-.86,.28,-.42))));
+ /* a moon, high in the south-east: every roof gets a bright side and a dark one */
+ vec3 moon=vec3(.118,.150,.215)*pow(max(0.,dot(N,normalize(vec3(.62,.62,.48)))),1.4)*mix(.55,1.,smoothstep(2.,14.,vP.y));
  vec3 up=lm(vP.xz+N.xz*4.5);float hh=max(vP.y,0.);
  vec3 street=up*(exp(-hh/8.5)*1.25+exp(-hh/30.)*.22)*(N.y>.5&&hh>2.?.35:1.);
- vec3 col=alb*(sky*2.1+dusk*1.5+street*1.15);
+ vec3 col=alb*(sky*1.75+moon*2.1+dusk*1.7+street*1.25);
  /* owners floodlight their own stone */
  if(own>0&&lit>0.&&m!=7&&m!=6&&m!=16){float fl=exp(-max(0.,hh-y0)/11.)*.55+exp(-hh/20.)*.35;col+=alb*oc*lit*wall*fl*.62;col+=alb*oc*lit*.05;}
  /* glass mirrors the dusk */
@@ -159,7 +161,7 @@ void main(){float dd=texture(uDp,q).a;vec4 c=texture(uD,q);vec4 pw=uIV*vec4(q*2.
  float coc=smoothstep(.6,1.9,abs(d-uFoc)/uFoc)*uFar;vec3 col=mix(c.rgb,bl*1.15+c.rgb*.15,coc*.72);
  /* river fog, lit by the streets under it */
  float rd=abs(P.z-rz(P.x-12.));vec3 L=texture(uL,P.xz/EXT+.5).rgb;L*=L;float lay=exp(-max(P.y,0.)/13.);
- float n=fb(P.xz*.010+vec2(uT*.018,-uT*.006)),n2=fb(P.xz*.031-vec2(uT*.03,0.));float fg=exp(-rd*rd/(95.*95.))*smoothstep(.40,.70,n*.75+n2*.35)*lay*.80;fg+=lay*.05*smoothstep(.35,.8,n);
+ float n=fb(P.xz*.010+vec2(uT*.018,-uT*.006)),n2=fb(P.xz*.031-vec2(uT*.03,0.));float fg=exp(-rd*rd/(95.*95.))*smoothstep(.46,.78,n*.75+n2*.35)*lay*.62;fg+=lay*.05*smoothstep(.35,.8,n);
  vec3 fc=vec3(.050,.072,.112)*mix(1.,.6,uNight)+L*1.15+bw*.10;col=mix(col,fc,clamp(fg,0.,.8));
  /* aerial perspective */
  float hz=1.-exp(-pow(max(0.,d-uFoc*.95)/max(900.,uFoc*.75),1.25));vec3 hc=mix(vec3(.050,.066,.108),vec3(.115,.082,.092),smoothstep(-.55,-.12,ray.y))+bw*.12;hc=mix(hc,hc*vec3(.42,.5,.72),uNight);col=mix(col,hc,clamp(hz,0.,.93));{float rr=length((P.xz-vec2(0.,-10.))*vec2(1.,.94)),mi=smoothstep(560.,1180.,rr+90.*(n-.5));vec3 mc=mix(vec3(.040,.055,.092),vec3(.070,.082,.120),smoothstep(-.9,-.3,ray.y))*mix(1.,.5,uNight)+bw*.05;col=mix(col,mc,mi*.985);}

@@ -12,7 +12,7 @@ export async function title(app: App, o: { returning?: boolean } = {}): Promise<
   const mark = el('div.mark', markup(titleMark()))
   const begin = el('button.begin', el('span', back ? 'Return to the city' : 'Begin'))
   const rate = income(g.s, 0)
-  const line = back ? el('p.where', `Day ${dayOf(g).toLocaleString('en-GB')}. ${money(g.s.cash[0])} in hand${rate > 0 ? `, ${money(rate)} more every second` : ''}.`) : el('p.where', 'Two of you want it. There is one river.')
+  const line = back ? el('p.where', `Day ${(dayOf(g) + 1).toLocaleString('en-GB')}. ${money(g.s.cash[0])} in hand${rate > 0 ? `, ${money(rate)} more every second` : ''}.`) : el('p.where', 'Two of you want it. There is one river.')
   L.el.append(el('div.dusk'), mark, el('div.foot', begin, line))
   const go = (): void => end.done()
   L.el.addEventListener('click', go)
@@ -25,4 +25,5 @@ export async function title(app: App, o: { returning?: boolean } = {}): Promise<
   app.sound(back ? 'open' : 'lamp')
   L.el.classList.add('gone')
   void L.close(isCalm() ? 200 : 900)
+  await app.wake()
 }

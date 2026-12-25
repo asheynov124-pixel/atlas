@@ -196,10 +196,16 @@ export class City implements CityView {
     this.movers(dt); G.frame(this.L, this.time); this.lastMs = performance.now() - t0
   }
   private discard(w: World): void { const G = this.gfx; for (const i of w.items) G.free(i.buf); G.free(w.traffic); G.free(w.water); G.free(w.lampBuf); G.free(w.stamps) }
+  /** Put up everything that is due, without drawing any of it. False if it was not done in time. */
+  async finish(ms: number): Promise<boolean> {
+    const t0 = performance.now(); let last = t0
+    for (const q of this.W.plots) { if (!q.dirty) continue; if (!this.ready) return false; this.mesh(this.W, q); this.paint(q); const t = performance.now(); if (t - t0 > ms) return false; if (t - last > 14) { await nap(0); last = performance.now() } }
+    this.smokeDue = this.lightDue = this.stale = true; return true
+  }
   /** At most a few milliseconds of new geometry per frame, what is in view first. */
   private rebuild(): void {
     const W = this.W, t = performance.now(); let any = false
-    for (let pass = 0; pass < 2; pass++) for (const q of W.plots) { if (!q.dirty) continue; const see = this.cam.sees(q.item.box); if (!pass && !see) continue; const old = q.item.box; this.mesh(W, q); this.paint(q); any = true; if (see) { this.touch(q); this.rects.push(old) } if (performance.now() - t > (this.frameR ? 9 : 4)) { pass = 2; break } }
+    for (let pass = 0; pass < 2; pass++) for (const q of W.plots) { if (!q.dirty) continue; const see = this.cam.sees(q.item.box); if (!pass && !see) continue; const old = q.item.box; this.mesh(W, q); this.paint(q); any = true; if (see) { this.touch(q); this.rects.push(old) } if (performance.now() - t > (this.L.dim > 0.9 ? 45 : this.frameR ? 9 : 4)) { pass = 2; break } }
     if (any) { this.smokeDue = this.lightDue = true }
   }
   /** Windows come on and go out a few at a time; trouble makes them stutter. */
@@ -347,7 +353,7 @@ export class City implements CityView {
   }
   quality(): number { return this.q }
   setQuality(q: number): void { this.q = q; const l = Math.min(this.top, q >= 0.93 ? 3 : q >= 0.75 ? 2 : q >= 0.55 ? 1 : 0); if (l !== this.lvl) { this.lvl = l; if (this.ready) this.resize() } }
-  stats(): Record<string, number> { return { draws: this.gfx.draws, triangles: Math.round(this.gfx.tris), ms: +this.lastMs.toFixed(2), rebuilt: this.rebuilt, d: Math.round(this.cam.d), level: this.lvl, w: this.gfx.W, h: this.gfx.H, sparks: this.spark.live, ...this.timings } }
+  stats(): Record<string, number> { return { draws: this.gfx.draws, triangles: Math.round(this.gfx.tris), ms: +this.lastMs.toFixed(2), rebuilt: this.rebuilt, todo: this.W ? this.W.plots.reduce((a, q) => a + (q.dirty ? 1 : 0), 0) : 0, d: Math.round(this.cam.d), level: this.lvl, w: this.gfx.W, h: this.gfx.H, sparks: this.spark.live, ...this.timings } }
 }
 const rise = (a: Anim): boolean => a.to - a.from > 1
 export { DISTRICTS, inside, cen, PLOT }

@@ -43,5 +43,6 @@ export interface CityView {
   /** counters for tests: draw calls, triangles, last frame ms */
   stats(): Record<string, number>
   /** Why there is no picture, once there is nothing more to try; and the button that tries all the same. */
+  finish(ms: number): Promise<boolean>
   dead?: string; again?(): void
 }

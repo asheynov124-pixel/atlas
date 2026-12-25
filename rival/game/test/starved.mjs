@@ -39,7 +39,7 @@ await new Promise(r => server.once('listening', r)); const base = 'http://127.0.
 
 async function chromium() {
   const { chromium } = createRequire(import.meta.url)('playwright'), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-  return { open: async url => { const c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage(); await p.goto(url); return { run: js => p.evaluate(js), shot: f => p.screenshot({ path: f }), tap: (x, y) => p.mouse.click(x, y), end: () => c.close() } }, end: () => b.close(), lanes: 4 }
+  return { open: async url => { const c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage(); await p.goto(url); return { run: js => p.evaluate(js), shot: f => p.screenshot({ path: f }), tap: (x, y) => p.mouse.click(x, y), end: () => c.close() } }, end: () => b.close(), lanes: 3 }
 }
 async function webkit() {
   const kids = [], port = 4500 + (process.pid % 400), disp = ':' + (90 + process.pid % 9), x = spawn('Xvfb', [disp, '-screen', '0', '1500x1000x24'], { stdio: 'ignore' }); kids.push(x); await wait(700)

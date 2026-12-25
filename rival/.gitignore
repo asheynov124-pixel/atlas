@@ -7,3 +7,5 @@ art/*/test*
 dist/page/
 dist/dev.html
 dist/page/
+dist/play.html
+dist/art.html

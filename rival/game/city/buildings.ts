@@ -228,14 +228,20 @@ export function split(P: Poly, t: number, r: Rnd, o: Poly[] = []): Poly[] {
   let b = 0, a = 0; const c = cen(P); for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > b) { b = l; a = Math.atan2(q[1] - p[1], q[0] - p[0]) } }
   const k = (r() - 0.5) * b * 0.18, x = c[0] + Math.cos(a) * k, z = c[1] + Math.sin(a) * k, nx = Math.cos(a), nz = Math.sin(a), cc = nx * x + nz * z; split(clip(P, nx, nz, cc), t, r, o); split(clip(P, -nx, -nz, -cc), t, r, o); return o
 }
+/** Ordinary roofs, as a town collects them over two centuries: slate, fired clay, lead, a little copper gone green. */
+const ROOFS: RGB[] = [[0.085, 0.1, 0.125], [0.1, 0.105, 0.13], [0.27, 0.118, 0.07], [0.235, 0.12, 0.085], [0.2, 0.085, 0.06], [0.17, 0.195, 0.22], [0.115, 0.17, 0.15], [0.145, 0.105, 0.095]]
 /** One ordinary house. lod 0 near the player, 1 outer city, 2 the horizon. */
 export function house(b: Mesh, P: Poly, r: Rnd, lod: number, low = 1): number {
   P = tidy(P, 1.5); const ir = inrad(P); if (ir < 2.4 || P.length < 3) return 0
   b.seed = (r() * 255) | 0; const k = r(), h = (8.5 + r() * 8.5) * low * (lod ? 0.72 : 1); b.t = [C.stone, C.cream, C.dbrick, C.terra, C.soot, C.brick][(r() * 6) | 0]
-  if (lod) { b.wall(P, 0, h, M.RES); b.t = [C.slate, C.tar, [0.12, 0.075, 0.06]][(r() * 3) | 0]; if (k < 0.55 && lod < 2) b.hip(P, h, 2.5 + r() * 3, M.TILE); else b.cap(P, h); return h }
+  if (lod) { b.wall(P, 0, h, M.RES); b.t = ROOFS[(r() * 8) | 0].map(x => x * 0.8) as RGB; if (k < 0.55 && lod < 2) b.hip(P, h, 2.5 + r() * 3, M.TILE); else b.cap(P, h); return h }
   b.wall(P, 0, 4.2, r() < 0.4 ? M.SHOP : M.RES, 1); b.wall(P, 4.2, h, M.RES); const Q = inset(P, -0.35); b.wall(Q, h, h + 0.6, M.PLAIN)
-  if (k < 0.36) { const I = mansard(b, P, h + 0.6, 4.2, Math.min(2.2, ir * 0.4), r() < 0.7 ? C.slate : C.zinc, r() < 0.5); const c = cen(I); chimney(b, c[0], c[1], h + 4, 2.6) }
-  else if (k < 0.66) { b.t = [C.slate, C.tile, C.zinc][(r() * 3) | 0]; const F = frame(P); if (P.length === 4 && r() < 0.6) { b.cap(P, h + 0.6, M.ROOF); b.gable(F, -F.hw, F.hw, -F.hd, F.hd, h + 0.6, F.hd * 0.7, M.TILE) } else b.hip(P, h + 0.6, 3.4, M.TILE); const c = F.at(F.hw * 0.6, F.hd * 0.3); chimney(b, c[0], c[1], h + 1, 4) }
+  if (k < 0.36) { const I = mansard(b, P, h + 0.6, 4.2, Math.min(2.2, ir * 0.4), ROOFS[[0, 1, 5, 6, 7, 2][(r() * 6) | 0]], r() < 0.6); const c = cen(I); chimney(b, c[0], c[1], h + 4, 2.6) }
+  else if (k < 0.66) { b.t = ROOFS[(r() * 8) | 0]; const F = frame(P); if (P.length === 4 && r() < 0.6) { b.cap(P, h + 0.6, M.ROOF); b.gable(F, -F.hw, F.hw, -F.hd, F.hd, h + 0.6, F.hd * 0.7, M.TILE) } else b.hip(P, h + 0.6, 3.4, M.TILE); const c = F.at(F.hw * 0.6, F.hd * 0.3); chimney(b, c[0], c[1], h + 1, 4) }
+  else if (k < 0.78 && ir > 4.4) { // somebody grows tomatoes up here, and has hung a lamp over the table
+    b.t = C.tar; b.flat(P, h + 0.6); const G = inset(P, 1.5), c = cen(P); b.t = [0.07, 0.1, 0.05]; b.cap(G, h + 0.8, M.GRASS); for (let i = 0; i < 4; i++) { const a = r() * 6.283, q: V2 = [c[0] + Math.cos(a) * ir * 0.62, c[1] + Math.sin(a) * ir * 0.62]; if (inside(G, q[0], q[1])) b.tree(q[0], q[1], 1.1 + r() * 0.7, h + 0.8) }
+    b.t = C.gold; b.cyl(c[0], c[1], 0.42, 0.42, h + 3.2, h + 4, 5, M.EM)
+  }
   else { b.t = C.tar; b.flat(P, h + 0.6); roofscape(b, P, h + 0.75, r, [], 0.6); if (r() < 0.25) { const c = cen(P); waterTower(b, c[0], c[1], h + 0.7, 0.8) } }
   return h + 4
 }

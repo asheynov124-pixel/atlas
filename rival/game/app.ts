@@ -283,7 +283,7 @@ function seek(f: number): void {
 const app: App = {
   get game() { return game }, get mode() { return mode }, get view() { return view }, get settings() { return settings },
   get now() { return mode === 'city' ? (job ? long.s.t : clock) : mode === 'finale' ? duelClock : mode === 'watch' ? head : reel.length ? reel[Math.min(reel.length - 1, Math.floor(head))].t : clock },
-  rivals, get across() { const t = mode === 'watch' && player ? player.tape : tape; return t ? t.rivalName : '' }, get duels() { return tapes.map(duelOf) }, get paused() { return paused }, get speed() { return speed }, get saved() { return saved },
+  rivals, wake, get across() { const t = mode === 'watch' && player ? player.tape : tape; return t ? t.rivalName : '' }, get duels() { return tapes.map(duelOf) }, get paused() { return paused }, get speed() { return speed }, get saved() { return saved },
   do: commands,
   set(s) { settings = { ...settings, ...s }; albumDue = true; apply(); soon() },
   sound(name, amount) { try { ring(name, amount) } catch (e) { report(e) } },
@@ -450,6 +450,20 @@ function ring(name: string, x = 0): void {
 }
 
 // ---------- opening the doors ----------
+/** What it is all for: before the first evening, the title shows the city some years on, one bank amber and the other blue. Then the lights go out. */
+let dreaming = false
+function dream(): Frame {
+  const own: number[] = [], ty: number[] = [], tier: number[] = [], h = (p: number, k: number): number => { const x = Math.sin((p + 1) * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x) }
+  for (let p = 0; p < N; p++) { const let_ = h(p, 1) < 0.2, a = h(p, 2); own.push(let_ ? -1 : p < N / 2 ? 0 : 1); ty.push(let_ ? -1 : [1, 1, 2, 3, 4, 5, 5, 7, 8, 8][Math.floor(h(p, 3) * 10)]); tier.push(let_ ? 0 : 2 + Math.floor(a * a * 15)) }
+  return { t: 0, own, ty, tier, inc: [1, 1] }
+}
+/** The first evening begins: down go the lights, and under the dark the city is its old small self again. */
+async function wake(): Promise<void> {
+  if (!dreaming) return; dreaming = false
+  view.overlay({ dim: 1 }); await new Promise(r => setTimeout(r, 420)); view.replay(null)
+  await view.finish(1500)
+  view.overlay(null)
+}
 async function start(): Promise<void> {
   veil(0.05)
   await breathe()
@@ -480,6 +494,8 @@ async function start(): Promise<void> {
   wire()
   view.resize()
   view.sync(game, app.now); view.frame(16)
+  // a slow machine goes without the dream rather than wait for it
+  if (first) { dreaming = true; view.replay(dream()); if (!(await view.finish(1600))) { dreaming = false; view.replay(null); await view.finish(4000) } view.frame(16) }
   veil(1)
   save(true)
   requestAnimationFrame(tick)
