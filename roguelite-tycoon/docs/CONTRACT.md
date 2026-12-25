@@ -258,7 +258,7 @@ A sale is always worked out in this order, whoever makes it:
 | `onGesture` | event | `{kind, pos, ring, t}` |
 | `onWalkOn` | event | `{back}` a stop is done. Set `back=true` to return to the lane for another stop in the same row |
 | `afterSale` | event | the finished sale: `{src, ware, ringN, ring, verdict, over, stall, crowd, total, crowdDelta, depth, data, tap, off, msToCrack}` |
-| `onCrack` | event | `{pos, ringN, value, ware, share, free, smash?, fell?}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts. `smash`: broken on purpose by `h.smash()`. `fell`: a bottle already sold, broken by `h.alsoBreak()` |
+| `onCrack` | event | `{pos, ringN, value, ware, share, free, held, smash?, fell?}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts. `smash`: broken on purpose by `h.smash()`. `fell`: a bottle already sold, broken by `h.alsoBreak()`. `held`: the thumb is still down |
 | `onHandSale` | event | same as `afterSale`, only `src:'hand'`, run just before it |
 | `onShelve` `onShelfTick` `onShelfSell` | event | `{slot, bottle, value?}` bottle = `{ware, stall, ringN, age, ms}`. In `onShelfSell` you may set `e.x` (extra multiplier) |
 | `onCrowd` | event | `{from, to, why}` |
@@ -286,6 +286,9 @@ A sale is always worked out in this order, whoever makes it:
 | `lose(slot)` `shelve({ware, ringN, stall?, age?})` (never past the brim) `sellShelf(slot, {x?, label?})` | shelf work. `shelve` returns the slot or -1 |
 | `setCopy(ringN, verdict?)` | give the Hands something to copy |
 | `handGo(ware)` | that Hand sells right now |
+| `handSell(ware, {ringN?, x?, label?, data?})` | that Hand sells right now, at a ring or multiplier of your choosing |
+| `cellar()` | `{places, ms, cap, full}` the shelf as every rule leaves it |
+| `tollBase()` | this leg's toll before discounts and debt |
 | `gain(ware, n)` | put `n` more of a ware on the stall for nothing, milestones included |
 | `debt(n)` | add to (or take from) what is owed |
 | `pearls(n)` `lamp(n)` `time(ms)` | tokens, lamps, leg time |
