@@ -542,7 +542,7 @@ var Gov = (function () {
     if (r.allowed_symbols.length && !isIn(r.allowed_symbols, sym)) block("universe", sym + " is outside the allowed list. Add it to the constitution on purpose, not in the middle of a trade.");
 
     // 3. Instruments and direction. Options and shorts always block until they can be sized.
-    r.oldSettings.forEach(function (n) { warn("old-setting", n + " in your rules no longer does anything. The governor cannot size options or short sales yet, so it always blocks them. Delete that line."); });
+    r.oldSettings.forEach(function (n) { warn("old-setting", n + " in your rules no longer does anything. The governor cannot size options or short sales yet, so it always blocks them. Remove it from your rules."); });
     if (o.option) { block("instrument", "This is an option. The governor cannot size options yet, so it always blocks them."); return verdict(); }
     if (isShort) block("no-shorts", "This would leave you short " + sym + " (selling " + plain(qty) + ", holding " + plain(heldQty) + (a.sold ? ", " + plain(a.sold) + " of them already in a placed sell" : "") + "). The governor cannot size short sales yet, so it always blocks them.");
     if (o.account === "unknown") risk("account-type", "The governor does not know this kind of account (found " + o.accountText + "). Use taxable, ira, roth_ira or 401k. It matters because a wash sale into a retirement account loses the tax loss for good." + mayGo);
@@ -819,6 +819,7 @@ function runCheck() {
   safely(() => paint(last));
   try { last = verdictNow(); paint(last); }
   catch (e) { console.error(e); last = {decision: "BLOCK", order: clone(order), findings: [{level: "BLOCK", rule: "well-formed", why: "The governor could not check this order (" + e.message + "), so treat it as blocked. Look at My rules and My account."}]}; safely(() => paint(last)); }
+  safely(showWho);
   const st = $("stamp"); if (lastDecision !== last.decision) { void st.offsetWidth; st.classList.add("press"); lastDecision = last.decision; }
 }
 function paint(v) {
@@ -864,7 +865,8 @@ function fillRules() {
 }
 function renderRulesMsg() {
   const trouble = Gov.rulesTrouble(rules), own = store.raw("tg.rules") != null;
-  $("rules-msg").innerHTML = trouble.length ? `<p class="note bad">${trouble.map(esc).join("<br>")}</p>` : own ? "" : `<div class="did"><b>These are the example rules.</b><p class="note">Change them to yours, above all the restricted symbols. Orders on your own account are blocked until you do.</p><div class="row"><button type="button" id="keep-rules">Keep these rules as they are</button></div></div>`;
+  const old = isObj(rules) && ("allow_short" in rules || "allow_options" in rules) ? `<div class="did"><b>Options and short sales are always blocked now.</b><p class="note">Your rules still hold the old switches for them. They do nothing.</p><div class="row"><button type="button" id="drop-old">Remove the old switches</button></div></div>` : "";
+  $("rules-msg").innerHTML = old + (trouble.length ? `<p class="note bad">${trouble.map(esc).join("<br>")}</p>` : own ? "" : `<div class="did"><b>These are the example rules.</b><p class="note">Change them to yours, above all the restricted symbols. Orders on your own account are blocked until you do.</p><div class="row"><button type="button" id="keep-rules">Keep these rules as they are</button></div></div>`);
 }
 // Saves only the box that changed, on top of the newest saved rules.
 function readRules(e) {
@@ -999,7 +1001,10 @@ function startCooldown() {
 $("loser").addEventListener("click", startCooldown);
 $("bar-go").addEventListener("click", () => $("verdict").scrollIntoView({behavior: "smooth", block: "start"}));
 $("rules").addEventListener("input", readRules); $("rules").addEventListener("change", readRules); $("rules").addEventListener("submit", e => e.preventDefault());
-$("rules-msg").addEventListener("click", e => { if (e.target.id !== "keep-rules") return; store.set("tg.rules", rules); renderRulesMsg(); runCheck(); });
+$("rules-msg").addEventListener("click", e => {
+  if (e.target.id === "drop-old") { reload(); if (!isObj(rules)) return; delete rules.allow_short; delete rules.allow_options; } else if (e.target.id !== "keep-rules") return;
+  store.set("tg.rules", rules); renderRulesMsg(); runCheck();
+});
 // focusout as well: a half-typed date or number does not always send a change.
 ["change", "focusout"].forEach(n => $("acct").addEventListener(n, e => { if (e.target.matches("input,select")) readAccount(e.target); }));
 $("acct").addEventListener("submit", e => e.preventDefault());
