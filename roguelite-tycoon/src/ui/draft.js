@@ -12,16 +12,16 @@ const NAIL_IN = .13, STAGGER = .14, TEAR = .78;
 function layout(L, n) {
   const { W, H, land } = L;
   if (!land) {
-    const foot = H - L.bot - 8, btn = 50, rail = 58, railY = foot - btn - 8 - rail, tall = clamp((H - L.top) * .405, 264, 352), by = railY - 10 - tall, fence = by + 22;
-    const g = 7, bw = min(132, (W - 14 - g * (n - 1)) / Math.max(n, 3)), x0 = (W - bw * n - g * (n - 1)) / 2;
+    const foot = H - L.bot - 8, btn = 50, rail = 58, railY = foot - btn - 8 - rail, tall = clamp((H - L.top) * (H < 760 ? .44 : .405), 264, 352), by = railY - 10 - tall, fence = by + 22;
+    const g = 7, bw = min(n < 3 ? 168 : 132, (W - 14 - g * (n - 1)) / max(n, 2)), x0 = (W - bw * n - g * (n - 1)) / 2;
     return { fence, bills: Array.from({ length: n }, (_, i) => ({ x: x0 + i * (bw + g), y: by + [5, 0, 7][i % 3], w: bw, h: tall - [5, 0, 7][i % 3], tilt: [-.012, .008, .016][i % 3] })),
-      rail: { x: 0, y: railY, w: W, h: rail, k: .54 }, btns: { y: foot - btn, h: btn, x: 10, w: W - 20 }, speech: { x: 16, y: L.top + 22, w: W - 32, z: 33, zmin: 24, max: 4 },
+      rail: { x: 0, y: railY, w: W, h: rail, k: .54 }, btns: { y: foot - btn, h: btn, x: 10, w: W - 20 }, speech: { x: 16, y: L.top + 14, w: W - 32, z: 32, zmin: 23, max: 3 },
       fig: { x: W + 6, s: clamp((fence - L.top - 78) / 385, .62, 1), top: L.top + 104 } };
   }
   const foot = H - 22, btn = 70, rail = 96, railY = foot - rail, by = 226, tall = railY - 26 - by, fence = 372;
   const area = min(980, W * .64), g = 22, bw = min(300, (area - 50 - g * 2) / 3), x0 = 48;
   const right = x0 + bw * 3 + g * 2; return { fence, gapX: right - 20, lowF: 660, bills: Array.from({ length: n }, (_, i) => ({ x: x0 + i * (bw + g), y: by + [8, 0, 12][i % 3], w: bw, h: tall - [8, 0, 12][i % 3], tilt: [-.012, .007, .015][i % 3] })),
-    rail: { x: 0, y: railY, w: right + 6, h: rail, k: .92 }, btns: { y: foot - btn - 26, h: btn, x: right + 34, w: W - right - 64 }, speech: { x: 48, y: 40, w: min(790, W * .56), z: 58, zmin: 38, max: 3 },
+    rail: { x: 0, y: railY, w: right + 6, h: rail, k: .92 }, btns: { y: H - 196, h: 74, x: right + 40, w: W - right - 76, stack: true }, speech: { x: 48, y: 40, w: min(790, W * .56), z: 58, zmin: 38, max: 3 },
     fig: { x: W + 10, s: clamp((W - x0 - bw * 3 - g * 2 + 150) / 430, 1.05, 1.42), top: 34 } };
 }
 
@@ -37,10 +37,10 @@ function plate(L, lay, act) {
     halftone(c, null, [0, F - 230 * m, W, F], 7 * m * I.dot, .42, act === 3 ? I.shade2 : I.shade2, (x, y) => clamp((y - (F - 190 * m)) / (190 * m)) * .5 * clamp(1 - x / W * 1.25));
     // the sea, listening over the fence
     const wv = new Path2D(), ln = new Path2D(), r = rng(5), sc = land ? 1.35 : .62;
-    let p = [[-40, F + 40, 1], [-40, F - 26 * sc, 1]]; for (let x = -60 * sc, i = 0; x < W + 60; i++) { const st = (92 + 46 * sin(i * 2.7)) * sc, h = st * (.74 + .16 * sin(i * 1.9 + 1)), y = F - (16 + 12 * sin(i * 1.3)) * sc, X = u => x + u * st, Y = v => y - h * v;
+    let p = [[-40, F + 40, 1], [-40, F - 26 * sc, 1]]; for (let x = -60 * sc, i = 0; x < (land ? lay.gapX - 120 : W + 60); i++) { const st = (92 + 46 * sin(i * 2.7)) * sc, h = st * (.74 + .16 * sin(i * 1.9 + 1)), y = F - (16 + 12 * sin(i * 1.3)) * sc, X = u => x + u * st, Y = v => y - h * v;
       p.push([X(0), y + 6, 0], [X(.22), Y(.26), 0], [X(.42), Y(.66), 0], [X(.62), Y(.95), 0], [X(.84), Y(1.05), 0], [X(1.06), Y(.95), 0], [X(1.2), Y(.74), 0], [X(1.28), Y(.4), 1], [X(1.17), Y(.62), 0], [X(1.15), Y(.46), 1], [X(1.08), Y(.7), 0], [X(1.05), Y(.58), 1], [X(.96), Y(.75), 0], [X(.8), Y(.7), 0], [X(.7), Y(.48), 0], [X(.74), Y(.2), 0], [X(.92), Y(-.04), 0], [X(1.1), y + 5, 0]);
       wedge(ln, X(.06), Y(-.1), X(.4), Y(.34), X(.68), Y(.86), 2.8 * sc, .6); wedge(ln, X(.16), Y(-.2), X(.44), Y(.18), X(.6), Y(.6), 2.3 * sc, .6); wedge(ln, X(.72), Y(.92), X(1), Y(1), X(1.17), Y(.7), 2 * sc, .4); x += st * 1.24 }
-    p.push([W + 60, F - 10, 1], [W + 60, F + 40, 1]); spl(p, true, wv, .42); c.fillStyle = I.ink; c.fill(wv); c.fillStyle = I.neg; c.fill(ln);
+    { const e = land ? lay.gapX : W + 60; p.push([e, F - 10, 1], [e, F + 40, 1]) } spl(p, true, wv, .42); c.fillStyle = I.ink; c.fill(wv); c.fillStyle = I.neg; c.fill(ln);
   });
 }
 function fence(L, lay, act) {
@@ -54,14 +54,14 @@ function fence(L, lay, act) {
       for (let j = 0; j < 3; j++) { wedge(g, kx - 7 - j * 4, ky - 26 - j * 9, kx - 15 - j * 6, ky, kx - 6 - j * 4, ky + 26 + j * 9, 2, .5); wedge(g, kx + 7 + j * 4, ky - 26 - j * 9, kx + 15 + j * 6, ky, kx + 6 + j * 4, ky + 26 + j * 9, 2, .5) } c.fill(g); c.beginPath(); c.ellipse(kx, ky, 4, 7, .2, 0, TAU); c.fill(); c.restore();
       c.fillStyle = I.paper; if (x) c.fill(cut(`${x - .6},${low(x) + 2} ${x - .6},${low(x) + 90} ${x - .4},${low(x) + (land ? 330 : 190)} ${land ? 4 : 2.6} .05`)); c.fillStyle = gr; if (x) c.fillRect(x - .9, low(x), land ? 1.8 : 1.2, H) }
     // ghosts of older bills
-    c.fillStyle = gr; for (let i = 0; i < (land ? 9 : 5); i++) { c.save(); c.translate(r() * W, 30 + r() * (H - F - 120)); c.rotate((r() - .5) * .5); c.fill(sheet(16 + r() * 26, 10 + r() * 16, i + 40, 4, 6)); c.restore() }
+    c.fillStyle = gr; for (let i = 0; i < (land ? 9 : 5); i++) { c.save(); { const x = r() * W; c.translate(x, low(x) + 40 + r() * (H - F - 130 - low(x))) } c.rotate((r() - .5) * .5); c.fill(sheet(16 + r() * 26, 10 + r() * 16, i + 40, 4, 6)); c.restore() }
   });
 }
 
 // ---------- a handbill. Print treatment tells you how rare it is.
 const LOOK = card => card.pact ? 'pact' : ['one', 'red', 'black'][clamp(card.rarity || 0, 0, 2)];
 function measureBill(card, w, h, land) {
-  const m = (land ? 20 : 9) + (LOOK(card) === 'black' ? (land ? 8 : 5) : 0), iw = w - m * 2, foot = land ? 34 : 21, sy = 1.32; let z = land ? 31 : 23, zmin = land ? 22 : 17, zmax = land ? 104 : 47, best;
+  const m = (land ? 20 : 9) + (LOOK(card) === 'black' ? (land ? 8 : 5) : 0), iw = w - m * 2, foot = land ? 34 : 21, sy = 1.32; let z = land ? 31 : 23, zmin = land ? 21 : 15.5, zmax = land ? 104 : 47, best;
   for (let i = 0; i < 60; i++) {
     const lines = wrap(kit.c, card.text, z, iw, LAB, .1), lh = z * (land ? 1.08 : 1.05), th = lines.length * lh, L = woodLines(card.name, iw, zmax, sy), nh = woodH(L), left = h - m * 1.2 - foot - th - nh - (land ? 46 : 25), cs = left / 96;
     best = { m, iw, z, lh, lines, th, L, nh, sy, cs: clamp(cs, .42, land ? 2.35 : 1.18), foot }; if (cs >= (land ? 1.45 : .78)) break;
@@ -80,7 +80,7 @@ function bill(card, w, h, land, seed) {
     if (look === 'one') { c.fillStyle = BONE; c.fillRect(0, 0, w, h); rays(c, cx, cy, R * .2, 26, h, PALE, .26); halftone(c, null, [0, h * .62, w, h], land ? 7 : 5, .42, DUSK, (x, y) => clamp((y - h * .7) / (h * .4)) * .7) ; tone = DUSK }
     if (look === 'red') { print(a => { c.fillStyle = RED; c.fill(a) }); rays(c, cx, cy, R * .3, 22, R * 1.9, RED2, .3); ink = PALE; off = [INK, 1.6 * u, 1.9 * u]; small = BONE; foot = BONE; tone = INK }
     if (look === 'black') { print(a => { c.fillStyle = INK; c.fill(a) }); c.save(); c.beginPath(); c.rect(inset * 2, inset * 2, w - inset * 4, h); c.clip(); rays(c, cx, cy, R * .3, 20, h * .75, RED, .3); c.restore(); c.fillStyle = INK; c.fill(spl(`0,${cy + R * 1.15}! ${w * .3},${cy + R * 1.02} ${w * .7},${cy + R * 1.02} ${w},${cy + R * 1.15}! ${w},${h}! 0,${h}!`)); ink = PALE; off = [RED, 1.6 * u, 1.9 * u]; small = BONE; foot = BONE; tone = INK }
-    if (look === 'pact') { print(a => { c.fillStyle = INK; c.fill(a); c.save(); c.clip(a); c.fillStyle = RED; const y0 = cy + R * .35, y1 = cy - R * .5; c.fill(spl(`-9,${y0}! ${w * .18},${y0 + 10 * u}! ${w * .22},${y0 - 7 * u}! ${w * .44},${y0}! ${w * .5},${y1 - 6 * u}! ${w * .72},${y1 + 8 * u}! ${w * .78},${y1 - 9 * u}! ${w + 9},${y1}! ${w + 9},${h + 9}! -9,${h + 9}!`)); c.restore() }); ink = PALE; off = [INK, 1.6 * u, 1.9 * u]; small = BONE; foot = BONE; tone = null }
+    if (look === 'pact') { print(a => { c.fillStyle = INK; c.fill(a); c.save(); c.clip(a); c.fillStyle = RED; const y0 = cy + R * 1.7, y1 = cy - R * .15; c.fill(spl(`-9,${y0}! ${w * .18},${y0 + 10 * u}! ${w * .22},${y0 - 7 * u}! ${w * .44},${y0}! ${w * .5},${y1 - 6 * u}! ${w * .72},${y1 + 8 * u}! ${w * .78},${y1 - 9 * u}! ${w + 9},${y1}! ${w + 9},${h + 9}! -9,${h + 9}!`)); c.restore() }); ink = PALE; off = [INK, 1.6 * u, 1.9 * u]; small = BONE; foot = BONE; tone = null; const hz = (land ? 74 : 33); (card.backers || []).slice(0, 2).forEach((b, i) => { c.save(); c.translate(i ? w - m * .7 - hz : m * .7, i ? m * .8 : m * .8 + chH - hz * .9); c.scale(hz / 100, hz / 100); drawHead(c, b); c.restore() }) }
     // the sun the charm hangs in
     if (look === 'one') { c.fillStyle = tone; c.beginPath(); c.arc(cx, cy, R * .82, 0, TAU); c.fill(); halftone(c, null, [cx - R, cy - R, cx + R, cy + R], land ? 5.4 : 3.6, .42, DUSK2, (x, y) => { const d = Math.hypot(x - cx, y - cy) / (R * .82); return d > 1 ? 0 : clamp(d * 1.1 - .35 + (y - cy) / R * .3) * .8 }) }
     if (look === 'red' || look === 'black') { c.fillStyle = look === 'red' ? INK : PALE; c.beginPath(); c.arc(cx, cy, R * .8, 0, TAU); c.fill(); if (look === 'black') halftone(c, null, [cx - R, cy - R, cx + R, cy + R], land ? 5.4 : 3.6, .42, DUSK2, (x, y) => { const d = Math.hypot(x - cx, y - cy) / (R * .8); return d > .98 ? 0 : clamp(d - .3) * .7 }) }
@@ -132,7 +132,7 @@ export default {
     S.shown = [];
     lay.bills.forEach((r, i) => { const card = d.cards[i]; if (i !== S.pick) this.one(app, c, L, r, card, i, t, act) });
     this.rail(app, c, L, lay, t, perks, d, act);
-    this.buttons(app, c, L, lay, d, v);
+    this.buttons(app, c, L, lay, d, v, t);
     if (S.pick >= 0) this.tear(app, c, L, lay, d, t, act, perks);
     if (S.look !== null) this.detail(app, c, L, lay, d, t, v);
     c.restore();
@@ -151,7 +151,7 @@ export default {
   },
   hang(c, s, w, t, card, i, p, a) { const k = s.q.cs; c.save(); c.translate(w / 2, s.cy - 49 * k); c.rotate(sin(t * 1.25 + i * 1.7) * .055 + exp(-max(0, a - NAIL_IN) * 3) * sin(a * 16) * .4 + p * .1); c.scale(k, k); c.translate(-35, 0); charm(c, card.id, t, { jerk: p, gilded: card.gilded }); c.restore(); nail(c, w / 2, max(5, s.cy - 49 * k), kit.L.land ? 1.9 : 1.15) },
   speech(c, L, lay, t, d, I, act) {
-    const q = lay.speech; let z = q.z, lines; for (; z > q.zmin; z -= 1) { lines = wrap(c, S.say, z, q.w, NUM); if (lines.length <= q.max && lines.length * z * .93 < (L.land ? 180 : 128)) break } lines = wrap(c, S.say, z, q.w, NUM);
+    const q = lay.speech; let z = q.z, lines; for (; z > q.zmin; z -= 1) { lines = wrap(c, S.say, z, q.w, NUM); if (lines.length <= q.max && lines.length * z * .93 < (L.land ? 180 : 100)) break } lines = wrap(c, S.say, z, q.w, NUM);
     const lz = L.land ? 25 : 17; txt(c, NAME[d.backer] || '', q.x, q.y + lz * .5, lz, RED, { f: LAB, ls: .8, w: 3, kc: I.paper });
     let left = floor((t - S.sayT) * 30); lines.forEach((s, i) => { if (left <= 0) return; const cut = left >= s.length ? s : s.slice(0, max(s.lastIndexOf(' ', left), 0)); left -= s.length; if (cut) txt(c, cut, q.x - 1, q.y + lz * .55 + z * .93 * (i + 1), z, I.ink, { w: L.land ? 7 : 4.5, kc: I.paper }) });
   },
@@ -163,12 +163,16 @@ export default {
     perks.forEach((p, i) => { const x = x0 + slot * (i + .5), id = 'own' + i, can = d.gildable && d.gildable.includes(p.id), h = press(id); c.save(); c.translate(x, y + 1); c.rotate(sin(t * 1.2 + i * 1.4) * .05 + h * .2); c.scale(k * (1 + h * .08), k * (1 + h * .08)); c.translate(-35, 0); charm(c, p.id, t, { jerk: 0, gilded: p.gilded }); c.restore();
       if (S.pick < 0) region(id, x - slot / 2, y - 4, slot, r.h, { label: 'Yours: ' + p.name, tap: () => { S.look = S.look === i ? null : i; S.lt = kit.t } }) });
   },
-  buttons(app, c, L, lay, d) {
-    const b = lay.btns, off = S.pick >= 0, g = 8, held = L.land ? 96 : 66, w = (b.w - held - g * 2) / 2, pe = app.v.pearls;
-    // pearls in hand
-    const lk = pulse('pearls', 5); cached(c, 'ph' + pe + b.h, held, b.h, b.x, b.y, c => { pearl(c, b.h * .3, b.h * .5, b.h * .24); txt(c, String(pe), b.h * .64, b.h * .5 + b.h * .24, b.h * .66, BONE, { sy: 1.08 }) });
-    board(c, 'reroll', b.x + held + g, b.y, w, b.h, { label: 'NEW BILLS', cost: d.rerollCost, look: 'bone', off: off || !d.canReroll, key: 'KeyR', tilt: -.008, size: b.h * .43, say: 'New bills for ' + d.rerollCost + ' pearls', tap: () => { const r = app.act({ type: 'reroll' }); if (r && !r.ok) app.toast && app.toast(r.why) } });
-    board(c, 'skip', b.x + held + g * 2 + w, b.y, w, b.h, { label: 'TAKE NONE', gain: d.skipPearls, look: 'red', off, key: 'KeyS', tilt: .008, size: b.h * .43, say: 'Take none, get ' + d.skipPearls + ' pearls', tap: () => { const r = app.act({ type: 'skipDraft' }); if (r && !r.ok) app.toast && app.toast(r.why) } });
+  buttons(app, c, L, lay, d, v, t) {
+    const b = lay.btns, off = S.pick >= 0, g = 8, land = L.land, held = land ? 124 : 68, th = land ? b.h * 2 + 14 : b.h + 2, w = b.stack ? b.w - held - 18 : (b.w - held - g * 2) / 2, pe = app.v.pearls, pp = pulse('pearls', 5);
+    if (S.pearls !== undefined && S.pearls !== pe) bump('pearls'); S.pearls = pe; const say = r => { if (r && !r.ok && app.toast) app.toast(r.why) };
+    // pearls in hand: a luggage tag
+    c.save(); c.translate(b.x + held / 2, b.y); c.rotate(-.03 + sin(t * 1.1) * .012 + pp * .1); c.scale(1 + pp * .1, 1 + pp * .1); cached(c, 'ph' + pe + th, held + 8, th + 8, -held / 2, 0, c => {
+      const q = held * .2, tag = spl(`${q},0! ${held - q},0! ${held},${q}! ${held - 1},${th * .5} ${held},${th}! ${held * .5},${th - 2} 0,${th}! 1,${th * .5} 0,${q}!`); key(c, tag, BONE, 1.6, INK); c.fillStyle = INK; c.beginPath(); c.arc(held / 2, q * .55, land ? 5 : 3, 0, TAU); c.fill();
+      if (land) { pearl(c, held / 2, th * .34, 24); txt(c, String(pe), held / 2, th * .86, 64, INK, { a: 'center', sy: 1.1 }) } else { const z = 30, n = measure(c, String(pe), z), x = (held - n - 25) / 2; pearl(c, x + 10, th * .57, 10); txt(c, String(pe), x + 25, th * .57 + 11.5, z, INK, { sy: 1.12 }) } }, -4, -4); c.restore();
+    const x1 = b.x + held + (b.stack ? 18 : g), x2 = b.stack ? x1 : x1 + w + g, y2 = b.stack ? b.y + b.h + 14 : b.y;
+    board(c, 'reroll', x1, b.y, w, b.h, { label: 'NEW BILLS', cost: d.rerollCost, look: 'bone', off: off || !d.canReroll, key: 'KeyR', tilt: -.008, size: b.h * .5, say: 'New bills for ' + d.rerollCost + ' pearls', tap: () => say(app.act({ type: 'reroll' })) });
+    board(c, 'skip', x2, y2, w, b.h, { label: 'TAKE NONE', gain: d.skipPearls, look: 'red', off, key: 'KeyS', tilt: .008, size: b.h * .5, say: 'Take none, get ' + d.skipPearls + ' pearls', tap: () => say(app.act({ type: 'skipDraft' })) });
   },
   // the picked one: ripped off its nail, held up, then its charm drops on to the string
   tear(app, c, L, lay, d, t, act, perks) {
