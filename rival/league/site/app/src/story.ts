@@ -11,7 +11,7 @@ export function mount(el: HTMLElement, D: any, api: Api) {
   const seen = new Set(S.map((s) => s.matchId)); const list = D.matches.filter((m: any) => C.has(m.a) && C.has(m.b)).slice(0, 14);
   el.innerHTML = `<header class="mh"><p class="ear">${esc(date)}</p><h1>The Night Record</h1><p class="ear r">${T.rankedGames ? `${api.money(T.rankedGames)} ranked games, ${words(T.rounds ?? 0)} rounds` : ''}</p></header>
   <article class="top"><div class="tt"><h2>${esc(said(last.title))}</h2><p class="by">${esc(when(last))}</p>${body(last)}${link(last)}</div><div class="sunbox" aria-hidden="true"><canvas id="lead"></canvas></div></article>
-  <h3 class="bar"><span>How the night went</span></h3><div class="cols">${rest.map((s) => `<article><p class="by">${esc(when(s))}</p><h2>${esc(said(s.title))}</h2>${pic(s)}${body(s)}${link(s)}</article>`).join('')}</div>
+  <h3 class="bar"><span>How the night went</span></h3><div class="cols${rest.length === 4 || rest.length === 2 ? ' two' : ''}">${rest.map((s) => `<article><p class="by">${esc(when(s))}</p><h2>${esc(said(s.title))}</h2>${pic(s)}${body(s)}${link(s)}</article>`).join('')}</div>
   ${list.length ? `<h3 class="bar"><span>Matches kept for the record</span></h3><div class="rsl">${list.map((m: any) => `<button data-o="${esc(m.id)}"><b>${res(m)}</b><span>Round ${m.round}, ${how(m)}</span></button>`).join('')}</div>` : ''}`;
   el.querySelectorAll<HTMLElement>('[data-o]').forEach((b) => (b.onclick = () => api.openMatch(b.dataset.o!)));
   // two portraits, and beside them the land between them: the lead, day by day, ruled like an engraver's hills

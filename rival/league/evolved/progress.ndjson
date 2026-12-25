@@ -12,3 +12,4 @@
 {"gen":60,"matches":181158,"min":17.6,"champ":8593,"island":"tide","steady":1,"reader":0.975,"readerShare":0.337,"wins":{"wolves":0.54,"misers":0.39,"magpies":0.04,"tide*":0.93,"ember":0.57,"tide":0.86},"odd":0,"hall":15,"tree":960}
 {"gen":65,"matches":196226,"min":20.1,"champ":9295,"island":"tide","steady":1,"reader":1,"readerShare":0.334,"wins":{"wolves":0.43,"misers":0.46,"magpies":0.11,"tide*":0.89,"ember":0.64,"tide":0.86},"odd":0,"hall":16,"tree":906}
 {"gen":70,"matches":211294,"min":22.9,"champ":9997,"island":"tide","steady":1,"reader":1,"readerShare":0.347,"wins":{"wolves":0.43,"misers":0.39,"magpies":0.04,"tide*":0.86,"ember":0.71,"tide":0.79},"odd":0,"hall":17,"tree":1089}
+{"gen":75,"matches":226382,"min":25.5,"champ":10703,"island":"tide","steady":1,"reader":1,"readerShare":0.345,"wins":{"wolves":0.39,"misers":0.36,"magpies":0.18,"tide*":0.82,"ember":0.64,"tide":0.77},"odd":0,"hall":18,"tree":1011}
