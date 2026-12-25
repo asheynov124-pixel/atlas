@@ -96,7 +96,10 @@ export function edition(g: Game, r: Report, names: Names): Edition {
   figures.push({ name: 'Districts, yours and ' + (rival >= 0 ? 'theirs' : 'theirs'), value: `${h[0]} and ${h[1]}` })
   const deck = lead.tag === 'grew' || lead.tag === 'quiet' ? `${cap(money(r.earned))} taken in ${days === 1 ? 'a single day' : days.toLocaleString('en-GB') + ' days'}` : `While the owner was out: ${money(r.earned)} taken, ${r.fires ? n2w(r.fires) + (r.fires === 1 ? ' fire' : ' fires') : 'nothing burned'}`
   const tail = lead.tag === 'grew' || lead.tag === 'quiet' ? '' : ` Takings on this side came to ${money(r.earned)}${kept > 0.05 ? ', with ' + money(r.wasted) + ' more left lying in full tills' : ''}.`
-  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: lead.head, deck, body: lead.body + tail, p: lead.p >= 0 ? lead.p : best, tag: lead.tag, who: lead.who ?? -1, stories, figures }
+  // names that begin with The lose their capital inside a sentence
+  const mid = (t: string): string => t.replace(/([a-z,;] )The (?=[A-Z])/g, '$1the ')
+  for (const x of stories) { x.head = mid(x.head); x.body = mid(x.body) }
+  return { day: d1, edition: 'Morning edition', era: ERAS[g.era - 1], head: mid(lead.head), deck: mid(deck), body: mid(lead.body + tail), p: lead.p >= 0 ? lead.p : best, tag: lead.tag, who: lead.who ?? -1, stories, figures }
 }
 /** For the ledger, any time: today's page from the last days in the log. */
 export function todays(g: Game, frames: Report['frames'], names: Names, back = 5): Edition {

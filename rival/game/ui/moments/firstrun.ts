@@ -1,7 +1,7 @@
 // The first minutes: nobody explains anything, one place at a time simply asks to be touched.
 // The everyday interface keeps doing the work (taps, deeds, routes); this only lights the next thing and says one line about it.
 import { el, markup, isCalm, isWide } from '../kit.ts'
-import { type App, Layer, later, paint, price, style, host, subtitle, many } from './common.ts'
+import { type App, Layer, later, paint, price, style, host, subtitle } from './common.ts'
 import { portrait, rivalName, epithet, say, castOf } from './speak.ts'
 import { nameOf, district } from './names.ts'
 import type { UI } from '../ui.ts'
@@ -36,7 +36,7 @@ export function firstRun(app: App, ui?: UI): FirstRun {
       show: g => { if (at < 0 || S.canBuy(g, at)) { let v = 0; at = -1; for (const p of free(g)) { const c = S.buildCost(g, p, 0); if (c <= g.s.cash[0]) { const x = worth(g, p, 0); if (x > v) { v = x; at = p } } } } return at < 0 ? null : [{ p: at, text: price(S.buildCost(g, at, 0)) }] }, done: g => count(g) >= 2 },
     { key: 'choose', line: 'A busy corner costs more. A quiet one leaves money over.',
       ready: g => { const [a, b] = two(g); return a >= 0 && b >= 0 && g.s.cash[0] >= S.buildCost(g, a, 0) },
-      show: g => { if (pair.length !== 2 || pair.some(p => S.canBuy(g, p))) pair = two(g); return pair.some(p => p < 0) ? null : pair.map((p, i) => ({ p, text: many(peopleNear(g, p), 'person', 'people'), sub: (i ? 'quiet, ' : 'busy, ') + price(S.buildCost(g, p, 0)) })) }, done: g => count(g) >= 3 },
+      show: g => { if (pair.length !== 2 || pair.some(p => S.canBuy(g, p))) pair = two(g); return pair.some(p => p < 0) ? null : pair.map((p, i) => ({ p, text: peopleNear(g, p) + ' people', sub: (i ? 'quiet, ' : 'busy, ') + price(S.buildCost(g, p, 0)) })) }, done: g => count(g) >= 3 },
     { key: 'cafe', line: 'Your first café. It wants people, and no other café beside it.', ready: g => S.unlocked(g, 2) && (at = cafe(g)) >= 0 && g.s.cash[0] >= S.buildCost(g, at, 2),
       show: g => (at < 0 || S.canBuy(g, at) ? null : [{ p: at, text: 'Café', sub: price(S.buildCost(g, at, 2)) }]), done: g => { for (let p = 0; p < N; p++) if (g.s.own[p] === 0 && g.s.ty[p] === 2) return true; return false } },
     { key: 'runner', line: 'Somebody wants to do the rounds for you. Open Runners.', ready: g => S.runners(g) > 0,

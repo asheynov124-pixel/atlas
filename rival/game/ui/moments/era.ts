@@ -37,8 +37,8 @@ export async function eraTurn(app: App): Promise<boolean> {
     return [
       el('p.kick', `The ${ORD[g.era - 1]} age is over`), el('h1', next.name), el('p.prose', next.text),
       el('ul.changes', next.changes.map(x => el('li', x))),
-      el('div.ledger2', el('div', el('h3', 'Stays'), el('p', 'Every address you own, its trade, and one place with all its floors.')), el('div', el('h3', 'Goes'), el('p', `The money in hand, and the storeys. Most places start again from the foundations.`))),
-      el('p.mult', el('b.num', '\u00d7' + times(mult)), el('span', `Everything you earn from now on, because you took ${money(g.s.earn[0])} in ${old.name}.` + (g.legacy.length ? ` With the ages before it, ${times(all)} times.` : ''))),
+      el('div.ledger2', el('div', el('h3', 'Stays'), el('p', 'Every address you own, its trade, and the floors of one place you choose.')), el('div', el('h3', 'Goes'), el('p', `The money in hand, and the storeys. Most places start again from the foundations.`))),
+      el('p.mult', el('b.num', '\u00d7' + times(mult)), el('span', `Everything you earn from now on, because you took ${money(g.s.earn[0])} in this age.` + (g.legacy.length ? ` With the ages before it, ${times(all)} times.` : ''))),
       foot(next_('Choose what stays'), 'Not yet', shut)]
   }
   let plates: [number, HTMLCanvasElement][] = []
@@ -100,10 +100,10 @@ export async function eraPreview(app: App): Promise<void> {
   if (g.era > 3) { await L.close(0); return }
   const next = ERA_TEXT[g.era], gate = S.GATES[g.era - 1], e = g.s.earn[0], need = g.era * 2, won = Math.min(need, g.beaten), inc = E.income(g.s, 0)
   const wait = e < gate && inc > 0 ? (gate - e) / inc : 0
-  const row = (name: string, now: string, k: number, small: string): HTMLElement => el('div.ask', el('p', el('b', name), el('span.num', now)), el('i.rule', el('i', { style: `width:${(clamp(k, 0, 1) * 100).toFixed(1)}%` })), el('p.soft', small))
+  const row = (name: string, now: string, k: number, small: string): HTMLElement => el('div.need', el('p', el('b', name), el('span.num', now)), el('i.rule', el('i', { style: `width:${(clamp(k, 0, 1) * 100).toFixed(1)}%` })), el('p.soft', small))
   const page = el('article.act.paper',
     el('p.kick', 'Not yet'), el('h1', next.name), el('p.prose', next.short), el('ul.changes', next.changes.map(x => el('li', x))),
-    row('Money taken in this age', `${money(e)} of ${money(gate)}`, Math.log10(1 + e) / Math.log10(1 + gate), e >= gate ? 'Done.' : wait > 0 && wait < 86400 * 60 ? `About ${span2(wait)} more at today\u2019s pace.` : 'It grows faster than it looks.'),
+    row('Money taken', `${money(e)} of ${money(gate)}`, e / gate, e >= gate ? 'Done.' : wait > 0 && wait < 86400 * 60 ? `About ${span2(wait)} more at today\u2019s pace.` : 'It grows faster than it looks.'),
     row('Rivals sent home', `${count(won)} of ${count(need)}`, won / need, won >= need ? 'Done.' : `Or take ${money(gate * 30)}, and the city will not ask about them.`),
     el('p.mult', el('b.num', '\u00d7' + times(e >= gate ? S.legacyFor(g) : 3)), el('span', e >= gate ? 'is what everything will earn afterwards, if you turned the page now. The more you take first, the more it is.' : 'at least, on everything you earn afterwards. The more you take first, the more it is.')),
     el('footer', el('button.btn.plain', { onclick: shut }, 'Put it down')))

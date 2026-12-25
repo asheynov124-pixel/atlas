@@ -153,7 +153,7 @@ export const FS_DOWN = HDR + `in vec2 q;out vec4 o;uniform sampler2D uD;uniform 
 export const FS_UP = HDR + `in vec2 q;out vec4 o;uniform sampler2D uD;uniform vec2 uPx;uniform float uK;void main(){vec3 c=vec3(0);for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)c+=texture(uD,q+vec2(i,j)*uPx).rgb*(i==0?2.:1.)*(j==0?2.:1.);o=vec4(c/16.*uK,1.);}`;
 export const FS_COMP = HDR + `in vec2 q;out vec4 o;uniform sampler2D uD,uB,uB2,uDp,uL;uniform mat4 uIV;uniform vec3 uEye;uniform vec2 uRes;uniform float uT,uFoc,uTop,uNight,uFar;
 float rz(float x){return 95.*sin(x*.0052+.5);}
-void main(){float dd=texture(uDp,q).a;vec4 c=texture(uD,q);vec4 pw=uIV*vec4(q*2.-1.,1,1);vec3 ray=normalize(pw.xyz/pw.w-uEye);float d=dd*1000.;if(dd<=0.||d>3400.)d=3400.;vec3 P=uEye+ray*d;
+void main(){float dd=texture(uDp,q).a;vec4 c=texture(uD,q);vec4 pw=uIV*vec4(q*2.-1.,1,1);vec3 ray=normalize(pw.xyz/pw.w-uEye);float d=dd*1000.;if(dd<=0.||d>8900.)d=8900.;vec3 P=uEye+ray*d;
  vec3 bl=texture(uB2,q).rgb,bw=texture(uB,q).rgb;
  /* lens: far city and near foreground fall out of focus */
  float coc=smoothstep(.6,1.9,abs(d-uFoc)/uFoc)*uFar;vec3 col=mix(c.rgb,bl*1.15+c.rgb*.15,coc*.72);

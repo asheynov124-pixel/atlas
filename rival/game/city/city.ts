@@ -117,8 +117,8 @@ export class City implements CityView {
   private light(): void {
     const W = this.W, G = this.gfx, l = W.lamps, { you, him } = this.shine(), spr = new Float32Array(l.n * 8), st: number[] = []
     for (let i = 0; i < l.n; i++) {
-      let a = 0, b = 0; for (let k = l.near.at[i]; k < l.near.at[i + 1]; k++) { const p = l.near.p[k], w = l.near.w[k]; a += w * you[p]; b += w * him[p] } const tot = a + b, k = 1 - Math.exp(-tot * 1.6), m = tot > 0 ? sstep(0.3, 0.7, b / tot) : 0, I = l.x[i * 4 + 3] * (0.8 + 0.75 * k), c = [0, 1, 2].map(j => mix(LCOL[0][j], mix(LCOL[1][j], LCOL[2][j], m), k)), x = l.x[i * 4], y = l.x[i * 4 + 1], z = l.x[i * 4 + 2], g = (0.85 + 0.4 * k) * I * 1.3
-      spr.set([x, y, z, 1.25 + 0.25 * k, c[0] * g, c[1] * g, c[2] * g, 0], i * 8); st.push(x, z, 16 + 5 * k, (0.2 + 0.09 * k) * I, c[0], c[1], c[2], 1)
+      let a = 0, b = 0; for (let k = l.near.at[i]; k < l.near.at[i + 1]; k++) { const p = l.near.p[k], w = l.near.w[k]; a += w * you[p]; b += w * him[p] } const tot = a + b, k = sstep(0.05, 0.3, tot), m = tot > 0 ? sstep(0.3, 0.7, b / tot) : 0, I = mix(l.x[i * 4 + 3] * 1.05, 0.85 + 1.05 * Math.min(1, tot * 0.5), k), c = [0, 1, 2].map(j => mix(LCOL[0][j], mix(LCOL[1][j], LCOL[2][j], m), k)), x = l.x[i * 4], y = l.x[i * 4 + 1], z = l.x[i * 4 + 2], g = (0.85 + 0.4 * k) * I * 1.3
+      spr.set([x, y, z, 1.25 + 0.25 * k, c[0] * g, c[1] * g, c[2] * g, 0], i * 8); st.push(x, z, 16 + 5 * k, (0.21 + 0.07 * k) * I, c[0], c[1], c[2], 1)
     }
     for (const q of W.plots) {
       const B = q.built; if (!B) continue; const P = B.foot
