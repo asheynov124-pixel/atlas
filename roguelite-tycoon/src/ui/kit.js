@@ -5,7 +5,7 @@ export const kit = {
   // Layout in design units. Portrait: W is about 390. Landscape: H is 900 (W >= 1100). Draw everything in these units.
   L: { W: 390, H: 844, land: false, top: 0, bot: 0, U: 1, DPR: 2 },
   bg: null, c: null, cv: null, gen: 0, // gen increases on every resize: rebake sprites when it changes
-  t: 0, dt: 0, calm: false,
+  t: 0, dt: 0, calm: false, sized: false, thin: 1, // thin < 1: print smaller, because the phone ran out of picture memory
   regions: [], prev: [], anim: new Map(), pointer: { x: -1, y: -1, down: false, id: null }, grab: null, focus: null, usedKeys: false,
   onAnyInput: null, // called on first gesture of each press (unlock audio here)
   onKey: null,      // (code, down, ev) => true if handled by the current screen
@@ -17,7 +17,7 @@ export function initKit() {
   K.bgv = $('bg'); K.cv = $('main'); K.gv = $('grain');
   K.bg = K.bgv.getContext('2d'); K.c = K.cv.getContext('2d');
   K.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  resize(); let z; const later = () => { clearTimeout(z); z = setTimeout(resize, 80) };
+  resize(); let z; setInterval(() => { if (innerWidth !== K.vw || innerHeight !== K.vh) resize() }, 400); const later = () => { clearTimeout(z); z = setTimeout(resize, 80) };
   addEventListener('resize', later); addEventListener('orientationchange', later);
   const at = e => { K.pointer.x = e.clientX / K.L.U; K.pointer.y = e.clientY / K.L.U };
   K.cv.addEventListener('pointerdown', e => {
@@ -75,8 +75,13 @@ export function beginFrame(ms) { const t = ms / 1000; K.dt = min(.05, max(0, t -
 export function endFrame() { const live = K.regions; if (K.grab && !live.some(r => r.id === K.grab.id)) { const g = K.grab; if (g.r.cancel) g.r.cancel({}); K.grab = null } K.prev = live;K.regions = live.slice(); }
 // Sprite scale for something drawn at k design units per local unit
 export const px = (k = 1) => K.L.U * K.L.DPR * k;
+/** Print everything again at a smaller scale. False when it is as small as it goes. */
+K.shrink = () => { if (K.thin <= .5) return false; K.thin = K.thin > .75 ? .75 : .5; resize(); return true };
+// After an error: drop whatever clips, moves and saves the broken picture left behind.
+export function mend() { const c = K.c, k = K.L.U * K.L.DPR; for (let i = 0; i < 40; i++) c.restore(); c.setTransform(k, 0, 0, k, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over' }
 function resize() {
-  const vw = innerWidth, vh = innerHeight, land = vw / vh > .82; let DPR = min(devicePixelRatio || 1, 2); if (vw > 1000) DPR = min(max(DPR, 1), 1.5);
+  const vw = K.vw = innerWidth, vh = K.vh = innerHeight, land = vw / vh > .82; K.sized = vw > 99 && vh > 99; if (!K.sized) return; // an app may open the page in a box of no size and grow it later
+  let DPR = min(devicePixelRatio || 1, 2); if (vw > 1000) DPR = min(max(DPR, 1), 1.5); DPR *= K.thin;
   const cs = getComputedStyle(document.documentElement), it = parseFloat(cs.getPropertyValue('--t')) || 0, ib = parseFloat(cs.getPropertyValue('--b')) || 0;
   let W, H; if (land) { H = 900; W = max(1100, 900 * vw / vh); if (900 * vw / vh < 1100) H = 1100 * vh / vw } else { W = max(390, 694 * vw / vh); H = W * vh / vw }
   const U = vw / W; for (const c of [K.bgv, K.cv, K.gv]) { c.width = round(vw * DPR); c.height = round(vh * DPR) }

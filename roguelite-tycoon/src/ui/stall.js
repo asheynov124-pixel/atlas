@@ -282,14 +282,16 @@ export default {
   draw(app, c, L, t, dt) {
     const v = app.v; S.app = app; const G = stage.paper(v.act); reveal(v); S.idle += dt; if (S.iris > 0 && S.iris < 1) S.iris = min(1, S.iris + dt * 1.35); if (v.phase === 'coin') { coinScene(app, c, G, v, t); return } if (S.iris === 0) S.iris = 1;
     region('pour', 0, 0, G.W, G.ban.y - 2, pour); const left = v.toll ? v.toll.left / v.leg.dur : 1, up = ease('sea', clamp(1 - left) * .55 + clamp((15000 - v.toll.left) / 15000) * .45, 3), cr = see('crowd', 3), pl = see('plank', 6);
-    stage.draw(app, c, L, t, 'sky', { up }); toll(app, c, G, v, t); moneyBig(c, G, v, t); sumLine(c, G, v, t);
-    if (v.boss && BOSS_ART[v.boss.id]) { try { BOSS_ART[v.boss.id].draw(c, L, t, v.boss, 'back') } catch (e) { S.bossErr || console.error(S.bossErr = e) } }
-    stage.draw(app, c, L, t, 'crowd', { n: round(queueSize(v.crowd) * cr) }); field(c, G, v, t);
-    c.save(); c.translate((1 - see('sail', 5)) * 260 * G.k, 0); stage.draw(app, c, L, t, 'mast'); charms(app, c, G, v, t); shelf(app, c, G, v, t); sail(app, c, G, v, t); c.restore();
-    const q = talk(app, c, G, v, t, dt); if (q) leaning(app, c, G, q, t); patron(c, G, v, t, dt);
-    c.save(); c.translate(0, (1 - pl) * 260 * G.k); stage.draw(app, c, L, t, 'plank'); stage.draw(app, c, L, t, 'heap', { bump: pulse('heap', 7), money: v.money }); c.restore(); c.fillStyle = INK; c.fillRect(0, G.plank.y + G.plank.h - 2 + (1 - pl) * 260 * G.k, G.W, G.H);
-    glassy(app, c, G, v, t, dt); if (v.boss && BOSS_ART[v.boss.id]) { try { BOSS_ART[v.boss.id].draw(c, L, t, v.boss, 'front') } catch (e) { S.bossErr || console.error(S.bossErr = e) } }
-    if (pl > .9) plankThings(app, c, G, v, t); rail(app, c, G, v, t); bossBoards(app, c, G, v, t); lamps(c, G, v, t); weather(app, c, G, v, t); fx.draw(c, L, t, dt); if (q) captions(app, c, G, q, v, t); hangTag(app, c, G, v, t); tutor(app, v); coinScene(app, c, G, v, t);
+    const part = app.part; let q = null; // each layer stands alone: one that fails is left out, the rest of the print goes on
+    part('sky', () => stage.draw(app, c, L, t, 'sky', { up })); part('toll', () => toll(app, c, G, v, t)); part('money', () => { moneyBig(c, G, v, t); sumLine(c, G, v, t) });
+    if (v.boss && BOSS_ART[v.boss.id]) part('boss back', () => BOSS_ART[v.boss.id].draw(c, L, t, v.boss, 'back'));
+    part('crowd', () => { stage.draw(app, c, L, t, 'crowd', { n: round(queueSize(v.crowd) * cr) }); field(c, G, v, t) });
+    part('sail', () => { c.save(); c.translate((1 - see('sail', 5)) * 260 * G.k, 0); stage.draw(app, c, L, t, 'mast'); charms(app, c, G, v, t); shelf(app, c, G, v, t); sail(app, c, G, v, t); c.restore() });
+    part('talk', () => { q = talk(app, c, G, v, t, dt); if (q) leaning(app, c, G, q, t) }); part('patron', () => patron(c, G, v, t, dt));
+    part('plank', () => { c.save(); c.translate(0, (1 - pl) * 260 * G.k); stage.draw(app, c, L, t, 'plank'); stage.draw(app, c, L, t, 'heap', { bump: pulse('heap', 7), money: v.money }); c.restore(); c.fillStyle = INK; c.fillRect(0, G.plank.y + G.plank.h - 2 + (1 - pl) * 260 * G.k, G.W, G.H) });
+    part('glass', () => glassy(app, c, G, v, t, dt)); if (v.boss && BOSS_ART[v.boss.id]) part('boss front', () => BOSS_ART[v.boss.id].draw(c, L, t, v.boss, 'front'));
+    if (pl > .9) part('price', () => plankThings(app, c, G, v, t)); part('rail', () => rail(app, c, G, v, t)); part('boss boards', () => bossBoards(app, c, G, v, t)); part('lamps', () => { lamps(c, G, v, t); weather(app, c, G, v, t) }); part('fx', () => fx.draw(c, L, t, dt));
+    if (q) part('captions', () => captions(app, c, G, q, v, t)); part('tag', () => hangTag(app, c, G, v, t)); part('tutor', () => tutor(app, v)); part('coin', () => coinScene(app, c, G, v, t));
     if (!S.first && S.idle > 9 && v.phase === 'stall') { bark('bark.idle', .02, 20) }
   },
   key(app, code, down, ev) {

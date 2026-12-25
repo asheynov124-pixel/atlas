@@ -1,6 +1,6 @@
 // The loop. Time, saves, sound, story picks, and which screen is up. The rules are in core; the pictures are in the screens.
-import { kit, initKit, beginFrame, endFrame, region, held, press, bump, focused, ease, setEase } from './kit.js';
-import { BONE, PALE, DUSK, INK, RED, GOLD, NUM, LAB, clamp, min, max, floor, exp, sin, spl, cut, key, txt, wrap, fit, measure } from '../art/ink.js';
+import { kit, initKit, beginFrame, endFrame, mend, region, held, press, bump, focused, ease, setEase } from './kit.js';
+import { BONE, PALE, DUSK, INK, RED, GOLD, NUM, LAB, starved, clamp, min, max, floor, exp, sin, spl, cut, key, txt, wrap, fit, measure } from '../art/ink.js';
 import { newRun, step, act, view, drainEvents, serialize, deserialize, fmt, meta, PERK_BY_ID } from '../core/index.js';
 import { stage, geo, palOf } from '../art/stage.js';
 import { fx } from '../art/fx.js';
@@ -41,6 +41,8 @@ export const app = {
   act(a) { if (!app.state) return { ok: false, why: '' }; const r = act(app.state, a) || { ok: true }; app.v = view(app.state); return r },
   /** Same, but at the instant the finger really moved (event.timeStamp), so a slow frame never costs anybody a ring. */
   actAt(type, evT, more) { const s = app.state; if (!s) return { ok: false }; let at = 0; if (evT !== undefined) { const d = (evT - last) * SPEED; if (d > 0 && d < 400) { step(s, d); last = evT } else if (d <= 0) at = max(-80, d) } const r = act(s, { type, at, ...more }); app.v = view(s); return r },
+  /** Draw one layer. If it breaks, clean up after it and carry on without it. */
+  part(n, f) { try { f(); bad.delete(n) } catch (e) { mend(); trouble(n, e) } },
   toast(text) { if (text) { toasts = toasts.filter(t => t.s !== text).slice(-1); toasts.push({ s: text, t: 0 }); kit.say(text) } },
   sfx(n, p) { app.audio.play(n, p) },
   // ---- story
@@ -88,15 +90,26 @@ function endRun() {
 /** Advance the run to wall time t (ms). Long gaps are not played: a hidden page is a paused page. */
 function stepTo(t) { const d = min(250, t - last); last = max(last, t); if (d > 0 && !hidden && !overlay && app.state && name === 'stall' && !fx.frozen) { let q = d * SPEED; while (q > 0) { step(app.state, min(q, 200)); q -= 200 } } }
 
+// ---------- when something breaks. Keep playing; if it goes on breaking, print smaller; if that does not help, say so on screen.
+const bad = new Map(); let note = null, hungry = 0, shrunkAt = 0, mute = 0;
+function trouble(n, e) {
+  const k = (bad.get(n) || 0) + 1; bad.set(n, k); if (k === 1) console.error(n, e);
+  if (k === 20) { stage.dirty(); kit.shrink() } if (k < 60 || note) return;
+  note = document.createElement('div'); note.style.cssText = 'position:fixed;left:8px;right:8px;bottom:calc(6px + var(--b));font:12px/1.3 sans-serif;color:#EEE7D7;background:#15110F;padding:6px 8px;pointer-events:none;z-index:9';
+  note.textContent = 'Something would not draw (' + n + '): ' + String(e && e.message || e).slice(0, 140); document.body.appendChild(note);
+}
+function sound(f) { if (mute > 5) return; try { f() } catch (e) { mute++; console.error('sound', e) } } // sound may fail; the game may not
 let raf = 0, frames = 0;
 function frame(ms) {
-  raf = requestAnimationFrame(frame); beginFrame(ms); dt = kit.dt; const c = kit.c, L = kit.L, T0 = now();
+  raf = requestAnimationFrame(frame); if (!kit.sized) { last = ms; return }
+  if (starved.n > hungry && ms - shrunkAt > 700) { hungry = starved.n; shrunkAt = ms; kit.shrink() } // the phone refused a picture
+  beginFrame(ms); dt = kit.dt; const c = kit.c, L = kit.L, T0 = now();
   stepTo(ms); if (app.state) { if (Q.has('auto') && !overlay) bot(app, dt * SPEED); app.v = view(app.state); app.events = drainEvents(app.state) } else app.events = [];
-  const ev = app.events; if (ev.length) { app.audio.events(ev); if (name === 'stall') for (const e of ev) fx.on(e, app); if (stall.hear) stall.hear(app, ev) }
-  if (app.v && !overlay && name !== 'title' && name !== 'dawn') app.audio.follow(app.v, { tide: app.v.tide }); else app.audio.update({ phase: name === 'dawn' ? 'dawn' : 'title' });
+  const ev = app.events; if (ev.length) { sound(() => app.audio.events(ev)); if (name === 'stall') for (const e of ev) fx.on(e, app); if (stall.hear) stall.hear(app, ev) }
+  sound(() => { if (app.v && !overlay && name !== 'title' && name !== 'dawn') app.audio.follow(app.v, { tide: app.v.tide }); else app.audio.update({ phase: name === 'dawn' ? 'dawn' : 'title' }) });
   const T1 = now(); route();
-  try { screen.draw(app, c, L, kit.t, dt) } catch (e) { if (screen === BILL || screen === stall) throw e; console.error(name, e); SCREENS[name] = null; screen = BILL }
-  if (overlay) { region('under', 0, 0, L.W, L.H, { block: true }); try { overlay.draw(app, c, L, kit.t, dt) } catch (e) { console.error('pause', e); overlay = null } }
+  try { screen.draw(app, c, L, kit.t, dt); bad.delete(name) } catch (e) { mend(); trouble(name, e); if (screen !== BILL && screen !== stall && bad.get(name) > 30) { SCREENS[name] = null; screen = BILL } }
+  if (overlay) { region('under', 0, 0, L.W, L.H, { block: true }); try { overlay.draw(app, c, L, kit.t, dt) } catch (e) { mend(); console.error('pause', e); overlay = null } }
   drawToasts(c, L); drawWipe(c, L); endFrame();
   if (app.state && ms - saveAt > 5000) { saveAt = ms; if (!DEBUG || Q.has('keep')) saveRun() }
   const T2 = now(), p = app.perf; if (++frames > 40) { p.n++; p.sum += T2 - T0; p.core += T1 - T0; p.worst = max(p.worst, T2 - T0) }
@@ -130,7 +143,7 @@ const BILL = {
 export function start() {
   initKit(); app.audio = createAudio(); try { app.settings = { ...app.settings, ...JSON.parse(store.get('set') || '{}') } } catch { /* defaults */ }
   const prof = store.get('prof'); if (prof && !DEBUG) app.profile = meta.parseProfile(prof); applySettings();
-  kit.onAnyInput = () => app.audio.unlock();
+  kit.onAnyInput = () => sound(() => app.audio.unlock());
   kit.onKey = (code, down, ev) => { const s = overlay || screen; if (s && s.key && s.key(app, code, down, ev)) return true; if (down && !ev.repeat && code === 'Escape' && !overlay && name !== 'title') { app.go('pause', { from: name }); return true } return false };
   const hide = () => { hidden = true; if (app.state && app.state.pour) { act(app.state, { type: 'cancel' }) } saveRun(); app.saveProfile() };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hide(); else { hidden = false; last = now() } }); addEventListener('pagehide', hide); addEventListener('pageshow', () => { hidden = false; last = now() });

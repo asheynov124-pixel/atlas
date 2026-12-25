@@ -1,6 +1,6 @@
 // The place: paper, Moon, the sea she is holding back, sand, queue, wrecked mast with its sail, plank, coins.
 // geo(L) is the one source of positions; fx.js and stall.js use it too. Black climbs from the ground up as the acts pass.
-import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, exp, hypot, sqrt, atan2, round, sign, clamp, lerp, rng, spl, wedge, cut, key, halftone, goldGrad, txt, measure, sprite, put, NUM, LAB } from './ink.js';
+import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, exp, hypot, sqrt, atan2, round, sign, clamp, lerp, rng, spl, wedge, cut, key, halftone, goldGrad, txt, measure, sprite, put, mk, free, NUM, LAB } from './ink.js';
 import { kit, px } from '../ui/kit.js';
 import { fmt } from '../core/fmt.js';
 import { drawFolk, folkAt } from './folk.js';
@@ -43,7 +43,7 @@ export function geo(L = kit.L) {
 
 // ---------- coins: ray-cast reeded cylinders cut to six inks
 function coinSprite(p, tilt, roll, spin) {
-  const S = p * 2, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), im = x.createImageData(S, S), d = im.data;
+  const S = p * 2, [c, x] = mk(S, S), im = x.createImageData(S, S), d = im.data;
   const st = sin(tilt), ct = cos(tilt), n = [st * cos(roll), st * sin(roll), ct], u0 = [-sin(roll), cos(roll), 0], v0 = [-ct * cos(roll), -ct * sin(roll), st], R = .94, H = .1, cs = cos(spin), ss = sin(spin);
   const hgt = (a, b) => { const A = a * cs - b * ss, B = a * ss + b * cs, r = hypot(A, B); let h = 0; if (r > .86) h = .06; else if (r > .8) h = -.02; const m = hypot(A + .06, B) - .5, m2 = hypot(A - .2, B + .05) - .44; if (m < 0 && m2 > 0) h += .07 * clamp(min(-m, m2) * 9); const an = atan2(B, A), q = ((an / TAU * 12) % 1 + 1) % 1 - .5; if (abs(r - .69) < .045 && abs(q) * r * TAU / 12 < .05) h += .04; return h };
   const ramp = [[34, 18, 6], [122, 70, 10], [190, 124, 22], [231, 174, 50], [250, 218, 120], [255, 248, 214]];
@@ -54,12 +54,12 @@ function coinSprite(p, tilt, roll, spin) {
     if (!N) continue; const m = hypot(N[0], N[1], N[2]); const rx = 2 * N[2] / m * N[0] / m, ry = 2 * N[2] / m * N[1] / m, rz = 2 * (N[2] / m) ** 2 - 1, e = rx * .62 + ry * .78;
     let v = .5 - .36 * ry + .14 * rz + .95 * exp(-(((e + .62) / .16) ** 2)) + .34 * exp(-(((e + .08) / .07) ** 2)) - .42 * exp(-(((e - .42) / .16) ** 2)) + .3 * exp(-(((e - .86) / .1) ** 2)) - edge * .12;
     v = clamp(v) * 5; const lo = floor(v), t = clamp((v - lo - .5) * 5 + .5), A = ramp[lo], B = ramp[min(5, lo + 1)], k = (j * S + i) * 4; for (let q = 0; q < 3; q++) d[k + q] = lerp(A[q], B[q], t); d[k + 3] = 255 }
-  x.putImageData(im, 0, 0); const o = document.createElement('canvas'), z = p + 4; o.width = o.height = z; const y = o.getContext('2d'); y.imageSmoothingQuality = 'high';
-  const sil = document.createElement('canvas'); sil.width = sil.height = S; const w = sil.getContext('2d'); w.drawImage(c, 0, 0); w.globalCompositeOperation = 'source-in'; w.fillStyle = INK; w.fillRect(0, 0, S, S);
-  const kw = max(1, p * .022); for (let a = 0; a < 8; a++) y.drawImage(sil, 2 + cos(a * PI / 4) * kw, 2 + sin(a * PI / 4) * kw, p, p); y.drawImage(c, 2, 2, p, p); return o;
+  x.putImageData(im, 0, 0); const z = p + 4, [o, y] = mk(z, z); y.imageSmoothingQuality = 'high';
+  const [sil, w] = mk(S, S); w.drawImage(c, 0, 0); w.globalCompositeOperation = 'source-in'; w.fillStyle = INK; w.fillRect(0, 0, S, S);
+  const kw = max(1, p * .022); for (let a = 0; a < 8; a++) y.drawImage(sil, 2 + cos(a * PI / 4) * kw, 2 + sin(a * PI / 4) * kw, p, p); y.drawImage(c, 2, 2, p, p); free(c, sil); return o;
 }
 export const COIN = { flat: [], spin: [], big: [], p: 0 };
-function makeCoins(p) { p = round(p); if (COIN.p === p) return; COIN.p = p; const r = rng(5); COIN.flat = []; COIN.spin = []; for (let i = 0; i < 12; i++) COIN.flat.push(coinSprite(p, i < 9 ? 1.02 + r() * .32 : .35 + r() * .5, PI / 2 + (r() - .5) * (i < 9 ? .5 : 1.6), r() * TAU)); for (let i = 0; i < 12; i++) COIN.spin.push(coinSprite(round(p * .92), i / 12 * PI + .1, PI / 2 + .5, i * .4)) }
+function makeCoins(p) { p = round(p); if (COIN.p === p) return; const r = rng(5); COIN.flat = []; COIN.spin = []; for (let i = 0; i < 12; i++) COIN.flat.push(coinSprite(p, i < 9 ? 1.02 + r() * .32 : .35 + r() * .5, PI / 2 + (r() - .5) * (i < 9 ? .5 : 1.6), r() * TAU)); for (let i = 0; i < 12; i++) COIN.spin.push(coinSprite(round(p * .92), i / 12 * PI + .1, PI / 2 + .5, i * .4)); COIN.p = p }
 // The first coin, big enough to read the edge of. One frame of the turn is made at a time so the page opens at once.
 export function bigCoin(i, p) { p = round(p); if (COIN.bp !== p) { COIN.bp = p; COIN.big = [] } const N = 36; i = ((i % N) + N) % N; return COIN.big[i] || (COIN.big[i] = coinSprite(p, i / N * TAU + .001, PI / 2 + .35, .4)) }
 const pow1 = v => v <= 0 ? 0 : Math.pow(v, 1.15);
@@ -70,9 +70,9 @@ function heapSprite(w, h, cs, n, seed) { return sprite(w, h + cs, px(), c => { c
 // ---------- baking
 const A = { key: '', bg: '' };
 function bake(act) {
-  const G = geo(), k = kit.gen + ':' + act; if (A.key === k) return G; A.key = k; const P = palOf(act), S = px();
-  makeCoins(G.heap.c * S); A.heaps = []; A.moon = sprite(G.moon.r * 2 + 8, G.moon.r * 2 + 8, S, c => paintMoon(c, G.moon.r, P), -G.moon.r - 4, -G.moon.r - 4);
-  A.plank = sprite(G.W, G.plank.h + 26, S, c => paintPlank(c, G, P), 0, -24); A.mast = null; A.sail = null; A.sea = null; A.bg = '';
+  const G = geo(), k = kit.gen + ':' + act; if (A.key === k) return G; const P = palOf(act), S = px();
+  makeCoins(G.heap.c * S); free(A.moon, A.plank, A.mast, A.sail, A.sea, ...(A.heaps || [])); A.heaps = []; A.moon = sprite(G.moon.r * 2 + 8, G.moon.r * 2 + 8, S, c => paintMoon(c, G.moon.r, P), -G.moon.r - 4, -G.moon.r - 4);
+  A.plank = sprite(G.W, G.plank.h + 26, S, c => paintPlank(c, G, P), 0, -24); A.mast = null; A.sail = null; A.sea = null; A.bg = ''; A.key = k; // only now: a half-made plate must be made again
   return G;
 }
 function paintBg(c, G, P) {
@@ -169,12 +169,12 @@ export const stage = {
     if (layer === 'sky') {
       const y = m.y + (o.moonUp || 0); if (!o.noMoon) c.drawImage(A.moon, m.x - m.r - 4, y - m.r - 4, A.moon.w, A.moon.h); if (o.noSea) return;
       const up = clamp(o.up || 0), fps = 12, f = floor(t * fps), top = floor(G.sea.y - m.r * 1.25), h = G.sea.f + 8 - top;
-      if (!A.sea) { A.sea = document.createElement('canvas'); A.sea.width = kit.cv.width; A.sea.height = Math.ceil(h * px()); A.seaF = -1 }
-      if (A.seaF !== f) { A.seaF = f; const x = A.sea.getContext('2d'), S = px(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, A.sea.width, A.sea.height); x.setTransform(S, 0, 0, S, 0, -top * S); paintSea(x, G, P, f / fps, up) }
+      if (!A.sea) { [A.sea, A.seaX] = mk(kit.cv.width, h * px()); A.seaF = -1 }
+      if (A.seaF !== f) { A.seaF = f; const x = A.seaX, S = px(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, A.sea.width, A.sea.height); x.setTransform(S, 0, 0, S, 0, -top * S); paintSea(x, G, P, f / fps, up) }
       c.drawImage(A.sea, 0, top + (o.seaDrop || 0), G.W, A.sea.height / px());
     } else if (layer === 'crowd') drawQueue(c, G, P, t, kit.dt, o.n ?? queueSize(app.v.crowd));
     else if (layer === 'mast') { if (!A.mast) { A.mast = sprite(G.W - G.sail.x + 40, G.plank.y - G.mast.top + 30, px(), x => paintMast(x, G), G.sail.x - 40, G.mast.top - 30) } put(c, A.mast) }
-    else if (layer === 'sail') { const s = G.sail, sh = o.h || s.h, kk = round(sh); if (!A.sail || A.sailH !== kk) { A.sailH = kk; A.sail = sprite(s.w + 16, sh + 16, px(), x => paintSail(x, { ...G, sail: { ...s, h: sh } }, P), -8, -8) }
+    else if (layer === 'sail') { const s = G.sail, sh = o.h || s.h, kk = round(sh); if (!A.sail || A.sailH !== kk) { A.sailH = kk; free(A.sail); A.sail = sprite(s.w + 16, sh + 16, px(), x => paintSail(x, { ...G, sail: { ...s, h: sh } }, P), -8, -8) }
       const im = A.sail, n = G.land ? 30 : 18, sw = im.width / n, dw = im.w / n, a = G.land ? 2 : 1.1; for (let i = 0; i < n; i++) { const u = i / n, e = (sin(u * 5 - t * 1.7) * 1.3 + sin(u * 9 - t * 2.9) * .6) * a * (1 + (o.gust || 0)); c.drawImage(im, i * sw, 0, sw, im.height, s.x - 8 + i * dw, (o.y || s.y) - 8, dw + .7, im.h + e) } }
     else if (layer === 'heap') { const tier = wealthTier(o.money ?? app.v.money); if (!tier) return; const [w, h, n] = heapDims(G, tier), im = A.heaps[tier] || (A.heaps[tier] = heapSprite(w, h, G.heap.c, n, 9 + tier)), x = G.heap.x + (G.heap.w - w) * .62; G.heapNow = { x, w, h }; const b = o.bump || 0; c.save(); c.translate(x + w / 2, G.plank.y - 2); c.scale(1 + b * .03, 1 - b * .06); c.drawImage(im, -w / 2, -h - G.heap.c * .6, im.w, im.h); c.restore(); glints(c, G, t, tier) }
     else if (layer === 'plank') { c.save(); c.translate(0, G.plank.y); put(c, A.plank); c.restore() }

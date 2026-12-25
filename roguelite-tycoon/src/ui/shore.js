@@ -1,5 +1,5 @@
 // Shared by title, toll, over, dawn and pause: torn-cloth buttons, the coin, the great wave, rays, bills. No game rules.
-import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, hypot, sqrt, exp, atan2, round, clamp, lerp, rng, spl, wedge, cut, key, halftone, sprite, put, txt, measure, goldGrad, fit, wrap, NUM, LAB } from '../art/ink.js';
+import { mk, free, BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, hypot, sqrt, exp, atan2, round, clamp, lerp, rng, spl, wedge, cut, key, halftone, sprite, put, txt, measure, goldGrad, fit, wrap, NUM, LAB } from '../art/ink.js';
 import { kit, region, press, hover, focused, px, ease } from './kit.js';
 
 // ---------- baked things, thrown away on resize
@@ -31,7 +31,7 @@ export function sandLines(c, x0, x1, y0, y1, col, col2, n = 60, k = 1, seed = 77
 
 // ---------- the coin she was paid. One face a moon, the other a child, nearly rubbed away
 function coinFrame(d, spin) {
-  const S = d * 2, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), im = x.createImageData(S, S), D = im.data;
+  const S = d * 2, [c, x] = mk(S, S), im = x.createImageData(S, S), D = im.data;
   const n = [sin(spin), .08, cos(spin)], q = hypot(...n); n[0] /= q; n[1] /= q; n[2] /= q;
   const u = [cos(spin), 0, -sin(spin)], v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]], R = .93, H = .085;
   const blob = (a, b, x0, y0, rx, ry) => 1 - hypot((a - x0) / rx, (b - y0) / ry);
@@ -48,8 +48,8 @@ function coinFrame(d, spin) {
     let V = .5 - .36 * ry + .14 * rz + .95 * exp(-(((e + .62) / .16) ** 2)) + .34 * exp(-(((e + .08) / .07) ** 2)) - .42 * exp(-(((e - .42) / .16) ** 2)) + .3 * exp(-(((e - .86) / .1) ** 2)) - edge * .12; V = clamp(V) * 5;
     const lo = floor(V), f = clamp((V - lo - .5) * 5 + .5), P = ramp[lo], Q = ramp[min(5, lo + 1)], k = (j * S + i) * 4; D[k] = lerp(P[0], Q[0], f); D[k + 1] = lerp(P[1], Q[1], f); D[k + 2] = lerp(P[2], Q[2], f); D[k + 3] = 255;
   }
-  x.putImageData(im, 0, 0); const o = document.createElement('canvas'), pad = 6; o.width = o.height = d + pad * 2; const y = o.getContext('2d'); y.imageSmoothingQuality = 'high'; const sil = document.createElement('canvas'); sil.width = sil.height = S; const w = sil.getContext('2d'); w.drawImage(c, 0, 0); w.globalCompositeOperation = 'source-in'; w.fillStyle = INK; w.fillRect(0, 0, S, S);
-  const kw = max(1.4, d * .026); for (let a = 0; a < 12; a++) y.drawImage(sil, pad + cos(a * PI / 6) * kw, pad + sin(a * PI / 6) * kw, d, d); y.drawImage(c, pad, pad, d, d); o.f = (d + pad * 2) / d; return o;
+  x.putImageData(im, 0, 0); const pad = 6, [o, y] = mk(d + pad * 2, d + pad * 2); y.imageSmoothingQuality = 'high'; const [sil, w] = mk(S, S); w.drawImage(c, 0, 0); w.globalCompositeOperation = 'source-in'; w.fillStyle = INK; w.fillRect(0, 0, S, S);
+  const kw = max(1.4, d * .026); for (let a = 0; a < 12; a++) y.drawImage(sil, pad + cos(a * PI / 6) * kw, pad + sin(a * PI / 6) * kw, d, d); y.drawImage(c, pad, pad, d, d); free(c, sil); o.f = (d + pad * 2) / d; return o;
 }
 const COIN = { n: 24, f: [], d: 0, owed: 0 };
 // The big coin at x,y, `size` across. a = turn in radians. Frames are struck one per call so nothing stalls.

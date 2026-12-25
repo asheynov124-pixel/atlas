@@ -26,7 +26,15 @@ export const cut=(s,path=new Path2D())=>{for(const l of s.trim().split(/\s*;\s*/
 export function key(c,p,fill,kw=0,kc=BONE){if(kw){c.lineJoin='round';c.lineWidth=kw*2;c.strokeStyle=kc;c.stroke(p)}c.fillStyle=fill;c.fill(p)}
 export function halftone(c,clip,box,d,ang,col,f){c.save();if(clip)c.clip(clip);c.fillStyle=col;const[x0,y0,x1,y1]=box,cx=(x0+x1)/2,cy=(y0+y1)/2,R=hypot(x1-x0,y1-y0)/2,ca=cos(ang),sa=sin(ang);
   c.beginPath();for(let v=-R;v<R;v+=d)for(let u=-R;u<R;u+=d){const x=cx+u*ca-v*sa,y=cy+u*sa+v*ca;if(x<x0-d||x>x1+d||y<y0-d||y>y1+d)continue;const a=f(x,y);if(a<=.02)continue;const r=d*.72*sqrt(min(a,1));c.moveTo(x+r,y);c.arc(x,y,r,0,TAU)}c.fill();c.restore()}
-export function sprite(w,h,s,draw,ox=0,oy=0){const c=document.createElement('canvas');c.width=max(1,Math.ceil(w*s));c.height=max(1,Math.ceil(h*s));const x=c.getContext('2d');x.scale(s,s);x.translate(-ox,-oy);draw(x);c.w=w;c.h=h;c.ox=ox;c.oy=oy;return c}
+// Every offscreen picture is made here. An iPhone caps the memory of all canvases together and then hands out null contexts:
+// the picture is left empty, starved.n counts it, and app.js prints everything again a size smaller.
+export const starved={n:0};
+export function mk(w,h){const c=document.createElement('canvas');c.width=max(1,Math.ceil(w)||1);c.height=max(1,Math.ceil(h)||1);let x=c.getContext('2d');if(!x){starved.n++;c.width=c.height=1;x=c.getContext('2d')||blind()}return[c,x]}
+// a pen that draws nothing
+const blind=()=>new Proxy({},{get:(o,k)=>k in o?o[k]:k==='createImageData'||k==='getImageData'?(w,h)=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)}):k==='measureText'?()=>({width:0}):/^create/.test(String(k))?()=>({addColorStop(){}}):()=>{},set:(o,k,v)=>{o[k]=v;return true}});
+// Give a scratch picture's memory back now; Safari may otherwise hold it for many seconds.
+export const free=(...a)=>{for(const c of a)if(c)c.width=c.height=0};
+export function sprite(w,h,s,draw,ox=0,oy=0){const[c,x]=mk(w*s,h*s);x.scale(s,s);x.translate(-ox,-oy);draw(x);c.w=w;c.h=h;c.ox=ox;c.oy=oy;return c}
 export const put=(c,s)=>c.drawImage(s,s.ox,s.oy,s.w,s.h);
 export const commas=n=>Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,',');
 export const NUM='"Slab"',LAB='"Label"';
