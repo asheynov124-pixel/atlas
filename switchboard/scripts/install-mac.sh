@@ -14,7 +14,8 @@
 # its own rules and work log. Open Tasks or Bots here, or from your phone
 # over the Tailscale address scripts/tunnel-mac.sh describes.
 #
-# Optional settings (put them before the command):
+# Optional settings (put them before the command). Running this again keeps the
+# ones you used last time, unless you give new ones:
 #   PORT=4747               the port to listen on
 #   HOST=127.0.0.1          127.0.0.1 = this Mac only (use a tunnel or Tailscale
 #                           to reach it from elsewhere); 0.0.0.0 = your whole network
@@ -23,10 +24,9 @@ set -euo pipefail
 
 LABEL="com.switchboard.app"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DATA_DIR="${SWITCHBOARD_DATA:-$HOME/.switchboard}"
-PORT="${PORT:-4747}"
-HOST="${HOST:-127.0.0.1}"
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+# shellcheck source=saved-settings.sh
+. "$APP_DIR/scripts/saved-settings.sh"
+PLIST="$SERVICE_PLIST"
 LOG="$DATA_DIR/logs/switchboard.log"
 NODE_LINE="latest-v22.x"
 
@@ -173,7 +173,7 @@ fi
 note "Data:      $DATA_DIR"
 note "Log:       $LOG"
 
-cat <<TIPS
+cat <<'TIPS'
 
 For a Mac that should serve this around the clock:
   - It starts when you log in. For it to come back by itself after a restart or
