@@ -16,8 +16,11 @@
 //   4. Recovery Key — KeyEnvelope wrapped by RecoveryKey.wrappingKey. Not device-bound: also opens backups on a new phone.
 //   After a recovery-key or passcode unlock the UI asks for a new PIN.
 //
-// Decoy: the decoy slot has its own MasterKey and PIN envelope only (no biometrics, no recovery). Entering the
-// decoy PIN opens it silently. Face ID always opens the primary slot.
+// Decoy: the decoy slot has its own MasterKey and PIN envelope only (no biometrics; its recovery envelope is a
+// stand-in no key opens). Entering the decoy PIN opens it silently. Face ID always opens the primary slot.
+//
+// Lasting changes in an open vault (PIN, Recovery Key, turning on Face ID or the passcode copy) need the PIN again:
+// LockManager.confirmOwner(pin:for:).
 //
 // Break-in photos: an X25519 key pair per slot. Public key stored plain in keys.json; private key sealed by MasterKey.
 // While locked, IntruderCapture seals the photo to the public key (ephemeral ECDH + HKDF + AES-GCM) into

@@ -14,9 +14,26 @@ extension VaultKeyFile {
     /// extraction can't take it (CK-4). The lock screen only runs on an unlocked phone; LockManager re-reads the
     /// file when protected data becomes available after a launch while locked.
     func write(to url: URL) throws {
+        try SecureFile.write(try encoded(), to: url, protection: .completeFileProtection)
+    }
+
+    private func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try SecureFile.write(try encoder.encode(self), to: url, protection: .completeFileProtection)
+        return try encoder.encode(self)
+    }
+
+    /// The key file at `url` as it may leave this iPhone (a backup package, the Mac mirror). The primary's is copied
+    /// byte for byte. A decoy's says nothing about being one: same fields, same slot name, and the recovery envelope
+    /// it keeps for this (`VaultKeyOps.standInRecoveryEnvelope`), so the bytes are the same every time. The file on
+    /// this iPhone keeps its slot, which its PIN envelope is bound to.
+    static func bytesForExport(at url: URL, slot: VaultSlot) throws -> Data {
+        let data = try Data(contentsOf: url)
+        guard slot == .decoy else { return data }
+        var file = try JSONDecoder().decode(VaultKeyFile.self, from: data)
+        guard file.recovery != nil else { throw LockManagerError.keyFileMissing }
+        file.slot = .primary
+        return try file.encoded()
     }
 
     /// The MasterKey behind the recovery envelope, or nil if the key is wrong or there is no envelope.
