@@ -1,0 +1,1 @@
+{"name":"rival-league","private":true,"type":"module","scripts":{"test":"node --test test/*.test.ts","round":"node engine/season.ts round 20","site":"node site/build.ts"},"devDependencies":{"esbuild":"^0.25.0"}}
