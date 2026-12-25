@@ -4,10 +4,11 @@ import { kit, region, press, hover, focused, ease } from './kit.js';
 import { baked, coin, cloth, tag, drawWave, spray, maria, girl, scarf, rays, ringsOut, sandLines, out, back, WAVE } from './shore.js';
 import { fmt } from '../core/index.js';
 
+const WALK = ['-4,0! -5,-12 -3,-19 -1,-22 -2,-26 1,-28 4,-25 3,-21 5,-14 5,0!', '-5,0! -3,-14 -2,-17 -6,-19! 0,-21 1,-26 3,-21 7,-18! 3,-17 4,-10 6,0!', '-5,0! -5,-14 -3,-19 -1,-20! -1,-27! 4,-27! 4,-20! 5,-14 5,0!'];
 const S = { t0: 0, spent: 0, up: 0 };
 const place = L => { const s = L.H / 844; return L.land
-  ? { m: [L.W * .6, 452], r: 178, girl: [L.W * .6 - 62, 708, 1.5], hor: 726, coin: [L.W * .2, 706, 176], word: [['MOONWRACK', 34, 262, L.W - 68, 1.62]] }
-  : { m: [142, 486 * s + L.top * .3], r: 112 * min(1, s * 1.02), girl: [120, 640 * s, 1.02 * min(1, s)], hor: 634 * s, coin: [L.W / 2, L.H - L.bot - 98 * s, 104 * min(1, s)], word: [['MOON', 14, L.top + 128 * s, L.W - 28, 1.3 * s], ['WRACK', 14, L.top + 264 * s, L.W - 28, 1.62 * s]] } };
+  ? { m: [L.W * .615, 508], r: 172, girl: [L.W * .615 - 40, 716, 1.18], hor: 712, coin: [L.W * .13, 742, 184], word: [['MOONWRACK', 34, 262, L.W - 68, 1.62]] }
+  : { m: [L.W * .6, 490 * s + L.top * .3], r: 103 * min(1.1, s), girl: [L.W * .6 - 26, 634 * s + 6, .8 * min(1.1, s)], hor: 630 * s, coin: [L.W / 2, L.H - L.bot - 82 * s, 112 * min(1, s)], word: [['MOON', 14, L.top + 128 * s, L.W - 28, 1.3 * s], ['WRACK', 14, L.top + 264 * s, L.W - 28, 1.62 * s]] } };
 function word(c, W, col, dx = 0, dy = 0) { for (const [s, x, y, w, sy] of W) { const z = w / measure(c, s, 1); txt(c, s, x + dx, y + dy, z, col, { sy }) } }
 function plate(L, p) { // everything that does not move, printed once
   return baked('title', L.W, L.H, c => {
@@ -28,18 +29,21 @@ export default {
   draw(app, c, L, t, dt) {
     const p = place(L), { m: [mx, my], r } = p, k = L.land ? 1.7 : 1, u = kit.calm ? 9 : t - S.t0, T = Math.floor(t * 12) / 12; put(c, plate(L, p));
     c.save(); c.translate(mx, my); c.scale(r / 100, r / 100); spray(c, t, INK); c.restore();
+    // people coming down the sand with their lanterns
+    const q = baked('walkers', 40 * k, 34 * k, c => { c.scale(k, k); WALK.forEach((s, i) => { c.save(); c.translate(7 + i * 13, 30); key(c, spl(s), INK, 1.4); c.restore() }) }); const n = L.land ? 11 : 5, x0 = L.land ? L.W * .06 : 6, x1 = L.land ? L.W * .42 : L.W * .37;
+    for (let i = 0; i < n; i++) { const v = ((i + .5) / n + (kit.calm ? 0 : t * .006)) % 1, x = lerp(x0, x1, v), s = lerp(.55, 1, v), j = i % 3, b = abs(sin(T * 3 + i * 2)) * 1.2 * k, y = p.hor + lerp(1, 5, v) * k; c.drawImage(q, j * 13 * q.width / 40, 0, 13 * q.width / 40, q.height, x, y - 30 * k * s - b, 13 * k * s, 34 * k * s); c.fillStyle = GOLD[3]; c.beginPath(); c.arc(x + 12 * k * s, y - 13 * k * s - b, 1.7 * k * s, 0, TAU); c.fill() }
     // she stands on the edge of it
-    const [gx, gy, gs] = p.girl; c.save(); c.translate(gx, gy); c.scale(gs, gs); put(c, baked('girl', 180, 230, c => girl(c), -90, -218, gs)); scarf(c, t, L.land ? 230 : 196); c.restore();
+    const [gx, gy, gs] = p.girl; c.save(); c.translate(gx, gy); c.scale(gs, gs); put(c, baked('girl', 200, 236, c => girl(c), -100, -224, gs)); scarf(c, t, L.land ? 230 : 196); c.restore();
     this.coin(app, c, L, p, t, u);
   },
   coin(app, c, L, p, t, u) {
     const run = app.hasRun || app.savedRun, [x, y0, z] = p.coin, k = L.land ? 1.6 : 1, pr = press('coin'), sp = S.spent ? t - S.spent : 0, y = y0 + pr * 5 - (sp ? sp * 900 * k - sp * sp * 700 * k : 0), a = sp ? sp * 26 : (kit.calm ? .35 : t * 1.5), show = clamp(u * 3 - 1);
-    if (!sp) { c.fillStyle = INK; const g = abs(cos(a)); c.fill(spl(`${x - z * (.2 + .34 * g)},${y0 + z * .52} ${x},${y0 + z * .485} ${x + z * (.2 + .34 * g)},${y0 + z * .52} ${x},${y0 + z * .56}`)) }
+    if (!sp) { c.fillStyle = INK; const g = abs(cos(a)); const w = z * (.24 + .3 * g); c.fill(spl(`${x - w},${y0 + z * .515}! ${x},${y0 + z * .47} ${x + w * 1.5},${y0 + z * .52}! ${x},${y0 + z * .55}`)) }
     coin(c, x, y, z * (1 + (hover('coin') ? .04 : 0)), a, 1 - pr * .05);
     const go = fresh => { if (S.spent) return; S.spent = kit.t; app.audio && app.audio.ui && app.audio.ui('coin'); setTimeout(() => app.go(run && !fresh ? 'continue' : 'begin'), kit.calm ? 60 : 520) };
     region('coin', x - z * .8, y0 - z * .7, z * 1.6, z * 1.5, { tap: () => go(false), key: ['Enter', 'Space'], label: run ? 'Carry on with the night' : 'Tap the coin to begin' });
     if (sp) return; const zt = 17 * k;
-    if (L.land) { txt(c, run ? 'CARRY ON' : 'SPEND IT', x + z * .72, y0 - 4, 46, INK, { sy: 1.2 }); txt(c, run ? this.line(app) : 'One coin. One night. The sea is waiting.', x + z * .72, y0 + 30, 24, INK, { f: LAB, ls: .3 }) }
+    if (L.land) { txt(c, run ? 'CARRY ON' : 'SPEND IT', x + z * .72, y0 + 26, 62, INK, { sy: 1.25 }); txt(c, run ? this.line(app) : 'One coin. One night. The sea is waiting.', x + z * .72, y0 + 62, 25, INK, { f: LAB, ls: .3 }) }
     else txt(c, run ? 'CARRY ON' : 'TAP THE COIN', x, y0 - z * .66, zt, INK, { f: LAB, a: 'center', ls: 1 });
   },
   line(app) { return 'Tonight is not over.' },

@@ -11,16 +11,16 @@ export const ACTS = {
 };
 export const inks = act => ACTS[act] || ACTS[1];
 
-// ---------- optional art (require inside try: the bundler lets it be missing)
-const opt = f => { try { return f() || {} } catch { return {} } };
-const CH = opt(() => require('../art/charms.js'));
-const BK = {
-  brack: opt(() => require('../art/backers/brack.js')).default, lees: opt(() => require('../art/backers/lees.js')).default,
-  pimodd: opt(() => require('../art/backers/pimodd.js')).default, crake: opt(() => require('../art/backers/crake.js')).default,
-  tam: opt(() => require('../art/backers/tam.js')).default, oriel: opt(() => require('../art/backers/oriel.js')).default,
-  hare: opt(() => require('../art/backers/hare.js')).default,
-};
-export const optional = opt;
+// ---------- optional art. require straight inside try: the bundler then lets a file be missing
+let CH = {}; const BK = {};
+try { CH = require('../art/charms.js') } catch { }
+try { BK.brack = require('../art/backers/brack.js').default } catch { }
+try { BK.lees = require('../art/backers/lees.js').default } catch { }
+try { BK.pimodd = require('../art/backers/pimodd.js').default } catch { }
+try { BK.crake = require('../art/backers/crake.js').default } catch { }
+try { BK.tam = require('../art/backers/tam.js').default } catch { }
+try { BK.oriel = require('../art/backers/oriel.js').default } catch { }
+try { BK.hare = require('../art/backers/hare.js').default } catch { }
 
 // A backer figure. Origin is its bottom right corner; it looks left.
 const baked = {};

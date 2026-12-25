@@ -3,7 +3,7 @@
 //   node tools/audio-render.mjs [outDir] [scene,scene,...|all|audible|cpu] [--strict]
 // Writes <scene>.wav and <scene>.png and prints a table. --strict exits 1 if a limit is broken.
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -44,6 +44,12 @@ function page() {
   S.taps = { sec: 24, make() { let n = 0; return (a, t) => { a.update({ phase: 'stall', act: 1, wealth: 1.2, crowd: 2, stallTier: 0, hands: 0 }); if (t > 2 && n < (t - 2) * 6) { n++; a.fillStart(0, 3); a.fillStop(); a.play('under', { ring: 1, line: 3 }); a.play('sale', { src: 'thumb', ring: 1, total: 2 }); } }; } };
   S.voices = { sec: 34, make() { const L = 'Next time, break it properly, small weather.'; const E = at(['brack', 'lees', 'pim and odd', 'crake', 'tam', 'oriel', 'hare', 'moon'].map((who, i) => [1 + i * 4, 'say', { who, line: L }])); return (a, t) => { a.update({ ...act1, phase: 'draft' }); E(a, t); }; } };
 
+  // A real night from src/core, played by a simple thumb and heard only through follow() and events().
+  if (MW.core) S.real_run = { sec: 150, make() { const C = MW.core, s = C.newRun({ seed: 'moonwrack' }); let last = 0, wait = 0, k = 0, aim = 0; return (a, t) => { let v = C.view(s); const go = x => C.act(s, x);
+    if (t > 1.5 && v.phase === 'coin') go({ type: 'coin' }); if (v.phase === 'stall') { if (v.bottle.holding) { const on = aim > 5 ? v.bottle.pos >= 6.1 || v.bottle.tell > 0.6 : v.bottle.pos >= (v.customer.line || 6) - 0.03; if (on) { go({ type: 'release' }); k++; } } else if (v.bottle.ready >= 1) { aim = k % 7 === 6 ? 6 : 0; go({ type: 'press' }); } if (v.toll.canPay && v.leg.left < v.leg.dur * 0.35) go({ type: 'payToll' }); else if (k % 2) for (const w of [...v.wares].reverse()) { if (w.can.one && w.cost.one < v.money * 0.4) { go({ type: 'buy', ware: w.i, n: 1 }); break; } if (w.hand && !w.hand.has && w.hand.can && w.owned && w.hand.cost < v.money * 0.5) { go({ type: 'hire', ware: w.i }); break; } } }
+    else if (v.phase !== 'coin') { wait += 0.05; if (wait > 2.5) { wait = 0; if (v.phase === 'tollResult') go({ type: 'next' }); else if (v.phase === 'draft') go({ type: 'pickPerk', i: 0 }); else if (v.phase === 'lane') go({ type: 'chooseStop', node: v.lane.choices[0] }); else if (v.phase === 'stop') go({ type: 'stopChoice', id: (v.stop.options.find(o => o.can !== false) || {}).id }); } }
+    C.step(s, (t - last) * 1000); last = t; a.events(C.drainEvents(s)); a.follow(C.view(s), { whistle: 0 }); window.lastRun = `leg ${s.leg ? s.leg.i : '-'} money ${C.fmt(C.view(s).money)}`; }; } };
+
   window.render = async (name, { music = 0.8, sfx = 0.9, scene = null, seed = 7, solo = null } = {}) => {
     const s = scene || SCENES[name], ctx = new OfflineAudioContext(2, Math.floor(s.sec * 44100), 44100), a = MW.createAudio({ context: ctx, seed, solo }); a.setVolumes({ music, sfx }); const go = s.make(), secs = new Set();
     go(a, 0); const step = 0.05; for (let k = 1; k * step < s.sec - 0.01; k++) ctx.suspend(k * step).then(() => { try { go(a, k * step); secs.add(a.section); } catch (e) { window.fail = String(e.stack || e); } ctx.resume(); });
@@ -51,7 +57,7 @@ function page() {
     const L = b.getChannelData(0), R = b.getChannelData(1); return { L, R, ms, voices: a.voices, sections: [...secs] };
   };
   const b64 = f => { const u = new Uint8Array(f.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
-  window.renderOut = async (n, o) => { const x = await render(n, o); return { L: b64(x.L), R: b64(x.R), ms: x.ms, voices: x.voices, sections: x.sections }; };
+  window.renderOut = async (n, o) => { const x = await render(n, o); return { L: b64(x.L), R: b64(x.R), ms: x.ms, voices: x.voices, sections: x.sections, note: n === 'real_run' ? window.lastRun : '' }; };
 }
 
 /* ---------- measuring ---------- */
@@ -81,7 +87,7 @@ function draw(file, L, m) { // top: spectrogram 40 Hz to 16 kHz, log scale, line
 }
 function wav(file, L, R) { const n = L.length, b = Buffer.alloc(44 + n * 4); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40); for (let i = 0; i < n; i++) { b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(L[i] * 32767))), 44 + i * 4); b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(R[i] * 32767))), 46 + i * 4); } writeFileSync(file, b); }
 
-const js = (await build({ entryPoints: [join(root, 'src/audio/index.js')], bundle: true, write: false, format: 'iife', globalName: 'MW', target: ['safari15', 'chrome100'], logLevel: 'warning' })).outputFiles[0].text;
+const core = existsSync(join(root, 'src/core/index.js')), js = (await build({ stdin: { contents: `export * from './src/audio/index.js';${core ? " export * as core from './src/core/index.js';" : ''}`, resolveDir: root }, bundle: true, write: false, format: 'iife', globalName: 'MW', target: ['safari15', 'chrome100'], logLevel: 'warning' })).outputFiles[0].text;
 const browser = await pw.chromium.launch(), f32 = s => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 async function fresh() { const p = await browser.newPage(); p.on('pageerror', e => console.log('PAGEERROR', e.message)); p.on('console', m => console.log('page:', m.text())); await p.goto('about:blank'); await p.addScriptTag({ content: js + ';window.MW=MW;' }); await p.evaluate(`(${page})()`); return p; }
 /** Four at a time, each scene in a page of its own. Results come back in order. */
@@ -95,7 +101,7 @@ for (const [k, n] of list.entries()) {
   const x = await done[k]; if (x.error) { console.log(n, 'FAILED', x.error.message); bad++; continue; } const m = measure(x.L, x.R), sec = x.L.length / SR; wav(join(out, n + '.wav'), x.L, x.R); draw(join(out, n + '.png'), x.L, m);
   const why = []; if (m.peak > -0.2 || m.clip) why.push('CLIPS'); if (m.I > -13.5) why.push('TOO LOUD'); if (m.band.pres > -9) why.push('HARSH'); if (m.band.lomid > -2.5 && !/coin_bare|title/.test(n)) why.push('MUDDY'); if (m.gaps.some(g => g[1] > 0.6 && g[0] > 0.3)) why.push('DEAD AIR'); bad += why.length;
   console.log(n.padEnd(14) + F(m.peak) + F(m.rms) + F(m.I) + F(m.Smax) + F(m.Smin) + String(m.clip).padStart(5) + ' |' + BANDS.map(([b]) => F(m.band[b]) + ' ').join('') + '|' + F(m.corr, 2) + F(sec * 1000 / x.ms, 0) + 'x' + String(x.voices).padStart(6) + '  ' + m.gaps.map(g => `${g[0].toFixed(2)}+${g[1].toFixed(2)}`).join(' ') + (why.length ? '  <-- ' + why.join(', ') : ''));
-  if (process.argv.includes('--sections')) console.log('   ', x.sections.join(' > '));
+  if (process.argv.includes('--sections')) console.log('   ', x.sections.join(' > '), x.note || '');
 }
 /* Is every effect heard over the fullest band? Each is rendered alone, and the band alone, and compared by third-octave where the effect is strongest. */
 if (want.includes('audible') || want.includes('all')) {

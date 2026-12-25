@@ -5,7 +5,7 @@
 //   audio.update({phase, wealth, stallTier, crowd, hands, act, boss, bossPhase, tension, tide, whistle})   about ten times a second
 //   audio.follow(view, {whistle})               the same thing, read straight from view(state); also drives the pour. Call each frame if you like
 //   audio.events(drainEvents(state))            plays a batch of core events
-//   audio.fillStart(ware, line); audio.fill(pos, line, crackAt, wareId, tellStyle); audio.fillStop()
+//   audio.fillStart(ware, line); audio.fill(pos, line, crackAt, wareId, tellStyle, tell); audio.fillStop()
 //   audio.play(name, payload)                   any event name in docs/CONTRACT.md, plus the extras listed in play()'s notes below
 import { jobs } from './bank.js';
 import { rng, clamp } from './theory.js';
@@ -59,8 +59,8 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
     setVolumes(v = {}) { if (v.music !== undefined) vol.music = +v.music; if (v.sfx !== undefined) vol.sfx = +v.sfx; if (desk) desk.volumes(muted ? 0 : curve(vol.music), muted ? 0 : curve(vol.sfx)); },
     setMuted(m) { muted = !!m; api.setVolumes(); }, get muted() { return muted; }, get volumes() { return { ...vol }; },
     update(s) { state = { ...state, ...s }; if (ready()) pump(); },
-    fillStart(ware, line) { if (ready() && !muted) { sfx.fillStart(ware, line); desk.duck(0.8, 0.5, 0.4); } },
-    fill(pos, line, crackAt, wareId, style) { if (ready() && !muted) sfx.fill(pos, line, crackAt, wareId, style); },
+    fillStart(ware, line, rings) { if (ready() && !muted) { sfx.fillStart(ware, line, rings); desk.duck(0.8, 0.5, 0.4); } },
+    fill(pos, line, crackAt, wareId, style, tell) { if (ready() && !muted) sfx.fill(pos, line, crackAt, wareId, style, tell); },
     fillStop() { if (ready()) sfx.fillStop(); },
     play(name, payload) { if (!ready() || muted) return false; try { return sfx.play(name, payload); } catch (e) { if (offline) throw e; return false; } }, // sound may fail; the game may not
     /** A batch from drainEvents. Hands' own 'sale' events are dropped in favour of 'handSale'. */
@@ -69,8 +69,8 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
     follow(v, extra = {}) {
       if (!v) return; const w = v.wares || [], tier = w.filter(x => x.owned).length, left = v.toll ? v.toll.left / 1000 : 99, short = v.toll ? 1 - clamp(v.toll.share || 0, 0, 1) : 0;
       const tension = v.phase === 'stall' && !(v.leg && v.leg.waiting) ? clamp((34 - left) / 34, 0, 1) * (0.25 + 0.75 * Math.sqrt(short)) : 0;
-      api.update({ phase: v.phase === 'over' ? (v.over && v.over.won ? 'won' : 'lost') : v.phase, wealth: Math.log10(1 + (v.money || 0)), stallTier: Math.max(0, tier - 1), crowd: v.crowd, hands: w.filter(x => x.hand && x.hand.has).length, act: v.act, boss: v.boss ? v.boss.id : null, bossPhase: v.boss ? v.boss.phase : 0, tension, tide: v.leg ? clamp((v.leg.i % 4) / 6 + 0.35 * (1 - (v.lamps ?? 3) / Math.max(1, v.lampsMax || 3)) + tension * 0.3, 0, 1) : 0, ...extra });
-      const b = v.bottle; if (b && b.holding) { const line = v.customer && !v.customer.hidden ? v.customer.line : null; if (!holding) { holding = true; api.fillStart(b.ware, line); } api.fill(b.pos, line, b.crackPos, b.ware, b.tellStyle); } else if (holding) { holding = false; api.fillStop(); }
+      api.update({ phase: v.phase === 'over' ? (v.over && v.over.won ? 'won' : 'lost') : v.phase, wealth: Math.log10(1 + (v.money || 0)), stallTier: Math.max(0, tier - 1), crowd: v.crowd, hands: w.filter(x => x.hand && x.hand.has).length, act: v.act, boss: v.boss ? v.boss.id : null, bossPhase: v.boss ? v.boss.phase : 0, bossShare: v.boss ? v.boss.share : 0, bossSold: v.boss && v.boss.data ? v.boss.data.sold : undefined, tension, tide: v.leg ? clamp((v.leg.i % 4) / 6 + 0.35 * (1 - (v.lamps ?? 3) / Math.max(1, v.lampsMax || 3)) + tension * 0.3, 0, 1) : 0, ...extra });
+      const b = v.bottle; if (b && sfx) sfx.rings = b.rings; if (b && b.holding) { const line = v.customer && !v.customer.hidden ? v.customer.line : null; if (!holding) { holding = true; api.fillStart(b.ware, line, b.rings); } api.fill(b.pos, line, b.crackPos, b.ware, b.tellStyle, b.tell); } else if (holding) { holding = false; api.fillStop(); }
     },
     names: () => (sfx ? sfx.names() : []),
     dispose() { dead = true; clearInterval(timer); clearTimeout(building); if (typeof document !== 'undefined' && !offline) { document.removeEventListener('visibilitychange', onShow); removeEventListener('pagehide', onHide); removeEventListener('pageshow', onShow); removeEventListener('focus', onShow); for (const g of GEST) document.removeEventListener(g, onTouch, { capture: true }); } if (ctx && !offline) ctx.close().catch(() => {}); },

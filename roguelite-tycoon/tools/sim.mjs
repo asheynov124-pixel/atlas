@@ -1,4 +1,5 @@
 // Plays many nights very fast.  node tools/sim.mjs [--n 200] [--bots average,expert] [--tide 0] [--vessel errand] [--seed a] [--perks] [--policy honest|brim|mix] [--jobs 4] [--hold] [--noperks]
+// --give a,b starts every run with those perks (with --noperks: only those).
 // --hold never pays early (shows the natural money curve). --noperks skips every draft.
 // A bot is TIMING (how well the thumb lets go) x CHOICE (what it buys, picks, and where it walks).
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -134,6 +135,7 @@ export function play(seed, spec, opt = {}) {
   const bot = { ...spec, t: TIMING[spec.timing], think: 0, n: 0, crowds: [], policy: opt.policy }, r = dice(seed + spec.timing + spec.choice);
   const s = newRun({ seed, tide: opt.tide || 0, vessel: opt.vessel || 'errand' });
   step(s, 1500); act(s, { type: 'coin' });
+  for (const id of opt.give || []) E.addPerk(s, id);
   const at60 = [0]; let guard = 0, lastShop = 0;
   while (s.phase !== 'over' && guard++ < 60000) {
     if (s.phase !== 'stall') { flow(s, bot, r, opt); s.ev.length = 0; continue; }
@@ -178,7 +180,7 @@ if (!isMainThread) {
   parentPort.postMessage(out);
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const N = +(args.n || 200), names = args.bots ? args.bots.split(',') : Object.keys(BOTS), jobs = +(args.jobs || Math.max(1, cpus().length)), seed = args.seed || 'm';
-  const opt = { tide: +(args.tide || 0), vessel: args.vessel || 'errand', policy: args.policy, hold: !!args.hold, noPerks: !!args.noperks };
+  const opt = { tide: +(args.tide || 0), vessel: args.vessel || 'errand', policy: args.policy, hold: !!args.hold, noPerks: !!args.noperks, give: args.give ? args.give.split(',') : [] };
   const med = l => { const a = l.slice().sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
   const e = x => (x > 0 ? Math.log10(x).toFixed(1) : '-');
   console.log(`n=${N} tide=${opt.tide} vessel=${opt.vessel} policy=${opt.policy || 'own'}   (money as powers of ten, medians)`);

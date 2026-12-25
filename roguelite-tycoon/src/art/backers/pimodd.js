@@ -13,16 +13,17 @@ function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
 }
 
 // ---------- the coat: a black column of buttons, and its red lining blown open by the wind
-const LINING = '262,338! 312,330 352,342 396,372 452,398 540,418 640,430 730,424 810,404! 810,680! 150,680! 164,600 176,520 196,440 226,380';
-const COLUMN = '126,352! 118,384 112,420 114,458 108,496 94,532 78,560! 104,572 128,566! 142,578 168,572 196,580! 190,548 190,508 198,464 214,424 240,392 276,372 312,366! 306,340 286,326 240,330 206,342 166,342';
-const buttonAt = u => { const v = 1 - u; return [v * v * v * 214 + 3 * v * v * u * 176 + 3 * v * u * u * 148 + u * u * u * 134, v * v * v * 372 + 3 * v * v * u * 424 + 3 * v * u * u * 486 + u * u * u * 556] };
+const LINING = '262,338! 312,330 352,342 396,372 452,398 540,418 640,430 730,424 810,404! 810,680! 196,680! 200,600 202,540 206,460 226,380';
+// narrow as a chimney from the lapels to the hem, then nothing but stilts
+const COLUMN = '132,352! 120,392 118,430 120,466 114,494 100,520! 122,527 134,522! 150,533 166,529 176,522! 192,531 212,530! 202,500 200,470 202,436 214,406 240,384 276,370 312,364! 306,340 286,326 240,330 206,342 166,342';
+const row = (k, u) => { const v = 1 - u, b = (a, p, q, d) => v * v * v * a + 3 * v * v * u * p + 3 * v * u * u * q + u * u * u * d; return k ? [b(214, 194, 188, 190), b(388, 428, 470, 519)] : [b(152, 142, 140, 136), b(376, 424, 470, 512)] };
 function drawLining(c) {
   const p = spl(LINING); c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = BONE; c.stroke(p);
   c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore();
   // the shadow the column throws, and dots that die before the words
   c.save(); c.clip(p);
-  halftone(c, p, [150, 320, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 598) / 60) * .8 * clamp((x - 180) / 60), clamp(1 - (x - 176 - max(0, 470 - y) * .5) / 46) * .95, clamp((x - 470) / 330) * clamp((620 - y) / 200) * .9, clamp((372 - y + (x - 300) * .28) / 34) * .9));
-  fill(c, INK, `300,340 400,392 560,436 11 .3; 330,336 440,392 620,424 7 .5; 282,352 356,390 470,430 6 .3; 520,440 640,470 800,452 12 .5; 560,470 680,520 810,520 10 .5; 480,640 620,590 810,600 12 .6; 610,640 720,616 810,640 8 .5; 196,640 196,540 214,470 8 .4; 208,640 214,560 232,500 5 .4`);
+  halftone(c, p, [150, 320, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 598) / 60) * .8 * clamp((x - 180) / 60), clamp(1 - (x - 200 - max(0, 450 - y) * .5) / 40) * .95, clamp((x - 470) / 330) * clamp((620 - y) / 200) * .9, clamp((372 - y + (x - 300) * .28) / 30) * 1.5));
+  fill(c, INK, `300,340 400,392 560,436 11 .3; 330,336 440,392 620,424 7 .5; 282,352 356,390 470,430 6 .3; 520,440 640,470 800,452 12 .5; 560,470 680,520 810,520 10 .5; 480,640 620,590 810,600 12 .6; 610,640 720,616 810,640 8 .5; 212,640 214,560 226,500 5 .4`);
   fill(c, BONE, `316,335 420,386 560,412 4 .4; 560,420 680,434 800,412 4 .5; 600,452 700,470 800,460 3 .5`);
   // showbills pinned inside the lining (only seen on wide screens)
   for (const [x, y, r, s] of [[520, 500, -.12, 1], [606, 556, .1, 1.1], [706, 520, -.06, 1.15]]) {
@@ -33,25 +34,23 @@ function drawLining(c) {
   c.restore();
 }
 function drawColumn(c) {
-  // stilts first
-  for (const [x0, x1, b] of [[104, 92, 0], [166, 172, 1]]) {
-    const leg = spl(`${x0 - 11},548! ${x0 + 12},548! ${x0 + 9},590! ${x0 - 7},590!`); key(c, leg, INK, 4);
-    fill(c, BONE, `${x0 - 8},574 ${x0},578 ${x0 + 9},573 4.6 .5; ${x0 - 7},584 ${x0},588 ${x0 + 9},583 4.6 .5`);
-    key(c, spl(`${x0 - 7},600! ${x0 + 5},600! ${x1 + 5},690! ${x1 - 5},690!`), INK, 4); fill(c, BONE, `${x0 - 2},606 ${(x0 + x1) / 2 - 2},640 ${x1 - 2},684 2.6 .5`);
-    key(c, spl(`${x0 + 14},586! ${x0 + 15},602! ${x0 - 14},603! ${x0 - 34},602 ${x0 - 37},595 ${x0 - 28},590 ${x0 - 12},584!`), INK, 3.4);
-    fill(c, BONE, `${x0 - 31},595 ${x0 - 20},592 ${x0 - 8},589 2.4 .5`); fill(c, RED, spl(`${x0 - 16},603! ${x0 + 17},602! ${x0 + 16},608! ${x0 - 14},609!`));
+  // stilts first: long, thin, not quite straight
+  for (const [x, k, l] of [[126, -9, 0], [186, 5, 1]]) {
+    const y = 566 + l * 8;
+    key(c, spl(`${x - 3},${y}! ${x + 7},${y}! ${x + 5 + k * .5},620 ${x + 5 + k},700! ${x - 5 + k},700! ${x - 3 + k * .5},620`), INK, 4); fill(c, BONE, `${x},${y + 8} ${x + k * .5 - 1},${y + 40} ${x + k - 1},696 2.8 .3`);
+    key(c, spl(`${x - 10},512! ${x + 13},512! ${x + 11},${y - 14}! ${x - 7},${y - 14}!`), BONE, 4, INK); fill(c, INK, spl(`${x - 10},512! ${x + 13},512! ${x + 12},530! ${x - 9},530!`));
+    fill(c, INK, `${x - 9},538 ${x + 1},541 ${x + 13},537 5 .5; ${x - 8},547 ${x + 1},550 ${x + 12},546 5 .5;` + (l ? `${x - 8},556 ${x + 1},559 ${x + 12},555 5 .5` : ''));
+    key(c, spl(`${x + 13},${y - 16}! ${x + 14},${y}! ${x - 12},${y + 1}! ${x - 30},${y} ${x - 35},${y - 6} ${x - 28},${y - 11} ${x - 10},${y - 17}!`), INK, 3.4); fill(c, BONE, `${x - 29},${y - 6} ${x - 19},${y - 9} ${x - 7},${y - 12} 2.4 .5`);
+    fill(c, RED, spl(`${x - 18},${y + 1}! ${x + 17},${y}! ${x + 15},${y + 7}! ${x - 15},${y + 8}!`));
   }
   const p = spl(COLUMN); key(c, p, INK, 4.5); c.save(); c.clip(p);
-  // long carved falls of cloth
-  fill(c, BONE, `134,362 120,430 118,500 5 .4; 146,362 132,430 128,508 4.4 .4; 158,360 146,420 138,480 3.6 .4; 122,470 116,520 96,558 5 .5; 118,500 116,530 108,560 3.4 .5; 296,346 250,362 212,404 4 .4; 304,356 258,374 222,416 5 .4; 206,430 186,476 178,560 5 .4; 214,412 196,452 188,500 3.4 .4; 180,500 168,530 164,566 3.6 .5; 178,346 164,372 158,410 3.4 .4; 126,500 124,530 120,558 2.8 .5`);
-  // the front edge the buttons ride on
-  const e = new Path2D(); for (let i = 0; i < 26; i++) { const a = buttonAt(i / 25), b = buttonAt(min(1, i / 25 + .02)); wedge(e, a[0] + 15, a[1] + 3, (a[0] + b[0]) / 2 + 16, (a[1] + b[1]) / 2 + 3, b[0] + 15, b[1] + 3, 2.2, .5) } fill(c, BONE, e);
+  fill(c, BONE, `130,372 122,430 126,506 4.4 .4; 124,440 118,486 106,518 4 .5; 166,362 158,430 160,520 5 .4; 178,366 168,430 170,512 3.4 .4; 298,346 246,360 206,412 4 .4; 304,356 256,372 218,414 5 .4; 150,440 148,484 150,526 3 .5; 178,470 176,500 180,528 3.4 .5; 204,440 200,480 206,528 3 .5`);
   c.restore();
-  for (let i = 0; i < 13; i++) {
-    const [x, y] = buttonAt(i / 12), r = lerp(8.2, 5.4, i / 12);
+  // two rows of buttons, one each, never agreed on
+  for (let k = 0; k < 2; k++) for (let i = 0; i < 11; i++) {
+    const [x, y] = row(k, i / 10), r = lerp(6.8, 4.6, i / 10);
     c.beginPath(); c.ellipse(x, y, r + 1.4, r + 1.8, 0, 0, TAU); c.fillStyle = BONE; c.fill(); c.beginPath(); c.ellipse(x, y, r, r + .6, 0, 0, TAU); c.fillStyle = GOLD[1]; c.fill();
     c.beginPath(); c.ellipse(x - .8, y - .9, r * .8, r * .84, 0, 0, TAU); c.fillStyle = GOLD[3]; c.fill(); c.beginPath(); c.ellipse(x - r * .3, y - r * .4, r * .3, r * .3, 0, 0, TAU); c.fillStyle = GOLD[5]; c.fill();
-    c.fillStyle = INK; c.fillRect(x - r * .1, y + r * .1, 1.6, 1.6); c.fillRect(x + r * .34, y + r * .1, 1.6, 1.6);
   }
   // two collars on one coat: a shawl for each neck, sharing the middle lapel
   const l = spl('118,356! 112,332 122,312 140,304! 150,326 172,340 190,336! 204,330 206,314 214,298! 228,316 258,322 278,312! 290,302 296,290 300,280! 316,300 322,326 314,350! 292,360 258,372 226,398 208,424! 198,398 184,380 160,368');
@@ -171,7 +170,8 @@ const jawAt = v => v < .2 ? 0 : v < .65 ? .55 : 1;
 function headSprite(who, jaw, m) { const k = who + jaw + m; let s = B.h.get(k); if (!s) { s = sprite(220, 390, B.s, c => (who === 'p' ? pimHead : oddHead)(c, jaw, m), -32, -46); B.h.set(k, s) } return s }
 function bake(s = 2) { if (B.s === s) return; B.s = s; B.h.clear(); B.lining = sprite(670, 370, s, drawLining, 145, 322); B.column = sprite(290, 420, s, drawColumn, 50, 272); B.bp = sprite(96, 160, s, c => handBell(c, false), -44, -134); B.bo = sprite(96, 160, s, c => handBell(c, true), -44, -134) }
 
-const PLUME = (sw) => spl(`0,0! 22,-22 ${44 + sw},-26 ${62 + sw},-10 ${64 + sw},12 ${48 + sw},22! ${50 + sw},6 ${40 + sw},-6 22,-4 6,8!`);
+// a feather with opinions; root at 0,0
+const plume = sw => spl(`-4,6! -8,-22 ${2 + sw * .3},-54 ${26 + sw * .7},-74 ${56 + sw},-74 ${72 + sw},-54 ${66 + sw},-34! ${60 + sw},-46 ${50 + sw},-50! ${54 + sw},-38 ${46 + sw * .8},-28! ${42 + sw * .7},-38 ${34 + sw * .6},-40! ${36 + sw * .5},-26 ${28 + sw * .4},-14! 24,-22 18,-24! 18,-8 8,8!`);
 function tag(c, x, y, r) { c.save(); c.translate(x, y); c.rotate(r) }
 
 function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
@@ -189,9 +189,9 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
   const ring = (ph, f = 5.2) => { const beat = sour ? 0 : sin(q * f * (laugh ? 1.8 : hap ? 1.5 : 1) + ph); return beat };
   const drop = sour ? 1 : 0;
   const arms = [
-    [[304, 352], [356, 268], [372, 168], 0, .16, 1], [[312, 356], [392, 338], [404, 262], 2.1, .42, 1],
-    [[140, 356], [62, 330], [34, 252], 1.2, -.3, 0], [[128, 376], [48, 420], [-2, 372], 3.4, -.72, 0]];
-  const arm = i => { const [S, E, T, ph, tilt, odd] = arms[i], b = ring(ph), side = i < 2 ? 1 : -1;
+    [[300, 350], [386, 312], [398, 212], 0, .1, 1], [[238, 340], [226, 240], [216, 128], 2.1, -.05, 0],
+    [[166, 352], [66, 336], [32, 246], 1.2, -.24, 0], [[160, 372], [58, 412], [6, 340], 3.4, -.86, 1]];
+  const arm = i => { const [S, E, T, ph, tilt, odd] = arms[i], b = ring(ph), side = i < 1 ? 1 : -1;
     const e = [E[0] + b * 3, E[1] + b * 4 + drop * 22], w = [T[0] + b * 9 - drop * side * 6, T[1] + abs(b) * -7 + drop * 74];
     limb(c, S, e, w, 19, 15, 11); const a = tilt + b * .38 + drop * side * 1.5;
     tag(c, w[0], w[1], a); put(c, odd ? B.bo : B.bp);
@@ -199,24 +199,24 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
     c.lineWidth = 3; c.strokeStyle = GOLD[4]; c.beginPath(); c.moveTo(0, -112); c.lineTo(k * 17, -130); c.stroke(); c.beginPath(); c.arc(k * 19, -132, 6.4, 0, TAU); c.fillStyle = INK; c.fill(); c.lineWidth = 1.6; c.strokeStyle = BONE; c.stroke();
     if (abs(b) > .8 && !sour) { const d = b > 0 ? 1 : -1; fill(c, INK, `${d * 34},-140 ${d * 44},-128 ${d * 45},-112 4 .5; ${d * 44},-150 ${d * 57},-132 ${d * 57},-110 4.6 .5`) }
     c.restore() };
-  arm(0); arm(1);
+  arm(1); arm(0); arm(3); arm(2);
   // skulls
-  const P = [128 - sw * 7 + sh, 292 + abs(sw) * 2, -.1 - sw * .05], O = [262 + sw * 8 - sh, 252 + abs(sw) * 2, .07 + sw * .05 + (sour ? .1 : 0)], K = .86;
+  const P = [152 - sw * 7 + sh, 270 + abs(sw) * 2, -.1 - sw * .05], O = [282 + sw * 8 - sh, 222 + abs(sw) * 2, .07 + sw * .05 + (sour ? .1 : 0)], K = .82;
   const loc = (F, piv, x, y) => { const X = (x - piv[0]) * K, Y = (y - piv[1]) * K; return [F[0] + X * cos(F[2]) - Y * sin(F[2]), F[1] + X * sin(F[2]) + Y * cos(F[2])] };
-  neck(c, [262, 356], [286 + sw * 3, 300], [O[0] + 4, O[1] - 8], 25, 20, 1);
-  neck(c, [158, 366], [168 - sw * 3, 324], [P[0] + 6, P[1] - 8], 25, 20, 1);
+  neck(c, [262, 356], [292 + sw * 3, 280], [O[0] + 4, O[1] - 8], 22, 17, 1);
+  neck(c, [166, 366], [180 - sw * 3, 312], [P[0] + 6, P[1] - 8], 22, 17, 1);
   put(c, B.column);
-  arm(3);
   const face = (F, piv, id, jaw) => { tag(c, F[0], F[1], F[2]); c.scale(K, K); c.translate(-piv[0], -piv[1]);
-    if (id === 'p') { tag(c, 128, 84, .1 + sin(q * 2.3) * .05 + gust * .2); const pl = PLUME(sin(q * 2.9) * 5 + gust * 14); key(c, pl, RED, 3.4, BONE); c.lineWidth = 2; c.strokeStyle = INK; c.stroke(pl); c.fillStyle = INK; c.fill(cut('8,0 28,-14 50,-4 3.4 .5')); c.restore() }
-    put(c, headSprite(id, jaw, mood)); c.restore() };
+    if (id === 'p') { }
+    put(c, headSprite(id, jaw, mood));
+    if (id === 'p') { const w = sin(q * 2.9) * 5 + gust * 16, pl = plume(w); tag(c, 128, 84, .12 + sin(q * 2.3) * .06 + gust * .2 + (sour ? .5 : 0)); c.scale(1.12, 1.12); c.lineJoin = 'round'; c.lineWidth = 11; c.strokeStyle = BONE; c.stroke(pl); key(c, pl, RED, 2.2, INK); c.fillStyle = INK; c.fill(cut(`0,4 ${2 + w * .3},-44 ${40 + w},-62 3.6 .3; ${14 + w * .4},-44 ${24 + w * .4},-36 ${27 + w * .4},-24 2.4 .4; ${26 + w * .6},-56 ${38 + w * .7},-50 ${42 + w * .7},-38 2.4 .4; ${40 + w * .8},-63 ${54 + w},-60 ${62 + w},-48 2.4 .4`)); c.restore() }
+    c.restore() };
   // one blindfold, two liars: the slack between them
   const a = loc(P, PIMPIV, 150, 146), b = loc(O, ODDPIV, 34, 138), d = hypot(a[0] - b[0], a[1] - b[1]), sag = 26 - d * .1 + sin(q * 3.1) * 3 + gust * -14;
   face(P, PIMPIV, 'p', jp); face(O, ODDPIV, 'o', jo);
   const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag], rb = spl([[a[0], a[1] - 10, 1], [m[0] - 2, m[1] - 10, 0], [b[0], b[1] - 11, 1], [b[0] + 2, b[1] + 11, 1], [m[0] + 2, m[1] + 9, 0], [a[0], a[1] + 9, 1]]); key(c, rb, RED, 2.4, INK);
   c.fillStyle = INK; c.fill(wedge(new Path2D(), a[0], a[1] + 2, m[0], m[1] + 4, b[0], b[1] + 4, 4, .5));
-  arm(2);
   c.restore();
 }
 function bust(c) { }
-export default { id: 'pimodd', w: W, h: H, bleed: 380, speech: { x: -226, y: -218, w: 226, h: 196 }, bake, draw, bust, drawSmall() { } };
+export default { id: 'pimodd', w: W, h: 660, bleed: 380, speech: { x: -226, y: -218, w: 226, h: 196 }, bake, draw, bust, drawSmall() { } };

@@ -5,6 +5,7 @@ import { bossKind } from './score.js';
 
 // [2nd partial, 3rd partial, breath, shimmer Hz, shimmer depth]: how each ware colours the glass
 const WARE = [[0.16, 0.04, 0.5, 4, 0.05], [0.3, 0.16, 0.12, 9, 0.12], [0.08, 0.02, 0.75, 2.5, 0.12], [0.34, 0.2, 0.35, 6, 0.1], [0.22, 0.1, 0.1, 3, 0.05], [0.14, 0.05, 0.25, 5.2, 0.16], [0.42, 0.26, 0.3, 2, 0.08], [0.24, 0.12, 0.08, 7, 0.1], [0.1, 0.12, 0.14, 1.4, 0.18], [0.3, 0.12, 0.6, 1, 0.2]];
+const TELLS = ['hairline', 'crackle', 'still', 'flash3', 'shimmer', 'heartbeat', 'stretch', 'tune', 'drain', 'pull']; // each ware's own way of saying it is about to break
 const WARE_IDS = [/breath/, /frost/, /fog/, /thunder/, /august/, /kiss/, /shadow/, /birthday/, /blue/, /sea/];
 export const wareIndex = w => { if (typeof w === 'number') return clamp(w | 0, 0, 9); const k = WARE_IDS.findIndex(q => q.test(String(w || '').toLowerCase())); return k < 0 ? 0 : k; };
 export const whoIs = w => { const s = String(w || '').toLowerCase().replace(/^pact\W*/, ''); if (/pim/.test(s) && !/odd/.test(s)) return 'pim'; if (/pim|odd/.test(s)) return 'pimodd'; return ['brack', 'lees', 'crake', 'tam', 'oriel', 'hare', 'moon'].find(v => s.includes(v)) || 'other'; };
@@ -28,27 +29,39 @@ export function createSfx(desk, score, seed = 5) {
   const hiT = () => (score.tonic > 65 ? 0 : 12);
 
   /* ---- the pour: a glass harmonica ---- */
-  let pour = null; const waves = [];
+  let pour = null, brimRing = 6; const waves = [];
   function wave(k) { if (!waves[k]) { const [a, b] = WARE[k]; waves[k] = ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0, 0, 0]), new Float32Array([0, 1, a, b, b * 0.4, b * 0.2]), { disableNormalization: true }); } return waves[k]; }
-  function fillStart(ware = 0, line = null) {
+  function fillStart(ware = 0, line = null, brim = 6) {
     if (pour) end(0.03); const t = now(), k = wareIndex(ware), W = WARE[k], { G, F } = desk, g = G(0), body = G(1, g), a = ctx.createOscillator(), b = ctx.createOscillator(), trem = ctx.createOscillator(), td = G(0, body.gain), fizz = G(0, g);
     a.setPeriodicWave(wave(k)); b.setPeriodicWave(wave(k)); b.detune.value = 5; a.connect(G(0.62, body)); b.connect(G(0.38, body)); trem.frequency.value = W[3]; trem.connect(td); td.gain.value = W[4];
     g.connect(desk.sfx); g.connect(G(0.42, desk.sfxSend)); a.start(t); b.start(t); trem.start(t); const src = [a, b, trem]; let nf = null;
     const buf = desk.buffer('sea'); if (buf) { const n = ctx.createBufferSource(); n.buffer = buf; n.loop = true; n.playbackRate.value = 2.2; nf = F('bandpass', 900, 1.6); n.connect(nf); nf.connect(fizz); n.start(t, r() * 2); src.push(n); }
-    pour = { t, k, line, g, a, b, trem, td, fizz, nf, src, pos: 0, ring: 0, at: -1, home: homeAt, path: [], tellN: 0 };
+    pour = { t, k, line, brim, g, a, b, trem, td, fizz, nf, src, pos: 0, ring: 0, at: -1, home: homeAt, path: [], tellN: 0 };
   }
-  function fill(pos, line, crackAt, wareId, style) {
+  /** tell (0..1) is how near the break is; without it, nearness is read from crackAt. */
+  function fill(pos, line, crackAt, wareId, style, tell) {
     if (!pour) fillStart(wareId, line); const p = pour, t = now(); if (t - p.at < 0.022) return; p.at = t; p.pos = pos; if (line !== undefined) p.line = line;
-    const { c, T } = score.chord(t), L = p.line || 6, n = Math.max(0, Math.floor(pos + 1e-6)), f = pos - n; p.home = homeAt = homeNote(T, c, clamp(lerp(p.home, 73, 0.1), 68, 78));
+    const { c, T } = score.chord(t), L = p.line || p.brim, n = Math.max(0, Math.floor(pos + 1e-6)), f = pos - n; p.home = homeAt = homeNote(T, c, clamp(lerp(p.home, 73, 0.1), 68, 78));
     // Each ring is a note. The last third of a ring leans into the next one, so the thumb hears the line coming.
-    const m0 = pourNote(T, c, n - L, p.home), m1 = pourNote(T, c, n + 1 - L, p.home), e = clamp((f - 0.62) / 0.38, 0, 1), over = Math.max(0, pos - L), k = Number.isFinite(crackAt) && crackAt !== null ? clamp(1 - (crackAt - pos) / 1.05, 0, 1) : 0;
-    const st = String(style || ''), still = /still|fog|hush/.test(st) || (!st && p.k === 2), flash = /flash|thunder|triple/.test(st) || (!st && p.k === 3);
-    const bend = 0.1 * Math.min(over, 3) + 1.15 * k * k, hz = mtof(lerp(m0, m1, e * e * (3 - 2 * e)) + bend), set = (q, v, tau) => { q.cancelScheduledValues(t); q.setTargetAtTime(v, t, tau); };
-    set(p.a.frequency, hz, 0.014); set(p.b.frequency, hz, 0.02); if (p.nf) set(p.nf.frequency, 700 + 380 * pos, 0.05);
+    const m0 = pourNote(T, c, n - L, p.home), m1 = pourNote(T, c, n + 1 - L, p.home), e = clamp((f - 0.62) / 0.38, 0, 1), over = Math.max(0, pos - L);
+    const k = tell !== undefined && tell !== null ? clamp(tell, 0, 1) : Number.isFinite(crackAt) && crackAt !== null ? clamp(1 - (crackAt - pos) / 1.05, 0, 1) : 0, st = TELLS.includes(style) ? style : TELLS[p.k];
+    let bend = 1.15 * k * k, quiet = 1 - 0.1 * k, depth = 0.6 * k, rate = lerp(WARE[p.k][3], 17, k), fizz = 0.5 * k;
+    if (st === 'still') { quiet = 1 - 0.7 * k; depth = -WARE[p.k][4] * k; fizz = -0.4 * k; } else if (st === 'shimmer') { rate = 26; depth = 0.85 * k; bend *= 0.6; } else if (st === 'stretch') bend = 0.5 * k - 2.2 * k * k * k; else if (st === 'drain') { bend = 0.9 * k * k; quiet = 1 - 0.45 * k; fizz = 1.1 * k; } else if (st === 'pull') { bend = -0.9 * k * k; fizz = 1.5 * k; } else if (st === 'heartbeat') { depth = 0.2 * k; }
+    const hz = mtof(lerp(m0, m1, e * e * (3 - 2 * e)) + 0.1 * Math.min(over, 3) + bend), set = (q, v, tau) => { q.cancelScheduledValues(t); q.setTargetAtTime(v, t, tau); };
+    set(p.a.frequency, hz, 0.014); set(p.b.frequency, hz, 0.02); if (p.nf) set(p.nf.frequency, 700 + 380 * Math.min(pos, 8), 0.05);
     const near = Math.exp(-Math.pow((pos - L) / 0.34, 2)); // it swells as it comes home
-    set(p.g.gain, (0.1 + 0.01 * Math.min(pos, 7) + 0.055 * near) * (1 - (still ? 0.62 : 0.1) * k), 0.028); set(p.td.gain, WARE[p.k][4] + 0.6 * k, 0.03); set(p.trem.frequency, lerp(WARE[p.k][3], 17, k), 0.05); set(p.fizz.gain, 0.5 * WARE[p.k][2] + 0.1 + 0.5 * k, 0.05);
-    if (n > p.ring) { p.ring = n; const at = n - L, m = pourNote(T, c, at, p.home); p.path.push([t - p.t, m]); note('glass', m + 12, t, at === 0 ? 0.42 : 0.13 + 0.02 * n, { send: 0.4 }); if (at === 0) note('glass', m + 19, t + 0.03, 0.2, { send: 0.5 }); if (at !== 0) hit('tick', t, 0.14, { rate: 0.9 + 0.07 * n }); }
-    if (k > 0.25) { const want = flash ? Math.min(3, Math.floor((k - 0.25) / 0.22) + 1) : Math.floor(k * 9); if (want > p.tellN) { p.tellN = want; if (flash) hit('boom', t, 0.5, { rate: 1.4 + 0.2 * want, dur: 0.16 }); hit('tick', t, 0.16 + 0.34 * k, { rate: 1.6 + r() * 0.9, pan: r() * 0.6 - 0.3 }); } }
+    set(p.g.gain, (0.1 + 0.01 * Math.min(pos, 7) + 0.055 * near) * quiet, 0.028); set(p.td.gain, Math.max(0, WARE[p.k][4] + depth), 0.03); set(p.trem.frequency, rate, 0.05); set(p.fizz.gain, Math.max(0, 0.5 * WARE[p.k][2] + 0.1 + fizz), 0.05);
+    if (n > p.ring) { p.ring = n; const at = n - L, m = pourNote(T, c, at, p.home); p.path.push([t - p.t, m]); note('glass', m + 12, t, at === 0 ? 0.42 : 0.13 + 0.02 * Math.min(n, 8), { send: 0.4 }); if (at === 0) note('glass', m + 19, t + 0.03, 0.2, { send: 0.5 }); if (at !== 0) hit('tick', t, 0.14, { rate: 0.9 + 0.07 * n }); }
+    if (k > 0.08) tellTick(p, k, st, t);
+  }
+  function tellTick(p, k, st, t) {
+    const upTo = want => { const go = want > p.tellN; if (go) p.tellN = want; return go; };
+    if (st === 'flash3') { if (upTo(Math.min(3, Math.floor((k - 0.08) / 0.3) + 1))) { hit('boom', t, 0.5 + 0.1 * p.tellN, { rate: 1.3 + 0.2 * p.tellN, dur: 0.14 }); hit('tek', t, 0.35, { rate: 0.8 }); } }
+    else if (st === 'heartbeat') { if (upTo(Math.floor(k * 4) + 1)) { hit('dum', t, 0.6, { rate: 0.75 }); hit('dum', t + 0.055, 0.4, { rate: 0.68 }); } }
+    else if (st === 'tune') { if (upTo(Math.min(5, Math.floor((k - 0.08) / 0.19) + 1))) note('box', D([5, 5, 6, 5, 8][p.tellN - 1]) + hiT(), t, 0.5, { send: 0.3 }); } // it breaks when the tune is done
+    else if (st === 'crackle' || st === 'shimmer') { if (upTo(Math.floor(k * 9) + 1)) { note('glass', 96 + Math.floor(r() * 9), t, 0.1 + 0.16 * k, { damp: 0.08 }); if (st === 'crackle') hit('tick', t, 0.2 + 0.4 * k, { rate: 2 + r(), pan: r() - 0.5 }); } }
+    else if (st === 'still') { if (upTo(k > 0.45 ? 1 : 0)) hit('tick', t, 0.3, { rate: 0.7, send: 0.5 }); }
+    else if (upTo(Math.floor(k * 7) + 1)) hit('tick', t, 0.18 + 0.4 * k, { rate: 1.5 + r() * 0.9, pan: r() * 0.6 - 0.3 });
   }
   function end(rel) { const p = pour; if (!p) return; pour = null; const t = now(); p.g.gain.cancelScheduledValues(t); p.g.gain.setTargetAtTime(0, t, rel); for (const s of p.src) s.stop(t + rel * 7 + 0.02); if (score.section && score.section.includes('opposite')) mirror(p, t); return p; }
   function mirror(p, t) { // the Stall Opposite plays your pour back eight seconds late, over the same chord it was made on
@@ -99,7 +112,7 @@ export function createSfx(desk, score, seed = 5) {
     sale(p) {
       const n = p.total || 1, metal = p.metal || metalOf(n), ring = p.ring || 1;
       if (p.src === 'hand') return p.quiet ? 0 : E.handSale(p); if (p.src && p.src !== 'thumb' && p.src !== 'shelf') { if (gate('echo', 0.07)) { const a = tones(74, 93); note('box', a[Math.floor(r() * a.length)], now(), 0.2 * worn('echo'), { send: 0.4 }); } coins(metal, clamp(ring, 1, 8), { vel: 0.7 }); return; }
-      if (ring >= (p.brim || 6) && p.verdict !== 'cracked' && p.src !== 'shelf') { brim(p); return; }
+      if (ring >= Math.max(5, p.brim || brimRing) && p.verdict !== 'cracked' && p.src !== 'shelf') { brim(p); return; }
       const w = worn('sale'); if (ring <= 1) { const a = tones(55, 67); note('gut', a[Math.floor(r() * a.length)], now(), 0.3 * w, { damp: 0.2, send: 0.15 }); } else hit('dum', now(), 0.1 + 0.07 * ring, { rate: 1.5 - 0.09 * ring });
       coins(metal, ring <= 1 ? 1 : Math.round(1 + ring * 1.7), { vel: lerp(0.8, 1.05, ring / 6) * Math.max(0.7, w) });
     },
@@ -168,7 +181,7 @@ export function createSfx(desk, score, seed = 5) {
   }
   const T67 = () => score.tonic > 65;
 
-  return { fillStart, fill, fillStop, get filling() { return !!pour; }, names: () => Object.keys(E),
+  return { fillStart, fill, fillStop, set rings(n) { brimRing = n || 6; }, get filling() { return !!pour; }, names: () => Object.keys(E),
     play(name, p = {}) { const f = E[name] || E[ALIAS[name]]; if (!f) return false; f(p || {}); return true; },
     tick() { if (stream && now() > stream.until + 1.6) { stream.src.stop(); stream = null; } if (pour && now() - pour.at > 1.2 && pour.at > 0) end(0.1); }, // a pour whose thumb was lost
   };

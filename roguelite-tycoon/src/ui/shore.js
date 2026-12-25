@@ -111,31 +111,34 @@ const edge = (a, k) => { // a: angle, k: 0 at the hollow, 1 at the back of the w
   const o = a < -PI / 2 ? lerp(250, 205, clamp((-PI / 2 - a) / 1.2)) : a < 0 ? lerp(420, 250, clamp(-a / (PI / 2)) ** .7) : lerp(420, 760, clamp(a / 1.2)); return lerp(117, o, k) };
 export function drawWave(c, { ink = INK, bone = BONE, kw = 4, lines = 1, red = RED } = {}) {
   const w = spl(WAVE); if (red) { c.save(); c.translate(-5, 4); c.fillStyle = red; c.lineJoin = 'round'; c.lineWidth = kw * 2 + 3; c.strokeStyle = bone; c.stroke(w); c.fill(w); c.restore() } else { c.lineJoin = 'round'; c.lineWidth = kw * 2; c.strokeStyle = bone; c.stroke(w) } c.fillStyle = ink; c.fill(w);
-  c.save(); c.clip(w); const r = rng(31), p = new Path2D(), N = 30;
-  for (let i = 0; i < N; i++) { const k = .035 + Math.pow(i / N, 1.12) * .93, m = i % 3 === 0 ? 2 : 1; let from = 1.15 - r() * .5; for (let j = 0; j < 3; j++) { const span = .7 + r() * 1.1, to = from - span, pts = []; const stop = max(to, -2.55 + k * .75 - (k < .2 ? .1 : 0)); if (from - stop < .22) break; for (let q = 0; q <= 22; q++) { const a = lerp(from, stop, q / 22), R = edge(a, k + sin(a * 3 + i) * .006); pts.push([cos(a) * R, sin(a) * R * (a > 0 ? 1 - a * .06 : 1)]) } ribbon(p, pts, (1.3 + r() * 1.7 + k * 3.4) * m * lines, .3 + r() * .4); from = stop - .1 - r() * .22; } }
+  c.save(); c.clip(w); const r = rng(31), p = new Path2D(), N = 25;
+  for (let i = 0; i < N; i++) { const k = .035 + Math.pow(i / N, .95) * .95, m = i % 3 === 0 ? 2 : 1; let from = 1.15 - r() * .5; for (let j = 0; j < 3; j++) { const span = .7 + r() * 1.1, to = from - span, pts = []; const stop = max(to, lerp(-1.62, -2.15, clamp(k * 2.2))); if (from - stop < .22) break; for (let q = 0; q <= 22; q++) { const a = lerp(from, stop, q / 22), R = edge(a, k + sin(a * 3 + i) * .006); pts.push([cos(a) * R, sin(a) * R * (a > 0 ? 1 - a * .06 : 1)]) } ribbon(p, pts, (1.3 + r() * 1.7 + k * 3.4) * m * lines, .3 + r() * .4); from = stop - .12 - r() * .3; } }
   // sea floor lines running out to the left
   for (let i = 0; i < 26; i++) { const y = 176 + i * i * .55 + i * 9, x0 = -640 + r() * 200, x1 = x0 + 300 + r() * 560; for (let j = 0; j < 2; j++) wedge(p, x0 + j * 520, y + r() * 5, (x0 + x1) / 2 + j * 520, y - 12 + r() * 20, x1 + j * 520, y - 6 - r() * 30, 2 + r() * 4, .5) }
   c.fillStyle = bone; c.fill(p);
   // fingers: a rib of light down each claw
-  c.fill(cut('-30,-134 -40,-110 -56,-70 5 .4; -72,-134 -92,-104 -103,-56 6 .4; -118,-140 -142,-100 -149,-36 6 .4; -176,-150 -198,-116 -204,-66 6 .45; -152,-196 -196,-178 -218,-148 5 .4; -96,-226 -134,-234 -174,-226 5 .4; -10,-126 -60,-150 -120,-156 4 .5; 10,-134 -50,-168 -130,-176 4 .5')); c.restore();
+  c.fill(cut('20,-140 -36,-140 -55,-74 6 .45; 10,-154 -84,-158 -102,-54 7 .5; 0,-168 -128,-172 -148,-34 8 .5; -10,-182 -186,-184 -203,-66 8 .5; -20,-196 -150,-206 -216,-148 7 .5; -14,-212 -100,-226 -168,-222 7 .5; -20,-228 -70,-240 -120,-238 5 .5')); c.restore();
 }
 // spray: flung drops off the crest
-export function spray(c, t, col, n = 26, seed = 3) { const r = rng(seed); c.fillStyle = col; const p = new Path2D(); for (let i = 0; i < n; i++) { const a = r(), b = r(), s = 2 + r() * 6, u = kit.calm ? .4 : (r() + t * (.05 + r() * .06)) % 1, x = -60 - a * 210 - u * 60, y = -250 + b * 130 + u * u * 190 - a * 14, q = s * (1 - u * .7) * sin(min(1, u * 6) * PI / 2); p.moveTo(x - q, y); p.quadraticCurveTo(x - q * .2, y - q * 1.7, x + q * .7, y - q * 1.9); p.quadraticCurveTo(x + q * 1.4, y + q * .6, x, y + q); p.quadraticCurveTo(x - q, y + q, x - q, y) } c.fill(p) }
+export function spray(c, t, col, n = 26, seed = 3) { const r = rng(seed); c.fillStyle = col; const p = new Path2D(); for (let i = 0; i < n; i++) { const a = r(), b = r(), s = 2 + r() * 6, u = kit.calm ? .4 : (r() + t * (.05 + r() * .06)) % 1, x = -120 - a * 170 - u * 70, y = -120 + b * 90 + u * u * 200 - a * 30, q = s * (1 - u * .7) * sin(min(1, u * 6) * PI / 2); p.moveTo(x - q, y); p.quadraticCurveTo(x - q * .2, y - q * 1.7, x + q * .7, y - q * 1.9); p.quadraticCurveTo(x + q * 1.4, y + q * .6, x, y + q); p.quadraticCurveTo(x - q, y + q, x - q, y) } c.fill(p) }
 export function maria(c, r, col = DUSK2, d = 3.1) { c.save(); c.scale(r / 100, r / 100); const m = new Path2D(); spl('-96,-8 -84,-46 -58,-66 -30,-62 -14,-48 -26,-36 -48,-38 -50,-22 -72,-8 -66,10 -84,22', true, m); spl('22,-92 48,-86 62,-70 52,-62 34,-74', true, m); spl('58,-10 78,-16 96,2 94,34 76,56 66,46 74,28 62,14', true, m); spl('-40,40 -14,30 14,40 30,60 6,74 -26,68', true, m); halftone(c, m, [-100, -100, 100, 100], d, .42, col, (x, y) => .34 + .28 * sin(x * .06 + y * .05)); halftone(c, null, [-100, -100, 100, 100], d, .42, col, (x, y) => hypot(x, y) > 99 ? 0 : clamp((hypot(x + 16, y + 22) - 90) / 30) * .7); c.restore() }
 
-// ---------- the errand girl from behind: her grandmother's coat, much too big. feet at 0,0, about 200 tall
+// ---------- the errand girl from behind: her grandmother's coat, much too big. feet at 0,0, about 205 tall
 export function girl(c, { ink = INK, bone = BONE, kw = 4 } = {}) {
-  key(c, spl('-26,-6! -30,-24! -10,-26! -8,-4 -14,2 -30,3!'), ink, kw, bone); key(c, spl('8,-26! 28,-24! 30,-8 34,2! 12,3 6,-3!'), ink, kw, bone);
-  // the coat: hem dragging, one pocket stuffed, sleeves over her hands
-  key(c, spl('-20,-138! -36,-130 -46,-108 -52,-74 -60,-40 -66,-14! -48,-20 -30,-14 -12,-20 8,-14 26,-20 46,-12 64,-18! 56,-50 50,-86 44,-116 32,-134 18,-139!'), ink, kw, bone);
-  key(c, spl('-30,-130! -50,-114 -62,-84 -66,-56! -56,-50 -46,-54! -40,-78 -30,-100!'), ink, kw * .6, bone);
-  key(c, spl('28,-132! 46,-120 60,-98 72,-72 80,-52! 72,-44 62,-46! 50,-70 36,-92!'), ink, kw * .6, bone);
-  // the bottle, empty, by its neck
-  key(c, spl('-62,-54! -54,-54! -53,-44 -47,-36 -44,-28 -45,-8! -70,-8! -72,-28 -68,-37 -62,-44!'), bone, 2.6, ink); c.fillStyle = ink; c.fill(cut('-66,-28 -66,-20 -65,-13 2.4 .5; -58,-24 -52,-24 -49,-25 1.6 .5; -59,-18 -53,-18 -50,-19 1.6 .5'));
-  // head: a man's hat, hair got loose
-  key(c, spl('-15,-140! -24,-158 -20,-178 0,-186 19,-178 23,-160 15,-140! 0,-134'), ink, kw, bone); key(c, spl('14,-162! 28,-160 40,-168 50,-164! 42,-156 46,-150! 32,-150 18,-146!'), ink, 2, bone);
-  key(c, spl('-38,-164! -20,-172 0,-175 22,-173 40,-168! 26,-162 0,-159 -22,-160'), ink, 2.4, bone); key(c, spl('-21,-168! -24,-190 -17,-204 -4,-201 8,-206 20,-196 22,-168! 0,-172'), ink, 2.4, bone);
-  c.fillStyle = bone; c.fill(cut('-14,-176 -16,-190 -11,-198 3 .5; -30,-164 -8,-170 14,-170 2 .5; -14,-128 -30,-90 -46,-26 4.5 .5; 0,-130 0,-80 -6,-24 3.4 .5; 14,-130 26,-84 40,-24 4.5 .5; -38,-116 -52,-90 -58,-62 3 .5; 44,-108 58,-86 68,-60 3 .5; -28,-60 -20,-54 -10,-54 3 .5; 12,-54 22,-56 32,-60 3 .5; -6,-150 0,-147 8,-150 2 .5; 24,-157 32,-159 40,-163 1.6 .5'));
+  key(c, spl('-20,-46! -9,-46! -8,-24 -9,-12 -6,-1! -28,2! -31,-5 -21,-13 -20,-26'), ink, kw, bone); key(c, spl('8,-46! 20,-46! 22,-26 24,-13 38,-6 38,1! 12,2! 11,-12 9,-26'), ink, kw, bone);
+  c.fillStyle = bone; c.fill(cut('-20,-35 -14,-33 -9,-35 3 .5; -20,-27 -14,-25 -8,-27 3 .5; 9,-35 15,-33 21,-35 3 .5; 10,-27 16,-25 22,-27 3 .5'));
+  // hair got loose
+  key(c, spl('10,-160! 26,-158 40,-164 58,-158! 48,-154 56,-146! 40,-148 30,-142 14,-144!'), ink, 2.6, bone);
+  // the coat, hem taken by the wind
+  key(c, spl('-14,-143! -25,-137 -32,-118 -35,-92 -42,-64 -54,-40! -38,-42 -30,-36! -16,-42 -2,-35 14,-42 26,-36! 40,-46 56,-44 74,-54! 58,-68 46,-92 36,-118 28,-136 15,-143!'), ink, kw, bone);
+  // one arm down, the bottle by its neck
+  key(c, spl('-20,-138! -36,-124 -47,-98 -55,-72! -47,-67 -37,-69! -32,-92 -22,-112!'), ink, kw * .55, bone);
+  key(c, spl('-52,-70! -44,-70! -43,-61 -37,-54 -34,-46 -35,-25! -60,-25! -62,-46 -58,-54 -52,-61!'), bone, 2.6, ink); c.fillStyle = ink; c.fill(cut('-56,-46 -56,-38 -55,-30 2.4 .5; -48,-41 -42,-41 -39,-42 1.6 .5; -49,-35 -43,-35 -40,-36 1.6 .5; -53,-66 -48,-64 -43,-66 2 .5'));
+  // head, a man's hat, and the other hand keeping it on
+  key(c, spl('-13,-140! -21,-156 -18,-174 0,-182 18,-174 21,-157 14,-140! 0,-136'), ink, kw, bone);
+  key(c, spl('-40,-166! -22,-170 0,-172 24,-174 45,-182! 32,-168 4,-158 -22,-159'), ink, 3, bone); key(c, spl('-20,-166! -25,-188 -20,-204 -6,-202 8,-210 21,-199 23,-172! 0,-168'), ink, 3, bone);
+  key(c, spl('14,-141! 30,-138 48,-146 60,-162 56,-176 44,-187 33,-191! 27,-184 28,-177! 36,-174 41,-166 36,-158 24,-156!'), ink, kw * .55, bone); key(c, spl('34,-192! 27,-197 21,-194! 19,-188 24,-180! 29,-176!'), bone, 2, ink);
+  c.fillStyle = bone; c.fill(cut('-14,-176 -18,-190 -13,-198 3 .5; -32,-164 -8,-166 18,-168 2 .5; -10,-132 -22,-92 -38,-46 4 .5; 1,-132 0,-86 -4,-40 3 .5; 12,-132 22,-92 40,-48 4 .5; 22,-126 34,-92 60,-54 3 .5; -28,-120 -40,-98 -46,-76 2.6 .5; 28,-146 44,-152 52,-166 2.6 .5; -24,-74 -17,-69 -8,-70 3 .5; 10,-70 20,-71 27,-76 3 .5; 20,-153 32,-156 46,-157 1.6 .5'));
 }
 // her scarf: the one red thing. Live. from the neck, out along the wind
 export function scarf(c, t, len = 190, dir = 1, { bone = BONE, ink = INK, k = 1 } = {}) {

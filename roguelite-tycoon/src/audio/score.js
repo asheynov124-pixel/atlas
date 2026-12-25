@@ -47,11 +47,11 @@ export function createScore(desk, seed = 1) {
     if (b) { // a boss is heard first as an absence
       put({ drum: Math.max(P.drum, 0.8), bass: Math.max(P.bass, 0.85), boom: Math.max(P.boom, 0.45), strings: Math.max(P.strings, 0.55), bowed: 0.8, drone: 0.4, gut: Math.max(P.gut, 0.8) });
       if (b === 'glut') put({ gut: 0, box: 0.62, bowed: 0.35 });
-      if (b === 'folded') put({ snap: st.hands ? clamp(bp - 1, 0, 3) / 3 : 0, drum: 0, gut: 0.35, choir: Math.max(P.choir, 0.6), bowed: 0.8, foot: 0.8 });
+      if (b === 'folded') put({ snap: st.hands ? (st.bossShare === undefined ? clamp(bp - 1, 0, 1) : 1 - st.bossShare) : 0, drum: 0, gut: 0.35, choir: Math.max(P.choir, 0.6), bowed: 0.8, foot: 0.8 });
       if (b === 'damp') put({ strings: 0, choir: 0, drone: 0.25, gut: 0.6, glass: 1, bowed: 0.85, drum: 0.35 });
       if (b === 'calling') put({ drone: 0, bass: 0.55, bowed: 0.3, box: 0, foot: 0.7 });
       if (b === 'opposite') put({ bowed: 0, box: 0.25, rival: 1, gut: 1, conch: 0, choir: P.choir * 0.6 });
-      if (b === 'buyer') { const gone = clamp(bp, 0, 6); put({ conch: 1, choir: Math.max(0.7, P.choir) }); ['snap', 'box', 'bowed', 'gut', 'drum', 'strings'].slice(0, gone).forEach(q => { P[q] = 0; }); }
+      if (b === 'buyer') { const gone = clamp(st.bossSold ?? bp, 0, 6); put({ conch: 1, choir: Math.max(0.7, P.choir) }); ['snap', 'box', 'bowed', 'gut', 'drum', 'strings'].slice(0, gone).forEach(q => { P[q] = 0; }); }
       if (b === 'audit') put({ choir: 0.5, gut: 0.3, box: 0.6, conch: 0.8, glass: 1, foot: 0 });
     }
     for (const q in P) desk.player(q, clamp(P[q], 0, 1.2), P[q] > desk.bus[q].v ? 0.8 : 0.55);
