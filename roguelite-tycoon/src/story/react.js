@@ -22,7 +22,7 @@ const PICKED = [
     ['2', 5, null, "A sensible choice. You'll be sorry, and then you'll be glad, and then you'll be old."],
     ['3', 5, null, "Lovely. Keep it somewhere dark and don't tell it anything."],
     ['4', 5, null, "That was my mother's. She's not using it. She's in the fourth drawer."],
-    ['5', 5, null, "There you are, dear. Don't thank me yet. Thank me in a hundred"],
+    ['5', 5, null, "There you are, dear. Don't thank me yet. Thank me in a hundred..."],
   ]),
   ...picked('pimodd', 'pim', [
     ['third', 20, n('pimodd', 3), [['pim', "THREE! Ring all the bells!"], ['odd', "That IS all the bells. This is what all the bells sounds like."]]],

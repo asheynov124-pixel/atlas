@@ -36,7 +36,7 @@ const CAUSE = talks('dawn', 'cause', [
   ]],
   ['hair1', 58, cause('hair'), [
     ['hare', "Do you want to know how close you were?"],
-    ['lees', "No, dear, it'd only upset"],
+    ['lees', "No, dear, it'd only upset..."],
     ['hare', "One good pour. ONE. I've had to sit... I've had to lean on something."],
   ]],
   ['hair2', 58, cause('hair'), [
@@ -210,9 +210,25 @@ const COMBO = talks('dawn', 'combo', [
     ['odd', "Explains the roof."],
   ]],
   ['forked', 45, ran('Forked'), [
-    ['lees', "Your lightning went right through my shelf, dear. Sold the lot in one go."],
+    ['lees', "Your lightning got in among my shelf, dear. A year older, every one of them, in a blink."],
     ['brack', "You're WELCOME!"],
-    ['lees', "I'd been talking to one of those."],
+    ['lees', "I'd been telling one of those a story. It missed the middle."],
+  ]],
+  ['gasp', 46, ran('Last Gasp'), [
+    ['hare', "You let go with NOTHING left! A tenth of a second! What do you do for the rest of the day?"],
+    ['crake', "I had my hands over my ears. I had them ready to clap."],
+  ]],
+  ['loaded', 45, ran('Loaded Weather'), [
+    ['odd', "Honest, honest, honest, honest, and then you robbed a man blind."],
+    ['brack', "That's what WEATHER is! It's lovely until it isn't!"],
+  ]],
+  ['half', 45, ran('Half Full'), [
+    ['tam', "Every bottle came to you half full already. You didn't ask who had been at them."],
+    ['odd', "Me. I had a sip of each. You're welcome."],
+  ]],
+  ['sits', 49, ran('The Storm Sits Down'), [
+    ['brack', "It SAT! On your stall! It's never sat for anyone! What did you DO?"],
+    ['narr', "There is a singed ring on the plank, about the size of a contented storm."],
   ]],
   ['neck', 45, ran('Second Neck'), [
     ['crake', "Two necks on a bottle. As a glazier I find it disgusting."],
@@ -325,8 +341,8 @@ const TASTE = talks('dawn', 'taste', [
     ['odd', "I ironed my half of the shirt."],
   ]],
   ['all', 42, last((r) => Object.keys(r.backersPicked).length === 7), [
-    ['crake', "You took something from every one of us. That isn't a plan. That's a buffet."],
-    ['pim', "And you went back for MORE!"],
+    ['crake', "You took something from every one of us. I have known magpies with more of a plan."],
+    ['pim', "SHINY magpies!"],
   ]],
 ]);
 
@@ -379,7 +395,7 @@ const SNUB = talks('dawn', 'snub', [
     ['oriel', "I'm not cross. I've got somebody's cross here, though, if you'd like to see it."],
   ]],
   ['oriel2', 41, snubbed('oriel'), [
-    ['oriel', "It's all right. I'll have forgotten by"],
+    ['oriel', "It's all right. I'll have forgotten by..."],
     ['oriel', "Who are you all looking at?"],
   ]],
   ['hare1', 44, snubbed('hare'), [
@@ -406,7 +422,7 @@ const VESSEL = talks('dawn', 'vessel', [
   ]],
   ['thimble1', 45, sailed('thimble'), [
     ['pim', "The Thimble Boy! Fill, pop, fill, pop! I got through a whole sandwich in time to it!"],
-    ['crake', "Two rings on a glass is not a glass. It's an eggcup with ambition."],
+    ['crake', "Two rings. I have ground bigger glasses than that for a mole."],
   ]],
   ['thimble2', 38, sailed('thimble'), [
     ['lees', "He never lets anything stand, that boy. I told him so in the spring."],
@@ -465,7 +481,7 @@ const WIN = talks('dawn', 'win', [
   ]],
   ['honest', 48, won((r) => r.honest + r.trues > 4 * (r.greedy + 1)), [
     ['pim', "An honest win! Measure after measure! They'll be talking about it for years!"],
-    ['odd', "They won't. Honest's boring. Good money, though."],
+    ['odd', "They won't. Nobody ever told a story about getting what they paid for."],
   ]],
   ['clean', 60, won((r) => r.cracks === 0), [
     ['crake', "You owned the market by dawn and you did not break a single glass."],
@@ -608,7 +624,7 @@ const IDLE = talks('dawn', 'idle', [
   ['colour', 12, null, [
     ['oriel', "Somebody paid me with a colour last night. It's not one we have."],
     ['brack', "What's it like?"],
-    ['oriel', "A bit like Tuesday. It's gone off already."],
+    ['oriel', "Like brown, but pleased about it. It's gone off already."],
   ]],
   ['hat', 12, null, [
     ['hare', "Two to one Brack's hat points north before I finish this sentence."],
@@ -624,7 +640,7 @@ const IDLE = talks('dawn', 'idle', [
   ['nose', 12, null, [
     ['oriel', "Tam, how do you drink that?"],
     ['tam', "Slowly."],
-    ['oriel', "But where does it"],
+    ['oriel', "But where does it..."],
     ['tam', "I leave that out."],
   ]],
   ['stitch', 12, null, [
@@ -660,7 +676,7 @@ const IDLE = talks('dawn', 'idle', [
     ['tam', "I left out the house."],
   ]],
   ['sleepy', 11, null, [
-    ['lees', "I was going to tell you something very important about the"],
+    ['lees', "I was going to tell you something very important about the..."],
     ['narr', "She is asleep. You wait. It is quite a long wait. She doesn't say it."],
   ]],
   ['moonset', 11, null, [
@@ -692,7 +708,7 @@ const IDLE = talks('dawn', 'idle', [
     ['lees', "That's November. Leave it be, it's teething."],
   ]],
   ['name', 11, (f) => !f.lotsRegained.includes('name'), [
-    ['oriel', "Pass the milk, Small Ch"],
+    ['oriel', "Pass the milk, Small Ch..."],
     ['oriel', "Sorry. No. That's not yours. I mean, it's not mine. Is there milk?"],
   ]],
 ]);

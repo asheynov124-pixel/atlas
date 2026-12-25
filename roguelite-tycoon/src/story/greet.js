@@ -65,7 +65,7 @@ const LEES = greet('lees', 'lees', [
   ['generic2', 14, null, "Take your time, dear. No, go on. Take it. I've a whole drawer of it."],
   ['generic3', 14, null, "This one's not ready. This one's nearly ready. This one was ready before your people had shoes."],
   ['generic4', 14, null, "You remind me of somebody. They were in a hurry too. It's a very small grave."],
-  ['generic5', 14, null, "Now, what was I about to"],
+  ['generic5', 14, null, "Now, what was I about to..."],
   ['generic6', 13, null, "Don't mind the third drawer. It breathes. It's only a cheese."],
 ]);
 
@@ -94,7 +94,7 @@ const PIMODD = greet('pimodd', 'pim', [
   ['generic2', 14, null, odd("You look tired, you look poor and you've got fog on your chin.", "He LIKES you! He never notices chins!")],
   ['generic3', 14, null, pim("What skin! What hands! What a plank!", "He'd flatter a drain if it was behind a counter.")],
   ['generic4', 14, null, odd("Pour quick, pour small, pour again. A child could do it.", "And you're so nearly as GOOD as a child!")],
-  ['generic5', 14, null, pim("Ding ding ding! That's the bell for you!", "It's stuck. It's been doing that since Thursday.")],
+  ['generic5', 14, null, pim("Ding ding ding! That's the bell for you!", "It's stuck. It's been doing that since he sold the clapper.")],
   ['generic6', 13, null, odd("Hurry up. We're on stilts and I can feel my half going.", "Take all the time in the world!")],
 ]);
 
@@ -108,7 +108,7 @@ const CRAKE = greet('crake', 'crake', [
   ['shards', 58, owns('Good Breakage'), "You have shards in your cuffs. No, leave them. They suit you."],
   ['stained', 58, owns('Stained Glass'), "I have been standing behind your window. I went blue, then rich, then blue."],
   ['thin', 58, owns('Thin Glass'), "You can read a letter through that bottle. It will not last the letter."],
-  ['whole', 55, now((n) => n.cracks === 0 && n.leg >= 5), "Halfway down the night and nothing broken. That is not skill. That is a bottle being lied to."],
+  ['whole', 55, now((n) => n.cracks === 0 && n.leg >= 5), "Halfway down the night and nothing broken. Somebody has been lying to that bottle."],
   ['many', 54, now((n) => n.cracks >= 10), "{Cracks} tonight. I had to sit down. I've started a second notebook."],
   ['vsBrack', 60, rival('brack'), "Brack breaks things by accident and calls it courage. I would like to see it done with attention."],
   ['vsOriel', 60, rival('oriel'), "Oriel will tell you to do it perfectly, once. I would have you do it badly, forever. It is freer."],
@@ -191,7 +191,7 @@ const HARE = greet('hare', 'hare', [
   ['wrong', 58, owns('Wrong Bottle'), "What's in the bottle? Don't tell me! You don't know EITHER! Oh, this is the life."],
   ['around', 58, owns('Another Way Round'), "You went BACK? Down the lane? Nobody goes back! I can't, there's a woman I owe a boat!"],
   ['safe', 55, now((n) => n.lamps === 3 && n.leg >= 5), "All three lamps lit and it's gone halfway. You're not betting enough. You're barely here."],
-  ['lamp', 56, now((n) => n.lamps === 1), "One lamp. That's not a disaster, that's a STAKE."],
+  ['lamp', 56, now((n) => n.lamps === 1), "One lamp left! NOW it's a bet! Three was only shopping!"],
   ['vsTam', 60, rival('tam'), "Is that Tam? Have I got a face like a man who hasn't got it on him? Stand in front of me."],
   ['vsCrake', 60, rival('crake'), "Crake's never made a bet in all that long life. Crake just KNOWS. It's disgusting."],
   ['vsLees', 60, rival('lees'), "Four hundred years old. You know what odds I'd have given her at the start? I'd be on a beach! A dry one!"],

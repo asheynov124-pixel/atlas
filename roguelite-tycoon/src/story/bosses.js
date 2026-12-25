@@ -154,7 +154,7 @@ export const BOSS_LINES = [
   ...boss('buyer', 'named', [
     ["The clouds have cuffs."],
     [[['tam', "A gentleman is coming down to look at your stall. All of it. He's never rude."]]],
-    [[['hare', "There's a hand up there the size of Tuesday. It's got a purse. It's got YOUR sort of purse."]]],
+    [[['hare', "There's a hand up there the size of a parish. It's got a purse. It's got YOUR sort of purse."]]],
   ]),
   ...boss('buyer', 'enter', [
     [[['narr', "A hand comes down through the cloud, very slowly, and sets a purse on your plank."], ['boss', "Do go on. I'll only take a little at a time."]]],

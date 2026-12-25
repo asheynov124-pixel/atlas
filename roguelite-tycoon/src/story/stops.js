@@ -85,7 +85,7 @@ export const STOP_LINES = [
   ...at('weather.north', [["A north wind. It takes hats, then the people under them."], [[['odd', "There goes the queue. Bye. BYE. That one was holding on to a gate."]]]]),
   ...at('weather.glass', [["Flat calm. The whole market hears you put a spoon down."], [[['lees', "Now THIS is a nice speed, dear."]]]]),
   ...at('weather.hail', [["Hail, straight down, the size of regrets."], [[['crake', "Listen to it. Every roof on the beach. I may weep."]]]]),
-  ...at('weather.warm', [["A warm wind off the bottom of the sea. Everybody's tongue is out."], [[['brack', "THAT'S not a storm! That's a storm's HOLIDAY!"]]]]),
+  ...at('weather.warm', [["A warm wind off the bottom of the sea. Everybody's tongue is out."], [[['brack', "You call that a STORM? It's got its FEET up!"]]]]),
   ...at('weather.two', [["Two moons. One of them is trying not to laugh."], [[['hare', "Which one's looking at me? BOTH? That's not possible! That's my worst dream!"]]]]),
   ...at('weather.sand', [["The sand is singing. It only knows the one song, and it's about you."], [[['pim', "Free advertising!"], ['odd', "It's flat."]]]]),
   ...at('weather.dares', [["A bold night. Nobody will say what they want. They just look at the glass, and then at you."], [[['hare', "No lines! Nobody's drawn a LINE! Oh, I may faint."]]]]),

@@ -74,7 +74,7 @@ export const BARKS = [
     ['moon', "You're short."], ['moon', "I'll take what there is."], ['narr', "A lamp goes out. It doesn't flicker first."], ['lees', "Never mind, dear. You've others. For now."], ['odd', "One less thing to dust."], ['narr', "The water steps closer and pretends it didn't."],
   ]),
   ...at('lastLamp', [
-    ['narr', "One lamp. The sand around it is already dark."], ['moon', "I would think carefully."], ['hare', "This is where I'd put my money. If I had"], ['brack', "ONE'S ENOUGH!"],
+    ['narr', "One lamp. The sand around it is already dark."], ['moon', "I would think carefully."], ['hare', "This is where I'd put my money. If I had..."], ['brack', "ONE'S ENOUGH!"],
   ]),
   ...at('bigSale', [
     ['narr', "For a moment nobody on the beach can remember their own name."], ['crowd', "How MUCH?"], ['crowd', "I've bought a house for less. Two houses."], ['tam', "I find I have sat down."],
@@ -100,7 +100,7 @@ export const CROWD = bubbles('crowd', 'crowd', 'crowd', [
   ['blue', 12, (f) => !!f.now && f.now.topWare === 'blue', "If somebody buys the blue, what happens to my door?"],
   ['sea', 12, (f) => !!f.now && f.now.topWare === 'sea', "That's the sea for sale, there. I'm standing where it goes. Should I be worried?"],
   ['small', 10, (f) => !!f.now && f.now.crowd <= 3, "Not very busy, is it? Do you think it's the smell?"],
-  ['big', 10, (f) => !!f.now && f.now.crowd >= 60, "I joined at the back on Tuesday. I've made friends. We've named the baby."],
+  ['big', 10, (f) => !!f.now && f.now.crowd >= 60, "I joined at the back a week ago. I've made friends. We've named the baby."],
   ['huge', 11, (f) => !!f.now && f.now.crowd >= 300, "What's it a queue for? Doesn't matter. I've got a place in it."],
   ['cracks', 10, (f) => !!f.now && f.now.cracks >= 4, "Stand behind the fat gentleman. He catches most of it."],
   ['hands', 10, (f) => !!f.now && f.now.hands >= 3, "Don't stare at the gloves. They stare back, and they've nothing to do it with."],
@@ -150,5 +150,5 @@ export const TUTORIAL = [
   cue('lane', 'narr', "Pick a lantern. You can see two ahead. After that, only colours."),
   cue('shelf', 'lees', "Flick it up, dear. On the shelf. Now leave it alone."),
   cue('debt', 'tam', "Short of money? How short? I only ask."),
-  cue('boss', 'narr', "It isn't a monster. It's worse. It's the market."),
+  cue('boss', 'narr', "No teeth on it. It's only the market, and it has noticed you."),
 ];

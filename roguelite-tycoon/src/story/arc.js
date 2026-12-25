@@ -48,7 +48,7 @@ export const ARCS = [
     ]],
     [2, 2, [
       ['tam', "Three hundred years is a considerable time to leave a letter."],
-      ['lees', "Everything's better for waiting. Cheese. Grudges. Husbands, once you've got them under a good"],
+      ['lees', "Everything's better for waiting. Cheese. Grudges. Husbands, once you've got them under a good..."],
       ['narr', "She is asleep. Nobody likes to ask how that ended."],
     ]],
     [3, 3, [
