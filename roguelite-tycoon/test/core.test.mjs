@@ -89,6 +89,14 @@ test('nothing is ever NaN or infinite, in state, view or events', () => {
     clean(view(s));
   }
 });
+test('any pile of perks holds together, gilded or not', () => {
+  const all = [...PERKS, ...PACTS];
+  for (let i = 0; i < 40; i++) {
+    const r = dice(900 + i), s = at(Math.floor(r() * 12), { seed: 'pile' + i, vessel: VESSELS[i % 5].id }), names = [];
+    for (let k = 0; k < 9; k++) { const p = all[(i * 9 + k) % all.length]; names.push(p.id); E.addPerk(s, p.id); if (r() < 0.5) E.gildPerk(s, p.id); }
+    try { monkey(s, r, 120, q => { clean(view(q)); clean(drainEvents(q)); clean({ ...q, pour: null, ev: [] }); }); } catch (e) { e.message = names.join(' ') + ': ' + e.message; throw e; }
+  }
+});
 test('numbers hold up at 1e60', () => {
   const s = at(10); s.wares[9].n = 4000; s.wares[9].x = 1e30; s.crowd = 1e6;
   monkey(s, dice(3), 60); clean(view(s)); clean({ ...s, pour: null, ev: [] });

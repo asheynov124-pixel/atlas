@@ -90,6 +90,7 @@ export function helpers(s, id) {
     newCustomer: o => E.nextCustomer(s, o),
     after: (ms, data) => { s.timers.push({ at: s.t + ms, id, data }); },
     smash: () => E.smash(s),
+    hang: (from, to, ware = s.fill) => E.hangPour(s, from, to, ware),
     alsoBreak: o => E.alsoBreak(s, o),
     isHolding: () => !!s.pour && s.pour.t0 <= s.t,
     idleMs: () => (s.pour ? 0 : s.t - s.lastTouch),

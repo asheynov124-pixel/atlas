@@ -76,7 +76,7 @@ export function timeTo(s, p, pos) {
   return p.t0 + hi;
 }
 export function setCrack(s, p) {
-  const e = run(s, 'crackAt', { at: s.rings + WARES[p.ware].room, rings: s.rings, ware: p.ware });
+  const e = p.air ? { at: p.air } : run(s, 'crackAt', { at: s.rings + WARES[p.ware].room, rings: s.rings, ware: p.ware });
   p.crackAt = Number.isFinite(e.at) ? Math.max(1.2, e.at) : 99;
   p.crackT = timeTo(s, p, p.crackAt);
   if (!Number.isFinite(p.crackT)) p.crackT = p.t0 + 6e5;
@@ -131,6 +131,11 @@ function letGo(s, t, shelve) {
   sell(s, { src: 'thumb', ware: p.ware, ringN: j.ring, verdict: j.verdict, over: j.over, line: j.line, tap: j.tap, off: j.off, msToCrack: p.crackT - t, held: j.heldMs, at: t });
   nextCustomer(s);
   return ok({ verdict: j.verdict });
+}
+// A pour with no glass round it: goes on from ring `from` and falls at `to`. Only from onCrack, while the thumb is down. Owes nobody a measure.
+export function hangPour(s, from, to, ware) {
+  const p = s.pour = { t0: s.t, rate: 1, start: Math.max(1, from), ware, lastRing: Math.floor(from), told: false, crackAt: to, crackT: 0, free: true, autoTap: false, air: to };
+  setCrack(s, p);
 }
 // Perks that break glass. `smash` breaks the bottle in the hand; `alsoBreak` lets a sold one fall: every onCrack rule runs, nothing is lost but the sweeping up.
 export function smash(s) {

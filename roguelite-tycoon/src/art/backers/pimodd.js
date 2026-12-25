@@ -3,7 +3,7 @@
 // The red lining runs on to x=800 so the figure can stand further left on wide screens and still bleed off the edge.
 import { BONE, PALE, INK, RED, RED2, GOLD, TAU, sin, cos, abs, min, max, floor, hypot, clamp, lerp, spl, cut, wedge, key, halftone, sprite, put } from '../ink.js';
 
-const W = 420, H = 620;
+const W = 420, H = 620, UP = 90; // UP: how far the shoulders were hoisted
 const fill = (c, col, p) => { c.fillStyle = col; c.fill(typeof p === 'string' ? cut(p) : p) };
 // a lit shape on lit paper: bone halo, a contour that is thin where the light lands and thick where it does not
 function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
@@ -13,18 +13,18 @@ function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
 }
 
 // ---------- the coat: a black column of buttons, and its red lining blown open by the wind
-const LINING = '250,318! 292,330 318,362 346,392 392,408 460,414 560,406 660,398 740,388 810,372! 810,680! 196,680! 202,600 204,540 206,440 226,360';
+const LINING = '250,228! 292,240 316,278 334,324 366,362 412,384 474,390 566,384 660,378 740,370 810,356! 810,680! 196,680! 202,600 204,540 206,420 222,280';
 // narrow as a chimney from the lapels to the hem, then nothing but stilts
-const COLUMN = '146,322! 134,362 130,410 134,456 130,496 116,534! 136,543 146,537! 160,547 174,543 184,535! 198,545 216,543! 206,506 202,466 206,420 216,386 240,360 276,346 304,340! 300,320 286,306 240,310 206,322 166,322';
-const row = (k, u) => { const v = 1 - u, b = (a, p, q, d) => v * v * v * a + 3 * v * v * u * p + 3 * v * u * u * q + u * u * u * d; return k ? [b(212, 186, 192, 194), b(376, 420, 470, 528)] : [b(160, 150, 152, 144), b(352, 410, 470, 522)] };
+const COLUMN = '146,233! 134,289 130,356 134,420 130,476 116,530! 136,542 146,534! 160,547 174,542 184,531! 198,545 216,542! 206,490 202,434 206,370 216,322 240,286 276,266 304,258! 300,230 286,210 240,216 206,233 166,233';
+const row = (k, u) => { const v = 1 - u, b = (a, p, q, d) => v * v * v * a + 3 * v * v * u * p + 3 * v * u * u * q + u * u * u * d; return k ? [b(212, 186, 192, 194), b(308, 370, 440, 526)] : [b(160, 150, 152, 144), b(275, 356, 440, 520)] };
 function drawLining(c) {
   const p = spl(LINING); c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = BONE; c.stroke(p);
   c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore();
   // the shadow the column throws, and dots that die before the words
   c.save(); c.clip(p);
-  halftone(c, p, [150, 320, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 604) / 56) * .8 * clamp((x - 180) / 60), clamp(1 - (x - 202 - max(0, 420 - y) * .5) / 34) * .95, clamp((x - 470) / 330) * clamp((620 - y) / 200) * .9, clamp((x < 350 ? 372 + (x - 300) * .7 : 410 - (x - 350) * .02) - y + 6 > 0 ? ((x < 350 ? 372 + (x - 300) * .7 : 412 - max(0, x - 560) * .1) - y + 14) / 26 : 0) * 1.4));
-  fill(c, INK, `286,330 320,392 420,428 13 .4; 300,344 372,414 560,424 8 .4; 380,408 520,424 700,404 7 .5; 520,440 640,470 800,452 12 .5; 560,470 680,520 810,520 10 .5; 480,640 620,590 810,600 12 .6; 610,640 720,616 810,640 8 .5; 212,640 214,560 226,500 5 .4`);
-  fill(c, BONE, `560,416 680,424 800,398 4 .5; 600,446 700,460 800,450 3 .5`);
+  halftone(c, p, [150, 206, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 604) / 56) * .8 * clamp((x - 180) / 60), clamp(1 - (x - 202 - max(0, 420 - y) * .5) / 34) * .95, clamp((x - 470) / 330) * clamp((620 - y) / 200) * .9, clamp(((x < 400 ? 258 + (x - 280) * 1.08 : 392 - max(0, x - 560) * .08) - y + 18) / 30) * 1.3));
+  fill(c, INK, `276,236 306,330 390,398 14 .4; 292,232 326,330 400,384 16 .5; 372,366 430,394 520,392 10 .5; 262,262 284,350 340,416 7 .5; 330,340 390,392 560,396 9 .4; 420,390 560,396 720,376 7 .5; 246,300 256,360 284,410 5 .5; 520,440 640,470 800,452 12 .5; 560,470 680,520 810,520 10 .5; 480,640 620,590 810,600 12 .6; 610,640 720,616 810,640 8 .5; 212,640 214,560 226,500 5 .4`);
+  fill(c, BONE, `560,400 680,400 800,376 4 .5; 600,430 700,440 800,430 3 .5`);
   // showbills pinned inside the lining (only seen on wide screens)
   for (const [x, y, r, s] of [[520, 500, -.12, 1], [606, 556, .1, 1.1], [706, 520, -.06, 1.15]]) {
     c.save(); c.translate(x, y); c.rotate(r); c.scale(s, s); key(c, spl('-26,-36! 24,-38! 27,34! 14,32! 6,37! -8,33! -28,36!'), BONE, 3, INK);
@@ -44,15 +44,15 @@ function drawColumn(c) {
     fill(c, RED, spl(`${x - 18},${y + 1}! ${x + 17},${y}! ${x + 15},${y + 7}! ${x - 15},${y + 8}!`));
   }
   const p = spl(COLUMN); key(c, p, INK, 4.5); c.save(); c.clip(p);
-  fill(c, BONE, `142,340 134,420 138,508 4 .4; 134,480 130,510 122,534 3.4 .5; 172,336 164,430 166,536 5 .4; 182,342 174,430 176,524 3 .4; 292,326 246,340 212,386 4 .4; 298,334 254,350 222,390 5 .4; 156,440 156,490 156,538 2.6 .5; 184,480 184,506 190,536 3 .5; 208,470 206,506 212,538 2.6 .5`);
+  fill(c, BONE, `142,258 134,370 138,493 4 .4; 134,454 130,496 122,530 3.4 .5; 172,252 164,384 166,532 5 .4; 182,261 174,384 176,516 3 .4; 292,238 246,258 212,322 4 .4; 298,250 254,272 222,328 5 .4; 156,398 156,468 156,535 2.6 .5; 184,454 184,490 190,532 3 .5; 208,440 206,490 212,535 2.6 .5`);
   c.restore();
   // two rows of buttons, one each, never agreed on
-  for (let k = 0; k < 2; k++) for (let i = 0; i < 13; i++) {
-    const [x, y] = row(k, i / 12), r = lerp(6.6, 4.4, i / 12);
+  for (let k = 0; k < 2; k++) for (let i = 0; i < 17; i++) {
+    const [x, y] = row(k, i / 16), r = lerp(6.8, 4.4, i / 16);
     c.beginPath(); c.ellipse(x, y, r + 1.4, r + 1.8, 0, 0, TAU); c.fillStyle = BONE; c.fill(); c.beginPath(); c.ellipse(x, y, r, r + .6, 0, 0, TAU); c.fillStyle = GOLD[1]; c.fill();
     c.beginPath(); c.ellipse(x - .8, y - .9, r * .8, r * .84, 0, 0, TAU); c.fillStyle = GOLD[3]; c.fill(); c.beginPath(); c.ellipse(x - r * .3, y - r * .4, r * .3, r * .3, 0, 0, TAU); c.fillStyle = GOLD[5]; c.fill();
   }
-  c.save(); c.translate(6, -26);
+  c.save(); c.translate(6, -26 - UP);
   // two collars on one coat: a shawl for each neck, sharing the middle lapel
   const l = spl('118,356! 112,332 122,312 140,304! 150,326 172,340 190,336! 204,330 206,314 214,298! 228,316 258,322 278,312! 290,302 296,290 300,280! 316,300 322,326 314,350! 292,360 258,372 226,398 208,424! 198,398 184,380 160,368');
   key(c, l, INK, 3.4);
@@ -170,29 +170,33 @@ function neck(c, A, B, C, w0, w1, dark) { // from collar A through B to skull C
 const B = { s: 0, h: new Map() };
 const jawAt = v => v < .2 ? 0 : v < .65 ? .55 : 1;
 function headSprite(who, jaw, m) { const k = who + jaw + m; let s = B.h.get(k); if (!s) { s = sprite(220, 390, B.s, c => (who === 'p' ? pimHead : oddHead)(c, jaw, m), -32, -46); B.h.set(k, s) } return s }
-function bake(s = 2) { if (B.s === s) return; B.s = s; B.h.clear(); B.lining = sprite(670, 370, s, drawLining, 145, 322); B.column = sprite(290, 420, s, drawColumn, 50, 272); B.bp = sprite(96, 160, s, c => handBell(c, false), -44, -134); B.bo = sprite(96, 160, s, c => handBell(c, true), -44, -134) }
+function bake(s = 2) { if (B.s === s) return; B.s = s; B.h.clear(); B.lining = sprite(640, 470, s, drawLining, 180, 216); B.column = sprite(240, 560, s, drawColumn, 90, 148); B.bp = sprite(96, 160, s, c => handBell(c, false), -44, -134); B.bo = sprite(96, 160, s, c => handBell(c, true), -44, -134) }
 
 // a feather with opinions; root at 0,0
 const plume = sw => spl(`-4,6! -8,-22 ${2 + sw * .3},-54 ${26 + sw * .7},-74 ${56 + sw},-74 ${72 + sw},-54 ${66 + sw},-34! ${60 + sw},-46 ${50 + sw},-50! ${54 + sw},-38 ${46 + sw * .8},-28! ${42 + sw * .7},-38 ${34 + sw * .6},-40! ${36 + sw * .5},-26 ${28 + sw * .4},-14! 24,-22 18,-24! 18,-8 8,8!`);
 function tag(c, x, y, r) { c.save(); c.translate(x, y); c.rotate(r) }
 
-function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
-  if (!B.s) bake(2);
+const MOODS = ['idle', 'pleased', 'sour', 'laugh'];
+function draw(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = {}) {
+  if (layer === 'front') return; // nothing of theirs stands before the glass
+  if (!MOODS.includes(mood)) mood = 'idle';
+  if (!B.s) bake(clamp(c.getTransform().a || 2, .5, 4));
   const q = floor(t * 12) / 12, sour = mood === 'sour', laugh = mood === 'laugh', hap = mood === 'pleased';
   const sp = laugh ? 2.4 : hap ? 1.7 : sour ? .45 : 1, amp = sour ? .5 : laugh ? 1.3 : 1;
-  const sw = sin(q * 1.55 * sp) * amp, sh = laugh ? sin(q * 22) * 1.6 : 0; // they always lean away from one another
+  const sw = sin(q * 1.55 * sp) * amp, sh = laugh && !calm ? sin(q * 22) * 1.6 : 0; // they always lean away from one another
   // who is speaking: they take turns, a clause each
-  const who = talk === 'pim' ? 0 : talk === 'odd' ? 1 : talk ? floor(q / 1.1) % 2 : -1, chat = talk ? jawAt(abs(sin(q * 11.3) * .7 + sin(q * 17.7) * .45)) : 0;
+  const who = talk === 'pim' ? 0 : talk === 'odd' ? 1 : talk ? floor(q / 1.1) % 2 : -1, chat = typeof talk === 'number' ? jawAt(talk) : talk ? jawAt(abs(sin(q * 11.3) * .7 + sin(q * 17.7) * .45)) : 0;
   const jp = who === 0 ? chat : laugh ? jawAt(.5 + .5 * sin(q * 19)) : 0, jo = who === 1 ? chat : laugh ? jawAt(.5 + .5 * sin(q * 17 + 2)) : 0;
   c.save(); c.translate(-W, -H);
+  if (!layer && !heads) { c.beginPath(); c.rect(-160, -200, 980, H + 200); c.clip() }
   const lean = sin(q * .8) * .006 + gust * .01; c.translate(140, 620); c.rotate(lean); c.translate(-140, -620);
-  put(c, B.lining);
+  if (!heads) put(c, B.lining);
   // arms: [shoulder, elbow, wrist, phase, tilt, odd?]
   const ring = (ph, f = 5.2) => { const beat = sour ? 0 : sin(q * f * (laugh ? 1.8 : hap ? 1.5 : 1) + ph); return beat };
   const drop = sour ? 1 : 0;
   const arms = [
-    [[290, 326], [388, 306], [402, 216], 0, .14, 1], [[238, 320], [214, 230], [206, 126], 2.1, -.1, 0],
-    [[166, 328], [66, 320], [22, 232], 1.2, -.24, 0], [[166, 346], [66, 396], [10, 330], 3.4, -.86, 1]];
+    [[290, 326], [388, 306], [402, 216], 0, .2, 1], [[226, 322], [212, 236], [203, 110], 2.1, -.1, 0],
+    [[166, 328], [66, 320], [12, 236], 1.2, -.28, 0], [[166, 346], [66, 396], [10, 330], 3.4, -.86, 1]];
   const arm = i => { const [S, E, T, ph, tilt, odd] = arms[i], b = ring(ph), side = i < 1 ? 1 : -1;
     const e = [E[0] + b * 3, E[1] + b * 4 + drop * 22], w = [T[0] + b * 9 - drop * side * 6, T[1] + abs(b) * -7 + drop * 74];
     limb(c, S, e, w, 19, 15, 11); const a = tilt + b * .38 + drop * side * 1.5;
@@ -201,13 +205,13 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
     c.lineWidth = 3; c.strokeStyle = GOLD[4]; c.beginPath(); c.moveTo(0, -112); c.lineTo(k * 17, -130); c.stroke(); c.beginPath(); c.arc(k * 19, -132, 6.4, 0, TAU); c.fillStyle = INK; c.fill(); c.lineWidth = 1.6; c.strokeStyle = BONE; c.stroke();
     if (abs(b) > .8 && !sour) { const d = b > 0 ? 1 : -1; fill(c, INK, `${d * 34},-140 ${d * 44},-128 ${d * 45},-112 4 .5; ${d * 44},-150 ${d * 57},-132 ${d * 57},-110 4.6 .5`) }
     c.restore() };
-  arm(1); arm(0); arm(3); arm(2);
+  c.save(); c.translate(0, -UP); if (!heads) { arm(1); arm(0); arm(3); arm(2) }
   // skulls
-  const P = [150 - sw * 7 + sh, 252 + abs(sw) * 2, -.1 - sw * .05], O = [280 + sw * 8 - sh, 212 + abs(sw) * 2, .07 + sw * .05 + (sour ? .1 : 0)], K = .78;
+  const P = [147 - sw * 7 + sh, 252 + abs(sw) * 2, -.1 - sw * .05], O = [285 + sw * 8 - sh, 212 + abs(sw) * 2, .07 + sw * .05 + (sour ? .1 : 0)], K = .78;
   const loc = (F, piv, x, y) => { const X = (x - piv[0]) * K, Y = (y - piv[1]) * K; return [F[0] + X * cos(F[2]) - Y * sin(F[2]), F[1] + X * sin(F[2]) + Y * cos(F[2])] };
-  neck(c, [268, 326], [290 + sw * 3, 262], [O[0] + 4, O[1] - 8], 22, 17, 1);
+  neck(c, [272, 326], [296 + sw * 3, 262], [O[0] + 4, O[1] - 8], 22, 17, 1);
   neck(c, [172, 338], [180 - sw * 3, 292], [P[0] + 6, P[1] - 8], 22, 17, 1);
-  put(c, B.column);
+  c.restore(); put(c, B.column); c.translate(0, -UP);
   const face = (F, piv, id, jaw) => { tag(c, F[0], F[1], F[2]); c.scale(K, K); c.translate(-piv[0], -piv[1]);
     if (id === 'p') { }
     put(c, headSprite(id, jaw, mood));
@@ -221,5 +225,10 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0 } = {}) {
   face(O, ODDPIV, 'o', jo);
   c.restore();
 }
-function bust(c) { }
-export default { id: 'pimodd', w: W, h: 660, bleed: 380, speech: { x: -210, y: -206, w: 210, h: 186 }, bake, draw, bust, drawSmall() { } };
+// 200x200 portrait, origin top left
+function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.6, .6); c.translate(W - 40, H + 128); draw(c, 1, { mood, layer: 'still' }); c.restore() }
+// 100x100 medallion, origin top left: two heads, one blindfold
+function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.33, .33); c.translate(W - 54, H + 106); draw(c, 1, { mood, heads: true }); c.restore() }
+// h is 740, not 620: the coat is absurdly long. Align the top of a crop with b.h. right: how far the lining runs past the origin.
+export default { id: 'pimodd', w: W, h: 740, right: 380, bake, draw, bust, drawSmall,
+  speech: { x: -194, y: -196, w: 188, h: 176, col: PALE, by: GOLD[4] }, wide: { x: -186, y: -204, w: 270, h: 184, col: PALE, by: GOLD[4] } };

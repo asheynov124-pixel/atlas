@@ -1,9 +1,8 @@
 // TAM NOBODY, who sold his name first. Way to get rich: money that does not exist yet.
 // What is owed falls due with the last toll of the act, so every trick here has an end date.
-import { LEGS, TUNE } from '../content.js';
+import { LEGS } from '../content.js';
 import { digitsOf } from '../fmt.js';
 
-const tollOf = s => LEGS[s.leg ? s.leg.i : 0].toll * (s.leg ? s.leg.tollX : 1);
 const actOf = s => Math.floor((s.leg ? s.leg.i : 0) / 4);
 const digitsOwed = s => (s.debt.owed >= 1 ? digitsOf(s.debt.owed) : 0);
 const SLATE = c => (c.g ? 20 : 5);
@@ -25,9 +24,9 @@ export default [
     id: 'tam.on_the_slate', backer: 'tam', name: 'On the Slate', rarity: 0, opens: 'debt',
     text: 'You can buy what you cannot afford: the rest goes on your debt, until you owe five tolls.',
     gild: 'The slate is good for twenty tolls.',
-    counter: c => ({ n: Math.min(SLATE(c), Math.floor(c.s.debt.owed / tollOf(c.s))), max: SLATE(c), label: 'tolls owed' }),
+    counter: c => ({ n: Math.min(SLATE(c), Math.floor(c.s.debt.owed / c.h.tollBase())), max: SLATE(c), label: 'tolls owed' }),
     hooks: {
-      credit(c, e) { e.n += Math.max(0, SLATE(c) * tollOf(c.s) - c.s.debt.owed); },
+      credit(c, e) { e.n += Math.max(0, SLATE(c) * c.h.tollBase() - c.s.debt.owed); },
       onBuy(c, e) { if (e.short > 0) c.h.fire('on the slate'); },
       onHire(c, e) { if (e.short > 0) c.h.fire('on the slate'); },
     },
@@ -65,13 +64,14 @@ export default [
     id: 'tam.paid_first', backer: 'tam', name: 'Paid First', rarity: 1, opens: 'debt',
     text: 'Customers pay the brim price before you pour, and whatever you then fail to pour is added to your debt.',
     gild: 'A dead-centre pour owes nothing for what you left out.',
-    counter: c => ({ n: Math.floor(c.s.debt.owed / tollOf(c.s)), label: 'tolls owed' }),
+    counter: c => ({ n: Math.floor(c.s.debt.owed / c.h.tollBase()), label: 'tolls owed' }),
     hooks: {
       saleRings(c, e) { if (e.src === 'thumb' && e.ringN < c.s.rings) { e.data.short = e.ringN; e.ringN = c.s.rings; } },
       afterSale(c, e) {
         if (e.src !== 'thumb' || !e.data.short) return;
         if (c.g && e.verdict === 'true') { c.h.fire('nothing owed'); return; }
-        const poured = c.h.ringValue(e.data.short) / (c.h.ringValue(c.s.rings) * TUNE.brimX);
+        const brim = c.h.ringValue(c.s.rings) * e.mults.reduce((x, m) => (m.id === 'Brim' ? x * m.x : x), 1);
+        const poured = c.h.ringValue(e.data.short) / brim;
         c.h.debt(e.total * (1 - poured));
         c.h.fire('paid first');
       },

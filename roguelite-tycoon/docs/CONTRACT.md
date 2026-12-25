@@ -299,6 +299,7 @@ A sale is always worked out in this order, whoever makes it:
 | `newCustomer({line, kind})` | replace the present customer |
 | `after(ms, data)` | calls this perk's `hooks.onTimer(c, data)` later in stall time |
 | `smash()` | break the bottle in the hand, now, wherever it has filled to |
+| `hang(from, to, ware?)` | in `onCrack` with `e.held`: the pour goes on in the air from ring `from` and falls at `to` (`s.pour.air` is set; `view.bottle` works as usual) |
 | `alsoBreak({ringN, ware, value})` | a sold bottle breaks after all: all `onCrack` rules run, nobody leaves, but there is sweeping up |
 | `serve(t?)` | sell what is in the held bottle to this customer and go on filling for the next one, thumb still down |
 | `left()` `toll()` | ms left in the leg; what the Moon wants now |

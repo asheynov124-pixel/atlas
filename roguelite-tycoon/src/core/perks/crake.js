@@ -1,7 +1,7 @@
 // CRAKE, the glazier. Way to get rich: break it on purpose.
 // Everything here hangs on `onCrack`, which runs for a glass that gives way, for one smashed by the hammer (`e.smash`)
 // and for a sold one that slips afterwards (`e.fell`). `e.value` is what the bottle held.
-import { WARES, TUNE } from '../content.js';
+import { TUNE } from '../content.js';
 
 const shard = f => f.kind === 'shard';
 const wantsBroken = c => !!c.s.cust && c.s.cust.kind === 'smash';
@@ -81,9 +81,7 @@ export default [
       onCrack(c) {
         let n = 0;
         c.s.wares.forEach((w, i) => {
-          if (!w.hand || !w.n) return;
-          const stall = WARES[i].value * w.n * w.x * WARES[i].grip * TUNE.handPay;
-          if (c.h.sell({ src: 'hand', ware: i, ringN: c.s.rings, stall, x: c.g ? 12 : 5, label: 'In Sympathy' })) n++;
+          if (w.hand && c.h.handSell(i, { ringN: c.s.rings, x: c.g ? 12 : 5, label: 'In Sympathy' })) n++;
         });
         if (n) c.h.fire(n === 1 ? 'a Hand dropped one' : n + ' Hands dropped one', c.g ? 12 : 5);
       },
