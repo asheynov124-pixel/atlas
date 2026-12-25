@@ -235,7 +235,7 @@ A sale is always worked out in this order, whoever makes it:
 
 | hook | kind | `e` |
 |---|---|---|
-| `ringRate` | value | `{rate, ware}` fill speed multiplier, read once at the press |
+| `ringRate` | value | `{rate, ware, start}` fill speed multiplier, read once at the press. Change `ware` to put something else in the bottle (its climb, tell and picture) |
 | `crackAt` | value | `{at, rings, ware}` in rings. `Infinity` = cannot crack by itself |
 | `lineFor` | value, may use `h.rng` | `{line, kind, window, trueWindow, hidden, seq}` a new customer. `line:null` = a dare. Not run for previews |
 | `judgeRelease` | value | `{pos, ring, line, kind, off, verdict, over, tap, shelve, heldMs}`. `over` = rings past the line |
@@ -255,7 +255,8 @@ A sale is always worked out in this order, whoever makes it:
 | `draftCards` | value, may use `h.rng` | `{n, backer, pool}` |
 | `onPress` | event | `{ware}` |
 | `onRing` | event | `{ring}` the fill passed a ring while held |
-| `onGesture` | event | `{kind, pos, ring}` |
+| `onGesture` | event | `{kind, pos, ring, t}` |
+| `onWalkOn` | event | `{back}` a stop is done. Set `back=true` to return to the lane for another stop in the same row |
 | `afterSale` | event | the finished sale: `{src, ware, ringN, ring, verdict, over, stall, crowd, total, crowdDelta, depth, data, tap, off, msToCrack}` |
 | `onCrack` | event | `{pos, ringN, value, ware, share, free, smash?, fell?}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts. `smash`: broken on purpose by `h.smash()`. `fell`: a bottle already sold, broken by `h.alsoBreak()` |
 | `onHandSale` | event | same as `afterSale`, only `src:'hand'`, run just before it |
@@ -294,6 +295,8 @@ A sale is always worked out in this order, whoever makes it:
 | `after(ms, data)` | calls this perk's `hooks.onTimer(c, data)` later in stall time |
 | `smash()` | break the bottle in the hand, now, wherever it has filled to |
 | `alsoBreak({ringN, ware, value})` | a sold bottle breaks after all: all `onCrack` rules run, nobody leaves, but there is sweeping up |
+| `serve(t?)` | sell what is in the held bottle to this customer and go on filling for the next one, thumb still down |
+| `left()` `toll()` | ms left in the leg; what the Moon wants now |
 | `isHolding()` `idleMs()` | thumb on the glass? ms since it last was |
 
 Rules for authors: one sentence; no plain percentage; the multiplier's limit is in the sentence; it must change what the thumb does, when you let go, what you buy, or what counts as success. Text never has an em dash. Always call `h.fire` when something happens. Add nothing to state except `c.me`.

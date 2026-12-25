@@ -592,7 +592,7 @@ export const rerollCost = s => 1 + s.draft.rerolls;
 function draftDone(s) {
   const d = s.draft; s.draft = null;
   if (s.queueDrafts.length) { const q = s.queueDrafts.shift(); return openDraft(s, q.backer, q); }
-  if (d.extra) return startLeg(s, s.leg.i + 1);
+  if (d.extra) return walkOn(s);
   s.lane.row = s.leg.i;
   setPhase(s, 'lane');
 }
@@ -601,12 +601,13 @@ function draftDone(s) {
 export function laneChoices(s) {
   const row = s.lane.rows[s.leg.i]; if (!row) return [];
   const at = s.lane.at && s.lane.rows.flat().find(n => n.id === s.lane.at);
-  return at ? at.to.slice() : row.map(n => n.id);
+  const seen = s.lane.seen || [];                      // stops already visited in this row
+  return (at ? at.to.slice() : row.map(n => n.id)).filter(x => !seen.includes(x));
 }
 function walkTo(s, id) {
   if (!laneChoices(s).includes(id)) return no('You cannot get there from here.');
   const node = s.lane.rows.flat().find(n => n.id === id);
-  s.lane.at = id; s.node = id;
+  s.lane.from = s.lane.at; s.lane.at = id; s.node = id;
   s.visitor = tablesOpen(s).includes(node.backer) ? node.backer : rpick(s, tablesOpen(s), 'lane');
   const def = STOP_BY_ID[node.kind], h = helpers(s, 'stop');
   const made = def.setup(s, node, h);
@@ -618,6 +619,15 @@ function walkTo(s, id) {
 function leaveStop(s) {
   s.stop = null;
   if (s.queueDrafts.length) { const q = s.queueDrafts.shift(); return openDraft(s, q.backer, { ...q, extra: true }); }
+  walkOn(s);
+}
+// On to the next stretch, unless a rule sends you back up the lane for another stop in the same row.
+function walkOn(s) {
+  if (run(s, 'onWalkOn', { back: false }).back) {
+    const was = s.lane.at; s.lane.seen = (s.lane.seen || []).concat(was); s.lane.at = s.lane.from;
+    if (laneChoices(s).length) return setPhase(s, 'lane');
+    s.lane.at = was;
+  }
   startLeg(s, s.leg.i + 1);
 }
 

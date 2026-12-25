@@ -10,19 +10,20 @@ const num = x => (Number.isFinite(x) ? x : null);
 const card = id => { const d = E.cardOf(id); return { id, name: d.name, backer: d.backer || null, backers: d.backers || null, text: d.text, gildText: d.gild || null, rarity: d.rarity || 0, pact: !!d.backers, gilded: false }; };
 
 function bottle(s) {
-  const p = s.pour, w = WARES[p ? p.ware : s.fill], H = s.rings + 1;
+  const p = s.pour, H = s.rings + 1;
   const holding = !!p && s.t >= p.t0;
   const ghost = p || (s.leg ? E.makePour(s, s.t) : null);
+  const ware = ghost ? ghost.ware : s.fill, w = WARES[ware];      // a rule may have put something else in the bottle
   const pos = holding ? E.posAt(s, p, s.t) : ghost ? ghost.start : 0;
   const j = holding ? E.judge(s, p, s.t) : null;
   const ring = j ? j.ring : Math.max(1, Math.floor(pos));
-  const base = { src: 'thumb', ware: p ? p.ware : s.fill, line: s.cust ? s.cust.line : null };
+  const base = { src: 'thumb', ware, line: s.cust ? s.cust.line : null };
   const price = !s.leg ? 0 : j && j.verdict === 'cracked' ? 0 : E.quote(s, { ...base, ringN: ring, verdict: j ? j.verdict : 'under', over: j ? j.over : 0, tap: j ? j.tap : false, msToCrack: holding ? p.crackT - s.t : null }).total;
   const crackPos = ghost ? num(ghost.crackAt) : null;
   const until = t => (holding && t > s.t ? num(t - s.t) : null);
   const span = s.readyAt - s.readyFrom;
   return {
-    ware: p ? p.ware : s.fill, climb: w.climb, tellStyle: w.tell, rings: s.rings,
+    ware, climb: w.climb, tellStyle: w.tell, rings: s.rings,
     holding, heldMs: holding ? s.t - p.t0 : 0, ready: s.t >= s.readyAt || span <= 0 ? 1 : Math.max(0, (s.t - s.readyFrom) / span),
     pos, height: pos / H, ring, ringValue: E.ringValue(s, ring), price, verdict: j ? j.verdict : null,
     marks: Array.from({ length: s.rings }, (_, i) => ({ ring: i + 1, height: (i + 1) / H, value: E.ringValue(s, i + 1) })),
