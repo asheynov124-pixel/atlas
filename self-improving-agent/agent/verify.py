@@ -14,9 +14,11 @@ import re
 from .model import Evidence, Task
 
 
-# "ext 12", "x12" or "#12" after the number is an extension, not part of it. Punctuation around it and
-# words after it do not matter: the ten-digit rule below still guards what is left.
-_EXTENSION = re.compile(r"(?<=\d)[\W_]*(?:extension|extn|ext|x|#)[\W_]*(?:no[\W_]*)?\d{1,6}\D*$", re.I)
+# "ext 12", "x12" or "#12" after the number is an extension, not part of it: the ten-digit rule below
+# guards what is left. After a clear word such as "ext" the rest of the text goes too, unless it holds
+# another phone number. A bare "x" or "#" must be followed by the extension's digits and no more.
+_EXTENSION = re.compile(r"(?<=\d)[\W_]*(?:(?:extension|extn|ext|ex)(?![a-z])(?!.*\d{3}[\W_]*\d{4}).*"
+                        r"|(?:x|#)[\W_]*(?:no[\W_]*)?\d{1,6}\D*)$", re.I | re.S)
 _PLUS = re.compile("[+\uff0b]")  # ASCII and full-width
 _US = r"[2-9]\d{2}[2-9]\d{6}"  # neither the area code nor the exchange starts with 0 or 1
 
