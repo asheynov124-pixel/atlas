@@ -16,11 +16,11 @@ interface Item { k: number; el: HTMLElement; photo: HTMLCanvasElement; cost: HTM
 export class TypeStrip {
   el: HTMLElement; at = -1; items: Item[] = []
   private ui: UI; private p: number; private reno: boolean; private changed: () => void; private done: () => void
-  private row = el('div.strip', { role: 'radiogroup', 'aria-label': 'What to build' }); private say = el('p.say'); private yes: HTMLButtonElement; private yesA = el('b'); private yesB = el('span.num'); private queue: Item[] = []; private vers = ''; private map: number[][] = []
+  private row = el('div.snaps', { role: 'radiogroup', 'aria-label': 'What to build' }); private say = el('p.say'); private yes: HTMLButtonElement; private yesA = el('b'); private yesB = el('span.num'); private queue: Item[] = []; private vers = ''; private map: number[][] = []
   constructor(ui: UI, p: number, reno: boolean, changed: () => void, done: () => void) {
     this.ui = ui; this.p = p; this.reno = reno; this.changed = changed; this.done = done
     this.yes = el<HTMLButtonElement>('button.btn.ox.wide.yes', { onclick: () => this.go() }, this.yesA, this.yesB)
-    this.el = el('div.typestrip', this.row, this.say, el('div.pair', reno ? button('Leave it', done, 'plain') : null, this.yes))
+    this.el = el('div.typestrip', this.row, this.say, el('div.duo', reno ? button('Leave it', done, 'plain') : null, this.yes))
     this.make()
   }
   private make(): void {
@@ -56,7 +56,7 @@ export class TypeStrip {
     const r = this.row, L = it.el.offsetLeft - r.clientWidth / 2 + it.el.offsetWidth / 2
     if (r.clientWidth) r.scrollTo({ left: L, behavior: quiet ? 'auto' : 'smooth' }); else requestAnimationFrame(() => { r.scrollLeft = it.el.offsetLeft - r.clientWidth / 2 + it.el.offsetWidth / 2 })
     this.map = it.open ? S.preview(this.ui.g, this.p, k) : []
-    this.numbers(); this.refresh(); this.changed()
+    this.refresh(); this.changed()
   }
   private numbers(): void {
     const { ui } = this, big = this.map.filter(m => m[0] !== this.p).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
@@ -64,7 +64,7 @@ export class TypeStrip {
     ui.fx.deltas = big.filter(m => Math.abs(m[1]) > top * 0.02).slice(0, 16).map(([p, d, o]) => ({ p, text: signed(d, tiny), col: o === 0 ? (d > 0 ? '#ffdf9e' : '#ff9f7d') : d < 0 ? '#bfe3fb' : '#7fa9c8', big: false }))
     if (self && this.at !== 6) ui.fx.deltas.push({ p: this.p, text: signed(self[1], tiny), col: self[1] >= 0 ? '#fff0c8' : '#ff9f7d', big: true })
   }
-  overlay(): Overlay { return { ghost: this.at >= 0 && this.items.find(i => i.k === this.at)?.open ? { p: this.p, type: this.at } : null, deltas: this.map, marks: [{ p: this.p, as: 'can' }] } }
+  overlay(): Overlay { this.numbers(); return { ghost: this.at >= 0 && this.items.find(i => i.k === this.at)?.open ? { p: this.p, type: this.at } : null, deltas: this.map, marks: [{ p: this.p, as: 'can' }] } }
   frame(): void { const it = this.queue.shift(); if (it) this.ui.app.view.photo(this.p, it.photo, { type: it.k, level: Math.max(1, it.level) }) }
   refresh(): void {
     const { ui, p } = this, g = ui.g, s = g.s
@@ -117,10 +117,10 @@ export class HisDeed implements Panel {
   constructor(ui: UI, p: number) {
     this.ui = ui; this.p = p
     this.sheet = ui.sheet('deed his', { bare: true, label: 'His deed', onclose: () => ui.closed(this) }); this.sheet.el.classList.remove('paper')
-    this.act = el('button.act', { onclick: () => this.offer() }, el('span', this.a1, this.a2), this.plate)
-    const top = el('div.top.paper', this.photo, el('div.tx', this.name, this.what, el('div.ln', el('div', this.inc, this.incl), this.pic)), el('div.under', this.rules))
+    this.act = el('button.dact', { onclick: () => this.offer() }, el('span', this.a1, this.a2), this.plate)
+    const top = el('div.top.paper', this.photo, el('div.tx', this.name, this.what, el('div.ln', el('div', this.inc, this.incl), this.pic)), el('div.dunder', this.rules))
     let y = 0; top.addEventListener('pointerdown', e => { y = e.clientY }); top.addEventListener('pointerup', e => { if (e.clientY - y > 34) ui.close() })
-    this.sheet.body.append(top, el('div.stub.paper', this.act)); this.set(p)
+    this.sheet.body.append(top, el('div.dstub.paper', this.act)); this.set(p)
   }
   set(p: number): void { this.p = p; this.key0 = ''; this.shot = ''; this.refresh() }
   refresh(): void {
@@ -140,7 +140,7 @@ export class HisDeed implements Panel {
 }
 /** A place nobody can have just now: too far out, undecided, or the lamp. */
 export class NoDeed implements Panel {
-  kind = 'none'; sheet: Sheet; p: number; private ui: UI; private text = el('p.big'); private title: HTMLElement
+  kind = 'none'; sheet: Sheet; p: number; private ui: UI; private text = el('p.large-print'); private title: HTMLElement
   constructor(ui: UI, p: number) { this.ui = ui; this.p = p; this.sheet = ui.sheet('none', { title: ' ', label: 'Empty lot', onclose: () => ui.closed(this) }); this.title = this.sheet.head.querySelector('h2')!; this.sheet.body.append(this.text); this.refresh() }
   set(p: number): void { this.p = p; this.refresh() }
   refresh(): void {

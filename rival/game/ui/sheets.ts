@@ -33,7 +33,7 @@ export class CitySheet implements Panel {
     const ke = [g.era, can, fin, g.beaten, (road(e, gate, 100) * 200) | 0, short(e)].join()
     if (ke !== this.ke) {
       this.ke = ke
-      swap(this.era, el('h3', S.ERAS[g.era - 1]), el('p.soft', V.eraText(g.era).short),
+      swap(this.era, el('h3', S.ERAS[g.era - 1]), el('p.softly', V.eraText(g.era).short),
         g.era < 4 ? [el('p.row', 'To begin ' + S.ERAS[g.era].replace('The', 'the') + ':'),
           el('ul.rules', el('li' + (e >= gate ? '.ok' : ''), markup(e >= gate ? tick() : lamp('dark', 11, 17)), el('span', `Earn ${money(gate)}. You have earned ${money(e)}.`, e < gate ? meter(road(e, gate, 100)) : null)),
             el('li' + (g.beaten >= need ? '.ok' : ''), markup(g.beaten >= need ? tick() : lamp('dark', 11, 17)), el('span', g.beaten >= need ? need === 2 ? 'Both rivals have left the city.' : Word(need) + ' rivals have left the city.' : `See off ${word(need)} rivals. ${g.beaten ? Word(g.beaten) + ' gone.' : 'None gone yet.'}`)))] : null,
@@ -45,7 +45,7 @@ export class CitySheet implements Panel {
     const kn = k + ':' + (k >= 0 ? short(e) : '')
     if (kn !== this.kn) {
       this.kn = kn; this.next.hidden = k < 0
-      if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.dark', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.soft', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
+      if (k >= 0) { if (!this.photo || this.pt !== k) { this.photo = el<HTMLCanvasElement>('canvas.neg', { width: 150, height: 168 }); this.pt = k; ui.app.view.photo(mine(g)[0] ?? 25, this.photo, { type: k, level: 24 }) } swap(this.next, el('div.comes', el('span.frame.dark', this.photo), el('div', el('h3', 'Next: ' + A[k].replace(/^an? /, '')), el('p.softly', USE[k]), el('p.row.num', 'Once you have earned ' + short(s.unlocks![k]) + '.'), meter(road(e, s.unlocks![k], Math.max(1, s.unlocks![k] / 100)))))) }
     }
     this.charters()
     if (g.era === 4) { const c = S.crowdNext(g), a = S.crowdOn(g, S.dayOf(g)); put(this.walk, `The procession is in ${V.inDistrict(a)} for ${c.days} more days. ${cap(V.inDistrict(c.district))} is next.`); this.walk.hidden = false }
@@ -55,7 +55,7 @@ export class CitySheet implements Panel {
   private charters(): void {
     const { ui } = this, g = ui.g, kc = g.era + ':' + g.s.charter + ':' + S.dayOf(g); if (kc === this.kc) return; this.kc = kc; this.charter.hidden = g.era < 2; if (g.era < 2) return
     const left = 30 - (S.dayOf(g) - (g.flags.charterDay || -99))
-    swap(this.charter, el('h3', 'Charter'), S.CHARTERS.map((c, i) => el('button.pickrow' + (i === g.s.charter ? '.on' : ''), { onclick: () => { if (i === g.s.charter) return; ui.confirm(i ? 'Become ' + (i === 2 ? 'a Carnival' : i === 1 ? 'a Guild City' : 'a city of Deep Tills') + '?' : 'Tear up the charter?', V.CHARTER_TEXT[i].does + ' A charter stands for thirty days.', 'Sign it', () => { const e = ui.app.do.setCharter(i); if (e) ui.sorry(e); else ui.toast('Signed.') }) } }, markup(lamp(i === g.s.charter ? 'amber' : 'dark', 11, 17)), el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does)))), left > 0 && left <= 30 ? el('p.soft', 'It can change in ' + word(left) + ' days.') : null)
+    swap(this.charter, el('h3', 'Charter'), S.CHARTERS.map((c, i) => el('button.pickrow' + (i === g.s.charter ? '.on' : ''), { onclick: () => { if (i === g.s.charter) return; ui.confirm(i ? 'Become ' + (i === 2 ? 'a Carnival' : i === 1 ? 'a Guild City' : 'a city of Deep Tills') + '?' : 'Tear up the charter?', V.CHARTER_TEXT[i].does + ' A charter stands for thirty days.', 'Sign it', () => { const e = ui.app.do.setCharter(i); if (e) ui.sorry(e); else ui.toast('Signed.') }) } }, markup(lamp(i === g.s.charter ? 'amber' : 'dark', 11, 17)), el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does)))), left > 0 && left <= 30 ? el('p.softly', 'It can change in ' + word(left) + ' days.') : null)
   }
 }
 
@@ -68,11 +68,11 @@ export class RivalSheet implements Panel {
     const c = V.cast(g.mogul), mo = S.MOGULS[g.mogul], fin = !!g.flags.finale, who = V.ID[g.mogul] || 'champion'
     const inv = new Array(9).fill(0); let tot = 0; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.ty[p] >= 0) { inv[s.ty[p]] += s.inv[p]; tot += s.inv[p] }
     const lean = inv.map((x, k) => ({ x, k })).filter(q => q.x > tot * 0.12).sort((a, b) => b.x - a.x).slice(0, 3)
-    const need = mo?.need || 5, wins = (n: number, of: number, k: 'amber' | 'ice') => el('span.lamps', Array.from({ length: of }, (_, i) => markup(lamp(i < n ? k : 'dark', 12, 19))))
+    const need = mo?.need || 5, wins = (n: number, of: number, k: 'amber' | 'ice') => el('span.litrow', Array.from({ length: of }, (_, i) => markup(lamp(i < n ? k : 'dark', 12, 19))))
     const settle = Math.ceil(S.leaseLeft(g)), t = V.they(g.mogul)
     swap(this.box,
-      el('div.face', markup(portrait(who, 'large')), el('div', el('p.about', c.about), el('p.soft', c.builds), g.phase === 1 || fin ? el('p.row.num', 'Earns ' + inc + ' a second from ' + word(s.cnt[1]) + ' place' + (s.cnt[1] === 1 ? '' : 's') + '.') : null)),
-      g.phase === 2 && !fin ? el('p.big', ui.rivalName() + ' has not arrived yet. The houses across the river stand empty for ' + word(Math.max(1, Math.ceil((g.arrive - s.t) / E.DAY))) + ' more days.') : null,
+      el('div.face', markup(portrait(who, 'large')), el('div', el('p.about', c.about), el('p.softly', c.builds), g.phase === 1 || fin ? el('p.row.num', 'Earns ' + inc + ' a second from ' + word(s.cnt[1]) + ' place' + (s.cnt[1] === 1 ? '' : 's') + '.') : null)),
+      g.phase === 2 && !fin ? el('p.large-print', ui.rivalName() + ' has not arrived yet. The houses across the river stand empty for ' + word(Math.max(1, Math.ceil((g.arrive - s.t) / E.DAY))) + ' more days.') : null,
       lean.length ? el('div.block', el('h3', 'Leans on'), ...lean.map(q => el('div.lean', el('span', cap(MANY[q.k])), meter(q.x / tot, '.ice'), el('i', share(q.x / tot))))) : null,
       fin ? el('div.block', el('h3', 'How this ends'), el('p.row', 'Whoever has collected the most money after sixty days. Or whoever leads seven of the eight districts for three days, from the fifteenth on.')) :
       g.phase === 1 ? el('div.block', el('h3', 'How to be rid of ' + t.obj),
@@ -80,27 +80,27 @@ export class RivalSheet implements Panel {
         el('p.row', `${settle > 0 ? 'After that, lead' : 'Lead'} ${word(need)} of the eight districts`), el('div.goal', wins(my, 8, 'amber'), el('i', word(my) + ' now')),
         el('p.row', 'and hold them for three days'), el('div.goal', wins(g.hold, 3, 'amber'), el('i', g.hold ? word(g.hold) + ' held' : 'none yet')),
         g.sale >= 0 ? button(['See what ', t.sub, t.plural ? ' have' : ' has', ' to sell'], () => ui.openPlace(g.sale, true), 'ice', { class: 'wide' }) : null,
-        el('p.soft', c.beat)) : null,
-      g.phase === 1 && his >= 4 ? el('p.row.bad', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalIn() + ' can put a toll on the bridges.') : null,
+        el('p.softly', c.beat)) : null,
+      g.phase === 1 && his >= 4 ? el('p.row.ill', g.hisHold >= 3 ? 'Five districts are lost, and a tenth of what you earn goes across the bridge every day.' : his >= 5 ? 'Five districts are lost. In ' + word(3 - g.hisHold) + ' days a tenth of what you earn goes across the bridge.' : 'One more district and ' + ui.rivalIn() + ' can put a toll on the bridges.') : null,
       (g.flags.truce || 0) > day ? el('p.row', 'There is a truce for ' + word(g.flags.truce - day) + ' more days.') : g.defector === 1 ? el('p.row', 'The bookkeeper works for you now.') : null,
-      g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.gone', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.inDistrict(m.district)}.`)))))) : null)
+      g.mem.length ? el('div.block', el('h3', 'Gone before'), el('ul.departed', g.mem.slice(-6).reverse().map(m => el('li', markup(portrait(V.ID[m.mogul], 'small')), el('span', el('b', V.nameOf(m.mogul)), el('small', `Left on day ${m.day + 1}, ${m.how === 1 ? 'bought out' : m.how === 2 ? 'burned out' : 'out-earned'}. You leaned on ${MANY[m.type]} in ${V.inDistrict(m.district)}.`)))))) : null)
   }
 }
 
 export class LedgerSheet implements Panel {
-  kind = 'ledger'; sheet: Sheet; private ui: UI; private stats = el('dl.stats.num'); private chart = el('div.chart'); private savedEl = el('p.soft'); private t = 0; private frames: { t: number; inc: number[] }[] = []
+  kind = 'ledger'; sheet: Sheet; private ui: UI; private stats = el('dl.stats.num'); private chart = el('div.chart'); private savedEl = el('p.softly'); private t = 0; private frames: { t: number; inc: number[] }[] = []
   constructor(ui: UI) {
     this.ui = ui; this.sheet = ui.sheet('ledger', { title: 'Ledger', label: 'Ledger', onclose: () => ui.closed(this) })
     const st = ui.app.settings, vol = (label: string, k: 'sound' | 'music'): HTMLElement => { const i = el<HTMLInputElement>('input', { type: 'range', min: 0, max: 100, value: Math.round((st[k] as number) * 100), 'aria-label': label, oninput: () => ui.app.set({ [k]: +i.value / 100 } as any), onchange: () => ui.app.sound('tick') }); return el('label.vol', el('span', label), i) }
     const yn = (label: string, k: 'calm' | 'haptics', a: string, b: string): HTMLElement => el('div.vol', el('span', label), choice([a, b], st[k] ? 1 : 0, i => ui.app.set({ [k]: !!i } as any), label))
     const box = el<HTMLTextAreaElement>('textarea', { rows: 3, placeholder: 'Paste a city here', 'aria-label': 'A saved city' })
-    const paper = el('div.pair', button('Today\u2019s paper', () => { void openPaper(ui.app) }, 'plain'), button('Watch it grow', () => { ui.close(); ui.app.watchTime() }, 'plain'))
+    const paper = el('div.duo', button('Today\u2019s paper', () => { void openPaper(ui.app) }, 'plain'), button('Watch it grow', () => { ui.close(); ui.app.watchTime() }, 'plain'))
     const duels = ui.app.duels
     this.sheet.body.append(this.chart, this.stats, paper,
       duels.length ? el('div.block', el('h3', 'Last duels'), duels.slice(0, 6).map(d => el('button.pickrow', { onclick: () => { ui.close(); ui.app.watch(d.id) } }, markup(lamp(d.won === 0 ? 'amber' : 'ice', 11, 17)), el('span', el('b', (d.won === 0 ? 'Won against ' : 'Lost to ') + d.rivalName), el('small', `${money(d.score[0])} against ${money(d.score[1])}, day ${d.day}. Watch it again.`))))) : '',
       el('div.block.set', el('h3', 'House rules'), vol('Sound', 'sound'), vol('Music', 'music'), yn('Motion', 'calm', 'Full', 'Quiet'), navigator.maxTouchPoints ? yn('Touch', 'haptics', 'Silent', 'Felt') : null, el('div.vol', el('span', 'Picture'), choice(['By itself', 'Light', 'Full'], ['auto', 'low', 'high'].indexOf(st.quality), i => ui.app.set({ quality: (['auto', 'low', 'high'] as const)[i] }), 'Picture'))),
-      el('div.block', el('h3', 'Keep the city safe'), this.savedEl, el('div.pair', button('Copy the city', async () => { try { const t = await ui.app.exportText(); await navigator.clipboard.writeText(t); ui.toast('Copied. Paste it somewhere you trust.') } catch { ui.app.exportText().then(t => { box.value = t; box.select(); ui.toast('Copy it from the box below.') }) } }, 'plain'), button('Bring one back', async () => { if (!box.value.trim()) { box.focus(); ui.toast('Paste a saved city into the box first.'); return } const e = await ui.app.importText(box.value.trim()); if (e) ui.toast(e); else { ui.close(); ui.toast('Welcome back.') } }, 'plain')), box,
-        el('div.quiets', el('button.quiet', { onclick: () => ui.confirm('Start over?', 'This city goes dark and a new one begins, with one kiosk. A copy cannot be brought back unless you made one.', 'Start over', () => ui.app.restart(), 'Keep it') }, 'Start a new city'), el('button.quiet', { onclick: () => ui.open('keys') }, 'Keys'))))
+      el('div.block', el('h3', 'Keep the city safe'), this.savedEl, el('div.duo', button('Copy the city', async () => { try { const t = await ui.app.exportText(); await navigator.clipboard.writeText(t); ui.toast('Copied. Paste it somewhere you trust.') } catch { ui.app.exportText().then(t => { box.value = t; box.select(); ui.toast('Copy it from the box below.') }) } }, 'plain'), button('Bring one back', async () => { if (!box.value.trim()) { box.focus(); ui.toast('Paste a saved city into the box first.'); return } const e = await ui.app.importText(box.value.trim()); if (e) ui.toast(e); else { ui.close(); ui.toast('Welcome back.') } }, 'plain')), box,
+        el('div.quiets', el('button.inkword', { onclick: () => ui.confirm('Start over?', 'This city goes dark and a new one begins, with one kiosk. A copy cannot be brought back unless you made one.', 'Start over', () => ui.app.restart(), 'Keep it') }, 'Start a new city'), el('button.inkword', { onclick: () => ui.open('keys') }, 'Keys'))))
     this.frames = ui.app.throughTime().map(f => ({ t: f.t, inc: f.inc })); this.draw(); this.refresh()
   }
   refresh(): void {
@@ -115,7 +115,7 @@ export class LedgerSheet implements Panel {
   private draw(): void {
     const { ui } = this, g = ui.g, F = this.frames.concat([{ t: g.s.t, inc: [ui.income(), E.income(g.s, 1)] }]).filter(f => f.inc[0] > 0 || f.inc[1] > 0)
     const W = 350, H = 176, l = 4, r = 6, b = 24, top = 14
-    if (F.length < 4) { swap(this.chart, el('p.big', 'The ledger draws its first line after a day or two.')); return }
+    if (F.length < 4) { swap(this.chart, el('p.large-print', 'The ledger draws its first line after a day or two.')); return }
     const t0 = F[0].t, t1 = Math.max(t0 + 1, F[F.length - 1].t), lg = (v: number) => Math.log10(Math.max(0.5, v)); let hi = 0, lo = 99; for (const f of F) { hi = Math.max(hi, lg(f.inc[0]), lg(f.inc[1])); if (f.inc[0] > 0) lo = Math.min(lo, lg(f.inc[0])) }
     lo = Math.floor(lo); hi = Math.max(lo + 1, hi + 0.25)
     const X = (t: number) => l + ((t - t0) / (t1 - t0)) * (W - l - r), Y = (v: number) => H - b - ((lg(v) - lo) / (hi - lo)) * (H - b - top)
@@ -131,13 +131,13 @@ export class LedgerSheet implements Panel {
 }
 
 export class EventSheet implements Panel {
-  kind = 'event'; sheet: Sheet; private ui: UI; private ev: S.Event; private yes: HTMLElement; private cost: number; private when = el('p.soft')
+  kind = 'event'; sheet: Sheet; private ui: UI; private ev: S.Event; private yes: HTMLElement; private cost: number; private when = el('p.softly')
   constructor(ui: UI) {
     this.ui = ui; const g = ui.g, e = (this.ev = g.event!), c = V.eventCard(g), pay = S.eventPrice(g); this.cost = pay
     this.sheet = ui.sheet('question', { title: c.title, sub: c.from, label: c.title, onclose: () => ui.closed(this) })
     const say = (i: number) => { const r = ui.app.do.answer(i); if (r) ui.sorry(r, pay - ui.cash); else { ui.buzz(12); ui.close() } }
     this.yes = button([c.yes], () => say(1), 'ox', { class: 'tall' })
-    this.sheet.body.append(el('div.ask1', c.who !== 'city' ? markup(portrait(c.who, 'mid')) : null, el('p.big', c.text)), this.when, el('div.pair', button(c.no, () => say(0), 'plain', { class: 'tall' }), this.yes)); this.refresh()
+    this.sheet.body.append(el('div.ask1', c.who !== 'city' ? markup(portrait(c.who, 'mid')) : null, el('p.large-print', c.text)), this.when, el('div.duo', button(c.no, () => say(0), 'plain', { class: 'tall' }), this.yes)); this.refresh()
   }
   refresh(): void { const { ui } = this, g = ui.g; if (g.event !== this.ev || this.ev.choice >= 0 || this.ev.done) { ui.close(); return } this.yes.setAttribute('aria-disabled', String(this.cost > ui.cash)); const left = this.ev.day * E.DAY - g.s.t; put(this.when, (this.cost > ui.cash ? 'You are ' + short(this.cost - ui.cash) + ' short of settling it. ' : '') + (left > 0 ? 'It decides itself in ' + span(left) + '.' : 'It decides itself tonight.')) }
   overlay(): Overlay | null { const e = this.ev, s = this.ui.g.s; if (e.kind === 0) { const marks: Overlay['marks'] = []; for (let p = 0; p < N; p++) if (s.map.dis[p] === e.target && s.own[p] >= 0) marks!.push({ p, as: s.own[p] ? 'his' : 'yours' }); return { marks, dim: 0.35 } } return e.kind < 4 || e.kind === 6 ? { marks: [e.target, e.other].filter(p => p >= 0).map(p => ({ p, as: 'warn' as const })), dim: 0.35 } : null }
@@ -151,10 +151,10 @@ export class TurnSheet implements Panel {
     this.sheet = ui.sheet('turn', { title: S.ERAS[g.era], sub: 'The ' + ordinal(g.era + 1) + ' of four', label: 'Turn the era', onclose: () => ui.closed(this) })
     const snaps = best.map(p => { const c = el<HTMLCanvasElement>('canvas', { width: 168, height: 188 }); ui.app.view.photo(p, c); const b = el('button.snap' + (p === this.at ? '.on' : ''), { onclick: () => { this.at = p; snaps.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span.frame', c), el('b', ui.name(p)), el('span.cost', TITLE[s.ty[p]])); return b })
     const ch = S.CHARTERS.map((c, i) => { const b = el('button.pickrow' + (i ? '' : '.on'), { onclick: () => { this.ch = i; ch.forEach(x => cls(x, 'on', x === b)); ui.app.sound('tick') } }, el('span', el('b', i ? c : 'No charter'), el('small', V.CHARTER_TEXT[i].does))); return b })
-    this.sheet.body.append(el('p.big', V.eraText(g.era + 1).text), el('p.row', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1).replace('.0', '') + ' times as much.'), el('h3', 'One place stays as it is'), el('div.strip', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
+    this.sheet.body.append(el('p.large-print', V.eraText(g.era + 1).text), el('p.row', 'Every address stays yours. The floors come down to their foundations, and everything you build from now on earns ' + S.legacyFor(g).toFixed(1).replace('.0', '') + ' times as much.'), el('h3', 'One place stays as it is'), el('div.snaps', snaps), el('h3', 'And the city signs'), ...ch, button('Turn the era', () => { const e = ui.app.do.turnEra(this.at, this.ch); if (e) ui.sorry(e); else ui.close() }, 'ox', { class: 'wide' }))
   }
   refresh(): void {}
 }
 
 const KEYS: [string, string][] = [['Space', 'Empty the till under the pointer'], ['C', 'Empty every till'], ['1 to 9', 'Choose what to build'], ['Enter', 'Build it, or see more'], ['U', 'Raise the place'], ['M', 'Raise it as far as the money goes'], ['X', 'One floor, ten, or most'], ['K', 'Calm the trouble'], ['R', 'Runners'], ['O V L', 'City, rival, ledger'], ['Arrows, W A S D', 'Move over the city'], ['+ and \u2212', 'Nearer, further'], ['Esc', 'Put the paper away, or see everything'], ['?', 'This list']]
-export class KeysSheet implements Panel { kind = 'keys'; sheet: Sheet; constructor(ui: UI) { this.sheet = ui.sheet('keys', { title: 'Keys', label: 'Keys', onclose: () => ui.closed(this) }); this.sheet.body.append(el('dl.keys', KEYS.map(([k, t]) => el('div', el('dt', k), el('dd', t))))) } refresh(): void {} }
+export class KeysSheet implements Panel { kind = 'keys'; sheet: Sheet; constructor(ui: UI) { this.sheet = ui.sheet('keyring', { title: 'Keys', label: 'Keys', onclose: () => ui.closed(this) }); this.sheet.body.append(el('dl.keylist', KEYS.map(([k, t]) => el('div', el('dt', k), el('dd', t))))) } refresh(): void {} }

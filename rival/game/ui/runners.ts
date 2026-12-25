@@ -95,7 +95,7 @@ export class Route implements Panel {
     else {
       put(this.big, cur.length === 1 ? 'One stop' : cap(word(cur.length)) + ' stops in ' + clock(r.sec)); put(this.low, 'Brings home ' + short(r.kept) + ' of ' + short(r.rate) + ' a second')
       const hint = r.lost < 0.005 ? 'Nothing is lost on the way.' : cap(share(r.lost)) + ' spills: the tills are full before ' + RUNNER[this.ri] + ' is back. ' + (cur.length > 3 ? 'Drop a stop, or build a depot along the way.' : 'A depot along the way would help.')
-      put(this.warn, hint + (g.dog === this.ri && !this.drawing ? ' A stray dog walks along.' : '')); cls(this.warn, 'bad', r.lost >= 0.05)
+      put(this.warn, hint + (g.dog === this.ri && !this.drawing ? ' A stray dog walks along.' : '')); cls(this.warn, 'ill', r.lost >= 0.05)
     }
     this.sentences()
   }
@@ -114,19 +114,19 @@ export class Route implements Panel {
       return el('li', el('span.nth', String(i + 1)), el('div', s, el('small', did ? 'Done ' + (did === 1 ? 'once' : did === 2 ? 'twice' : word(did) + ' times') + ' since you sat down' : 'Not needed yet')),
         el('span.tools', i ? el('button', { 'aria-label': 'Move this order up', onclick: () => { const a = this.cards(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; ui.app.sound('card'); this.save(this.stops, a) } }, markup(up())) : null, el('button', { 'aria-label': 'Strike this order out', onclick: () => { const a = this.cards(); a.splice(i, 1); ui.app.sound('card'); this.save(this.stops, a) } }, markup(bin()))))
     })
-    if (cs.length < slots) rows.push(el('li.new', el('button.quiet', { onclick: () => { ui.app.sound('card'); this.save(this.stops, this.cards().concat({ when: 1, do: 0, type: 0, keep: 1 })) } }, markup(plus(16)), ' Give another order')))
+    if (cs.length < slots) rows.push(el('li.new', el('button.inkword', { onclick: () => { ui.app.sound('card'); this.save(this.stops, this.cards().concat({ when: 1, do: 0, type: 0, keep: 1 })) } }, markup(plus(16)), ' Give another order')))
     swap(this.orders, rows)
     swap(this.foot,
-      el('button.quiet', { onclick: () => this.suggest(false) }, this.stops.length ? 'Suggest a better round' : 'Suggest a round'),
-      S.runners(g) > 1 ? el('button.quiet', { onclick: () => this.suggest(true) }, 'Suggest for everybody') : null,
-      this.before && this.before.i === this.ri ? el('button.quiet', { onclick: () => { const b = this.before!; this.before = null; this.save(b.stops); this.before = null; this.keyO = ''; this.refresh() } }, 'Put the old round back') : null,
-      g.era >= 2 ? el('button.quiet', { onclick: () => ui.open('rail') }, 'Rail lines') : null,
-      idle ? el('p.soft', cap(word(idle)) + (idle === 1 ? ' place is' : ' places are') + ' on nobody\u2019s round.') : null)
+      el('button.inkword', { onclick: () => this.suggest(false) }, this.stops.length ? 'Suggest a better round' : 'Suggest a round'),
+      S.runners(g) > 1 ? el('button.inkword', { onclick: () => this.suggest(true) }, 'Suggest for everybody') : null,
+      this.before && this.before.i === this.ri ? el('button.inkword', { onclick: () => { const b = this.before!; this.before = null; this.save(b.stops); this.before = null; this.keyO = ''; this.refresh() } }, 'Put the old round back') : null,
+      g.era >= 2 ? el('button.inkword', { onclick: () => ui.open('rail') }, 'Rail lines') : null,
+      idle ? el('p.softly', cap(word(idle)) + (idle === 1 ? ' place is' : ' places are') + ' on nobody\u2019s round.') : null)
   }
   /** A question with a handful of answers, asked on the slip itself. */
   private choose(q: string, a: string[], at: number, pick: (i: number) => void): void {
     this.ui.app.sound('tick'); this.ask.hidden = false
-    swap(this.ask, el('h3', q), a.map((w, i) => (w ? el('button' + (i === at ? '.on' : ''), { onclick: () => { this.ui.app.sound('card'); this.ask.hidden = true; pick(i) } }, w) : null)), el('button.quiet', { onclick: () => { this.ask.hidden = true } }, 'Leave it as it is'))
+    swap(this.ask, el('h3', q), a.map((w, i) => (w ? el('button' + (i === at ? '.on' : ''), { onclick: () => { this.ui.app.sound('card'); this.ask.hidden = true; pick(i) } }, w) : null)), el('button.inkword', { onclick: () => { this.ask.hidden = true } }, 'Leave it as it is'))
     this.ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
   /** Rounds from the same planner the rivals use, handed to whoever they suit. */
@@ -160,7 +160,7 @@ export class Rail implements Panel {
     const r = ui.g.s.mapX.rails || [], e = [0, 1, 2].find(i => !(r[i] && r[i].length)); this.li = e ?? 0
     this.sheet = ui.sheet('slip rail', { title: 'Rail lines', label: 'Rail lines', onclose: () => ui.closed(this) }); this.sheet.head.append(this.names)
     this.yes = button('', () => this.dig(), 'ox', { class: 'wide' })
-    this.sheet.body.append(el('div.read', this.big, this.low), el('div.pair', button('Rub it out', () => { this.st = []; this.show() }, 'plain'), this.yes), el('p.soft', 'Stations on one line count as next door to each other. People, runners and rivals ride for free.'))
+    this.sheet.body.append(el('div.read', this.big, this.low), el('div.duo', button('Rub it out', () => { this.st = []; this.show() }, 'plain'), this.yes), el('p.softly', 'Stations on one line count as next door to each other. People, runners and rivals ride for free.'))
     this.tool = { start: p => { if (p < 0) return false; this.drawing = true; this.st = [p]; cls(this.sheet.el, 'tucked', true); this.show(); return true }, over: p => this.add(p), end: () => { this.drawing = false; cls(this.sheet.el, 'tucked', false); this.show() }, tap: p => { if (p < 0) return; const old = this.old(); if (this.st.length < 2 && this.st[0] === p && old.length > 1) this.st = old.slice(); if (this.st.includes(p) && this.st.length > 1) this.st = this.st.filter(x => x !== p); else this.add(p); this.show() } }
     this.load()
   }

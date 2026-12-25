@@ -26,9 +26,9 @@ export class Hud {
     this.purse = el('button.purse', { 'aria-label': 'Ledger', onclick: () => ui.door('ledger') }, el('span.fig', this.num, this.unit), this.rate)
     this.bal = el('button.balance', { 'aria-label': 'Your share of the city', onclick: () => ui.door('rival') }, el('div.bar', this.bar), this.you, this.wins, this.him)
     this.slips = el('div.slips')
-    this.dock = el('nav.dock', DOORS.map(([k, w]) => (this.doors[k] = el('button', { onclick: () => ui.door(k), hidden: true }, markup(lamp('amber', 9, 14)), w))))
+    this.dock = el('nav.doors', DOORS.map(([k, w]) => (this.doors[k] = el('button', { onclick: () => ui.door(k), hidden: true }, markup(lamp('amber', 9, 14)), w))))
     this.el = el('div.hud', this.purse, el('button.when', { 'aria-label': 'The city', onclick: () => ui.door('city') }, el('p', this.time, this.day), this.dial), this.bal, this.slips, this.dock)
-    host.prepend(el('div.scrim.top'), el('div.scrim.foot')); host.appendChild(this.el)
+    host.prepend(el('div.nightfall.top'), el('div.nightfall.foot')); host.appendChild(this.el)
   }
   /** Where coins land. */
   home(): { x: number; y: number } { const r = this.num.getBoundingClientRect(); return { x: r.left + Math.min(r.width, 90) * 0.55, y: r.top + r.height * 0.55 } }
@@ -98,7 +98,7 @@ export class Hud {
       const stop = el('button.w.stop', { onclick: () => { app.pause(!app.paused); this.transport() } }, 'Pause')
       const seek = el<HTMLInputElement>('input.seek', { type: 'range', min: 0, max: 1000, 'aria-label': 'Time', oninput: () => app.seek(+seek.value / 1000) })
       const sp = [1, 3, 6, 12].map(x => el('button.w.sp', { 'data-x': x, onclick: () => { app.setSpeed(x); this.transport() } }, x + '\u00d7'))
-      this.play = el('div.transport', { 'data-m': m }, m === 'finale' ? [stop, sp, quit] : [stop, seek, quit]); this.el.appendChild(this.play)
+      this.play = el('div.playbar', { 'data-m': m }, m === 'finale' ? [stop, sp, quit] : [stop, seek, quit]); this.el.appendChild(this.play)
     }
     const b = this.play.querySelector('.stop')!; put(b, app.paused || (app.playback && !app.playback.playing) ? 'Go on' : 'Pause')
     this.play.querySelectorAll('.sp').forEach(x => cls(x, 'on', +(x as HTMLElement).dataset.x! === app.speed))

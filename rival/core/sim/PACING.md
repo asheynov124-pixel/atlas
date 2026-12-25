@@ -49,7 +49,8 @@ finale day 9-14 eager, 14-18 evening, by about 18 for a commuter.
 | idler | 5 | 1.5 | 2.5 | 6.0 | 6.0 | 52 | 37% | 1.0 d | 16/777 |
 | **idler** | median | **1.5** | **2.5** | **6.0** | **6.0** | | 25% | 1.1 d | |
 
-The old finale opened the moment era 4 began, a rival fell about every hour, and he never led for long.
+In 18 of 20 careers the finale opened the moment era 4 began and 18 to 86 rivals fell within a week. In the other two (commuter 3, idler 3)
+one rival or none ever fell and the player had to outgrow the city instead.
 
 ### After
 
@@ -116,7 +117,7 @@ After:
 | 4 | 4 | 4/0/0 | 18 / 38 / 90 | 70 |
 | 5 | 4 | 4/2/5 | 24 / 36 / 90 | 70 |
 
-"Nothing worth buying" is the target measure (20 / 45 / 180 s). The pause column is a player choosing to save although
+"Nothing worth buying" is the target measure (20 / 45 / 180 s); the old rules met it too. What changed is the news and the long pauses. The pause column is a player choosing to save although
 something was affordable. The target of 75 s without news holds on 11 of 12 seeds checked; the twelfth has 76 s.
 
 ## Do night and procession change where to build?
@@ -130,7 +131,8 @@ Value of a fresh shop on every plot of a five-day-old city, eight seeds:
 | one procession to the next | 40% | 9% | 14% |
 | day to festival | 69% | 3% | 2% |
 
-Before the two river rows became the busy ones after dark, and while the procession moved every two days, day to night was 75% and 2%.
+Before the two river rows became the busy ones after dark, day to night was 75% and 2% (five seeds). The procession already moved the best
+plots that much, but every eight minutes, too fast to build for; it now stays six hours and is announced (`crowdNext`).
 
 ## What the questions are worth
 
@@ -161,7 +163,8 @@ Minutes of ordinary income won or lost over the time given, nobody playing, six 
 ## What is still weak
 
 - **Evening players reach era 4 on day 8-9**, a day later than planned; they can only turn an era once a day.
-- **Commuters finish before evening players** (12 against 14 days): three visits a day are worth more than one long one.
+- **More play buys little.** Commuters (12.2 days) finish level with eager players (12.5), who play several times as long. The likely
+  reason is that leases and quiet days between rivals run on the calendar; this was not isolated. Three short visits also beat one long one.
 - **Mixed wins by little.** Sprawl and the takeover hunter are within half a day, inside the noise between seeds.
 - **One-sided ways take about 1.6 times as long** (22-23 days), and get there partly because the bar comes down.
 - **The rival leads a two-minute player nearly half the time**, and one-sided players about 70%. They still beat him.

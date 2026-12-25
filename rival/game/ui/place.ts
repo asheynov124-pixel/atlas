@@ -40,12 +40,12 @@ export class Deed implements Panel {
     this.sheet = ui.sheet('deed', { bare: true, label: 'Deed', onclose: () => ui.closed(this) })
     this.sheet.el.classList.remove('paper')
     this.plate = el('span.btn.ox', this.fill, this.cost)
-    this.stub = el('button.act', { 'aria-label': 'Raise this place' }, el('span', this.a1, this.a2), this.plate)
+    this.stub = el('button.dact', { 'aria-label': 'Raise this place' }, el('span', this.a1, this.a2), this.plate)
     holdButton(this.stub, () => this.raise())
     this.pick = choice(['\u00d71', '\u00d710', 'Most'], amount, i => { amount = i; ui.app.sound('tick'); this.refresh() }, 'How many floors')
     this.fold = el('button.foldmark', { 'aria-label': 'More about this place', onclick: () => this.unfold(!unfolded) }, markup(chevron(20)))
-    this.main = el('div.top.paper', this.photo, el('div.tx', { onclick: () => this.unfold(!unfolded) }, this.name, this.what, el('div.ln', el('div', this.inc, this.incl), this.pic)), this.fold, el('div.under', this.why, this.more))
-    this.sheet.body.append(this.main, el('div.stub.paper', this.pick, this.stub))
+    this.main = el('div.top.paper', this.photo, el('div.tx', { onclick: () => this.unfold(!unfolded) }, this.name, this.what, el('div.ln', el('div', this.inc, this.incl), this.pic)), this.fold, el('div.dunder', this.why, this.more))
+    this.sheet.body.append(this.main, el('div.dstub.paper', this.pick, this.stub))
     this.swipe(); this.set(p)
   }
   private swipe(): void {
@@ -97,18 +97,18 @@ export class Deed implements Panel {
     this.wk = key
     cls(this.sheet.el, 'open', unfolded)
     const trb = s.trb[p]
-    const line = trb >= 30 ? 'It is burning. The engines are on their way.' : trb >= 20 ? 'Trouble has halved what it earns, and it spreads.' : trb >= 10 ? 'Trouble at the door keeps a fifth of the customers away.' : v.warn && v.lost > 0.2 && s.run[0].some(r => r.stops.length) ? (v.who.length ? v.line : cap(share(v.lost)) + ' is lost: nobody comes in time.') : w.line
-    put(this.why, line); cls(this.why, 'bad', trb >= 10)
-    const calm = trb >= 10 && trb < 30 ? el('button.quiet.hot', { 'aria-disabled': String(!ok), onclick: () => this.calm() }, 'Calm it for ' + price(E.calmCost(s, p))) : null
+    const line = trb >= 30 ? 'It is burning. The engines are on their way.' : trb >= 20 ? 'Trouble has halved what it earns, and it spreads.' : trb >= 10 ? 'Trouble at the door keeps a fifth of the customers away.' : v.warn && v.lost > 0.2 && s.run[0].some(r => r.stops.length) ? (v.who.length ? v.line : v.lost > 0.95 ? 'The till is full, and nobody comes for it.' : cap(share(v.lost)) + ' is lost: nobody comes in time.') : w.line
+    put(this.why, line); cls(this.why, 'ill', trb >= 10)
+    const calm = trb >= 10 && trb < 30 ? el('button.inkword.hot', { 'aria-disabled': String(!ok), onclick: () => this.calm() }, 'Calm it for ' + price(E.calmCost(s, p))) : null
     if (!unfolded) { swap(this.more, calm); this.more.hidden = !calm; return }
     this.more.hidden = false
     const idle = S.runners(g) > 0 && !v.who.length && k !== 6
     swap(this.more,
       line !== w.line ? el('p.why', w.line) : null,
-      el('ul.factors', w.factors.map(f => el('li' + (f.good ? '.good' : '.bad'), el('span', f.text), el('i.num', f.note)))),
+      el('ul.factors', w.factors.map(f => el('li' + (f.good ? '.good' : '.ill'), el('span', f.text), el('i.num', f.note)))),
       k !== 6 ? el('p.row', `${cap(word(L))} floor${L === 1 ? '' : 's'}. ${cap(word(left))} more to the ${ordinal(T + 1)} storey, and it earns ${L % 10 === 9 ? 'a third' : 'twice'} as much.`.replace('a third as much', 'a third more')) : null,
-      k !== 6 ? el('p.row' + (v.warn && v.lost > 0.05 ? '.bad' : ''), v.line) : null,
-      el('div.quiets', calm, idle ? el('button.quiet', { onclick: () => this.join() }, 'Send a runner') : v.who.length ? el('button.quiet', { onclick: () => ui.open('runners') }, 'Change the round') : null, reno && p !== s.landmark ? el('button.quiet', { onclick: () => this.renovate() }, 'Make it something else') : null))
+      k !== 6 ? el('p.row' + (v.warn && v.lost > 0.05 ? '.ill' : ''), v.line) : null,
+      el('div.quiets', calm, idle ? el('button.inkword', { onclick: () => this.join() }, 'Send a runner') : v.who.length ? el('button.inkword', { onclick: () => ui.open('runners') }, 'Change the round') : null, reno && p !== s.landmark ? el('button.inkword', { onclick: () => this.renovate() }, 'Make it something else') : null))
   }
   private calm(): void { const { ui, p } = this, c = E.calmCost(ui.g.s, p), e = ui.app.do.calm(p); if (e) ui.sorry(e, c - ui.cash); else { ui.buzz(10); this.wk = ''; this.refresh(); ui.redraw() } }
   /** Put this place on the round that loses least by it. */
@@ -130,10 +130,10 @@ export class Deed implements Panel {
   private renovate(): void {
     const { ui, p } = this
     this.changing = true; ui.app.sound('page')
-    const back = () => { this.changing = false; this.change = null; ui.fx.deltas = []; swap(this.sheet.body, this.main, el('div.stub.paper', this.pick, this.stub)); this.wk = ''; this.shot = ''; this.refresh(); ui.redraw(); ui.mode = 'city' }
+    const back = () => { this.changing = false; this.change = null; ui.fx.deltas = []; swap(this.sheet.body, this.main, el('div.dstub.paper', this.pick, this.stub)); this.wk = ''; this.shot = ''; this.refresh(); ui.redraw(); ui.mode = 'city' }
     this.change = new TypeStrip(ui, p, true, () => ui.redraw(), back)
     ui.mode = 'build'
-    swap(this.sheet.body, el('div.change.paper', el('header', el('h2', 'A new trade'), el('p.soft', ui.name(p) + ' keeps seven tenths of what went into it.')), this.change.el)); this.refresh(); ui.redraw()
+    swap(this.sheet.body, el('div.change.paper', el('header', el('h2', 'A new trade'), el('p.softly', ui.name(p) + ' keeps seven tenths of what went into it.')), this.change.el)); this.refresh(); ui.redraw()
   }
   overlay(): Overlay | null { return this.change ? this.change.overlay() : null }
   gone(): void { this.ui.fx.deltas = [] }

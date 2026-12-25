@@ -20,8 +20,13 @@ export const ccw = (P: Poly): Poly => (area(P) < 0 ? P.slice().reverse() : P)
 /** Outward normal and length of an edge of a positively wound polygon. */
 export const outN = (p: V2, q: V2): number[] => { const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1; return [dz / l, -dx / l, l] }
 export function inrad(P: Poly): number { const c = cen(P); let r = 1e9; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], n = outN(p, q); r = Math.min(r, n[0] * (p[0] - c[0]) + n[1] * (p[1] - c[1])) } return r }
-/** Mitred inset, keeps vertex count so tiers can be lofted. */
-export function inset(P: Poly, d: number): Poly { if (d > 0) d = Math.min(d, inrad(P) * 0.93); const n = P.length; return P.map((p, i) => { const a = outN(P[(i + n - 1) % n], p), b = outN(p, P[(i + 1) % n]); let k = 1 + a[0] * b[0] + a[1] * b[1]; k = Math.max(k, 0.35); return [p[0] - ((a[0] + b[0]) / k) * d, p[1] - ((a[1] + b[1]) / k) * d] }) }
+/** Mitred inset, keeps vertex count so tiers can be lofted. Where short corner edges would fold over, the shape shrinks towards its middle instead. */
+export function inset(P: Poly, d: number): Poly {
+  const n = P.length, ir = d > 0 ? inrad(P) : 1; if (d > 0) d = Math.min(d, ir * 0.93)
+  const o = P.map((p, i) => { const a = outN(P[(i + n - 1) % n], p), b = outN(p, P[(i + 1) % n]); let k = 1 + a[0] * b[0] + a[1] * b[1]; k = Math.max(k, 0.35); return [p[0] - ((a[0] + b[0]) / k) * d, p[1] - ((a[1] + b[1]) / k) * d] })
+  if (d > 0.8) for (let i = 0; i < n; i++) { const j = (i + 1) % n; if ((P[j][0] - P[i][0]) * (o[j][0] - o[i][0]) + (P[j][1] - P[i][1]) * (o[j][1] - o[i][1]) <= 0) { const c = cen(P), k = Math.max(0.06, 1 - d / Math.max(0.5, ir)); return P.map(p => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]) } }
+  return o
+}
 export const inside = (P: Poly, x: number, z: number): boolean => { for (let i = 0; i < P.length; i++) { const p = P[i], n = outN(p, P[(i + 1) % P.length]); if (n[0] * (x - p[0]) + n[1] * (z - p[1]) > 0) return false } return true }
 export interface Frame2 { c: V2; ax: V2; az: V2; hw: number; hd: number; at(u: number, v: number): V2; rect(u0: number, u1: number, v0: number, v1: number): Poly }
 /** The heading the camera looks along, on the ground. Frontages are chosen to face it. */

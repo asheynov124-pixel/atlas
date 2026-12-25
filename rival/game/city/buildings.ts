@@ -34,7 +34,7 @@ function attic(b: Mesh, P: Poly, y: number, h: number, d: number, r: Rnd, keep: 
 function dormers(b: Mesh, P: Poly, y: number, ins: number, step = 6.5): void {
   const own = b.t
   for (let i = 0; i < P.length; i++) {
-    const p = P[i], q = P[(i + 1) % P.length], n = outN(p, q); if (n[0] * VIEW[0] + n[1] * VIEW[1] > 0.45) continue // the lens never sees these
+    const p = P[i], q = P[(i + 1) % P.length], n = outN(p, q); if (n[0] * VIEW[0] + n[1] * VIEW[1] > -0.12) continue // the lens hardly sees these
     const k = Math.floor(n[2] / step)
     for (let j = 0; j < k; j++) {
       const t = (j + 0.5) / k, x = mix(p[0], q[0], t) - n[0] * (ins * 0.3 + 0.4), z = mix(p[1], q[1], t) - n[1] * (ins * 0.3 + 0.4), ax = [(q[0] - p[0]) / n[2], (q[1] - p[1]) / n[2]], f = frameAt([x, z], [n[0], n[1]], ax, 1, 1)
@@ -54,6 +54,8 @@ function awnings(b: Mesh, P: Poly, y: number, out = 2.4, step = 5, A: RGB = C.re
   for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], N = outN(p, q); if (N[0] * VIEW[0] + N[1] * VIEW[1] > 0.4) continue; const k = Math.floor(N[2] / step); for (let j = 0; j < k; j++) { const a = (j + 0.1) / k, c = (j + 0.9) / k; b.t = j & 1 ? A : B; const s = [mix(p[0], q[0], a), mix(p[1], q[1], a)], e = [mix(p[0], q[0], c), mix(p[1], q[1], c)]; b.quad([s[0] + N[0] * out, y - 1.5, s[1] + N[1] * out], [e[0] + N[0] * out, y - 1.5, e[1] + N[1] * out], [e[0], y, e[1]], [s[0], y, s[1]], M.CLOTH, 3, 1) } }
 }
 function umbrella(b: Mesh, x: number, z: number, r: number, t: RGB, y = 0): void { b.t = C.steel; b.beam([x, y + 0.2, z], [x, y + 3, z], 0.2); b.t = t; b.cyl(x, z, r, 0.05, y + 2.5, y + 3.6, 8, M.CLOTH, 0) }
+/** People standing about, coats and hats, a few under the lights. */
+function folk(b: Mesh, F: Frame2, n: number, u0: number, u1: number, v0: number, v1: number, r: Rnd, y = 0.45): void { const o = b.own; b.own = 0; for (let i = 0; i < n; i++) { const q = F.at(mix(u0, u1, r()) * F.hw, mix(v0, v1, r()) * F.hd), h = 1.55 + r() * 0.3; b.t = [[0.3, 0.17, 0.1], [0.12, 0.15, 0.2], [0.36, 0.31, 0.22], [0.24, 0.06, 0.05], [0.09, 0.1, 0.1]][(r() * 5) | 0]; b.cyl(q[0], q[1], 0.42, 0.26, y, y + h - 0.2, 5, M.PLAIN, 0); b.t = [0.34, 0.23, 0.17]; b.cyl(q[0], q[1], 0.2, 0.17, y + h - 0.25, y + h + 0.1, 5, M.PLAIN, 0); b.t = [0.07, 0.065, 0.06]; b.cyl(q[0], q[1], 0.33, 0.12, y + h + 0.05, y + h + 0.28, 6, M.PLAIN) } b.own = o }
 /** A string of bulbs between two points. */
 function bulbs(b: Mesh, p: number[], q: number[]): void { const n = 5; let a = p; for (let i = 1; i <= n; i++) { const t = i / n, c = [mix(p[0], q[0], t), mix(p[1], q[1], t) - Math.sin(t * Math.PI) * 1.2, mix(p[2], q[2], t)]; b.quad([a[0], a[1] - 0.25, a[2]], [c[0], c[1] - 0.25, c[2]], [c[0], c[1] + 0.25, c[2]], [a[0], a[1] + 0.25, a[2]], M.BULB, Math.hypot(c[0] - a[0], c[2] - a[2]), 1); a = c } }
 function clockTower(b: Mesh, T: Poly, y: number, h: number, tint: RGB, s: number): number { b.t = tint; b.wall(T, y, h, M.OFF); b.cornice(T, h, 0.6); const K = inset(T, 0.3); b.wall(K, h + 0.6, h + 0.6 + 2 * s * 0.94, M.CLOCK, 1); const z = h + 0.6 + 2 * s * 0.94; b.cornice(K, z, 0.8); b.band(K, z + 0.6, 0.6, 0.5); b.t = C.copper; b.loft(inset(K, -0.4), z + 1.2, inset(K, s * 0.75), z + 9, M.COPPER); const c = cen(T); b.cyl(c[0], c[1], 1.2, 1, z + 8.8, z + 12, 7, M.EM); b.cyl(c[0], c[1], 1.4, 0.1, z + 12, z + 18, 7, M.COPPER, 0); return z + 18 }
@@ -86,6 +88,7 @@ const kiosk: Fn = (b, P, S, r, F) => {
     b.t = C.green; b.cyl(c[0], c[1], R * 0.92, R * 0.92, 0.8, 2.4, 8, M.PLAIN, 0); b.cyl(c[0], c[1], R * 0.86, R * 0.86, 2.4, 6.2, 8, M.GLASS, 0); for (const k of b.ring(c[0], c[1], R * 0.92, 8)) b.beam([k[0], 0.8, k[1]], [k[0], 6.6, k[1]], 0.45, M.PLAIN)
     const O = b.ring(c[0], c[1], R * 1.55, 16), I = b.ring(c[0], c[1], R * 0.92, 16); for (let i = 0; i < 16; i++) { const j = (i + 1) % 16; b.t = i & 1 ? C.red : [0.5, 0.45, 0.34]; b.quad([O[i][0], 4.6, O[i][1]], [O[j][0], 4.6, O[j][1]], [I[j][0], 6.4, I[j][1]], [I[i][0], 6.4, I[i][1]], M.CLOTH, 1, 1) }
     b.band(b.ring(c[0], c[1], R * 0.95, 8), 6.3, 0.8, 0.3, M.BULB); b.t = C.copper; b.cyl(c[0], c[1], R * 1.12, R * 0.36, 7, 9.4, 8, M.COPPER, 0); b.dome(c[0], c[1], R * 0.4, 9.4, R * 0.42, 8, M.COPPER, 2); b.cyl(c[0], c[1], 0.7, 0.5, 9.4 + R * 0.4, 11.2 + R * 0.4, 6, M.EM)
+    folk(b, F, 5, -0.5, 0.5, 0.55, 0.95, r); folk(b, F, 4, 0.5, 0.95, -0.5, 0.6, r); folk(b, F, 3, -0.95, -0.5, -0.4, 0.8, r)
     b.t = C.soot; for (const s of [-1, 1]) { const q = F.at(s * R * 2, R * 0.9); if (inside(P, q[0], q[1])) { b.box(b.ring(q[0], q[1], 1.3, 4, 0.3), 0.25, 1.3, M.PLAIN); b.t = [0.4, 0.34, 0.24] } }
     return 12
   }
@@ -126,7 +129,7 @@ const cafe: Fn = (b, P, S, r, F) => {
   const tables = (Q: Poly, n: number) => { const e = inset(Q, 0); let k = 0; for (let i = 0; i < e.length && k < n; i++) { const p = e[i], q = e[(i + 1) % e.length], N = outN(p, q); if (N[0] * VIEW[0] + N[1] * VIEW[1] > -0.2) continue; for (let d = 3; d < N[2] - 2 && k < n; d += 5.4, k++) umbrella(b, mix(p[0], q[0], d / N[2]) + N[0] * 0.6, mix(p[1], q[1], d / N[2]) + N[1] * 0.6, 2.1, k & 1 ? C.cream : C.red) } }
   if (S === 0) {
     const w = Math.min(8.5, F.hw * 0.8), d = Math.min(5.6, F.hd * 0.6), Q = F.rect(-w, w, -d - 1, d - 1); b.t = C.dbrick; b.wall(Q, 0.25, 1.6, M.PLAIN); b.wall(Q, 1.6, 5.4, M.GLASS); b.t = C.copper; b.band(Q, 5.4, 0.7, 0.35, M.BULB); b.vault(F, -w, w, -d - 1, d - 1, 6, 4, M.GLASS); const e = F.at(0, -1); b.cyl(e[0], e[1], 0.8, 0.6, 9.8, 11.6, 6, M.EM)
-    for (let i = 0; i < 4; i++) { const c = F.at((i - 1.5) * w * 0.62, d + 2.2); umbrella(b, c[0], c[1], 2, i & 1 ? C.cream : C.red) } const a = F.at(-w - 1, d + 4), c = F.at(w + 1, d + 4), g = F.at(0, d - 1); for (const q of [a, c]) { b.t = C.steel; b.beam([q[0], 0.2, q[1]], [q[0], 5.4, q[1]], 0.3); bulbs(b, [q[0], 5.3, q[1]], [g[0], 5.8, g[1]]) } bulbs(b, [a[0], 5.3, a[1]], [c[0], 5.3, c[1]]); return 13
+    for (let i = 0; i < 4; i++) { const c = F.at((i - 1.5) * w * 0.62, d + 2.2); umbrella(b, c[0], c[1], 2, i & 1 ? C.cream : C.red) } const a = F.at(-w - 1, d + 4), c = F.at(w + 1, d + 4), g = F.at(0, d - 1); folk(b, F, 8, -0.9, 0.9, 0.45, 0.98, r); for (const q of [a, c]) { b.t = C.steel; b.beam([q[0], 0.2, q[1]], [q[0], 5.4, q[1]], 0.3); bulbs(b, [q[0], 5.3, q[1]], [g[0], 5.8, g[1]]) } bulbs(b, [a[0], 5.3, a[1]], [c[0], 5.3, c[1]]); return 13
   }
   if (S < 3) {
     const Q = inset(P, S === 1 ? 2.2 : 0.4), H = S === 1 ? 11 : 17; b.t = C.cream; b.wall(Q, 0, 5, M.SHOP); awnings(b, Q, 5, 3, 4.6, [0.07, 0.17, 0.13], C.cream); b.t = C.cream; b.wall(Q, 5, H, M.RES); b.cornice(Q, H, 0.6); b.band(Q, H + 0.5, 0.5, 0.6, M.BULB); const I = mansard(b, Q, H + 0.6, 4.6, 2.4, C.copper); tables(inset(P, -0.5), 6); let k = 0, s = -1e9; Q.forEach((p, i) => { const d = -(p[0] * VIEW[0] + p[1] * VIEW[1]); if (d > s) { s = d; k = i } }); const c = inset(Q, 1.8)[k]; b.t = C.cream; b.cyl(c[0], c[1], 3.2, 3.2, 0, H + 3, 10, M.RES, 0); b.t = C.copper; b.dome(c[0], c[1], 3.6, H + 3, 4.6, 10, S === 1 ? M.COPPER : M.GLASS); b.cyl(c[0], c[1], 0.5, 0.4, H + 7.4, H + 9.4, 6, M.EM); const f = frame(I); if (S === 2) { const w = f.hw * 0.7; b.sign(f, -w, w, f.hd * 0.7, H + 7, w * 0.36, 4) } return H + 11
@@ -156,6 +159,7 @@ const market: Fn = (b, P, S, r, F) => {
   if (S === 0) {
     const n = 4; for (let i = 0; i < n; i++) { const u = -hw + ((i + 0.5) * 2 * hw) / n, v = i & 1 ? hd * 0.42 : -hd * 0.3, w = (hw / n) * 0.86, d = 3.4, Q = F.rect(u - w, u + w, v - d, v + d); b.t = [0.3, 0.2, 0.1]; b.wall(inset(Q, 0.8), 0.2, 1.7, M.PLAIN); b.cap(inset(Q, 0.8), 1.7, M.EM); for (const c of Q) b.beam([c[0], 0.2, c[1]], [c[0], 4.6, c[1]], 0.25)
       const k = 6; for (let j = 0; j < k; j++) { const a = u - w + (2 * w * j) / k, e = a + (2 * w) / k, m = v; b.t = j & 1 ? [[0.4, 0.09, 0.05], [0.08, 0.2, 0.15], [0.42, 0.26, 0.06], [0.1, 0.15, 0.3]][i] : [0.5, 0.45, 0.34]; for (const s of [-1, 1]) { const p = F.at(a, m + s * (d + 0.6)), q = F.at(e, m + s * (d + 0.6)), x = F.at(e, m), y = F.at(a, m); b.quad([p[0], 4.2, p[1]], [q[0], 4.2, q[1]], [x[0], 6.8, x[1]], [y[0], 6.8, y[1]], M.CLOTH, 1, 1) } } const c = F.at(u, v); b.cyl(c[0], c[1], 0.5, 0.5, 3, 4, 6, M.EM) }
+    folk(b, F, 9, -0.95, 0.95, -0.1, 0.2, r); folk(b, F, 5, -0.9, 0.9, 0.7, 0.98, r)
     const a = F.at(-hw, hd * 0.05), c = F.at(hw, hd * 0.05); for (const q of [a, c]) { b.t = C.steel; b.beam([q[0], 0.2, q[1]], [q[0], 9, q[1]], 0.35) } const m = F.at(0, 0); bulbs(b, [a[0], 9, a[1]], [m[0], 8.2, m[1]]); bulbs(b, [m[0], 8.2, m[1]], [c[0], 9, c[1]]); return 10
   }
   const n = S === 1 ? 1 : S < 4 ? S : 3, h = S < 5 ? 6.4 : 10 + (S - 5) * 4, vh = S < 5 ? 0.5 : 0.62; b.t = C.dbrick; b.wall(P, 0, h, M.SHOP, S < 5 ? 1 : 2); b.t = C.cream; b.cornice(P, h, 0.5); b.band(P, h + 0.6, 0.5, 0.5, M.BULB); b.t = C.tar; b.flat(P, h + 0.6)
@@ -236,7 +240,7 @@ export function house(b: Mesh, P: Poly, r: Rnd, lod: number, low = 1): number {
 /** A golden crown for the landmark. */
 function crown(b: Mesh, c: V2, y: number, R: number): number { b.t = C.gold; const o = b.ring(c[0], c[1], R, 8), t = b.ring(c[0], c[1], R * 1.22, 8); b.band(o, y, 1.4, 0.2, M.EM); for (let i = 0; i < 8; i++) { b.beam([o[i][0], y, o[i][1]], [t[i][0], y + R * 0.9, t[i][1]], 0.7, M.EM); b.cyl(t[i][0], t[i][1], 0.9, 0.9, y + R * 0.9, y + R * 0.9 + 1.6, 5, M.EM) } b.dome(c[0], c[1], R * 0.7, y + 1, R * 0.8, 8, M.GLASS, 3); return y + R * 0.9 + 3 }
 
-export interface Spec { ty: number; stage: number; up: number; landmark: boolean; special: number } // up: the other floor's type or -1; special 1 lamp, 2 square
+export interface Spec { ty: number; stage: number; up: number; landmark: boolean; special: number; ghost?: boolean } // ghost: leave the business out, only what would stand round it. up: the other floor's type or -1; special 1 lamp, 2 square
 /** Where the business stands on its lot, and what is left for ordinary houses. */
 export function site(L: Lot, ty: number, S: number): { biz: Poly; rest: Poly[]; open: boolean } {
   const B = tidy(inset(L.poly, 2), 1.2), f = L.front, a = L.poly[f], c = L.poly[(f + 1) % L.poly.length], n = outN(a, c), ax = [(c[0] - a[0]) / n[2], (c[1] - a[1]) / n[2]]
@@ -267,6 +271,7 @@ export function buildPlot(b: Mesh, L: Lot, s: Spec): Built {
   const P = Z.open ? tidy(inset(Z.biz, 0.4)) : tidy(inset(Z.biz, S === 1 ? 0.6 : 0.3), 2.4), F = frame(P); b.own = PLOT; b.lit = 1; b.seed = L.seed & 255
   const i0 = b.ix.length
   if (Z.open) { b.own = 0; b.t = [0.17, 0.165, 0.155]; b.wall(P, 0.2, 0.45, M.PLAIN); b.cap(P, 0.45, M.WALK); b.own = PLOT }
+  if (s.ghost) return { h: 14, c: cen(P), door: F.at(0, F.hd), foot: P, emits: [], i0 }
   let h = TYPES[s.ty](b, P, S, r, F, L.seed); const c = cen(P)
   if (s.up >= 0 && s.up !== s.ty) { const w = Math.min(F.hw * 0.8, 13), y = Math.min(h + 1, h * 0.92 + 4); b.own = 4; b.lit = 1; b.sign(F, -w, w, F.hd * (S > 4 ? 0.2 : 0.55), y, w * 0.36, SIGN2[s.up]); h = Math.max(h, y + w * 0.36) ; b.own = PLOT }
   if (s.landmark) h = crown(b, c, h + 2, clamp(inrad(P) * 0.42, 5, 10))

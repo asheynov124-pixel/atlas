@@ -58,7 +58,7 @@ void main(){
   if(m==5||m==17)inten=.9+.5*r2;
   vec3 e=wc*inten*on*mk*bars*cur;vec3 ea=mix(oc,wc,.3)*.78*L*cov;em=mix(e,ea,far)*(own==0?.42:1.75)*(m==5?1.1:1.);
   if(m==17)em*=.55;
-  gl=mix(mk*(1.-on),cov*(1.-L),far);
+  gl=mix(mk*(1.-on),cov*(1.-L),far)*.42;
   /* masonry relief: piers, sills, string courses */
   float pier=m==3?smoothstep(.12,.0,min(f.x,1.-f.x))*.35:0.;float sill=bx(f.y,lo.y-.07,lo.y,w.y)*bx(f.x,lo.x-.05,hi.x+.05,w.x)*.55;float lint=bx(f.y,top,top+.05,w.y)*bx(f.x,lo.x-.03,hi.x+.03,w.x)*.3;float reveal=bx(f.x,lo.x-.03,lo.x,w.x)*bx(f.y,lo.y,top,w.y);
   alb*=mix(1.+pier+sill+lint-reveal*.5,1.,far)*(1.-.12*step(.94,f.y)*(1.-far));alb=mix(alb,vec3(.012,.016,.024),mix(mk,cov,far));
@@ -68,7 +68,7 @@ void main(){
  else if(m==8){vec2 z=(vU/vec2(uClk,uClk)-.5)*2.;float r=length(z),aa=fwidth(r);float face=1.-smoothstep(.86,.86+aa,r);float an=atan(z.x,z.y);float tick=smoothstep(.09,.05,abs(fract(an/(2.*PI)*12.+.5)-.5))*step(.68,r)*step(r,.82);vec2 h=vec2(sin(5.6),cos(5.6)),g=vec2(sin(1.1),cos(1.1));float hd=max(smoothstep(.09,.05,abs(z.x*h.y-z.y*h.x))*step(0.,dot(z,h))*step(r,.45),smoothstep(.07,.03,abs(z.x*g.y-z.y*g.x))*step(0.,dot(z,g))*step(r,.68));em=mix(oc,vec3(1.,.86,.62),own==1?.45:.2)*(own==0?.6:2.1)*face*(1.-max(tick,hd)*.9)*pw;}
  else if(m==11){float n=fb(vP.xz*.8+vP.y*.7);em=mix(vec3(1.5,.22,.03),vec3(4.,1.7,.4),n)*(own==0?.5:1.3)*mix(.25,1.,pw);}
  else if(m==18){float s=texture(uS,vec2(vU.x,1.-vU.y)).r;if(s<.12)discard;em=oc*(own==0?.3:3.4)*s*pw;alb=vec3(.01);}
- else if(m==1){float j=mix(.86,1.,step(.04,fract(vP.x*.21+.1*sin(vP.z))))*mix(.9,1.,step(.03,fract(vP.z*.31)));float pz=smoothstep(.5,.72,fb(vP.xz*.09+sd));float lead=mix(1.-.35*(1.-step(.05,fract(vP.x*.14+vP.z*.06))),.96,smoothstep(.1,.5,fwidth(vP.x)));alb*=mix(vec3(1.),h1(vec2(sd,1.))<.35?vec3(1.7,1.45,1.15):h1(vec2(sd,2.))<.4?vec3(1.0,1.25,1.1):vec3(1.25,1.15,1.0),.8);alb*=grain*mix(j,.93,smoothstep(.02,.2,fwidth(vP.x)*.3))*lead*mix(1.45,.55,pz);gl=pz*.75;}
+ else if(m==1){float j=mix(.86,1.,step(.04,fract(vP.x*.21+.1*sin(vP.z))))*mix(.9,1.,step(.03,fract(vP.z*.31)));float pz=smoothstep(.5,.72,fb(vP.xz*.09+sd));float lead=mix(1.-.35*(1.-step(.05,fract(vP.x*.14+vP.z*.06))),.96,smoothstep(.1,.5,fwidth(vP.x)));alb*=mix(vec3(1.),h1(vec2(sd,1.))<.35?vec3(1.7,1.45,1.15):h1(vec2(sd,2.))<.4?vec3(1.0,1.25,1.1):vec3(1.25,1.15,1.0),.8);alb*=grain*mix(j,.93,smoothstep(.02,.2,fwidth(vP.x)*.3))*lead*mix(1.45,.55,pz);gl=pz*.28;}
  else if(m==20){float r=fract(vU.y*2.4),c=fract(vU.x*1.3+.5*mod(floor(vU.y*2.4),2.));float t=(.72+.4*r)*(.9+.12*step(.08,c));t*=.88+.24*h3(vec3(floor(vU*vec2(1.3,2.4)),sd));alb*=mix(t,.94,smoothstep(.12,.4,fw))*(.85+.3*fb(vP.xz*.5));}
  else if(m==14){float r=abs(fract(vU.x*.55)-.5)*2.;alb*=mix(.78+.5*smoothstep(.75,1.,r),.92,smoothstep(.2,.7,fw))*(.7+.6*fb(vP.xz*.7+vP.y));}
  else if(m==9){vec2 q=vP.xz*.5;float j=min(step(.05,fract(q.x)),step(.05,fract(q.y)));alb*=mix(.7+.3*j,.93,smoothstep(.05,.3,fwidth(q.x)))*(.75+.5*fb(vP.xz*.35));}
@@ -123,7 +123,7 @@ void main(){if(texture(uD,gl_FragCoord.xy/uRes).a<vD-.0035)discard;float px=vD*1
   float body=(1.-smoothstep(.78,.98,abs(y)))*(1.-smoothstep(1.95,2.25,abs(x)));float roof=(1.-smoothstep(.55,.7,abs(y)))*(1.-smoothstep(.7,1.1,abs(x+.3)));vec3 L=texture(uL,vP.xz/EXT+.5).rgb;vec3 bc=mix(vec3(.012,.015,.02),vec3(.05,.07,.10),roof*.7)+L*L*.4*(.3+roof);
   float fade=1.-smoothstep(.45,1.3,px);
   o=vec4(e*pr+bc*body*pr*fade,body*pr*fade*.92);
- }else{ /* people */float sp=2.6,c=(vA.x-uT*vB.y)/sp+vB.x;float id=floor(c),f=(c-id)*sp;float h=h1(vec2(id,vB.x*7.)),pr=step(h,vA.z);vec2 q=vec2(f-1.3-.8*(h-.5),vA.y-1.3*(h1(vec2(id,5.))-.5));float d=length(q);float fade=1.-smoothstep(.16,.5,px);vec3 L=texture(uL,vP.xz/EXT+.5).rgb;float m=smoothstep(.42,.28,d);float sh=smoothstep(.9,.0,length(q*vec2(1.,.6)-vec2(.0,.5)))*.4;o=vec4((L*L*1.5+vec3(.03,.035,.045))*m*(.5+h)*pr*fade,max(m,sh)*pr*fade);}
+ }else{ /* people */float sp=2.6,c=(vA.x-uT*vB.y)/sp+vB.x;float id=floor(c),f=(c-id)*sp;float h=h1(vec2(id,vB.x*7.)),pr=step(h,vA.z);vec2 q=vec2(f-1.3-.8*(h-.5),vA.y-1.3*(h1(vec2(id,5.))-.5))*.82;float d=length(q);float fade=1.-smoothstep(.2,.6,px);vec3 L=texture(uL,vP.xz/EXT+.5).rgb;float m=smoothstep(.42,.28,d);float sh=smoothstep(.9,.0,length(q*vec2(1.,.6)-vec2(.0,.5)))*.4;vec3 coat=mix(vec3(.10,.09,.10),h1(vec2(id,9.))<.4?vec3(.34,.20,.12):vec3(.16,.20,.27),.8);float hat=smoothstep(.2,.1,length(q-vec2(.05,-.03)));o=vec4(((L*L*4.+vec3(.16,.19,.25))*coat*(.7+.9*h)+hat*(L*L*.8+.05))*m*pr*fade,max(m,sh)*pr*fade);}
 }`;
 /* threads: money, routes, marks.  a: s, v(m), strength, half width   b: colour index, speed, kind, phase
    kind 1 coins running  2 outline  3 steady thread with beads  4 soft area edge */

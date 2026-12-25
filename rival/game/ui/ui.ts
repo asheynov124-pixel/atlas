@@ -145,7 +145,7 @@ export class UI {
   confirm(title: string, text: string, yes: string, go: () => void, no = 'Not now'): void {
     const sh = this.sheet('ask', { title, label: title }), p: Panel = { kind: 'ask', sheet: sh, refresh() {} }
     ;(sh as any).o.onclose = () => this.closed(p)
-    sh.body.append(el('p.big', text), el('div.pair', button(no, () => sh.close(), 'plain'), button(yes, () => { sh.close(); go() })))
+    sh.body.append(el('p.large-print', text), el('div.duo', button(no, () => sh.close(), 'plain'), button(yes, () => { sh.close(); go() })))
     this.lay(p)
   }
 
@@ -176,7 +176,7 @@ export class UI {
   refresh(): void {
     const g = this.g, s = g.s, b = Math.floor(s.t / E.BEAT)
     if (b !== this.beat) { this.beat = b; for (const [side, r, c] of E.fired) if (side === 0) { const a = this.tally[r] || (this.tally[r] = []); a[c] = (a[c] || 0) + 1 } }
-    this.hud.refresh(); this.panel?.refresh(); this.marks(); this.hints()
+    this.safe(); this.hud.refresh(); this.panel?.refresh(); this.marks(); this.hints()
     if (this.pend.length && !this.busy()) this.show(this.pend.shift()!)
     if (g.event && g.event.choice < 0 && !g.event.done && this.app.mode === 'city' && this.panel?.kind !== 'event') this.hud.notice('event', V.eventCard(g).title, V.eventCard(g).from, () => this.open('event')); else this.hud.unnotice('event')
     if (this.app.mode === 'city' && S.canTurn(g) && this.panel?.kind !== 'turn') this.hud.notice('turn', V.turnTitle(g), 'Turn the era', () => this.turn()); else this.hud.unnotice('turn')

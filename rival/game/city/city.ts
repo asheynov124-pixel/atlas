@@ -83,6 +83,7 @@ export class City implements CityView {
       if (f) { ty = own < 0 ? -1 : f.ty[p]; tier = f.tier[p]; lit = ty < 0 ? 0 : clamp(0.4 + tier * 0.03, 0, 0.9) }
       else if (own >= 0) { const alt = s.ty2[p], day = s.phase ? alt : s.ty[p], nite = s.phase ? s.ty[p] : alt, base = day >= 0 ? day : nite; ty = base; tier = ((base === s.ty[p] && !(s.phase && day >= 0) ? s.lv[p] : s.lv2[p]) / 10) | 0; if (s.phase && day >= 0) tier = (s.lv2[p] / 10) | 0; up = s.night && day >= 0 && nite >= 0 ? nite : -1; const a = s.ty[p] === 6 ? 0.6 : s.rate[p] > 0 ? 0.3 + 0.62 * Math.pow(s.rate[p] / max, 0.33) : 0.12, on = day < 0 || !s.phase; lit = on ? a : 0.22; ul = up < 0 ? 0 : on ? 0.25 : Math.max(0.6, a) }
       const sp = p === s.extraSite && own < 0 ? 2 : p === this.g.lamp && own < 0 ? 1 : 0, st = ty < 0 ? 0 : stageOf(tier), lm = s.landmark === p && ty >= 0, key = (ty + 1) | (st << 4) | ((up + 1) << 8) | (lm ? 1 << 12 : 0) | (sp << 13)
+      const gh = f ? null : this.ov?.ghost; if (gh && gh.p === p && own < 0 && !sp) { const k2 = (gh.type + 1) | (1 << 15); if (q.key !== k2) { q.key = k2; q.spec = { ty: gh.type, stage: 0, up: -1, landmark: false, special: 0, ghost: true }; q.dirty = true } q.own = own; q.want = 0; continue }
       const t = f ? 0 : s.trb[p]; if (own >= 0 && t >= 20) { lit = 0.04; ul = 0.02 } if (this.fires.has(p)) { lit = 0.02; ul = 0 }
       if (key !== q.key) { q.key = key; q.spec = { ty, stage: st, up, landmark: lm, special: sp }; q.dirty = true; if (!first) moved++ }
       if (own !== q.own) { if (!first && this.ready && !f && this.busy() < 6 && !this.anims.some(a => a.p === p)) this.anims.push({ p, kind: q.own >= 0 ? 'take' : 'build', t: 0, ms: 900, from: 0, to: 0, k: 0.7, scaf: null, own }); q.own = own; this.lightDue = true; if (!q.dirty) this.touch(q) }
@@ -242,9 +243,9 @@ export class City implements CityView {
   private draft(): void {
     const o = this.ov, R = this.ovl, W = this.W, G = this.gfx; R.reset(); if (this.ovlMesh) { G.free(this.ovlMesh.buf); this.ovlMesh = null }
     if (o) {
-      const CI = { can: 11, cannot: 12, yours: 3, his: 2, take: 13, stop: 15, station: 14, warn: 4 }, F = { can: 0.7, cannot: 0.35, yours: 0.75, his: 0.8, take: 1.15, stop: 0.95, station: 0.95, warn: 1.2 }, sign = new Mesh(1 << 10)
+      const CI = { can: 11, cannot: 12, yours: 3, his: 2, take: 13, stop: 15, station: 14, warn: 4 }, F = { can: 0.5, cannot: 0.35, yours: 0.75, his: 0.8, take: 1.15, stop: 0.95, station: 0.95, warn: 1.2 }, sign = new Mesh(1 << 10)
       for (const m of o.marks || []) { const l = W.L.lots[m.p]; R.outline(inset(l.poly, -0.9), 0.6, 1.7, F[m.as], CI[m.as], m.as === 'warn' || m.as === 'take' ? 5 : 0, 2)
-        if (m.as === 'can') { const d = l.door, c = l.c, n = [d[0] - c[0], d[1] - c[1]], k = Math.hypot(n[0], n[1]) || 1, x = d[0] - (n[0] / k) * 0.5, z = d[1] - (n[1] / k) * 0.5, f = frameAt([x, z], [-VIEW[1], VIEW[0]], [-VIEW[0], -VIEW[1]], 5, 1), a = f.at(-5, 0), b = f.at(5, 0); sign.own = 0; sign.t = [0.03, 0.03, 0.035]; sign.beam([x, 0, z], [x, 9, z], 0.45, M.PLAIN); sign.box(f.rect(-5.4, 5.4, -0.5, -0.1), 9, 13, M.PLAIN); sign.own = 1; sign.lit = 1; sign.quad([a[0], 9.35, a[1]], [b[0], 9.35, b[1]], [b[0], 12.7, b[1]], [a[0], 12.7, a[1]], M.SIGN, 1, 11 / 16, 0, 10 / 16) } }
+        if (m.as === 'can') { const d = l.door, c = l.c, n = [d[0] - c[0], d[1] - c[1]], k = Math.hypot(n[0], n[1]) || 1, x = d[0] - (n[0] / k) * 0.5, z = d[1] - (n[1] / k) * 0.5, f = frameAt([x, z], [-VIEW[1], VIEW[0]], [-VIEW[0], -VIEW[1]], 5, 1), a = f.at(-8, 0), b = f.at(8, 0); sign.own = 0; sign.t = [0.03, 0.03, 0.035]; sign.beam([x, 0, z], [x, 9, z], 0.5, M.PLAIN); sign.box(f.rect(-8.6, 8.6, -0.5, -0.1), 9, 15, M.PLAIN); sign.own = 1; sign.lit = 1; sign.quad([a[0], 9.4, a[1]], [b[0], 9.4, b[1]], [b[0], 14.6, b[1]], [a[0], 14.6, a[1]], M.SIGN, 1, 11 / 16, 0, 10 / 16) } }
       if (sign.ix.length) this.ovlMesh = { buf: G.mesh(sign), box: [], own: 1, plot: false, pl: new Float32Array(4), an: new Float32Array(4) }
       for (const l of o.loops || []) { const n = l.stops.length, ci = l.bad ? 10 : 5 + (l.runner % 5); for (let i = 0; i < (l.closed ? n : n - 1); i++) { const a = l.stops[i], b = l.stops[(i + 1) % n]; if (a === b) continue; R.path(this.path(a, b).pts, 1, 2.8, l.active === false ? 0.4 : 1, ci, 15, 3, 0, (l.runner % 3) * 1.6 - 1.6) } for (const p of l.stops) R.outline(inset(W.L.lots[p].poly, -0.4), 0.7, 1.6, l.active === false ? 0.3 : 0.7, ci, 0, 2) }
       for (const l of o.rails || []) for (let i = 1; i < l.stops.length; i++) R.path(track(findPath(W.L, l.stops[i - 1], l.stops[i])).pts, 9.6, 3.2, l.active === false ? 0.4 : 1.1, 14, 22, 3)
@@ -254,8 +255,8 @@ export class City implements CityView {
     G.rib(R.v.subarray(0, R.nv * 11), R.ix.subarray(0, R.ni), R.d.subarray(0, R.nv), this.ovlRib)
   }
   private haunt(): void {
-    const h = this.ov?.ghost, k = h ? h.p + '/' + h.type : ''; if (k === this.ghostKey) return; this.ghostKey = k; if (this.L.ghost) { this.gfx.free(this.L.ghost.buf); this.L.ghost = null } if (!h) return
-    const q = this.W.plots[h.p], m = this.scratch.reset(), same = q.spec.ty === h.type, B = buildPlot(m, this.W.L.lots[h.p], { ty: h.type, stage: same ? Math.min(7, q.spec.stage + 1) : q.own === 0 ? q.spec.stage : 0, up: -1, landmark: false, special: 0 }); this.L.ghost = { buf: this.gfx.mesh(m, null, B.i0), off: 0, col: [1, 0.66, 0.3], g: 0.9 }
+    const h = this.ov?.ghost, k = h ? h.p + '/' + h.type : ''; if (k === this.ghostKey) return; this.ghostKey = k; if (this.L.ghost) { this.gfx.free(this.L.ghost.buf); this.L.ghost = null } this.litAt = -9; if (!h) return
+    const q = this.W.plots[h.p], m = this.scratch.reset(), same = q.spec.ty === h.type, B = buildPlot(m, this.W.L.lots[h.p], { ty: h.type, stage: same ? Math.min(7, q.spec.stage + 1) : q.own === 0 ? q.spec.stage : 0, up: -1, landmark: false, special: 0 }); this.L.ghost = { buf: this.gfx.mesh(m, null, B.i0), off: 0, col: [1, 0.66, 0.3], g: 1.7 }
   }
 
   // ── moments ──

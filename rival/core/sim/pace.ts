@@ -4,6 +4,7 @@
 //   first  [seeds=5]                    the first ten minutes and the first hour
 //   one    <habit> <style> <seed> [days]    one career, hour by hour then day by day
 //   layout [seeds=5]                    do Night and the Procession change which plots are best?
+//   events [seeds=3]                    what each answer to each question is worth
 import * as E from '../engine.ts'
 import * as S from '../solo.ts'
 import { N } from '../map.ts'
