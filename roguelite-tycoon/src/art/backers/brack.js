@@ -41,9 +41,9 @@ function brackBody(c){
   for(const[x,y]of[[-60,566],[-68,596],[-68,628]]){c.beginPath();c.ellipse(x,y,5.5,7,0,0,TAU);c.fillStyle=GOLD[1];c.fill();c.beginPath();c.ellipse(x-1,y-1,4,5.4,0,0,TAU);c.fillStyle=GOLD[3];c.fill();c.beginPath();c.ellipse(x-2,y-3,1.6,1.8,0,0,TAU);c.fillStyle=GOLD[5];c.fill()}
 }
 function brackFist(c){ // black gauntlet, four knuckles, thumb locked over the lead
-  const cuff=spl('10,556! -30,562 -70,572 -92,580! -98,606 -98,634 -90,658! -50,655 10,645!');
+  const cuff=spl('4,540! -30,556 -66,570 -92,580! -98,606 -98,634 -90,658! -56,656 -24,650 6,644! 22,616 20,572!');
   const f=spl('-86,586! -104,580 -122,582 -134,590! -146,589 -153,597 -150,606! -160,608 -163,618 -157,626! -164,630 -163,641 -154,645! -156,654 -146,660 -132,661 -108,662 -86,656!');
-  c.translate(0,-7);key(c,f,INK,4);key(c,cuff,RED,4);c.save();c.clip(cuff);c.fillStyle=INK;c.fill(cut('-88,578 -96,618 -86,664 7 .5; -76,570 -82,618 -74,668 3 .5; -64,570 -70,618 -62,668 3 .5; -30,566 -44,590 -70,596 6 .4; -30,640 -44,630 -72,634 5 .4'));c.restore();
+  c.translate(0,-7);key(c,f,INK,4);key(c,cuff,RED,4);c.save();c.clip(cuff);c.fillStyle=INK;c.fill(cut('-88,578 -96,618 -86,664 7 .5; -76,570 -82,618 -74,668 3 .5; -64,570 -70,618 -62,668 3 .5; -30,566 -44,590 -70,596 6 .4; -30,640 -44,630 -72,634 5 .4; -2,548 8,596 -6,644 7 .5'));c.fillStyle=BONE;c.fill(cut('6,552 16,594 4,638 2.6 .5; -88,592 -91,618 -84,648 2 .5'));for(const y of[572,598,624]){c.fillStyle=GOLD[1];c.beginPath();c.ellipse(-13,y,5.4,6.4,0,0,TAU);c.fill();c.fillStyle=GOLD[3];c.beginPath();c.ellipse(-14,y-1,4,5,0,0,TAU);c.fill();c.fillStyle=GOLD[5];c.beginPath();c.ellipse(-15,y-3,1.5,1.7,0,0,TAU);c.fill()}c.restore();
   c.fillStyle=BONE;c.fill(cut(`-149,606 -132,611 -112,607 5 .3; -157,626 -136,631 -112,627 5 .3; -153,645 -134,649 -114,645 4.6 .3; -148,595 -142,592 -134,594 3 .5; -157,615 -153,611 -146,613 3 .5; -159,636 -155,632 -148,633 3 .5; -130,588 -114,586 -98,592 3 .5`));
   const th=spl('-92,602! -108,596 -126,598 -138,606 -140,615 -132,620 -116,618 -102,622 -92,628!');key(c,th,INK,2.6);
   c.fillStyle=BONE;c.fill(cut('-136,611 -130,605 -120,605 3 .5; -112,604 -104,604 -96,608 2.6 .5'));
@@ -121,7 +121,7 @@ export function blade(p,w0,w1,path=new Path2D()){const L=[],R=[],n=p.length;for(
 const HOUND={
  rear:{p:'-62,-182 -67,-191 -84,-193 -92,-203 -99,-201 -130,-216 -113,-190~2 -119,-176~5 -138,-150~6 -158,-118~6 -178,-84~3 -188,-73~4 -208,-90 -203,-101~4 -226,-134 -213,-98 -217,-84 -196,-55~2 -199,-40 -215,-24 -207,0 -185,0 -198,-9 -203,-22 -182,-36 -171,-45 -181,-24 -173,0 -149,0 -164,-9 -168,-22 -149,-38~2 -145,-58~3 -150,-78~4 -137,-97~4 -112,-104 -104,-112 -85,-98 -88,-88 -66,-76 -73,-92 -70,-103 -93,-122 -94,-131 -71,-122 -72,-111 -49,-103 -57,-119 -56,-131~3 -93,-145~2 -99,-155 -92,-164 -67,-157 -84,-168 -61,-173',
   eye:'-92,-184! -80,-182! -88,-176!',in:[[-104,-172,-142,-122],[-142,-122,-180,-62]],arc:[[-146,-152,-176,-196],[-60,-176,-40,-196],[-180,-90,-222,-44],[-126,-184,-150,-226]]},
- sit:{p:'-78,-126 -83,-136 -100,-140 -108,-151 -116,-149 -128,-138~1 -154,-128 -134,-122~2 -140,-110~4 -158,-86~5 -176,-56~4 -188,-26~3 -206,-16 -230,-26~2 -250,-12 -226,-5 -212,0 -150,0 -146,-8 -160,-14 -152,-30~3 -140,-40~2 -136,-14 -138,0 -110,0 -114,-9 -122,-13 -116,-50~3 -110,-78~2 -110,-98 -106,-108 -82,-104 -98,-114 -77,-118',
+ sit:{p:'-78,-126 -83,-136 -100,-140 -108,-151 -116,-150 -130,-142 -151,-112 -146,-98 -128,-122 -134,-108~4 -158,-86~5 -176,-56~4 -188,-26~3 -206,-16 -230,-26~2 -250,-12 -226,-5 -212,0 -150,0 -146,-8 -160,-14 -152,-30~3 -140,-40~2 -136,-14 -138,0 -110,0 -114,-9 -122,-13 -116,-50~3 -110,-78~2 -110,-98 -106,-108 -82,-104 -98,-114 -77,-118',
   eye:'-107,-131! -94,-128! -104,-125!',in:[[-118,-118,-144,-72],[-144,-72,-174,-22]],arc:[[-158,-92,-190,-116],[-180,-50,-214,-70]]}};
 for(const k in HOUND)HOUND[k].q=HOUND[k].p.split(' ').map(q=>{const[a,j]=q.split('~'),[x,y]=a.split(',');return[+x,+y,+(j||0)]});
 const D={next:-1,k:'',body:null,arcs:null,inn:null,eye:null};
@@ -137,7 +137,7 @@ export function drawDog(c,t,pose='rear',wild=1){dogTick(t,pose,wild);const{body,
 const A={s:0}, M={m:'idle',t:-9};
 const MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
 function bake(s){if(A.s===s)return;A.s=s;LOW.v=false;
-  A.body=sprite(870,478,s,brackBody,-108,184);A.fist=sprite(200,130,s,brackFist,-176,540);A.vanes=vaneSprites(s);
+  A.body=sprite(870,478,s,brackBody,-108,184);A.fist=sprite(214,146,s,brackFist,-176,524);A.vanes=vaneSprites(s);
   A.face=sprite(220,180,s,face,28,158);A.beard=sprite(210,200,s,beard,42,216);A.top=sprite(190,120,s,gogglesAndHat,56,192);A.hat=sprite(350,210,s,hat,16,50);
   A.tash={};A.mouth={};A.eyes={};for(const m of MOODS){A.tash[m]=sprite(200,160,s,c=>tash(c,m),4,236);A.mouth[m]=MOUTH[m].map(f=>sprite(120,110,s,f,70,290))}for(const k in EYES)A.eyes[k]=sprite(96,54,s,EYES[k],64,232)}
 const flap=[0,1,2,1,0,2,1,2,0,1,1,2,0,0,2,1];
@@ -156,14 +156,14 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,dog=true,calm=false}=o,m=ok(o.
     const fl=(m==='idle'||m==='pleased')&&sin(t*.83)*sin(t*2.17)>.93;put(c,A.eyes[fl||gust>.8?'flash':m]);
     c.save();if(m==='sour')c.translate(-2*k,7*k);if(m==='laugh')c.translate(3,-5-abs(sh)*1.5);put(c,A.hat);c.restore();c.restore()}
   if(layer!=='back'){put(c,A.fist);
-    if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-132:-128+dx*2,ey=s?541:524+br*2;c.lineCap='round';
-      const rope=spl(s?[[-122,602,1],[-104,612,0],[-104,586,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
-      c.save();c.translate(0,OY);drawDog(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
+    if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-196:-128+dx*2,ey=s?556:524+br*2;c.lineCap='round';
+      const rope=spl(s?[[-122,602,1],[-134,622,0],[-166,618,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
+      c.save();c.translate(s?-78:0,OY);drawDog(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
   c.restore()}
 // still head for portraits
 function still(c,m='idle'){const S=vaneSprites(2);drawVanes(c,.6,S,0);face(c);beard(c);MOUTH[m][0](c);tash(c,m);gogglesAndHat(c);EYES[m](c);hat(c)}
 // 200x200 portrait, origin top left
-function bust(c,m='idle'){c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.translate(6,0);c.scale(.5,.5);c.translate(6,6);brackBody(c);still(c,ok(m));c.restore()}
+function bust(c,m='idle'){c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.translate(8,20);c.scale(.47,.47);brackBody(c);still(c,ok(m));c.restore()}
 // 100x100 medallion, origin top left: bold plates only
 function drawSmall(c,m='idle'){c.save();LOW.v=true;c.scale(.262,.262);c.translate(8,-26);const S=vaneSprites(1.2);for(const[x,y,q,z,k]of[[150,84,140,64,'arrow'],[206,92,206,58,'cock'],[282,72,296,52,'whale']]){c.save();c.lineWidth=7;c.strokeStyle=INK;c.beginPath();c.moveTo(x,y);c.lineTo(q,z);c.stroke();c.translate(q,z);put(c,S[k]);c.restore()}
   face(c);beard(c);MOUTH[ok(m)][0](c);tash(c,ok(m));gogglesAndHat(c);EYES[ok(m)](c);hat(c);c.restore();LOW.v=false}
