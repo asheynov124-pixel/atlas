@@ -1,0 +1,1 @@
+import { ACT, E } from './lib.ts'; for(let i=0;i<16;i++){ACT[0][i]=0.1*((i%3)-1);ACT[1][i]=-0.1} const u=process.cpuUsage(),t=Date.now(); let s=0; for(let i=0;i<200;i++){E.fixed(i*7919);s+=E.earn(0)} const v=process.cpuUsage(u); console.log((v.user+v.system)/2e5,'cpu ms',(Date.now()-t)/200,'wall ms',s)

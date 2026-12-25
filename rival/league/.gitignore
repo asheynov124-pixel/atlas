@@ -9,3 +9,4 @@ coaches/*/lab/
 exploiters/*/lab/
 site/proto-*/node_modules/
 evolved/*.tmp
+evolved/state.json
