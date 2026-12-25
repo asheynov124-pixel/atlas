@@ -130,7 +130,7 @@ export class UI {
   /** Move the camera only when the place would be hidden. */
   bring(p: number, always = false): void {
     const a = this.app.view.anchor(p), d = this.pad(), W = innerWidth, H = innerHeight
-    if (always || !a.on || a.x < 26 || a.x > W - d.r - 26 || a.y < d.t + 10 || a.y > H - d.b - 34 || (isWide() && this.panel?.sheet.el.classList.contains('deed') && a.x > W - 460 && a.y > H - this.panel.sheet.el.offsetHeight - 60)) this.app.view.flyTo(p, { ms: isCalm() ? 1 : 520, pad: isWide() && this.panel?.sheet.el.classList.contains('deed') ? { ...d, r: 430 } : d })
+    if (always || !a.on || a.x < 48 || a.x > W - d.r - 48 || a.y < d.t + 30 || a.y > H - d.b - 44 || (isWide() && this.panel?.sheet.el.classList.contains('deed') && a.x > W - 460 && a.y > H - this.panel.sheet.el.offsetHeight - 60)) this.app.view.flyTo(p, { ms: isCalm() ? 1 : 520, pad: isWide() && this.panel?.sheet.el.classList.contains('deed') ? { ...d, r: 430 } : d })
   }
   toast(t: string): void { this.hud.toast(t) }
   /** A core command refused: say why, kindly. */

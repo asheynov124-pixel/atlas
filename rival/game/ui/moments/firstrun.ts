@@ -48,6 +48,7 @@ export function firstRun(app: App, ui?: UI): FirstRun {
     const hi = a.slice().sort((x, y) => y[1] - x[1] || x[2] - y[2])[0], far = (p: number): number => Math.hypot(p % 12 - hi[0] % 12, ((p / 12) | 0) - ((hi[0] / 12) | 0)), lo = a.filter(x => x[2] < hi[2] && x[0] !== hi[0]).sort((x, y) => x[2] - y[2] || far(x[0]) - far(y[0]))[0]
     return [hi[0], lo ? lo[0] : -1]
   }
+  const idle: { inv: number; panel: unknown; t: number } = { inv: 0, panel: null, t: 0 }
   const grown = (): boolean => app.game.era > 1 || app.game.s.t > 3600
   let i = app.game.flags.lesson || 0
   const quit = (): void => { if (stopped) return; stopped = true; root.classList.remove('in'); setTimeout(() => root.remove(), 500); end.done() }
@@ -90,6 +91,12 @@ export function firstRun(app: App, ui?: UI): FirstRun {
     if (i >= steps.length || grown()) { clear(); quit(); return }
     const s = steps[i]
     if (s.done(g)) { clear(); i++; g.flags.lesson = i; quiet = now + (s.key === 'tap' ? 500 : 1100); return }
+    // a paper left lying open should not end the lesson: after a while without an order it is put away
+    if (ui?.panel && !document.documentElement.classList.contains('in-moment')) {
+      const inv = g.s.inv.reduce((a, x) => a + x, 0) + (ui.panel.kind === 'deed' ? 0 : 1e-3)
+      if (inv !== idle.inv || ui.panel !== idle.panel) { idle.inv = inv; idle.panel = ui.panel; idle.t = now }
+      else if (ui.panel.kind === 'deed' && now - idle.t > 4200 && (!s.ready || s.ready(g))) ui.close()
+    }
     const busy = document.documentElement.classList.contains('in-moment') || !!ui?.panel
     if (busy || now < quiet) { clear(); quiet = Math.max(quiet, now + 250); return }
     if (shown === s.key) { if (Array.isArray(s.show(g)) && spots.some(q => q.p >= 0 && s.key !== 'tap' && !!S.canBuy(g, q.p))) clear(); return }

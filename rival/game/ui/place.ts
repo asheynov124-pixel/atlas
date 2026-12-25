@@ -90,7 +90,7 @@ export class Deed implements Panel {
   }
   private gain = 0; private gk = ''
   private words(): void {
-    const { ui, p } = this, g = ui.g, s = g.s, k = s.ty[p], L = s.lv[p], w = why(g, p, k, L, ui.rivalIn()), v = visits(g, p), left = 10 - (L % 10), T = (L / 10) | 0
+    const { ui, p } = this, g = ui.g, s = g.s, k = s.ty[p], L = s.lv[p], w = why(g, p, k, L, ui.rivalIn()), v = visits(g, p), left = 10 - (L % 10), T = (L / 10) | 0, more = E.FL[Math.min(E.FL.length - 1, L + left)] / E.FL[L]
     const ok = E.calmCost(s, p) <= s.cash[0], reno = s.unlocks ? s.earn[0] >= S.RENOVATE_AT : true
     const key = [unfolded, w.line, v.line, left, s.trb[p] >= 10, s.trb[p] >= 20, ok, reno, w.factors.map(f => f.note).join()].join('|')
     if (key === this.wk) return
@@ -106,7 +106,7 @@ export class Deed implements Panel {
     swap(this.more,
       line !== w.line ? el('p.why', w.line) : null,
       el('ul.factors', w.factors.map(f => el('li' + (f.good ? '.good' : '.ill'), el('span', f.text), el('i.num', f.note)))),
-      k !== 6 ? el('p.row', `${cap(word(L))} floor${L === 1 ? '' : 's'}. ${cap(word(left))} more to the ${ordinal(T + 1)} storey, and it earns ${L % 10 === 9 ? 'a third' : 'twice'} as much.`.replace('a third as much', 'a third more')) : null,
+      k !== 6 ? el('p.row', `${cap(word(L))} floor${L === 1 ? '' : 's'}. ${cap(word(left))} more to the ${ordinal(T + 1)} storey, and it earns ${more >= 1.9 ? 'twice as much' : share(more - 1) + ' more'}.`) : null,
       k !== 6 ? el('p.row' + (v.warn && v.lost > 0.05 ? '.ill' : ''), v.line) : null,
       el('div.quiets', calm, idle ? el('button.inkword', { onclick: () => this.join() }, 'Send a runner') : v.who.length ? el('button.inkword', { onclick: () => ui.open('runners') }, 'Change the round') : null, reno && p !== s.landmark ? el('button.inkword', { onclick: () => this.renovate() }, 'Make it something else') : null))
   }

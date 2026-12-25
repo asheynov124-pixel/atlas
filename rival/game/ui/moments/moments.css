@@ -126,7 +126,7 @@
 .spot.left .flag{transform:translateX(-88%)}.spot.left .flag::after{left:88%}.spot.right .flag{transform:translateX(-12%)}.spot.right .flag::after{left:12%}
 .spot.door i{position:absolute;left:calc(var(--w,80px)/-2 - 6px);top:21px;width:calc(var(--w,80px) + 12px);height:2px;background:var(--amber);box-shadow:0 0 14px 2px rgba(255,170,70,.9);animation:mo-breathe2 1.6s ease-in-out infinite}@keyframes mo-breathe2{50%{opacity:.35}}
 .lesson{position:absolute;left:20px;right:20px;bottom:calc(92px + var(--sb));text-align:center;opacity:0;transform:translateY(8px);transition:opacity .5s .15s,transform .6s .15s var(--ease)}.lesson.in{opacity:1;transform:none}.lesson.off{opacity:0;transition:opacity .25s}
-.lesson span{display:inline-block;font-family:var(--didone);font-style:italic;font-size:21px;line-height:1.2;color:var(--cream);padding:9px 20px 11px;background:rgba(6,10,19,.84);box-shadow:0 0 22px 12px rgba(6,10,19,.6);text-wrap:balance;max-width:16.5em}
+.lesson span{display:inline-block;font-family:var(--didone);font-style:italic;font-size:21px;line-height:1.2;color:var(--cream);padding:10px 34px 12px;background:linear-gradient(90deg,transparent,rgba(6,10,19,.9) 34px,rgba(6,10,19,.9) calc(100% - 34px),transparent);text-wrap:balance;max-width:18.5em}
 @media(min-width:700px){.lesson{bottom:44px}.lesson span{font-size:27px;max-width:none}.spot .flag b{font-size:22px}.spot .flag i{font-size:15px}}
 
 /* ---------- a telegram ---------- */
