@@ -1,5 +1,5 @@
 // Canvas, layout units, immediate-mode touch regions, keys, tweens. No game knowledge in here.
-import { clamp, min, max, round, rng, floor, lerp, exp } from '../art/ink.js';
+import { clamp, min, max, round, rng, floor, lerp, exp, mk, starved } from '../art/ink.js';
 
 export const kit = {
   // Layout in design units. Portrait: W is about 390. Landscape: H is 900 (W >= 1100). Draw everything in these units.
@@ -88,8 +88,8 @@ function resize() {
   K.L = { W, H, land, U, DPR, top: land ? 0 : max(it / U + 6, H / W > 2 ? 40 : 8), bot: land ? 0 : max(ib / U, H / W > 2 ? 22 : 0) };
   K.gen++; if (K.ready) grain();
 }
-function grain() { K.ready = true; const c = K.gv.getContext('2d'), w = K.gv.width, h = K.gv.height, T = 640; if (!grain.t) { const t = document.createElement('canvas'); t.width = t.height = T; const x = t.getContext('2d'), im = x.createImageData(T, T), d = im.data, r = rng(3), lo = []; for (let i = 0; i < 1681; i++) lo.push(r());
+function grain() { K.ready = true; const c = K.gv.getContext('2d'), w = K.gv.width, h = K.gv.height, T = 640; if (!grain.t) { const n0 = starved.n, [t, x] = mk(T, T), im = x.createImageData(T, T), d = im.data, r = rng(3), lo = []; for (let i = 0; i < 1681; i++) lo.push(r());
     const nz = (a, b) => { const i = floor(a), j = floor(b), s = q => q * q * (3 - 2 * q), f = s(a - i), e = s(b - j), v = (p, q) => lo[(q % 40) * 41 + p % 40]; return lerp(lerp(v(i, j), v(i + 1, j), f), lerp(v(i, j + 1), v(i + 1, j + 1), f), e) };
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) { const n = nz(i / 16, j / 16) * .6 + nz(i / 4 % 40, j / 4 % 40) * .4, k = (j * T + i) * 4, a = r(); if (a < .004 + .24 * Math.pow(max(0, n - .42), 1.5)) { d[k] = 238; d[k + 1] = 231; d[k + 2] = 215; d[k + 3] = 70 + r() * 110 } else if (a > .985) { d[k] = 70; d[k + 1] = 50; d[k + 2] = 30; d[k + 3] = 26 + r() * 26 } }
-    x.putImageData(im, 0, 0); x.strokeStyle = 'rgba(90,70,45,.16)'; x.lineWidth = .8; for (let i = 0; i < 70; i++) { const X = r() * T, Y = r() * T; x.beginPath(); x.moveTo(X, Y); x.quadraticCurveTo(X + r() * 14 - 7, Y + r() * 14 - 7, X + r() * 26 - 13, Y + r() * 26 - 13); x.stroke() } grain.t = t }
+    x.putImageData(im, 0, 0); x.strokeStyle = 'rgba(90,70,45,.16)'; x.lineWidth = .8; for (let i = 0; i < 70; i++) { const X = r() * T, Y = r() * T; x.beginPath(); x.moveTo(X, Y); x.quadraticCurveTo(X + r() * 14 - 7, Y + r() * 14 - 7, X + r() * 26 - 13, Y + r() * 26 - 13); x.stroke() } if (starved.n > n0) return; /* no grain this time; the smaller print tries again */ grain.t = t }
   c.clearRect(0, 0, w, h); c.fillStyle = c.createPattern(grain.t, 'repeat'); c.fillRect(0, 0, w, h) }
