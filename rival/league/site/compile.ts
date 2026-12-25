@@ -24,7 +24,7 @@ const EXPLOITERS: Record<string, Partial<Card>> = {};
 const STRAYS: Record<string, { name?: string; title?: string }> = {};
 // What each coach believed and what changed, paraphrased from its own notes. Only for coaches that left notes. `version`: the version the note explains.
 const BELIEFS: { family: string; version: number; text: string }[] = [
-  { family: 'actuary', version: 1, text: "Actuary's coach had tried holding one fixed liking for Theatres all match and lost every test game, whatever the setting. Its belief since then: timing is everything." },
+  { family: 'actuary', version: 1, text: "Actuary's coach had tried holding one fixed liking for Theatres all match and lost every test game, at every setting it tried. Its belief since then: timing is everything." },
 ];
 
 // ---- records ----
@@ -180,7 +180,7 @@ const hist = (f: string) => reg.rounds.flatMap((r: any) => { const i = r.table.f
 const facts = new Map<string, Facts>();
 const contenders = headline.map((r: any) => {
   const id = r.id, f = fam(id), k = card(f), F = new Facts(); const o = table.filter((x) => x.id !== id).map((x) => { const [rate, lo, hi, pairs] = last.cross[id][x.id]; return { id: x.id, fam: fam(x.id), rate, lo, hi, pairs, elo: x.elo }; });
-  const vs = Object.fromEntries(o.map((x) => [x.fam, [x.rate, x.lo, x.hi, x.pairs]])); const worst = [...o].sort((a, b) => a.rate - b.rate || b.elo - a.elo)[0], sheep = o.filter((x) => !isHouse(x.id)), best = [...(sheep.length ? sheep : o)].sort((a, b) => b.rate - a.rate || b.elo - a.elo)[0];
+  const vs = Object.fromEntries(o.map((x) => [x.fam, [x.rate, x.lo, x.hi, x.pairs]])); const worst = [...o].sort((a, b) => a.rate - b.rate || b.elo - a.elo)[0], sheep = isHouse(id) ? [] : o.filter((x) => !isHouse(x.id)), best = [...(sheep.length ? sheep : o)].sort((a, b) => b.rate - a.rate || b.elo - a.elo)[0];
   const odd = strange(id), a = odd[0], b = odd.find((x) => x !== a && x.h.group !== a.h.group); const head = a ? phrase(a, id) + (b ? ', ' + low(phrase(b, id)) : '') : 'Too few games to judge';
   const text = [a && a.h.say(id, a.v, F), b && b.h.say(id, b.v, F), `This version has won ${F.n(`wins:${id}`, r.wins)} of ${F.n(`games:${id}`, r.games)} ranked games.`].filter(Boolean).join(' ');
   const n = measured.length, traits = TRAITS.map((t) => { const v = t.get(id), s = t.pct ? F.pct(`style:${id}:${t.key}`, v, t.d) : F.n(`style:${id}:${t.key}`, v, t.d), rank = 1 + measured.filter((i) => t.get(i) > v).length, tied = measured.filter((i) => t.get(i) === v).length > 1, p = tied ? null : place(rank, n); return { label: t.label, value: pctile(t.get, id), text: `${t.text(s)}${p ? ', ' + p : ''}.`, number: +v.toPrecision(6), rank, of: n }; });
@@ -203,7 +203,7 @@ function growTree() {
   const known = new Map<number, any>(); if (S) for (const x of [...Object.values(S.pops).flat() as any[], ...S.arch, ...S.hall]) known.set(x.id, x); // the hall last: its scores come from playoffs
   let champ = F && rows.has(F.id) ? F.id : S?.champ; if (F && champ !== F.id) warn(`the wild entrant's own genome ${F.id} is no longer in the family tree; using the hall's champion ${champ}`); if (!rows.has(champ)) return null;
   const line = (id: number) => { const o: number[] = []; for (let i: number | undefined = id; i && rows.has(i); i = rows.get(i)![1][0]) o.push(i); return o; }; // newest first
-  const keep = new Set<number>(); const full = line(champ), must = new Set<number>([...hall.keys(), champ]); const step = Math.max(1, Math.ceil(full.length / 240)); full.forEach((id, i) => { if (i % step === 0 || i === full.length - 1 || must.has(id)) keep.add(id); }); if (step > 1) warn(`the champion's line has ${full.length} generations of births; every ${step}th is drawn`);
+  const keep = new Set<number>(); const full = line(champ), must = new Set<number>([...hall.keys(), champ]); const step = Math.max(1, Math.ceil(full.length / 200)); full.forEach((id, i) => { if (i % step === 0 || i === full.length - 1 || must.has(id)) keep.add(id); }); if (step > 1) warn(`the champion's line has ${full.length} generations of births; every ${step}th is drawn`);
   for (const id of must) if (rows.has(id)) { keep.add(id); const l = line(id); keep.add(l[l.length - 1]); }
   // branch points of what is kept, then living and other lines until the picture is full but readable
   const fill = (ids: number[], cap: number) => { for (const id of ids) { if (keep.size >= cap) return; if (rows.has(id)) keep.add(id); } };
@@ -246,8 +246,8 @@ reg.rounds.forEach((R: any, i: number) => { const p = i ? reg.rounds[i - 1] : nu
     for (const b of BELIEFS) if (fresh.some((e: any) => fam(e.id) === b.family && ver(e.id) === b.version)) x += ' ' + b.text; return x; }, mid); });
 // ---- the verdict ----
 const cf = new Facts(), rest = table.filter((r) => fam(r.id) !== champFam), top = row(champFam), next = rest[0];
-const duels = done ? done.verdicts.filter((v: any) => v.a === won || v.b === won).map((v: any) => { const me = v.a === won; return { id: fam(me ? v.b : v.a), wins: me ? v.wins : v.losses, games: v.wins + v.losses + v.draws, rate: me ? v.rate : 1 - v.rate, lo: me ? v.lo : 1 - v.hi, hi: me ? v.hi : 1 - v.lo }; }) : [];
-const saga = (f: Facts) => `${list(duels.map((v: any) => `${N(v.id)} ${f.n(`final:${v.id}:wins`, v.wins)} to ${f.n(`final:${v.id}:losses`, v.games - v.wins)}`))}`, maps = (f: Facts) => `${f.n('final:maps', done.maps)} new maps against each finalist`;
+const duels = done ? done.verdicts.filter((v: any) => v.a === won || v.b === won).map((v: any) => { const me = v.a === won; return { id: fam(me ? v.b : v.a), wins: me ? v.wins : v.losses, losses: me ? v.losses : v.wins, games: v.wins + v.losses + v.draws, rate: me ? v.rate : 1 - v.rate, lo: me ? v.lo : 1 - v.hi, hi: me ? v.hi : 1 - v.lo }; }) : [];
+const saga = (f: Facts) => `${list(duels.map((v: any) => `${N(v.id)} ${f.n(`final:${v.id}:wins`, v.wins)} to ${f.n(`final:${v.id}:losses`, v.losses)}`))}`, maps = (f: Facts) => `${f.n('final:maps', done.maps)} new maps against each finalist`;
 const line = champReal ? `${champName} is the champion. In the final it beat ${saga(cf)}, on ${maps(cf)}.` : !done ? `No champion yet. ${champName} leads the table${next ? `, ${cf.n('lead', top.elo - next.elo)} rating points ahead of ${N(fam(next.id))}` : ''}, and the final has not been played.`
   : !won ? `Too close to call. The final gave ${maps(cf)}, and nobody proved better than all the others.` : !wonRow ? `No champion now. ${N(fam(won))} won the last final, but with an older version than the one playing now.` : `No champion now. ${N(fam(won))} won the last final, but ${list(missing.map((i) => N(fam(i))))} did not play in it.`;
 const champion = { id: champFam, real: champReal, margin: next ? top.elo - next.elo : 0, pTop: top.pTop, line, final: done ? { number: done.number, at: done.finishedAt, maps: done.maps, ids: done.ids.map(fam), winner: won ? fam(won) : null, duels } : null, facts: cf.list };

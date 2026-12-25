@@ -9,6 +9,8 @@ export const money = (v: number) => amount(Math.abs(v) >= 1e5 && Math.abs(v) < 9
 /** Two amounts that would read the same get the digits that tell them apart. */
 export const apart = (a: number, b: number): [string, string] => { if (money(a) !== money(b)) return [money(a), money(b)]; const [, w] = amount(a), k = { million: 1e6, billion: 1e9, trillion: 1e12 }[w]; if (!k) return [n0(a), n0(b)]; for (let d = 2; d < 5; d++) if ((a / k).toFixed(d) !== (b / k).toFixed(d)) return [`${(a / k).toFixed(d)} ${w}`, `${(b / k).toFixed(d)} ${w}`]; return [n0(a), n0(b)]; };
 const an = (s: string) => (/^[aeiou]/.test(s) ? 'an ' : 'a ') + s;
+/** The blurb without its last line, which gives the result away. */
+export const teaser = (s: string) => s.split(/(?<=[a-z0-9])\. (?=[A-Z])/).filter((q, i) => !i || !/finished with|It still won/.test(q)).join('. ').replace(/\.?$/, '.');
 export function reel(m: any, name: (id: string) => string): Reel {
   let s = V.start(m.seed), v = V.view(s); const n = m.acts.length, names = [name(m.a), name(m.b)], T = new Track(), views = [v], earn = [new Float64Array(n + 1), new Float64Array(n + 1)], share = new Float64Array(n + 1).fill(0.5); T.push(v);
   const N = (i: number) => `<em class="${'ab'[i]}">${esc(names[i])}</em>`, all: Line[] = [], add = (day: number, side: number, html: string, w: number, plot = -1, tag = '') => all.push({ day, side, html, w, plot, tag }), D = (d: number) => V.DISTRICTS[d]; const first = new Set<string>(), high = [5, 8, 10, 12, 15, 20], cap = (x: string) => x[0].toUpperCase() + x.slice(1); let lead = -1, flips = 0, tall = 0, fires = 0, ratio = 1, rounds = 0, renos = -9; const top = [0, 0];
@@ -30,7 +32,7 @@ export function reel(m: any, name: (id: string) => string): Reel {
     if ((day === 30 || day === 50) && !w.over && n === 60) { const i = w.earned[0] >= w.earned[1] ? 0 : 1, p = Math.max(share[day], 1 - share[day]) * 100; add(day, i, `${day === 30 ? 'Halfway' : 'Ten days left'}. ${N(i)} has collected ${p.toFixed(p < 52 ? 1 : 0)}% of all the money so far.`, day === 50 ? 3.9 : 3.1); }
     for (const i of [0, 1]) { const c = new Array(9).fill(0); for (const q of w.plots) if (q.owner === i) c[q.type]++; for (const k of [5, 8, 7]) for (const h of [10, 15, 20]) if (c[k] >= h && !first.has(`n${i}${k}${h}`)) { first.add(`n${i}${k}${h}`); add(day - 0.1, i, `${N(i)} now runs ${h} ${KINDS[k]}.`, 2.3); } }
     v = w; views.push(w); }
-  const W = m.winner, by = V.result(s).byDistricts ? 'districts' : 'money', turnText = m.turnText && !/^SAMPLE/.test(m.turnText) ? String(m.turnText).replace(/\.$/, '') : W >= 0 ? `${names[W]} goes ahead for good` : 'the last change of lead';
+  const W = m.winner, by = V.result(s).byDistricts ? 'districts' : 'money', turnText = m.turnText && !/^SAMPLE/.test(m.turnText) ? String(m.turnText).split(/(?<=[a-z0-9])\. (?=[A-Z])/)[0].replace(/\.$/, '') : W >= 0 ? `${names[W]} goes ahead for good` : 'the last change of lead';
   if (m.turnDay) { for (let i = all.length; i--;) if (Math.abs(all[i].day - m.turnDay) < 0.6 && /goes in front/.test(all[i].html)) all.splice(i, 1); add(m.turnDay, W, `The turning point. ${esc(cap(turnText))}.`, 5.8); }
   // say less: strong lines always, weaker ones only when there is room to read them
   const chosen: Line[] = []; for (const l of [...all].sort((a, b) => b.w - a.w || a.day - b.day)) { const gap = l.w >= 5.5 ? 0 : l.w >= 5 ? 0.9 : l.w >= 4 ? 1.5 : l.w >= 3 ? 2.2 : 3; if (!chosen.some((c) => Math.abs(c.day - l.day) < gap)) chosen.push(l); }
