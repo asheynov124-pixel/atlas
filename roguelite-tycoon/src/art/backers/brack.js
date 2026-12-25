@@ -134,7 +134,7 @@ function dogTick(t,k,wild){if(k===D.k&&t<D.next&&t>D.next-1)return;D.next=t+.09;
 export function drawDog(c,t,pose='rear',wild=1){dogTick(t,pose,wild);const{body,arcs,inn,eye}=D;c.lineJoin='miter';c.miterLimit=2.4;c.strokeStyle=INK;c.lineWidth=9;c.stroke(body);c.stroke(arcs);c.save();c.translate(-3,2.5);c.fillStyle=RED;c.strokeStyle=RED;c.lineWidth=3;c.stroke(body);c.fill(body);c.stroke(arcs);c.restore();c.fillStyle=PALE;c.fill(body);c.fill(arcs);c.fillStyle=RED;c.fill(inn);c.fill(eye)}
 
 // redrawn only when the lightning strikes again, eleven times a second
-function dogPlate(c,t,pose,wild){dogTick(t,pose,wild);if(!A.dog||A.dog.k!==A.s){A.dog=sprite(300,290,A.s,()=>{},-292,-272);A.dog.k=A.s;A.dogN=-1}if(A.dogN!==D.n){A.dogN=D.n;const x=A.dog.getContext('2d');x.save();x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,A.dog.width,A.dog.height);x.restore();drawDog(x,t,pose,wild)}put(c,A.dog)}
+function dogPlate(c,t,pose,wild){dogTick(t,pose,wild);if(!A.dog||A.dog.k!==A.s){A.dog=sprite(344,290,A.s,()=>{},-292,-272);A.dog.k=A.s;A.dogN=-1}if(A.dogN!==D.n){A.dogN=D.n;const x=A.dog.getContext('2d');x.save();x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,A.dog.width,A.dog.height);x.restore();drawDog(x,t,pose,wild)}put(c,A.dog)}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',t:-9};
 const MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
@@ -159,7 +159,7 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,dog=true,calm=false}=o,m=ok(o.
     c.save();if(m==='sour')c.translate(-2*k,7*k);if(m==='laugh')c.translate(3,-5-abs(sh)*1.5);put(c,A.hat);c.restore();c.restore()}
   if(layer!=='back'){put(c,A.fist);
     if(dog){const pose=m==='sour'?'sit':'rear',dx=sin(t*7)*(pose==='sit'?.6:2),s=pose==='sit',ex=s?-140:-128+dx*2,ey=s?618:524+br*2;c.lineCap='round';
-      const rope=spl(s?[[-122,602,1],[-136,632,0],[-172,632,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
+      const rope=spl(s?[[-122,602,1],[-134,586,0],[-150,592,0],[ex,ey,1]]:[[-122,602,1],[-112+dx,584,0],[-114+dx,560,0],[ex,ey,1]],false);c.lineWidth=9;c.strokeStyle=INK;c.stroke(rope);c.lineWidth=4.4;c.strokeStyle=GOLD[3];c.stroke(rope);
       c.save();c.translate(0,OY);dogPlate(c,t,pose,m==='laugh'?1.5:1);c.restore()}}
   c.restore()}
 // still head for portraits

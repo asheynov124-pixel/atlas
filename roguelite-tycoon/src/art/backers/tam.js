@@ -20,12 +20,12 @@ function cape(c){
   // the outside, rolling over the top edge
   const o=spl('-190,-352! -130,-350 -70,-320 10,-280 120,-242 240,-190 350,-116 430,-40 470,10! 440,10! 386,-56 300,-122 190,-178 70,-220 -30,-256 -100,-290 -170,-304!');key(c,o,INK,4.5);
   c.fillStyle=BONE;c.fill(cut('-140,-338 -60,-306 40,-260 4.4 .5; 20,-268 140,-226 260,-166 4 .5; 240,-176 340,-116 430,-24 4 .5; -120,-318 -50,-288 40,-248 3 .5; 90,-226 200,-186 300,-126 3 .5'))}
-// high cape collar: two wings and a dip, so that nothing can be seen between them
+// cape collar: rises behind the neck, then folds down over the shoulders. nothing may stand up beside the gap: two points there would be ears
 function wings(c){
-  const r=spl('-206,-344! -178,-384 -140,-424 -98,-452! -102,-404 -106,-362 -126,-322 -168,-296!');key(c,r,INK,4.5);
-  c.save();c.clip(r);fill(c,RED,'-202,-342! -176,-380 -142,-414 -110,-438! -118,-396 -132,-356 -166,-316!');gouge(c,INK,'-186,-344 -156,-380 -120,-424 5 .4; -172,-330 -146,-362 -122,-402 4 .4; -192,-346 -170,-376 -146,-402 3 .4');c.restore();gouge(c,BONE,'-110,-420 -114,-370 -130,-330 3 .5');
-  const l=spl('-268,-342! -294,-374 -330,-404 -368,-420! -362,-378 -354,-342 -336,-312 -300,-292!');key(c,l,INK,4.5);
-  c.save();c.clip(l);fill(c,RED,'-272,-340! -298,-370 -330,-394 -356,-406! -348,-368 -330,-336 -298,-306!');gouge(c,INK,'-286,-342 -316,-370 -346,-396 5 .4; -294,-326 -320,-348 -344,-380 4 .4; -278,-344 -300,-366 -322,-382 3 .4');c.restore();gouge(c,BONE,'-358,-396 -352,-356 -334,-322 3 .5')}
+  for(const[p,lin,cu]of[
+    ['-206,-338! -200,-366 -184,-384! -150,-378 -112,-360 -78,-330 -62,-300! -92,-300 -122,-306 -150,-318 -180,-330','-203,-342! -198,-364 -184,-380! -166,-376 -150,-370! -172,-358 -184,-340!','-150,-366 -112,-348 -76,-312 4 .5; -164,-352 -128,-338 -94,-312 3.4 .5; -170,-340 -146,-328 -122,-314 2.6 .5'],
+    ['-266,-338! -272,-366 -290,-384! -318,-376 -346,-358 -368,-330 -378,-300! -350,-302 -326,-308 -300,-320','-270,-342! -276,-364 -290,-380! -304,-376 -318,-368! -300,-356 -290,-340!','-318,-364 -346,-344 -368,-312 4 .5; -308,-350 -332,-334 -350,-312 3.4 .5']]){
+    const q=spl(p);key(c,q,INK,4.5);fill(c,RED,lin);gouge(c,BONE,cu)}}
 // ---------- the coat
 const COAT='-316,-328! -276,-346 -236,-340 -196,-348 -156,-334! -136,-306 -142,-258 -166,-206 -172,-168 -160,-110 -140,-46 -132,10! -346,10! -334,-60 -314,-122 -300,-168 -308,-212 -326,-262 -332,-306';
 function coat(c){
@@ -112,7 +112,7 @@ function moonlet(c){key(c,spl('14,-26! -4,-27 -19,-18 -26,0 -19,18 -4,27 14,26! 
 function coinFace(c){c.beginPath();c.arc(0,0,15,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(0,0,12.6,0,TAU);c.fillStyle=GOLD[2];c.fill();c.beginPath();c.arc(-.8,-.8,10.8,0,TAU);c.fillStyle=GOLD[3];c.fill();c.beginPath();c.arc(-.4,-.4,8,0,TAU);c.lineWidth=1.6;c.strokeStyle=GOLD[1];c.stroke();fill(c,GOLD[1],'-3,-6 3,-5 4,0 1,5 -3,6! 0,0');gouge(c,GOLD[5],'-9,2 -8,-7 1,-10 2.4 .5')}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',p:'idle',t:-9}, MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
-function bake(s){if(A.s===s)return;A.s=s;A.cape=sprite(900,380,s,cape,-416,-362);A.body=sprite(290,480,s,c=>{wings(c);coat(c)},-374,-460);A.nb=sprite(120,66,s,neckBack,-296,-396);A.nf=sprite(164,136,s,neckFront,-318,-370);A.cane=sprite(190,350,s,caneArm,-296,-340);
+function bake(s){if(A.s===s)return;A.s=s;A.cape=sprite(900,380,s,cape,-416,-362);A.body=sprite(350,430,s,c=>{wings(c);coat(c)},-396,-410);A.nb=sprite(120,66,s,neckBack,-296,-396);A.nf=sprite(164,136,s,neckFront,-318,-370);A.cane=sprite(190,350,s,caneArm,-296,-340);
   A.hat=sprite(270,216,s,hat,-134,-172);A.moon=sprite(72,96,s,moonlet,-48,-48);A.coin=sprite(32,32,s,coinFace,-16,-16);A.arm={};for(const m of MOODS)A.arm[m]=sprite(320,390,s,c=>arm(c,m),-530,-540)}
 const back=q=>{q=clamp(q)-1;return 1+q*q*(2.4*q+1.4)}; // overshoot
 const HAT={idle:[-.07,0,0],pleased:[.17,10,-4],sour:[-.16,-6,68],laugh:[.06,4,-16]}; // tilt, dx, dy
@@ -132,7 +132,7 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,moon=true,calm=false}=o,m=ok(o
   c.restore();c.restore()}
 function whole(c,m,mo=1){cape(c);if(mo){c.save();c.translate(-230,-426);c.rotate(-.42);moonlet(c);c.restore()}wings(c);coat(c);neckBack(c);neckFront(c)}
 const hatAt=(c,m)=>{const h=HAT[m];c.save();c.translate(HX+h[1],HY+h[2]);c.rotate(h[0]);hat(c);c.restore()};
-function bust(c,m='idle'){m=ok(m);c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.scale(.5,.5);c.translate(442,652);whole(c,m);hatAt(c,m);if(m!=='idle')arm(c,m);c.restore()}
+function bust(c,m='idle'){m=ok(m);c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.scale(.45,.45);c.translate(456,668);whole(c,m);hatAt(c,m);if(m!=='idle')arm(c,m);c.restore()}
 function drawSmall(c,m='idle'){m=ok(m);c.save();c.scale(.262,.262);c.translate(424,666);wings(c);neckBack(c);neckFront(c);c.save();c.translate(-232,-428);c.rotate(-.42);moonlet(c);c.restore();hatAt(c,m);c.restore()}
 export default { id:'tam', w:520, h:650, right:415, bake, draw, bust, drawSmall,
   speech:{ x:-182, y:-176, w:178, h:150, col:PALE, by:GOLD[4] }, wide:{ x:-164, y:-180, w:400, h:150, col:PALE, by:GOLD[4] } };
