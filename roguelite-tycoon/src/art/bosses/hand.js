@@ -15,11 +15,12 @@ export function digit(p, N = 22) { // p: [[x, y, halfWidth], ...]
   const E = S[N];
   const D = {
     S, at,
-    path(path = new Path2D()) { // closed skin with a rounded tip
+    path(path = new Path2D(), root = 0) { // closed skin with a rounded tip, and a rounded root if asked
       const L = [], R = []; for (const q of S) { L.push([q[0] + q[4] * q[2], q[1] - q[3] * q[2]]); R.push([q[0] - q[4] * q[2], q[1] + q[3] * q[2]]) }
       path.moveTo(...L[0]); for (let i = 1; i < L.length; i++) path.lineTo(...L[i]);
       const w = E[2]; for (let i = 1; i < 8; i++) { const a = i / 8 * PI, x = cos(a), y = sin(a) * 1.12; path.lineTo(E[0] + (E[4] * x + E[3] * y) * w, E[1] + (-E[3] * x + E[4] * y) * w) }
-      for (const q of R.reverse()) path.lineTo(...q); path.closePath(); return path },
+      for (const q of R.reverse()) path.lineTo(...q);
+      if (root) { const s = S[0], h = s[2]; for (let i = 1; i < 8; i++) { const a = PI + i / 8 * PI, x = cos(a), y = sin(a) * root; path.lineTo(s[0] + (s[4] * x + s[3] * y) * h, s[1] + (-s[3] * x + s[4] * y) * h) } } path.closePath(); return path },
     // gouge from (u1,v1) to (u2,v2) bowed through the middle by (du,dv)
     cut(path, u1, v1, u2, v2, w, du = 0, dv = 0, bias = .5) { const a = at(u1, v1), b = at(u2, v2), m = at((u1 + u2) / 2 + du, (v1 + v2) / 2 + dv); return wedge(path, a[0], a[1], m[0] * 2 - (a[0] + b[0]) / 2, m[1] * 2 - (a[1] + b[1]) / 2, b[0], b[1], w, bias) },
     // a long gouge that follows the finger at height v

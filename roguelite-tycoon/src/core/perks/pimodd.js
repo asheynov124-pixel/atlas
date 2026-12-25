@@ -85,9 +85,9 @@ export default [
     hooks: {
       onPress(c) { if (!c.me.slide) c.me.n = 0; },
       onGesture(c, e) {
-        const p = c.s.pour, neck = c.h.perk('brack.second_neck');
+        const p = c.s.pour, brack = c.h.has('brack.second_neck') || c.h.has('pact.heads_or_thunder');
         if (e.kind !== 'side' || !p || e.t - p.t0 < 120 || p.free) return;     // a twitch is not a slide
-        if (neck && e.ring >= c.s.rings) return;                              // Brack wants that slide more
+        if (brack && e.ring >= c.s.rings) return;                             // at the brim that slide is his
         c.me.slide = true; c.h.serve(e.t); c.me.slide = false;
       },
       saleMult(c, e) { if (thumb(e) && c.me.n) e.mult(1 + c.me.n, 'One Breath'); },

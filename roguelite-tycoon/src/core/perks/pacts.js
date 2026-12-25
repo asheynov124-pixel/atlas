@@ -158,7 +158,7 @@ export default [
     hooks: {
       onCrack(c, e) {
         const i = c.h.shelve({ ware: e.ware, ringN: c.s.rings, age: c.g ? 3 : 0 });
-        if (i < 0) return;
+        if (i < 0 || !c.s.shelf.slots[i]) return;
         c.s.shelf.slots[i].gold = true; c.h.fire('mended');
       },
       onTick(c, e) {      // the shelf's own clock stops at its cap; the gold keeps going

@@ -6,9 +6,10 @@ const fill=(c,col,p)=>{c.fillStyle=col;c.fill(typeof p==='string'?spl(p):p)}, go
 const lin=(p,path=new Path2D())=>{p.forEach((q,i)=>i?path.lineTo(q[0],q[1]):path.moveTo(q[0],q[1]));path.closePath();return path};
 // ---------- the cabinet: three chests that do not agree. quads TL TR BR BL
 const CH={
- A:[[-264,-372],[-2,-404],[6,-238],[-246,-204]],
- B:[[-290,-486],[-70,-520],[-44,-402],[-270,-372]],
- C:[[-318,-572],[-156,-606],[-130,-516],[-304,-486]]};
+ A:[[-260,-372],[16,-402],[6,-244],[-264,-212]],
+ B:[[-318,-470],[-92,-522],[-52,-402],[-286,-368]],
+ C:[[-366,-536],[-212,-598],[-172,-506],[-328,-462]]};
+const ang=q=>Math.atan2(q[1][1]-q[0][1],q[1][0]-q[0][0]);
 const at=(q,u,v)=>{const b=sin(v*PI)*3,x=lerp(lerp(q[0][0],q[1][0],u),lerp(q[3][0],q[2][0],u),v),y=lerp(lerp(q[0][1],q[1][1],u),lerp(q[3][1],q[2][1],u),v);return[x+(u-.5)*b*2,y+sin(u*PI)*2.4]};
 const sub=(q,u0,v0,u1,v1)=>[at(q,u0,v0),at(q,u1,v0),at(q,u1,v1),at(q,u0,v1)];
 // chest, u0 v0 u1 v1, face (k ink, b bone, r red), how far it stands open, what lives in it
@@ -32,7 +33,7 @@ function front(c,q,f,seed){ // one drawer front, drawn where it is when shut
   if(w>92){kn(lerp(q[0][0],q[1][0],.22),cy-Math.tan(-an)*-w*.28);kn(lerp(q[0][0],q[1][0],.78),cy+Math.tan(an)*w*.28)}else kn(cx,cy)}
 // things that live in drawers, standing on (0,0), about 40 wide
 const LIFE={
- cat(c){key(c,spl('-26,16! -26,-6 -23,-14 -24,-30! -13,-20 0,-21 11,-19 22,-28! 22,-12 26,-2 27,16!'),INK,2.6);gouge(c,BONE,'-17,-7 -11,-2 -5,-7 2.8 .5; 5,-7 11,-2 17,-7 2.8 .5; -20,-24 -18,-18 -14,-16 2 .5; 20,-23 18,-17 14,-15 2 .5; -8,4 -20,2 -30,4 1.4 .4; -8,7 -20,8 -29,11 1.4 .4; 8,4 20,2 30,4 1.4 .4; 8,7 20,8 29,11 1.4 .4');fill(c,RED,'-3,0! 3,0! 0,4!')},
+ cat(c){key(c,spl('-26,16! -26,-6 -23,-14 -24,-30! -13,-20 0,-21 11,-19 22,-28! 22,-12 26,-2 27,16!'),RED,2.6,INK);gouge(c,BONE,'-17,-7 -11,-2 -5,-7 2.8 .5; 5,-7 11,-2 17,-7 2.8 .5; -20,-24 -18,-18 -14,-16 2 .5; 20,-23 18,-17 14,-15 2 .5; -8,4 -20,2 -30,4 1.4 .4; -8,7 -20,8 -29,11 1.4 .4; 8,4 20,2 30,4 1.4 .4; 8,7 20,8 29,11 1.4 .4');fill(c,INK,'-3,0! 3,0! 0,4!')},
  hand(c){key(c,spl('-20,16! -22,2 -20,-8 -16,-9 -13,-2! -12,-13 -8,-16 -4,-12 -4,-2! -2,-15 3,-17 6,-12 5,-1! 8,-11 13,-12 15,-7 13,4! 18,2 22,6 18,12 12,16!'),PALE,2.4,INK);gouge(c,INK,'-17,-3 -17,2 -17,8 1.8 .5; -8,-9 -8,-3 -9,4 1.8 .5; 2,-10 1,-3 0,4 1.8 .5; 11,-6 9,0 8,6 1.8 .5')},
  foot(c){key(c,spl('-15,18! -14,0 -16,-20 -20,-32! -8,-36 4,-35 10,-30! 9,-18 10,-8 22,-6 34,-9 38,-2 32,6 14,8 8,18!'),RED,2.6,INK);fill(c,INK,'-20,-32! -8,-36 4,-35 10,-30! 10,-22 0,-26 -10,-25 -18,-23!');gouge(c,INK,'-12,-16 -4,-18 6,-16 2.4 .5; -12,-9 -4,-11 6,-9 2.4 .5; 22,-6 25,0 22,7 2.4 .5');fill(c,PALE,'29,-9! 37,-7 38,-1 32,2 27,-2')},
  wool(c){const p=spl('-22,14! -26,0 -20,-13 -6,-18 10,-17 22,-9 26,4 22,14!');key(c,p,RED,2.6,INK);gouge(c,INK,'-22,4 -12,-10 6,-15 2.4 .5; -18,12 -4,-6 18,-9 2.4 .5; -6,12 6,0 24,0 2.4 .5; -12,-14 0,-4 6,12 2 .5')},
@@ -42,7 +43,7 @@ function drawer(c,d,a,F,L,t=0){ // a: 0 shut .. 1 out. F = front sprite, L = lif
   const q=d.q,o=a*17,s=a*7,top=[q[0],q[1],[q[1][0]+s-a*3,q[1][1]+o],[q[0][0]-s-a*3,q[0][1]+o]];
   if(a>.02){fill(c,INK,lin([[q[0][0]-1,q[0][1]-1],[q[1][0]+1,q[1][1]-1],top[2],top[3]]));
     c.strokeStyle=BONE;c.lineWidth=1.8;c.beginPath();c.moveTo(...q[0]);c.lineTo(...top[3]);c.moveTo(...q[1]);c.lineTo(...top[2]);c.stroke();
-    if(L){c.save();c.beginPath();c.rect(-440,-700,500,700);c.translate(d.c[0]-a*3,q[0][1]*.5+q[1][1]*.5+o+(1-a)*22);c.rotate(d.an+(d.live?sin(t*2.1+d.i)*.05:0));put(c,L);c.restore()}
+    if(L){c.save();c.beginPath();c.rect(-440,-700,500,700);c.translate(d.c[0]-a*3,q[0][1]*.5+q[1][1]*.5+o+(1-a)*26-9);c.rotate(d.an+(d.live?sin(t*2.1+d.i)*.05:0));put(c,L);c.restore()}
     if(d.life==='wind'&&a>.3){const w=new Path2D();for(let i=0;i<3;i++){const u=(t*.5+i*.33)%1,x=d.c[0]+sin(i*3+t)*9,y=q[0][1]*.5+q[1][1]*.5+o-u*26;wedge(w,x-12,y+3,x-2,y-9,x+11,y-2,3*(1-u)*a,.4)}c.fillStyle=BONE;c.fill(w)}}
   c.save();c.translate(d.c[0]-a*3,d.c[1]+o);const k=1+a*(14/d.w);c.scale(k,k);c.translate(-d.c[0],-d.c[1]);put(c,F);c.restore()}
 const D=DR.map(([ch,u0,v0,u1,v1,f,open,life],i)=>{const q=sub(CH[ch],u0,v0,u1,v1);return{i,q,f,life,live:typeof open==='string',a:typeof open==='string'?0:open,c:cen(q),w:hypot(q[1][0]-q[0][0],q[1][1]-q[0][1]),an:Math.atan2(q[1][1]-q[0][1],q[1][0]-q[0][0])}});
@@ -53,97 +54,99 @@ const lifeSprite=(k,s)=>sprite(90,70,s,LIFE[k],-45,-44);
 function cabinet(c,s){
   // silhouette first: carcass, cornices, claw feet, all one black thing
   const box=(q,o=0)=>lin([[q[0][0]-o,q[0][1]-o],[q[1][0]+o,q[1][1]-o],[q[2][0]+o,q[2][1]+o],[q[3][0]-o,q[3][1]+o]]);
-  const all=new Path2D();const{A,B,C}=CH;
+  const all=new Path2D(),{A,B,C}=CH,F=(x,y,r,f)=>{c.save();c.translate(x,y);c.rotate(r);f(c);c.restore()},M=(x,y,r)=>new DOMMatrix().translate(x,y).rotate(r*180/PI);
   all.addPath(box(A,4));all.addPath(box(B,4));all.addPath(box(C,3));
   const corn=(q,h,e)=>spl(`${q[0][0]-e},${q[0][1]-h}! ${(q[0][0]+q[1][0])/2},${(q[0][1]+q[1][1])/2-h-1} ${q[1][0]+e},${q[1][1]-h}! ${q[1][0]+e+3},${q[1][1]-h*.3} ${q[1][0]+2},${q[1][1]+4}! ${q[0][0]-2},${q[0][1]+4}! ${q[0][0]-e-3},${q[0][1]-h*.3}`);
   all.addPath(corn(A,9,11));all.addPath(corn(B,9,10));all.addPath(corn(C,8,10));
-  // side of each chest, going back
-  const side=lin([[-2,-404],[34,-392],[40,-246],[6,-238]]),side2=lin([[-70,-520],[-42,-508],[-18,-402],[-44,-402]]),side3=lin([[-156,-606],[-134,-596],[-110,-514],[-130,-516]]);
-  for(const p of[side,side2,side3])all.addPath(p);
-  // broken pediment, a scroll each way, an urn that is not an urn
-  all.addPath(spl('-322,-582! -318,-606 -296,-620 -276,-616 -268,-602 -278,-592 -290,-598! -284,-586 -262,-588 -250,-598! -248,-616 -240,-622 -230,-618 -226,-602! -212,-604 -204,-618 -210,-628 -222,-626! -214,-640 -194,-640 -178,-628 -160,-614!'));
-  // feet
-  all.addPath(spl('-250,-206! -218,-212! -216,-196 -226,-182 -222,-170 -234,-160 -252,-164 -254,-172! -244,-172 -240,-182 -248,-192'));
-  all.addPath(spl('-22,-238! 14,-242! 18,-226 12,-212 20,-200 10,-188 -10,-190 -14,-198! -2,-200 -2,-212 -14,-222'));
+  const back=(q,w)=>lin([q[1],[q[1][0]+w,q[1][1]+w*.36],[q[2][0]+w,q[2][1]-w*.2],q[2]]),S=[back(A,34),back(B,30),back(C,24)];for(const p of S)all.addPath(p);
+  // broken pediment: a scroll each way, an urn that is not an urn. drawn level, then tipped with the top chest
+  const pc=[C[0][0],C[0][1],ang(C)],ped=spl('-6,-10! -8,-34 8,-52 30,-54 42,-42 36,-30 24,-32! 30,-22 50,-20 62,-24! 58,-36 62,-50 70,-60 78,-50 82,-36 79,-24! 96,-22 110,-34 106,-46 94,-46! 100,-62 122,-66 142,-54 158,-34 172,-10!');
+  all.addPath(ped,M(...pc));
+  // claw feet, the near one gripping
+  const f1=spl('-6,-2! 34,-2! 36,12 24,24 28,34 14,44 -6,42 -10,32! 2,32 6,24 -4,14'),f2=spl('-30,-4! 6,-4! 10,10 2,24 12,34 2,46 -18,46 -24,38! -10,34 -10,24 -22,12');
+  all.addPath(f1,M(A[3][0],A[3][1],-.1));all.addPath(f2,M(A[2][0],A[2][1],-.1));
   c.lineJoin='round';c.lineWidth=9;c.strokeStyle=BONE;c.stroke(all);c.fillStyle=INK;c.fill(all);
-  halftone(c,side,[-4,-406,42,-236],6,.42,BONE,(x,y)=>.16+clamp((x-4)/40)*.4);halftone(c,side2,[-72,-522,-16,-400],6,.42,BONE,(x,y)=>.42);halftone(c,side3,[-158,-608,-108,-512],5,.42,BONE,(x,y)=>.42);
+  S.forEach((p,i)=>{const q=[A,B,C][i],x=q[1][0];halftone(c,p,[x-4,q[1][1]-4,q[2][0]+40,q[2][1]+6],6,.42,BONE,()=>.42)});
   c.lineWidth=2.4;c.strokeStyle=BONE;for(const q of[A,B,C]){c.beginPath();c.moveTo(q[1][0],q[1][1]);c.lineTo(q[2][0],q[2][1]);c.stroke()}
-  gouge(c,BONE,`-272,-377 -150,-396 6,-412 3.4 .5; -298,-491 -190,-512 -66,-527 3.2 .5; -326,-577 -250,-596 -152,-612 3 .5; -240,-207 -120,-222 0,-240 3 .5;
-    -312,-590 -308,-606 -292,-612 3 .5; -284,-608 -278,-606 -278,-600 2.4 .5; -214,-634 -198,-634 -184,-626 3 .5; -238,-616 -240,-608 -238,-600 2.6 .5;
-    -244,-196 -236,-184 -232,-170 2.4 .5; -4,-228 4,-214 8,-198 2.4 .5`);
+  for(const q of[A,B,C]){const p=new Path2D();wedge(p,q[0][0]-7,q[0][1]-4,(q[0][0]+q[1][0])/2,(q[0][1]+q[1][1])/2-6,q[1][0]+8,q[1][1]-5,3.2,.5);wedge(p,q[3][0]+4,q[3][1]-1,(q[3][0]+q[2][0])/2,(q[3][1]+q[2][1])/2-2,q[2][0]-4,q[2][1]-2,2.4,.5);c.fillStyle=BONE;c.fill(p)}
+  F(...pc,c=>gouge(c,BONE,'-1,-18 2,-38 20,-46 3 .5; 18,-44 32,-46 32,-38 2.4 .5; 104,-56 124,-58 144,-44 3 .5; 66,-50 64,-40 68,-30 2.6 .5; 120,-34 136,-38 152,-22 2.4 .5; 6,-16 20,-14 40,-15 2 .5; 112,-14 130,-18 156,-14 2 .5'));
+  F(A[3][0],A[3][1],-.1,c=>gouge(c,BONE,'2,6 16,18 18,38 2.6 .5; 14,4 26,12 30,10 2 .5'));F(A[2][0],A[2][1],-.1,c=>gouge(c,BONE,'-20,4 -4,18 -8,42 2.6 .5'));
   // the door of the top chest is a stopped clock
-  const k=sub(C,.06,.16,.39,.91),kp=lin(k),[kx,ky]=cen(k);key(c,kp,INK,2.2);c.save();c.translate(kx,ky);c.rotate(-.2);key(c,spl('-21,1 -19,-13 -8,-22 5,-22 18,-14 22,0 17,15 5,22 -9,21 -19,13'),PALE,0);
+  const k=sub(C,.06,.16,.39,.91),kp=lin(k),[kx,ky]=cen(k);key(c,kp,INK,2.2);c.save();c.translate(kx,ky);c.rotate(ang(C));c.scale(.92,.92);key(c,spl('-21,1 -19,-13 -8,-22 5,-22 18,-14 22,0 17,15 5,22 -9,21 -19,13'),PALE,0);
   c.fillStyle=INK;for(let i=0;i<12;i++){c.save();c.rotate(i*TAU/12);c.fillRect(-.9,-19,1.8,i%3?3:5.6);c.restore()}c.fill(spl('-2,3! -1.4,-13! 0,-16! 1.4,-13! 2,3!'));c.fill(spl('2,-2! 11,5! 12,8! 9,7! 0,2!'));c.beginPath();c.arc(0,0,2.8,0,TAU);c.fill();c.restore();
   // bottles put by on the ledge, older to the right
   const bot=(x,y,h,r,f)=>{c.save();c.translate(x,y);c.rotate(r);c.scale(h/46,h/46);key(c,spl('-5,-46! 5,-46! 5,-34 13,-27 15,-18 14,-2! 12,0! -12,0! -14,-2! -15,-18 -13,-27 -5,-34'),INK,3);fill(c,f,'-10,-18! -4,-20 4,-16 10,-19! 10,-4! -10,-4!');gouge(c,BONE,'-9,-24 -6,-28 -3,-33 2 .5');fill(c,DUSK2,'-5.6,-50! 5.6,-50! 4.6,-43! -4.6,-43!');c.restore()};
-  bot(-138,-523,44,-.13,BONE);bot(-112,-527,36,-.1,RED);bot(-90,-529,52,-.2,BONE);bot(-24,-415,42,-.1,RED);
-  // dust and one long web
-  c.strokeStyle=BONE;c.lineWidth=1;
+  const an=ang(B),L=(u,h,f,r=0)=>{const[x,y]=at(B,u,0);bot(x,y-7,h,an+r,f)};L(.6,46,BONE,.04);L(.74,38,RED,-.05);L(.89,56,BONE,.03);bot(A[1][0]-30,A[1][1]-4,50,-.02,RED);
   for(const d of D)if(!d.live){const F=frontSprite(d,s);drawer(c,d,d.a,F,d.life&&lifeSprite(d.life,s))}
   else{fill(c,INK,lin(d.q))}
 }
 // ---------- the knitting: one red mass
-const KNIT='-376,-74! -350,-68 -326,-68 -302,-76! -300,-52 -284,-38 -262,-46 -246,-84 -236,-140 -214,-180 -166,-196 -80,-204 40,-208 170,-190 300,-142 402,-76 456,10! -386,10! -392,-22 -380,-46';
-const topY=x=>x<-214?-180:x<40?lerp(-186,-208,clamp((x+214)/254)):x<170?lerp(-208,-190,(x-40)/130):x<300?lerp(-190,-142,(x-170)/130):lerp(-142,-76,(x-300)/102);
+const KNIT='-376,-74! -350,-66 -326,-66 -302,-76! -300,-52 -284,-38 -264,-46 -248,-84 -238,-150 -222,-202 -180,-222 -80,-232 40,-234 170,-214 300,-160 402,-86 456,10! -386,10! -392,-22 -380,-46';
+const topY=x=>x<-222?-202:x<-180?lerp(-202,-222,(x+222)/42):x<40?lerp(-222,-234,(x+180)/220):x<170?lerp(-234,-214,(x-40)/130):x<300?lerp(-214,-160,(x-170)/130):lerp(-160,-86,(x-300)/102);
+const PAT=['x...x...','xx.x.x.x','..x...x.','.xxx.xxx','..x...x.','xx.x.x.x','x...x...'];
+// one stitch: a fat V. tone is made of these instead of dots
+const vee=(p,x,y,w,h,r=0)=>{const a=cos(r),b=sin(r),m=(u,v)=>[x+u*a-v*b,y+u*b+v*a],M=(u,v)=>p.lineTo(...m(u,v)),Q=(u,v,s,t)=>p.quadraticCurveTo(...m(u,v),...m(s,t));p.moveTo(...m(-w,-h));Q(-w*.2,-h*.5,0,h);Q(w*.2,-h*.5,w,-h);M(w*.92,h*.1);Q(w*.3,h*.6,0,h*1.9);Q(-w*.3,h*.6,-w*.92,h*.1);p.closePath()};
 function knitting(c){
   const p=spl(KNIT);c.lineJoin='round';c.lineWidth=9;c.strokeStyle=BONE;c.stroke(p);c.save();c.translate(-3,2.5);fill(c,RED,p);c.restore();
-  c.save();c.clip(p);
-  halftone(c,p,[-260,-216,460,10],8,.42,INK,(x,y)=>max(clamp(1-(y-topY(x))/46)*1.0,clamp((x-320)/160)*.7,clamp((-196-x)/40)*clamp((y+190)/60)*.8,clamp((y+20)/40)*.5));
-  // a band of pattern: moons and teeth, every stitch a V
-  const st=(x,y,w,h,col,r=0)=>{c.save();c.translate(x,y);c.rotate(r);c.fillStyle=col;c.beginPath();c.moveTo(-w,-h);c.quadraticCurveTo(-w*.2,-h*.5,0,h);c.quadraticCurveTo(w*.2,-h*.5,w,-h);c.lineTo(w*.92,h*.1);c.quadraticCurveTo(w*.3,h*.6,0,h*1.9);c.quadraticCurveTo(-w*.3,h*.6,-w*.92,h*.1);c.closePath();c.fill();c.restore()};
-  const PAT=['x...x...','xx.x.x.x','..x...x.','.xxx.xxx','..x...x.','xx.x.x.x','x...x...'];
-  // falling strip under the needles, stitches turning with the cloth
-  const cx=v=>lerp(-339,-343,v),wd=v=>lerp(33,40,v);
-  for(let j=0;j<10;j++){const v=j/9,y=lerp(-66,2,v);for(let i=-4;i<=4;i++){const x=cx(v)+i*wd(v)/4.4;const on=PAT[j%7][(i+8)%8]==='x';st(x,y,3.9,3.4,on?PALE:INK,i*.02);if(!on){}}}
-  c.fillStyle=INK;c.fill(cut('-300,-70 -292,-30 -300,4 9 .4; -386,-20 -376,-44 -374,-70 5 .5; -268,-40 -280,-18 -284,6 8 .5; -244,-90 -256,-40 -262,6 13 .5; -228,-150 -240,-70 -236,6 9 .5; -206,-176 -222,-90 -212,4 5 .5; 240,-160 300,-90 316,4 11 .5; 330,-120 380,-60 392,6 9 .5'));
-  gouge(c,BONE,'-222,-160 -236,-100 -246,-40 3.6 .5; 262,-146 326,-80 344,4 4 .5');
-  // hem of pattern along the bottom edge on wide screens and phone alike
+  c.save();c.clip(p);const ink=new Path2D(),bone=new Path2D();
+  for(let i=0;i<72;i++){const x=-236+i*9.6,ty=topY(x),sl=(topY(x+5)-topY(x-5))/10;for(let j=0;j<34;j++){const y=ty+3+j*7.4,d=y-ty;if(y>14)break;
+    const f=max(clamp(1.25-d/40),clamp((x-330)/110),clamp((-196-x)/34)*.95,clamp((y+34)/36)*.8);
+    if(j>1&&j<7&&x>-214){const on=PAT[j][(i+800)%8]==='x';if(on){vee(bone,x,y,4.6,3.7,sl);continue}}
+    if(f>.03){const k=Math.sqrt(min(1,f));vee(ink,x,y,4.7*k,3.8*k,sl)}}}
+  // the strip coming off the needles
+  for(let j=0;j<11;j++){const v=j/10,y=lerp(-62,8,v),w=lerp(33,42,v);for(let i=-4;i<=4;i++)vee(PAT[j%7][(i+8)%8]==='x'?bone:ink,lerp(-339,-344,v)+i*w/4.4,y,3.9,3.3,i*.02)}
+  c.fillStyle=INK;c.fill(ink);c.fillStyle=PALE;c.fill(bone);
+  c.fillStyle=INK;c.fill(cut('-300,-70 -292,-30 -300,4 9 .4; -386,-20 -376,-44 -374,-70 5 .5; -268,-40 -280,-18 -284,6 8 .5; -248,-90 -258,-40 -262,6 13 .5; -234,-160 -244,-70 -238,6 10 .5; 250,-170 300,-90 316,4 11 .5; 340,-120 384,-60 396,6 9 .5'));
+  gouge(c,BONE,'-228,-170 -240,-100 -250,-40 3.6 .5; 272,-152 330,-80 346,4 4 .5');
   c.restore()}
 // ---------- the old lady under it
-const BODY='-250,-236! -276,-236 -300,-226 -318,-206 -326,-176 -330,-140 -326,-110 -340,-88 -330,-60! -300,-50 -280,-20 -276,10! -190,10! -196,-120 -214,-214!';
+const BODY='-196,-236! -240,-246 -276,-244 -302,-230 -318,-208 -326,-176 -330,-140 -326,-110 -340,-88 -330,-60! -300,-50 -280,-20 -276,10! -180,10! -186,-120!';
 function body(c){const p=spl(BODY);key(c,p,INK,4.5);
   gouge(c,BONE,'-306,-206 -314,-170 -312,-130 4 .5; -290,-216 -300,-170 -298,-116 4 .5; -270,-222 -284,-170 -280,-100 4 .5; -300,-104 -292,-70 -272,-40 3.4 .5; -252,-214 -262,-160 -262,-90 3.6 .5; -236,-206 -244,-150 -250,-84 3 .5');
   // the strap that holds the house on
-  const st=spl('-262,-244! -290,-226 -304,-190 -300,-150 -280,-128! -270,-134! -286,-156 -288,-186 -276,-216 -248,-232!');key(c,st,RED,2.6);c.fillStyle=GOLD[3];c.fill(spl('-306,-186! -286,-190! -284,-174! -304,-170!'));c.fillStyle=INK;c.fill(spl('-301,-182! -291,-184! -289,-178! -299,-175!'));}
+  const st=spl('-254,-250! -286,-232 -303,-192 -299,-150 -280,-126! -269,-133! -285,-156 -287,-186 -274,-214 -240,-236!');key(c,st,RED,2.6);c.fillStyle=GOLD[3];c.fill(spl('-306,-186! -286,-190! -284,-174! -304,-170!'));c.fillStyle=INK;c.fill(spl('-301,-182! -291,-184! -289,-178! -299,-175!'));}
 // near arm and far arm, hands riding on the needles
-const HAND='-26,2 -24,-8 -14,-15 -2,-17 10,-13 20,-10! 24,4 18,14! 6,12 0,17 -8,12! -12,17 -19,13 -17,7! -24,9';
+const HAND='32,-13! 18,-17 6,-21 -8,-20 -22,-15 -33,-6 -34,0 -27,1 -14,-5! -23,3 -25,10 -18,13 -7,5! -13,14 -11,21 -4,19 3,9! 1,18 5,23 11,19 15,9! 24,9 32,7!';
 function handA(c){key(c,spl('-20,-60! 4,-56 26,-34 34,-8 24,14! 14,10 8,-4 -6,-16 -26,-26!'),INK,3.4);gouge(c,BONE,'-8,-50 14,-34 22,-8 3.4 .5; -14,-40 4,-28 14,-6 2.8 .5')}
-function handNear(c){key(c,spl(HAND),PALE,2.6,INK);gouge(c,INK,'-18,-4 -10,-2 -4,4 2.4 .5; -12,-10 -4,-7 3,0 2.4 .5; -4,-13 5,-9 10,-2 2.4 .5; 14,-8 18,0 14,9 2 .5')}
-function needle(c){c.lineCap='round';c.lineWidth=8;c.strokeStyle=INK;c.beginPath();c.moveTo(-64,0);c.lineTo(58,0);c.stroke();c.lineWidth=4;c.strokeStyle=PALE;c.stroke();c.beginPath();c.arc(62,0,7.5,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(62,0,4.6,0,TAU);c.fillStyle=RED;c.fill()}
+function handNear(c){key(c,spl(HAND),PALE,2.6,INK);gouge(c,INK,'28,-6 14,-12 -2,-14 2.6 .5; 28,-1 14,-5 2,-6 2.4 .5; 28,3 18,1 8,2 2 .5; -12,-15 -10,-11 -14,-8 2.2 .5; -24,-9 -22,-6 -25,-3 1.8 .5; -15,3 -13,6 -16,9 1.8 .5; -5,10 -3,13 -6,16 1.6 .5; 6,12 8,15 6,18 1.6 .5');
+  key(c,spl('14,-8 2,-10 -10,-4 -18,4 -14,9 -6,4 6,2 16,2'),PALE,2.2,INK);gouge(c,INK,'-15,4 -12,3 -10,5 1.6 .5; 0,-6 3,-3 1,0 1.6 .5')}
+function needle(c){c.lineCap='round';c.lineWidth=8;c.strokeStyle=INK;c.beginPath();c.moveTo(-84,0);c.lineTo(62,0);c.stroke();c.lineWidth=4;c.strokeStyle=PALE;c.stroke();c.beginPath();c.arc(66,0,8,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(66,0,5,0,TAU);c.fillStyle=RED;c.fill()}
 // ---------- head. pivot at the neck (-296,-196)
-const FACE='-300,-238! -330,-250 -358,-240 -372,-222 -378,-204 -388,-190 -402,-176 -410,-162 -404,-153 -390,-153 -376,-160!';
-const JAW=['-376,-160! -372,-153 -378,-148 -390,-144 -395,-134 -388,-124 -372,-121 -350,-128 -328,-142 -306,-168 -296,-206! -330,-210','-376,-161! -370,-152 -372,-144 -384,-138 -390,-128 -384,-117 -367,-113 -346,-121 -326,-138 -306,-166 -296,-206! -330,-210','-376,-162! -366,-150 -364,-138 -376,-130 -382,-119 -376,-108 -360,-105 -342,-114 -324,-134 -306,-164 -296,-206! -330,-210'];
+const FACE='-300,-246! -328,-264 -362,-256 -384,-232 -391,-206 -400,-188 -413,-170 -423,-150 -417,-139! -411,-146 -400,-150 -386,-157!';
+const JAW=[0,10,22].map(d=>`-386,-157! -379,-151 ${-383+d*.3},${-145+d} ${-396+d*.3},${-138+d} ${-408+d*.4},${-125+d} ${-412+d*.5},${-111+d} ${-402+d*.5},${-105+d} ${-380+d*.4},${-108+d*.9} -352,${-119+d*.7} -326,${-140+d*.4} -306,-168 -296,-206! -330,-210`);
 function head(c,m,j){
   // bun with a needle through it
-  key(c,spl('-300,-250! -290,-262 -272,-264 -260,-252 -262,-236 -276,-228 -292,-232'),PALE,2.6,INK);gouge(c,INK,'-294,-244 -280,-256 -266,-250 2.6 .5; -292,-236 -278,-244 -264,-242 2.4 .5');
-  const jaw=spl(JAW[j]),f=spl(FACE+' -340,-180 -300,-190');
-  c.lineJoin='round';c.lineWidth=6;c.strokeStyle=INK;c.stroke(jaw);c.stroke(f);
-  if(j||m==='laugh')fill(c,RED2,'-384,-160! -360,-164 -346,-150 -352,-134! -372,-134 -380,-142');
-  fill(c,PALE,jaw);if(j||m==='laugh')fill(c,RED2,j>1?'-376,-160! -360,-160 -346,-146! -352,-132 -366,-130 -374,-140!':'-376,-160! -360,-159 -346,-150! -354,-140 -368,-138 -374,-146!');fill(c,PALE,f);
-  // mouth with nothing in it, and four hundred years
-  if(!j&&m!=='laugh')gouge(c,INK,m==='sour'?'-378,-157 -362,-152 -348,-138 5 .3; -372,-160 -368,-152 -372,-146 2.2 .5; -364,-160 -361,-152 -364,-144 2.2 .5':m==='pleased'?'-380,-152 -362,-150 -346,-166 4.4 .4; -348,-172 -340,-164 -344,-154 2.4 .5':'-380,-156 -364,-152 -350,-152 4.4 .4');
-  gouge(c,INK,'-400,-160 -394,-163 -388,-158 2.6 .5; -388,-134 -378,-129 -366,-130 2.4 .5; -344,-152 -336,-144 -340,-132 2.4 .5; -334,-158 -324,-150 -324,-140 2.6 .5; -326,-166 -314,-160 -312,-150 2.6 .5; -396,-176 -390,-172 -388,-168 1.8 .5');
+  key(c,spl('-302,-256! -292,-270 -274,-273 -260,-261 -261,-243 -275,-233 -293,-238'),PALE,2.6,INK);gouge(c,INK,'-296,-250 -282,-264 -267,-258 2.6 .5; -294,-242 -280,-252 -265,-249 2.4 .5; -286,-238 -276,-242 -266,-241 2 .5');
+  c.lineCap='round';c.lineWidth=5.5;c.strokeStyle=INK;c.beginPath();c.moveTo(-296,-280);c.lineTo(-250,-230);c.stroke();c.lineWidth=2.2;c.strokeStyle=GOLD[3];c.beginPath();c.moveTo(-296,-280);c.lineTo(-288,-271);c.moveTo(-262,-243);c.lineTo(-250,-230);c.stroke();
+  const jaw=spl(JAW[j]),f=spl(FACE+' -340,-176 -300,-190'),d=[0,10,22][j];
+  c.lineJoin='round';c.lineWidth=6;c.strokeStyle=INK;c.stroke(jaw);c.stroke(f);fill(c,PALE,jaw);
+  if(j)fill(c,RED2,`-390,-158! -366,-162 -340,-156 -332,-148! -346,${-138+d*.7} -368,${-140+d} -382,${-143+d}!`);fill(c,PALE,f);if(j>1)fill(c,PALE,'-352,-157! -346,-157! -345,-149 -351,-149!');
+  // a mouth with one thing left in it, and four hundred years
+  if(!j)gouge(c,INK,m==='sour'?'-382,-154 -366,-153 -346,-136 6 .3; -376,-159 -372,-151 -377,-145 2.2 .5; -366,-158 -363,-151 -367,-143 2.2 .5; -356,-154 -353,-148 -357,-140 2.2 .5':m==='pleased'?'-383,-151 -362,-146 -338,-166 5.4 .4; -342,-174 -332,-164 -338,-152 2.6 .5':'-383,-153 -366,-148 -344,-150 5 .4; -347,-158 -339,-150 -343,-140 2.4 .5');
+  gouge(c,INK,`-416,-148 -408,-154 -399,-151 4 .4; -412,-168 -406,-160 -410,-153 2 .5; ${-404+d*.4},${-121+d} ${-398+d*.4},${-114+d} ${-386+d*.4},${-115+d*.9} 2.6 .4; -378,${-138+d*.8} -372,${-128+d*.8} -360,${-124+d*.7} 2.4 .5;
+    -344,-162 -324,-154 -336,${-124+d*.4} 10 .35; -322,-150 -316,-140 -334,${-118+d*.5} 5 .4; -326,-164 -312,-158 -314,-146 3 .5; -352,${-140+d*.4} -344,${-132+d*.5} -346,${-122+d*.6} 2.4 .5; -404,-184 -398,-176 -392,-174 2 .5; -398,-168 -392,-166 -386,-168 2 .5`);
+  c.lineWidth=1.3;c.strokeStyle=INK;c.beginPath();c.moveTo(-408+d*.5,-112+d);c.quadraticCurveTo(-416,-108+d,-418,-101+d);c.moveTo(-403+d*.5,-108+d);c.quadraticCurveTo(-408,-102+d,-407,-95+d);c.stroke();
   // thin hair scraped back hard
-  fill(c,PALE,'-364,-232! -340,-254 -312,-254 -292,-240 -284,-218 -294,-196! -304,-190 -312,-206 -330,-226!');c.lineWidth=2.6;c.strokeStyle=INK;c.stroke(spl('-364,-232! -340,-254 -312,-254 -292,-240 -284,-218 -294,-196!',false));
-  gouge(c,INK,'-356,-236 -330,-248 -298,-240 2.6 .5; -346,-234 -320,-238 -290,-226 2.6 .5; -336,-228 -312,-228 -290,-214 2.6 .5; -322,-220 -306,-216 -293,-204 2.4 .5');
-  key(c,spl('-316,-196 -306,-204 -296,-198 -296,-184 -304,-172 -311,-176! -308,-186'),PALE,2,INK);gouge(c,INK,'-310,-194 -302,-196 -302,-184 2.4 .5')}
+  fill(c,PALE,'-368,-248! -340,-264 -312,-262 -290,-248 -283,-222 -294,-198! -304,-192 -312,-210 -334,-236!');c.lineWidth=2.6;c.strokeStyle=INK;c.stroke(spl('-368,-248! -340,-264 -312,-262 -290,-248 -283,-222 -294,-198!',false));
+  gouge(c,INK,'-358,-250 -330,-259 -298,-248 3 .5; -348,-246 -320,-248 -289,-233 3 .5; -338,-238 -312,-236 -289,-219 2.8 .5; -324,-228 -306,-222 -292,-206 2.6 .5');
+  key(c,spl('-318,-198 -307,-208 -295,-202 -294,-186 -302,-168 -306,-158 -313,-162! -310,-180'),PALE,2.2,INK);gouge(c,INK,'-312,-196 -302,-201 -300,-186 3 .5; -308,-184 -303,-186 -304,-176 2 .5');c.beginPath();c.arc(-309,-154,4.4,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(-309,-154,2.8,0,TAU);c.fillStyle=RED;c.fill()}
 // the lens: an eye made of tree rings. lid 0 open .. 1 shut
-const LX=-350,LY=-204,LR=37;
+const LX=-353,LY=-208,LR=45;
 function lensGlass(c){c.save();c.beginPath();c.arc(LX,LY,LR+5,0,TAU);c.fillStyle=INK;c.fill();c.restore();
   // brass arm to the temple
-  c.lineCap='round';c.lineWidth=7;c.strokeStyle=INK;c.beginPath();c.moveTo(LX+30,LY-22);c.quadraticCurveTo(-306,-236,-300,-206);c.stroke();c.lineWidth=3;c.strokeStyle=GOLD[3];c.stroke();
+  c.lineCap='round';c.lineWidth=7;c.strokeStyle=INK;c.beginPath();c.moveTo(LX+40,LY-16);c.quadraticCurveTo(-300,-232,-302,-206);c.stroke();c.lineWidth=3;c.strokeStyle=GOLD[3];c.stroke();
   c.beginPath();c.arc(LX,LY,LR,0,TAU);c.fillStyle=PALE;c.fill()}
 function rings(c){c.save();c.translate(LX,LY);c.fillStyle=INK;const r=rng(11);
-  for(let i=0;i<6;i++){const R=11+i*4.6,p=[];for(let k=0;k<11;k++){const a=k/11*TAU,q=R*(1+.07*sin(a*2+i*.8)+.05*(r()-.5));p.push([cos(a)*q,sin(a)*q*.97,0])}c.lineWidth=[2.6,1.2,1.9,1.1,1.7,1.1][i];c.strokeStyle=INK;c.stroke(spl(p))}
+  for(let i=0;i<6;i++){const R=12+i*5.4,p=[];for(let k=0;k<11;k++){const a=k/11*TAU,q=R*(1+.07*sin(a*2+i*.8)+.05*(r()-.5));p.push([cos(a)*q,sin(a)*q*.97,0])}c.lineWidth=[2.6,1.2,1.9,1.1,1.7,1.1][i];c.strokeStyle=INK;c.stroke(spl(p))}
   gouge(c,INK,'10,4 22,10 34,16 2.6 .5');c.restore()}
-function rim(c){c.beginPath();c.arc(LX,LY,LR,0,TAU);c.lineWidth=7.5;c.strokeStyle=INK;c.stroke();c.lineWidth=5;c.strokeStyle=GOLD[2];c.stroke();c.lineWidth=2;c.strokeStyle=GOLD[4];c.stroke();gouge(c,PALE,`${LX-26},${LY+4} ${LX-24},${LY-16} ${LX-8},${LY-26} 4 .5`)}
+function rim(c){c.beginPath();c.arc(LX,LY,LR,0,TAU);c.lineWidth=7.5;c.strokeStyle=INK;c.stroke();c.lineWidth=5;c.strokeStyle=GOLD[2];c.stroke();c.lineWidth=2;c.strokeStyle=GOLD[4];c.stroke();gouge(c,PALE,`${LX-33},${LY+6} ${LX-32},${LY-20} ${LX-12},${LY-33} 5 .5`)}
 function ball(c){const p=spl('-26,-22 -20,-40 -4,-48 14,-44 25,-30 25,-12 12,2 -8,3 -22,-6');key(c,p,RED,4,INK);c.save();c.clip(p);gouge(c,INK,'-26,-16 -10,-38 16,-46 3.6 .5; -22,-6 0,-30 26,-32 3.6 .5; -10,2 8,-14 28,-18 3.4 .5; -20,-38 -8,-20 -8,4 3 .5; -8,-46 6,-26 6,4 3 .5');gouge(c,PALE,'-18,-26 -10,-36 0,-41 3 .5');c.restore()}
 // ---------- plates and acting
 const A={s:0}, M={m:'idle',t:-9}, MOODS=['idle','pleased','sour','laugh'], ok=m=>MOODS.includes(m)?m:'idle';
-function bake(s){if(A.s===s)return;A.s=s;A.cab=sprite(390,520,s,c=>cabinet(c,s),-336,-650);A.knit=sprite(870,232,s,knitting,-404,-220);A.body=sprite(180,260,s,body,-352,-248);
-  A.front=LIVE.map(d=>frontSprite(d,s));A.life=LIVE.map(d=>lifeSprite(d.life,s));A.head={};for(const m of MOODS)A.head[m]=[0,1,2].map(j=>sprite(170,170,s,c=>head(c,m,j),-416,-270));
-  A.glass=sprite(120,100,s,lensGlass,-400,-252);A.ring=sprite(90,90,s,rings,-395,-249);A.rim=sprite(90,90,s,rim,-395,-249);
-  A.arm=sprite(80,90,s,handA,-36,-68);A.hand=sprite(62,46,s,handNear,-32,-22);A.needle=sprite(146,20,s,needle,-70,-10);A.ball=sprite(64,64,s,ball,-32,-54)}
+function bake(s){if(A.s===s)return;A.s=s;A.cab=sprite(450,540,s,c=>cabinet(c,s),-396,-690);A.knit=sprite(870,256,s,knitting,-404,-244);A.body=sprite(180,260,s,body,-352,-248);
+  A.front=LIVE.map(d=>frontSprite(d,s));A.life=LIVE.map(d=>lifeSprite(d.life,s));A.head={};for(const m of MOODS)A.head[m]=[0,1,2].map(j=>sprite(190,206,s,c=>head(c,m,j),-430,-290));
+  A.glass=sprite(130,112,s,lensGlass,-410,-264);A.ring=sprite(104,104,s,rings,-405,-260);A.rim=sprite(106,106,s,rim,-406,-261);
+  A.arm=sprite(80,90,s,handA,-36,-68);A.hand=sprite(76,54,s,handNear,-40,-27);A.needle=sprite(172,20,s,needle,-92,-10);A.ball=sprite(64,64,s,ball,-32,-54)}
 const flap=[0,1,0,1,2,1,0,0,1,2,1,0,1,0,0,0];
 // slow drawers: each breathes at its own rate; a laugh rattles all of them
 const breathe=(i,t)=>{const p=(t*[.21,.16,.13,.18][i%4]+i*.37)%1;return p<.4?.5-.5*cos(p/.4*PI):p<.52?1:p<.9?.5+.5*cos((p-.52)/.38*PI):0};
@@ -159,39 +162,39 @@ function draw(c,t,o={}){const{talk=0,gust=0,layer,calm=false}=o,m=ok(o.mood);if(
     LIVE.forEach((d,i)=>{let a=breathe(i,t);if(m==='laugh')a=clamp(.55+.45*sin(t12*26+i*2));if(m==='sour')a*=max(0,1-dt*5);drawer(c,d,a,A.front[i],A.life[i],t)});lamp(c,t,gust);c.restore();
     put(c,A.body);
     // head
-    const hy=m==='sour'?-3:m==='pleased'?1:0;c.save();c.translate(-296,-190);c.rotate(-nap*.2+br*.014+kick*.05+(m==='laugh'?.1+lau*.035:m==='sour'?.05:m==='pleased'?-.03:0));c.translate(296,190+hy+nap*5);
+    const hy=m==='sour'?-3:m==='pleased'?1:0;c.save();c.translate(-296,-190);c.rotate(-nap*.2+br*.014+kick*.05+(m==='laugh'?.1+lau*.035:m==='sour'?.05:m==='pleased'?-.03:0));c.translate(302,170+hy+nap*5);
     put(c,A.head[m][j]);put(c,A.glass);
     let lid=.36+.05*sin(t*.7);const bl=t%4.3;if(bl<.3)lid=max(lid,1-abs(bl-.15)/.15);lid=lerp(lid,1,ease2(nap));if(m==='sour')lid=.2;if(m==='pleased')lid=.12;
     c.save();c.beginPath();c.arc(LX,LY,LR-1,0,TAU);c.clip();
-    if(m==='laugh'){}else{const look=m==='sour'?[-9,3]:[sin(t*.37)*5-5,4+sin(t*.53)*3],k=m==='sour'?.86:m==='pleased'?1.16:1;c.save();c.translate(LX+look[0],LY+look[1]);c.scale(k,k);c.translate(-LX,-LY);put(c,A.ring);const pu=(m==='sour'?4:9)+sin(t*1.7)*.6;c.beginPath();c.ellipse(LX,LY,pu,pu*1.04,0,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(LX-pu*.35,LY-pu*.4,pu*.28,0,TAU);c.fillStyle=PALE;c.fill();c.restore()}
+    if(m==='laugh'){}else{const look=m==='sour'?[-9,3]:[sin(t*.37)*5-5,4+sin(t*.53)*3],k=m==='sour'?.86:m==='pleased'?1.16:1;c.save();c.translate(LX+look[0],LY+look[1]);c.scale(k,k);c.translate(-LX,-LY);put(c,A.ring);const pu=(m==='sour'?4.5:11)+sin(t*1.7)*.6;c.beginPath();c.ellipse(LX,LY,pu,pu*1.04,0,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(LX-pu*.35,LY-pu*.4,pu*.28,0,TAU);c.fillStyle=PALE;c.fill();c.restore()}
     lids(c,m,lid,lau);c.restore();put(c,A.rim);c.restore();
     put(c,A.knit);
     // needles: click, click, rest
-    const beat=m==='sour'?0:m==='laugh'?lau*.5:(floor(t*.23)%3===2||nap>.3?0:sin(t12*11)),X=-339,Y=-84;
-    const n1=.42+beat*.09+(m==='sour'?-.25:0),n2=PI-.36-beat*.1+(m==='sour'?.25:0);
-    c.save();c.translate(-300,-86);c.rotate(beat*.04);put(c,A.arm);c.restore();
+    const beat=m==='sour'?0:m==='laugh'?lau*.5:(floor(t*.23)%3===2||nap>.3?0:sin(t12*11)),X=-342,Y=-72;
+    const n1=.34+beat*.09+(m==='sour'?.5:0),n2=PI-.3-beat*.1-(m==='sour'?.5:0);
+    c.save();c.translate(-300,-80);c.rotate(beat*.04);put(c,A.arm);c.restore();
     c.save();c.translate(X-8,Y+2);c.rotate(n2);put(c,A.needle);c.restore();c.save();c.translate(X+6,Y+2);c.rotate(-n1);put(c,A.needle);c.restore();
     // live loops on the needle
-    c.lineWidth=5.4;c.strokeStyle=INK;c.beginPath();for(let i=0;i<7;i++){const x=X-28+i*9.4;c.moveTo(x,Y+16);c.quadraticCurveTo(x-1,Y-7-3*sin(i*1.3),x+6,Y+16)}c.stroke();c.lineWidth=3;c.strokeStyle=RED;c.stroke();
-    c.save();c.translate(X+34,Y-8+beat*2);c.rotate(-.35+beat*.08);put(c,A.hand);c.restore();
-    c.save();c.translate(X-42,Y-2-beat*2);c.scale(-1,1);c.rotate(-.2-beat*.08);put(c,A.hand);c.restore()}
-  if(layer!=='back'){const roll=calm?0:sin(t*.5)*.14+kick*.4,x=-418+roll*14;c.lineCap='round';const y=spl([[x+8,-30,1],[-392,-58+sin(t*2)*2,0],[-378,-66,0],[-366,-78,1]],false);c.lineWidth=7;c.strokeStyle=INK;c.stroke(y);c.lineWidth=3;c.strokeStyle=RED;c.stroke(y);c.save();c.translate(x,-4);c.translate(0,-22);c.rotate(roll);c.translate(0,22);put(c,A.ball);c.restore()}
+    c.lineWidth=5.4;c.strokeStyle=INK;c.beginPath();for(let i=0;i<7;i++){const x=X-28+i*9.4;c.moveTo(x,Y+15);c.quadraticCurveTo(x-1,Y-9-3*sin(i*1.3),x+6,Y+15)}c.stroke();c.lineWidth=3;c.strokeStyle=RED;c.stroke();
+    c.save();c.translate(X+38,Y-10+beat*2);c.rotate(-.3+beat*.08);put(c,A.hand);c.restore();
+    c.save();c.translate(X-46,Y-6-beat*2);c.scale(-1,1);c.rotate(-.25-beat*.08);put(c,A.hand);c.restore()}
+  if(layer!=='back'){const roll=calm?0:sin(t*.5)*.14+kick*.4,x=-418+roll*14;c.lineCap='round';const y=spl([[x+8,-30,1],[-398,-50+sin(t*2)*2,0],[-388,-56,0],[-372,-66,1]],false);c.lineWidth=7;c.strokeStyle=INK;c.stroke(y);c.lineWidth=3;c.strokeStyle=RED;c.stroke(y);c.save();c.translate(x,-4);c.translate(0,-22);c.rotate(roll);c.translate(0,22);put(c,A.ball);c.restore()}
   c.restore()}
 const ease2=q=>q*q*(3-2*q);
 function lids(c,m,lid,lau){c.save();c.translate(LX,LY);const R=LR;
-  if(m==='laugh'){fill(c,DUSK,'-40,-40! 40,-40! 40,40! -40,40!');gouge(c,INK,`-32,10 -2,${-18+lau*2} 30,8 8 .5; -30,16 -36,20 -38,24 3 .3; -20,8 -24,14 -26,20 3 .3; 22,6 26,12 28,18 3 .3; -26,-8 0,-26 24,-10 2.6 .5; -20,-20 0,-34 18,-22 2.2 .5; -18,22 0,14 20,20 2.4 .5`);c.restore();return}
-  const y=lerp(-R-4,R*.42,lid),b=m==='pleased'?-6:12;fill(c,DUSK,`-44,-44! 44,-44! 44,${y}! 20,${y+b*.7} 0,${y+b} -20,${y+b*.7} -44,${y}!`);
-  c.fillStyle=INK;const p=new Path2D();wedge(p,-40,y+1,0,y+b*2+1,40,y+1,m==='sour'?9:7,.5);for(let i=0;i<5;i++){const x=-26+i*12,yy=y+b*(1-x*x/1300)+3;wedge(p,x,yy,x-3,yy+5,x-7,yy+9,3,.2)}
-  for(let i=0;i<3;i++)wedge(p,-32+i*3,y-7-i*7,0,y-7-i*7+b*1.3,32-i*3,y-7-i*7,2,.5);c.fill(p);
-  if(m==='pleased')fill(c,DUSK,'-44,44! -44,16! -22,10 0,8 22,11 44,18! 44,44!'),gouge(c,INK,'-38,17 0,4 38,19 5 .5; -26,24 0,16 24,25 2.2 .5');
+  if(m==='laugh'){fill(c,DUSK,'-50,-50! 50,-50! 50,50! -50,50!');gouge(c,INK,`-40,13 -2,${-23+lau*2} 38,10 10 .5; -38,20 -44,26 -46,31 3.6 .3; -26,11 -31,19 -33,26 3.6 .3; 28,9 33,17 35,24 3.6 .3; -34,-10 0,-34 30,-13 3 .5; -26,-26 0,-44 24,-29 2.6 .5; -24,28 0,17 26,25 3 .5; -16,36 0,29 16,35 2.2 .5`);c.restore();return}
+  const y=lerp(-R-4,R*.42,lid),b=m==='pleased'?-7:14;fill(c,DUSK,`-52,-52! 52,-52! 52,${y}! 24,${y+b*.7} 0,${y+b} -24,${y+b*.7} -52,${y}!`);
+  c.fillStyle=INK;const p=new Path2D();wedge(p,-48,y+1,0,y+b*2+1,48,y+1,m==='sour'?11:8.5,.5);for(let i=0;i<6;i++){const x=-33+i*12,yy=y+b*(1-x*x/1900)+3;wedge(p,x,yy,x-3,yy+6,x-8,yy+11,3.6,.2)}
+  for(let i=0;i<4;i++)wedge(p,-40+i*4,y-8-i*8,0,y-8-i*8+b*1.3,40-i*4,y-8-i*8,2.4,.5);c.fill(p);
+  if(m==='pleased')fill(c,DUSK,'-54,54! -54,20! -27,12 0,10 27,13 54,22! 54,54!'),gouge(c,INK,'-47,21 0,5 47,23 6 .5; -32,30 0,20 30,31 2.6 .5; -22,37 0,30 20,38 2 .5');
   c.restore()}
 // a dish of light hung off the prow, for reading by
-function lamp(c,t,g){const x=-322,y=-566,sw=sin(t*1.3)*.07+g*.12*sin(t*6);c.save();c.translate(x,y);c.rotate(sw);c.lineCap='round';c.lineWidth=6;c.strokeStyle=BONE;c.beginPath();c.moveTo(0,0);c.lineTo(0,150);c.stroke();c.lineWidth=2.4;c.strokeStyle=INK;c.stroke();
-  c.translate(0,150);c.beginPath();c.moveTo(0,0);c.lineTo(-20,34);c.moveTo(0,0);c.lineTo(20,34);c.lineWidth=6;c.strokeStyle=BONE;c.stroke();c.lineWidth=2.4;c.strokeStyle=INK;c.stroke();
+function lamp(c,t,g){const x=-372,y=-530,sw=sin(t*1.3)*.07+g*.12*sin(t*6);c.save();c.translate(x,y);c.rotate(sw);c.lineCap='round';c.lineWidth=6;c.strokeStyle=BONE;c.beginPath();c.moveTo(0,0);c.lineTo(0,140);c.stroke();c.lineWidth=2.4;c.strokeStyle=INK;c.stroke();
+  c.translate(0,140);c.beginPath();c.moveTo(0,0);c.lineTo(-20,34);c.moveTo(0,0);c.lineTo(20,34);c.lineWidth=6;c.strokeStyle=BONE;c.stroke();c.lineWidth=2.4;c.strokeStyle=INK;c.stroke();
   const f=1+.12*sin(floor(t*12)*2.3),k=sin(floor(t*12)*1.7)*2;c.save();c.translate(0,34);c.scale(1,f);key(c,spl(`0,0! -9,-6 -10,-16 -3,-24 ${k},-36! 6,-24 11,-15 8,-5`),GOLD[3],2.6,INK);fill(c,GOLD[5],`0,-2! -4,-7 -3,-13 ${k*.5},-20! 5,-12 4,-6`);c.restore();
   key(c,spl('-28,32! 0,36 28,32! 22,46 10,52 0,54 -10,52 -22,46'),INK,3);gouge(c,BONE,'-18,40 -8,46 4,47 2.6 .5');c.restore()}
-function bust(c,m='idle'){c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.scale(.74,.74);c.translate(420,384);const s=A.s;const T=sprite(390,520,2,q=>cabinet(q,2),-336,-650);put(c,T);for(const d of LIVE)drawer(c,d,0,frontSprite(d,2));body(c);portrait(c,ok(m));c.restore()}
+function bust(c,m='idle'){c.save();c.beginPath();c.rect(0,0,200,200);c.clip();c.scale(.74,.74);c.translate(420,384);const s=A.s;const T=sprite(450,540,2,q=>cabinet(q,2),-396,-690);put(c,T);for(const d of LIVE)drawer(c,d,0,frontSprite(d,2));body(c);portrait(c,ok(m));c.restore()}
 function portrait(c,m){head(c,m,m==='laugh'?1:0);lensGlass(c);c.save();c.beginPath();c.arc(LX,LY,LR-1,0,TAU);c.clip();if(m!=='laugh'){c.save();c.translate(-4,5);rings(c);c.beginPath();c.arc(LX,LY,9,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(LX-3,LY-4,2.6,0,TAU);c.fillStyle=PALE;c.fill();c.restore()}lids(c,m,m==='sour'?.2:m==='pleased'?.12:.36,0);c.restore();rim(c)}
 function drawSmall(c,m='idle'){c.save();c.scale(.66,.66);c.translate(414,272);key(c,spl('-300,-262! -262,-262 -262,-128! -290,-120 -310,-150 -318,-200'),INK,0);portrait(c,ok(m));c.restore()}
 export default { id:'lees', w:440, h:650, right:450, bake, draw, bust, drawSmall,
-  speech:{ x:-186, y:-160, w:180, h:150, col:PALE, by:GOLD[4] }, wide:{ x:-150, y:-160, w:440, h:150, col:PALE, by:GOLD[4] } };
+  speech:{ x:-186, y:-172, w:180, h:144, col:PALE, by:GOLD[4] }, wide:{ x:-160, y:-172, w:430, h:144, col:PALE, by:GOLD[4] } };

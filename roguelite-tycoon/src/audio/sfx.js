@@ -114,8 +114,8 @@ export function createSfx(desk, score, seed = 5) {
       const n = p.total || 1, metal = p.metal || metalOf(n), ring = p.ring || 1;
       if (p.src === 'hand') return p.quiet ? 0 : E.handSale(p); if (p.src && p.src !== 'thumb' && p.src !== 'shelf') { if (gate('echo', 0.07)) { const a = tones(74, 93); note('box', a[Math.floor(r() * a.length)], now(), 0.2 * worn('echo'), { send: 0.4 }); } coins(metal, clamp(ring, 1, 8), { vel: 0.7 }); return; }
       if (ring >= Math.max(5, p.brim || brimRing) && p.verdict !== 'cracked' && p.src !== 'shelf') { brim(p); return; }
-      const w = worn('sale'); if (ring <= 1) { const a = tones(55, 67); note('gut', a[Math.floor(r() * a.length)], now(), 0.3 * w, { damp: 0.2, send: 0.15 }); } else hit('dum', now(), 0.1 + 0.07 * ring, { rate: 1.5 - 0.09 * ring });
-      coins(metal, ring <= 1 ? 1 : Math.round(1 + ring * 1.7), { vel: lerp(0.8, 1.05, ring / 6) * Math.max(0.7, w) });
+      const w = worn('sale'); if (ring <= 1) { const a = tones(55, 67); note('gut', a[Math.floor(r() * a.length)], now(), 0.42 * w, { damp: 0.2, send: 0.15 }); hit('dum', now(), 0.26 * w, { rate: 1.05, dur: 0.16 }); } else hit('dum', now(), 0.1 + 0.07 * ring, { rate: 1.5 - 0.09 * ring });
+      coins(metal, ring <= 1 ? 1 : Math.round(1 + ring * 1.7), { vel: lerp(1.45, 1.05, ring / 6) * Math.max(0.6, w) });
     },
     handSale(p) { const k = wareIndex(p.ware); if (!gate('hand' + k, 0.09) || !gate('hands', 0.035)) return; const w = worn('hands', 1.2), a = tones(62, 88); hit('snap', now(), 0.17 * w, { v: k, rate: 0.9 + 0.03 * k, pan: (k % 2 ? 1 : -1) * (0.15 + 0.06 * k) }); note('gut', a[k % a.length], now() + 0.02, 0.15 * w, { damp: 0.12, send: 0.1 }); if (r() < 0.6 * w) hit('coin.' + metalOf(p.total || 1), now() + 0.05, 0.1 * w, { v: k, pan: 0.3 }); },
     copy() { if (gate('copy', 0.4)) hit('brush', now(), 0.1, { rate: 1.3 }); },

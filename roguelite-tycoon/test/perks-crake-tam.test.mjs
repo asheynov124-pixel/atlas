@@ -208,16 +208,18 @@ function minute(ids, g, play) {
 const honestThenBrim = s => { ready(s); act(s, { type: 'press' }); const p = s.pour; if (!p) return step(s, 50); const t = E.timeTo(s, p, s.cust.line || 6.2); if (t < p.crackT) { while (s.pour && s.t < t) step(s, Math.min(500, t - s.t)); act(s, { type: 'release' }); } else while (s.pour === p) step(s, 50); step(s, 200); };
 const breaker = s => {
   ready(s); act(s, { type: 'press' }); const p = s.pour; if (!p) return step(s, 50);
-  const t = E.timeTo(s, p, p.crackAt > 60 ? 9.2 : 99); while (s.pour === p && s.t < t) step(s, 25); if (s.pour) act(s, { type: 'release' });
+  const t = E.timeTo(s, p, p.crackAt > 60 ? 9.2 : 99); while (s.pour === p && s.t < t) step(s, 25); if (s.pour) act(s, s.perks.some(p => p.id === 'crake.little_hammer') ? { type: 'gesture', kind: 'side' } : { type: 'release' });
   if (shards(s).length) { step(s, 350); act(s, { type: 'gather', ids: shards(s) }); }
 };
-const debtor = s => { if (s.leg.used > 3000 && !(s.perks.find(p => p.id === 'tam.wet_ink') || { me: { until: 0 } }).me.until > s.t) act(s, { type: 'borrow' }); honestThenBrim(s); };
+const debtor = s => { const ink = s.perks.find(p => p.id === 'tam.wet_ink'); if (!ink || ink.me.until <= s.t) act(s, { type: 'borrow' }); honestThenBrim(s); };
 test('four from one backer is a different game', () => {
   const base = minute([], false, honestThenBrim), show = {};
   const go = (name, ids, g, play, least) => { const x = minute(ids, g, play) / base; show[name + (g ? ' gilded' : '')] = Math.round(x); if (process.env.SHOW) console.log(name, g, x); else assert.ok(x > least, `${name}: x${x.toFixed(1)}`); };
   for (const g of [false, true]) {
     go('shards, windows, thin glass, gold', ['crake.good_breakage', 'crake.thin_glass', 'crake.stained_glass', 'crake.mended_with_gold'], g, breaker, 15);
     go('butterfingers', ['crake.good_breakage', 'crake.thin_glass', 'crake.mended_with_gold', 'crake.butterfingers'], g, breaker, 15);
+    go('the hammer', ['crake.good_breakage', 'crake.little_hammer', 'crake.stained_glass', 'crake.mended_with_gold'], g, breaker, 15);
+    go('Hands and orders', ['crake.in_sympathy', 'crake.broken_to_order', 'crake.stained_glass', 'crake.thin_glass'], g, breaker, 15);
     go('debt', ['tam.weight_of_it', 'tam.wet_ink', 'tam.paid_first', 'tam.famous_for_it'], g, debtor, 15);
     go('under water', ['tam.weight_of_it', 'tam.on_the_slate', 'tam.paid_first', 'tam.under_water'], g, debtor, 15);
   }
@@ -239,7 +241,8 @@ test('forty nights with all sixteen at once', () => {
     s.lamps = s.lampsMax = 3 + (n % 4) * 3;
     for (let k = 0; k < 1500 && s.phase !== 'over'; k++) {
       const x = r(), a = o => act(s, o);
-      if (s.phase === 'stall') {
+      if (s.phase === 'stall' && n % 4 === 3 && s.leg.i % 3 === 2) { a({ type: 'buy', ware: 0, n: 'max' }); if (s.money > E.tollDue(s) * 0.5) s.money *= 0.01; step(s, r() * 4000); }   // a night spent dozing
+      else if (s.phase === 'stall') {
         if (x < 0.04) a({ type: 'payToll' });
         a({ type: 'press' }); step(s, r() * 2600); if (x < 0.25) a({ type: 'gesture', kind: 'side' });
         a({ type: x > 0.9 ? 'shelve' : x > 0.88 ? 'cancel' : 'release', at: -r() * 60 });

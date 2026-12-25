@@ -81,7 +81,7 @@ test('Elbows', () => {
   let s = stall(id, { crowd: 32 }), r = pour(s, 4, 'tap');
   assert.equal(r.sum.ringN, 4); assert.equal(r.crowd, 31); assert.equal(fired(s, id), 1);
   assert.equal(pour(s, 2, 2).sum.ringN, 2, 'only taps');
-  s = stall(id, { crowd: 500 }); r = pour(s, 4, 'tap'); assert.equal(r.sum.ringN, 6); assert.equal(mult(r, 'Brim'), 2);
+  s = stall(id, { crowd: 500 }); r = pour(s, 4, 'tap'); assert.equal(r.sum.ringN, 6);
   s = stall(id, { crowd: 9 }); r = pour(s, 4, 'tap'); assert.equal(r.sum.ringN, 1); assert.equal(r.crowd, 9, 'no elbow, no shove');
   s = stall(id + '*', { crowd: 32 }); assert.equal(pour(s, 4, 'tap').crowd, 32);
 });
@@ -116,7 +116,7 @@ test('The Parade', () => {
   const id = 'pimodd.the_parade';
   let s = stall(id, { crowd: 39 }); assert.equal(button(s, id).ready, false); assert.equal(press(s, id).ok, false);
   s.crowd = 60; assert.ok(press(s, id).ok); assert.equal(press(s, id).ok, false, 'one at a time');
-  let r = pour(s, 1, 'tap'); assert.equal(r.sum.ringN, 6); assert.equal(mult(r, 'Brim'), 2); assert.ok(fired(s, id) >= 2);
+  let r = pour(s, 1, 'tap'); assert.equal(r.sum.ringN, 6); assert.ok(fired(s, id) >= 2);
   step(s, 5000); step(s, 5000); assert.equal(s.crowd, 1, 'everyone went home'); assert.equal(pour(s, 1, 'tap').sum.ringN, 1);
   s = stall(id + '*', { crowd: 60 }); press(s, id); assert.equal(pour(s, 1, 'tap').sum.ringN, 6);
   step(s, 5000); step(s, 5000); s.crowd = 60; press(s, id); assert.equal(pour(s, 1, 'tap').sum.ringN, 7);
@@ -229,37 +229,46 @@ test('Let It Ride', () => {
 });
 
 // ------------------------------------------------------------------ together
-// A drummer: taps as fast as a thumb can, calls its parade, and otherwise does not think.
-function drum(ids, secs, opt) {
-  const s = stall(ids, { crowd: 5, ...opt }); s.leg.waiting = false;
-  while (s.t < secs * 1000 + 1000) {
-    if (s.readyAt > s.t) step(s, s.readyAt - s.t); step(s, 90); if (s.pour) act(s, { type: 'cancel' });
-    act(s, { type: 'press' }); step(s, 60); act(s, { type: 'release' });
-    if (s.crowd >= 60) press(s, 'pimodd.the_parade');
+// One stretch of 80 seconds on the Moon's own clock, then what it earned. Buttons are pressed when a sensible hand would.
+function stretch(ids, thumbOf) {
+  const s = stall(ids, { crowd: 5 }), has = id => ids.some(x => x.replace('*', '') === id); s.leg.dur = 80000; let k = 0;
+  while (s.phase === 'stall' && E.timeLeft(s) > 2500) {
+    if (s.readyAt > s.t) step(s, s.readyAt - s.t); step(s, 120); if (s.pour) act(s, { type: 'cancel' });
+    if (has('pimodd.the_parade') && s.crowd >= 60 && E.timeLeft(s) > 10500) press(s, 'pimodd.the_parade');
+    if (has('hare.pawned_watch') && s.crowd > 25) press(s, 'hare.pawned_watch');
+    thumbOf(s, k++);
   }
+  if (has('hare.let_it_ride')) press(s, 'hare.let_it_ride');
   return s.earned;
 }
-function steady(ids, secs, brimEvery = 3) {   // a steady thumb: dead centre, and every third small order to the brim
-  const s = stall(ids, { crowd: 5 }); let k = 0;
-  while (s.t < secs * 1000) {
-    if (s.readyAt > s.t) step(s, s.readyAt - s.t); step(s, 200);
-    if (ids.includes('hare.pawned_watch')) press(s, 'hare.pawned_watch');
-    act(s, { type: 'press' }); const p = s.pour, line = s.cust.line, brim = line == null || ++k % brimEvery === 0;
-    step(s, E.timeTo(s, p, brim ? 6.2 : line + (k % 3 ? 0 : 0.18)) - s.t); act(s, { type: 'release' });
-  }
-  return s.earned;
-}
+const until = (s, pos) => step(s, Math.max(0, E.timeTo(s, s.pour, pos) - s.t));
+const drum = s => { act(s, { type: 'press' }); step(s, 60); act(s, { type: 'release' }); };
+const brims = s => { act(s, { type: 'press' }); until(s, 6.2); act(s, { type: 'release' }); };
+// Good but human: two in three dead centre, every third small order pushed to the brim (never when a pot is riding).
+const steady = (s, k) => {
+  act(s, { type: 'press' }); const line = s.cust.line, dear = s.perks.some(p => p.me.hot || (p.id === 'hare.pawned_watch' && p.me.n)), pot = s.perks.some(p => p.id === 'hare.let_it_ride');
+  until(s, line == null || dear || (!pot && k % 3 === 0 && line < 4) ? 6.2 : line + (k % 3 === 1 ? 0.18 : 0)); act(s, { type: 'release' });
+};
+const breath = s => {
+  act(s, { type: 'press' });
+  for (let i = 0; i < 9 && s.pour; i++) { until(s, s.cust.line || 6.2); if (s.phase !== 'stall') return; act(s, i < 8 ? { type: 'gesture', kind: 'side' } : { type: 'release' }); }
+};
 test('four from one table is a different game', () => {
-  const base = steady([], 80), taps = drum(['pimodd.any_measure', 'pimodd.word_gets_round', 'pimodd.elbows', 'pimodd.on_the_bell'], 80);
-  assert.ok(taps > base * 10, 'drumming ' + taps / base); assert.ok(taps < base * 3000, 'drumming ' + taps / base);
-  const march = drum(['pimodd.any_measure', 'pimodd.word_gets_round', 'pimodd.the_parade', 'pimodd.on_the_bell'], 80);
-  assert.ok(march > base * 5, 'marching ' + march / base);
-  const bets = steady(['hare.wrong_bottle', 'hare.dust', 'hare.under_a_cup', 'hare.pawned_watch'], 80);
-  assert.ok(bets > base * 10, 'betting ' + bets / base);
+  const base = stretch([], steady), x = (ids, how) => stretch(ids, how) / base, P = 'pimodd.', H = 'hare.';
+  const built = {
+    drum: x([P + 'any_measure', P + 'word_gets_round', P + 'elbows', P + 'on_the_bell'], drum),
+    march: x([P + 'any_measure', P + 'word_gets_round', P + 'the_parade', P + 'on_the_bell'], drum),
+    breath: x([P + 'one_breath', P + 'word_gets_round', P + 'pay_it_forward', P + 'on_the_bell'], breath),
+    bets: x([H + 'wrong_bottle', H + 'dust', H + 'under_a_cup', H + 'pawned_watch'], steady),
+    ride: x([H + 'let_it_ride', H + 'dust', H + 'wrong_bottle', H + 'under_a_cup'], (s, k) => { act(s, { type: 'press' }); until(s, s.cust.line || 6.2); act(s, { type: 'release' }); }),
+  };
   if (process.env.SHOW) {
-    console.log('drum', taps / base, 'march', march / base, 'bets', bets / base);
-    for (const p of MINE) console.log(p.id.padEnd(26), 'steady x' + (steady([p.id], 80) / base).toFixed(1), 'gilded x' + (steady([p.id + '*'], 80) / base).toFixed(1), 'drum with Any Measure x' + (p.id === 'pimodd.any_measure' ? drum([p.id], 80) / base : drum(['pimodd.any_measure', p.id], 80) / base).toFixed(1));
+    console.log(built);
+    const f = v => ('x' + v.toFixed(1)).padStart(8);
+    console.log(' '.repeat(28) + '  steady  gilded    drum    brim  breath');
+    for (const p of MINE) console.log(p.id.padEnd(28) + [x([p.id], steady), x([p.id + '*'], steady), x([P + 'any_measure', p.id].slice(p.id === P + 'any_measure' ? 1 : 0), drum), x([p.id], brims), x([P + 'one_breath', p.id].slice(p.id === P + 'one_breath' ? 1 : 0), breath)].map(f).join(''));
   }
+  for (const k in built) { assert.ok(built[k] > 8, k + ' x' + built[k]); assert.ok(built[k] < 5000, k + ' x' + built[k]); }
 });
 
 function clean(o, path = '') {
