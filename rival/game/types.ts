@@ -42,4 +42,6 @@ export interface CityView {
   quality(): number; setQuality(q: number): void
   /** counters for tests: draw calls, triangles, last frame ms */
   stats(): Record<string, number>
+  /** Why there is no picture, once there is nothing more to try; and the button that tries all the same. */
+  dead?: string; again?(): void
 }

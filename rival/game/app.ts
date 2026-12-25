@@ -399,17 +399,38 @@ function listen(now: number): void {
 }
 /** Give up a little sharpness before giving up smoothness. */
 function pace(dt: number): void {
+  if (view.dead !== undefined && !!view.dead !== dark) { dark = !!view.dead; trouble(dark ? SHORT : '') }
   frames++; slow += dt
   if (frames < 90) return
   const avg = slow / frames
   if (settings.quality === 'auto' && !job && !document.hidden) {
-    if (avg > 22 && quality > 0.45) { quality = Math.max(0.45, quality * 0.85); view.setQuality(quality) }
-    else if (avg < 17.2 && spent / frames < 7 && quality < 1 && ups < 2) { ups++; quality = Math.min(1, quality * 1.1); view.setQuality(quality) }
+    // A phone saving its battery draws thirty frames a second whatever is asked of it: giving up sharpness then buys nothing.
+    const thrift = avg > 31 && avg < 36 && spent / frames < 12
+    if (avg > 22 && quality > 0.45 && !(thrift && downs > 1)) { downs++; ups = 9; quality = Math.max(0.45, quality * 0.85); view.setQuality(quality) }
+    else if (thrift && downs > 1 && quality < 0.8) { quality = 0.8; view.setQuality(quality) }
+    else if (avg < 17.2 && spent / frames < 7 && quality < 1 && ups < 3 && performance.now() - upAt > 5000) { ups++; upAt = performance.now(); step(quality < 0.75 ? 0.8 : 1) }
   }
   meter = { ms: +avg.toFixed(1), work: +(spent / frames).toFixed(1), quality: +quality.toFixed(2) }
   frames = 0; slow = 0; spent = 0
 }
 let stage: Stage | null = null
+let downs = 0, upAt = 0, dark = false
+/** A sharper picture asks for more memory, and a phone that has none closes the page without a word. So write down what is about to be tried. */
+const BRAVE = 'hc.sharp'
+function step(q: number): void {
+  let bad = 9; try { bad = +(localStorage.getItem(BRAVE) || 9) } catch { /* no shelf, no memory of it */ }
+  if (q >= bad) { ups = 9; return }
+  try { localStorage.setItem(BRAVE, String(q)) } catch { /* the same */ }
+  quality = q; view.setQuality(q)
+  setTimeout(() => { try { if (!view.dead) localStorage.removeItem(BRAVE) } catch { /* the same */ } }, 6000)
+}
+const SHORT = 'There was not enough free memory to draw the city just now. Your city is safe. Close a few other apps or tabs, then try again.'
+/** A plain sentence in place of an empty screen. */
+function trouble(text: string): void {
+  const m = dom('trouble'); if (!m) return
+  m.hidden = !text; const p = m.querySelector('p'); if (p && text) p.textContent = text
+  const b = m.querySelector('button'); if (b && text) b.onclick = () => { if (view?.again && ui) { m.hidden = true; dark = false; view.again() } else location.reload() }
+}
 let ups = 0, meter = { ms: 0, work: 0, quality: 1 }
 
 /** The composer's names for things. Coins climb while the taps keep coming. */
@@ -438,6 +459,9 @@ async function start(): Promise<void> {
   if (city) { begun = city.begun; long = city.game } else fresh()
   game = long
   const canvas = dom<HTMLCanvasElement>('city')
+  // a phone starts light and sharpens once the picture is up
+  if (settings.quality === 'auto' && matchMedia('(pointer: coarse)').matches) { quality = 0.6; view.setQuality(quality) }
+  else if (settings.quality === 'low') { quality = 0.55; view.setQuality(quality) }
   await view.start(canvas, long, f => veil(0.2 + 0.7 * f))
   veil(0.92)
   await breathe()
@@ -458,7 +482,7 @@ async function start(): Promise<void> {
   if (first) tell({ kind: 'begin' }); else if (!job) look(long)
 }
 function wire(): void {
-  const hide = () => { if (mode === 'finale') paused = true; if (mode === 'city' && !job) { settle(); at = wall() - (clock - Math.floor(clock)) * 1000 } save(true); audio?.suspend() }
+  const hide = () => { if (mode === 'finale') paused = true; if (mode === 'city' && !job) { settle(); at = wall() - (clock - Math.floor(clock)) * 1000 } save(true); audio?.suspend(); try { localStorage.removeItem(BRAVE) } catch { /* no shelf */ } }
   const show = () => { if (asleep) return; resumeFrom(); if (!asleep) audio?.resume() }
   document.addEventListener('visibilitychange', () => (document.hidden ? hide() : show()))
   addEventListener('pagehide', hide)
@@ -467,6 +491,7 @@ function wire(): void {
   let r = 0
   const fit = () => { cancelAnimationFrame(r); r = requestAnimationFrame(() => { view.resize(); ui.resize?.() }) }
   addEventListener('resize', fit); addEventListener('orientationchange', fit); window.visualViewport?.addEventListener('resize', fit)
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(document.body)
   // sound may only begin with a touch
   const wake = () => { try { audio?.unlock() } catch (e) { report(e) } }
   addEventListener('pointerdown', wake, { capture: true }); addEventListener('keydown', wake, { capture: true })
@@ -478,8 +503,8 @@ function wire(): void {
 addEventListener('error', e => { faults++; if (dev) seenFaults.add(String(e.message)) })
 start().catch(e => {
   console.error(e)
-  const m = dom('trouble')
-  if (m) { m.hidden = false; const p = m.querySelector('p'); if (p) p.textContent = /webgl/i.test(String(e && e.message)) ? 'This city is drawn with WebGL 2, and this browser does not offer it. Any iPhone from iOS 15.4 or a recent Mac browser does.' : 'Something went wrong while opening the city. Your save is untouched. Reload the page to try again.' }
+  const why = String(e && e.message)
+  trouble(/not offered/.test(why) ? 'This city is drawn with WebGL 2, and this browser does not offer it. Any iPhone from iOS 15.4 or a recent Mac browser does.' : /surface|interrupted/.test(why) ? SHORT : 'Something went wrong while opening the city. Your save is untouched. Try again.')
 })
 
 // ---------- for tests, only with #dev in the address ----------

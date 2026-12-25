@@ -16,6 +16,7 @@ interface World { seed: number; L: Layout; items: Item[]; plots: Plot[]; lamps: 
 const NOPAD: Pad = { t: 0, r: 0, b: 0, l: 0 }
 const LCOL = [[0.62, 0.36, 0.2], [1.12, 0.49, 0.12], [0.36, 0.66, 1.02]]
 const AMBER = [1, 0.55, 0.16], ICE = [0.42, 0.74, 1], RED = [1, 0.16, 0.05], WHITE = [1, 0.9, 0.7]
+const nap = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 const still = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export class City implements CityView {
@@ -26,16 +27,50 @@ export class City implements CityView {
   /** Where the coins fly, CSS px. The interface may move it to its own ledger. */
   ledger = { x: -1, y: 64 }
   timings: Record<string, number> = {}
+  /** Why there is no picture, once there is no more to try. Empty while all is well. */
+  dead = ''
+  private small = this.touch1; private starting = false; private reviving = false; private lostAt = 0; private top = 3
+  private hooked = new WeakSet<HTMLCanvasElement>()
 
   async start(canvas: HTMLCanvasElement, g: Game, progress?: (f: number) => void): Promise<void> {
     this.canvas = canvas; this.g = g; this.now = g.s.t
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false })
-    if (!gl) throw new Error('This city is drawn with WebGL 2, and this browser does not offer it.')
-    this.gfx = new Gfx(gl); this.gfx.cam = this.cam
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; this.ready = false })
-    canvas.addEventListener('webglcontextrestored', () => { this.other = null; this.gfx = new Gfx(gl); this.gfx.cam = this.cam; this.boot().then(() => { this.lost = false }, () => { /* the next loss tries again */ }) })
-    await this.boot(progress); this.home()
+    await this.room(); this.starting = true
+    let why: unknown = null
+    // A phone just back from another app may refuse, or take the surface away half way. Ask again, for less each time.
+    for (let go = 0; go < 4; go++) {
+      try { await this.surface(go); await this.boot(progress); if (this.gfx.gl.isContextLost()) throw new Error('the picture was interrupted'); why = null; break }
+      catch (e) { why = e; this.ready = false; if (/offered/.test(String(e)) || (go && /refused/.test(String(e)))) break; this.lighten(); await nap(250 + go * 500) }
+    }
+    this.starting = false; if (why) throw why; this.lost = false; this.home()
   }
+  /** Nothing is measured until the page has a size: inside a frame that may take a moment. */
+  private async room(): Promise<void> { for (let i = 0; i < 60 && !(this.canvas.clientWidth > 1 && this.canvas.clientHeight > 1); i++) await nap(50) }
+  private lighten(): void { this.small = true; this.top = Math.max(0, Math.min(this.top, this.lvl) - 1); this.lvl = Math.min(this.lvl, this.top) }
+  /** A drawing surface. One that is lost and not handed back is replaced by a new one in the same place. */
+  private async surface(go: number): Promise<void> {
+    let c = this.canvas, old = this.gfx?.gl
+    if (old && old.canvas === c && (go || old.isContextLost())) { old.getExtension('WEBGL_lose_context')?.loseContext(); const n = c.cloneNode(false) as HTMLCanvasElement; n.width = n.height = 2; c.replaceWith(n); c.width = c.height = 1; this.canvas = c = n; old = undefined as unknown as WebGL2RenderingContext }
+    let gl: WebGL2RenderingContext | null = old || null
+    for (let i = 0; i < 4 && !gl && typeof WebGL2RenderingContext !== 'undefined'; i++) { gl = c.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: this.small || go || i ? 'default' : 'high-performance', preserveDrawingBuffer: false }); if (!gl) await nap(200 + i * 300) }
+    if (!gl) throw new Error(typeof WebGL2RenderingContext === 'undefined' ? 'WebGL 2 is not offered here' : 'the drawing surface was refused')
+    this.gfx = new Gfx(gl); this.gfx.cam = this.cam; this.gfx.small = this.small
+    if (this.hooked.has(c)) return; this.hooked.add(c)
+    c.addEventListener('webglcontextlost', e => { e.preventDefault(); if (c !== this.canvas) return; this.lost = true; this.ready = false; this.lostAt = performance.now(); if (!document.hidden && !this.starting) this.lighten() })
+    c.addEventListener('webglcontextrestored', () => { if (c === this.canvas) void this.revive() })
+  }
+  /** Draw everything again after the surface was taken away. */
+  private async revive(): Promise<void> {
+    if (this.starting || this.reviving) return; this.reviving = true; this.other = null; this.raising = null
+    for (let go = 0; go < 4; go++) {
+      try { await this.surface(go); await this.boot(); if (this.gfx.gl.isContextLost()) throw new Error('the picture was interrupted'); this.lost = false; this.dead = ''; this.reviving = false; return }
+      catch { this.ready = false; this.lighten(); await nap(400 + go * 800) }
+    }
+    this.reviving = false; this.dead = 'the drawing surface did not come back'
+  }
+  /** Called while the picture is missing: wait a little for it to be handed back, then fetch a new one. */
+  private waitForLight(): void { if (this.starting || this.reviving || this.dead || document.hidden) return; if (performance.now() - this.lostAt > 2500) void this.revive() }
+  /** The note's button. */
+  again(): void { this.dead = ''; this.lost = true; void this.revive() }
   private async boot(progress: (f: number) => void = () => { /* nobody is watching */ }): Promise<void> {
     const t0 = performance.now(), wait = () => new Promise<void>(r => setTimeout(r, 0)); await this.gfx.compile(f => progress(f * 0.4)); this.timings.shaders = performance.now() - t0
     const G = this.gfx, t1 = performance.now(), it = this.raise(this.g); let last = performance.now()
@@ -144,7 +179,7 @@ export class City implements CityView {
 
   // ── the frame ──
   frame(dt: number): void {
-    if (!this.ready || this.lost) return
+    if (this.lost) { this.waitForLight(); return } if (!this.ready) return
     const t0 = performance.now(), G = this.gfx, W = this.W, cam = this.cam; dt = Math.min(dt, 100); this.time += dt / 1000; G.draws = 0; G.tris = 0
     if (this.raising) { const s = performance.now(); let r = this.raising.next(); while (!r.done && performance.now() - s < 14) r = this.raising.next(); if (r.done) { this.raising = null; if (this.other) this.discard(this.other); this.other = this.W; this.W = r.value; this.anims.length = 0; this.L.dim = 1; this.seat(); this.home() } else { this.L.dim = Math.min(1, this.L.dim + dt / 400) } G.frame(this.L, this.time); return }
     cam.reduced = this.calmMotion; const moving = cam.step(dt)
@@ -152,6 +187,7 @@ export class City implements CityView {
     this.animate(dt); this.rebuild(); this.relight(dt)
     if (this.lightDue && this.time - this.lightAt > 0.35) { this.lightDue = false; this.lightAt = this.time; this.light() }
     if (this.smokeDue) { this.smokeDue = false; this.smoke() }
+    if (G.letters(t0)) this.stale = true
     const sd = this.L.night, s = this.g.s, day = (this.now % 240) / 240, target = s.night ? (s.phase ? 1 : 0.05) : 0.32 - 0.32 * Math.cos(day * Math.PI * 2); this.L.night = Math.abs(sd - target) < 0.002 ? target : sd + (target - sd) * Math.min(1, dt / 1500)
     this.L.dim += (this.dimTo - this.L.dim) * Math.min(1, dt / 130); if (Math.abs(this.L.dim - this.dimTo) < 0.004) this.L.dim = this.dimTo
     if (moving || cam.moved) { cam.moved = false; this.wasMoving = moving; G.still(W.items, this.L.lamps, moving, moving && this.touch1 ? Math.min(2, this.lvl) : this.lvl, null); this.rects.length = 0; this.stale = false }
@@ -281,7 +317,15 @@ export class City implements CityView {
   replay(f: Frame | null): void { if (!this.ready) { this.frameR = f; return } if (f === this.frameR) return; const was = this.frameR; this.frameR = f; if (!f || !was) { this.loopKey = ''; this.hot = '?'; this.anims.length = 0 } this.differ(false); this.litAt = f ? this.time + 1e6 : -9 }
 
   // ── the camera ──
-  resize(): void { const c = this.canvas, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight, k = Math.min(devicePixelRatio || 1, 2) * [0.55, 0.72, 0.86, 1][this.lvl], W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H } this.cam.size(w, h); this.gfx.targets(W, H, this.lvl > 0 ? 4 : 2); this.stale = true }
+  resize(): void {
+    const c = this.canvas, w = c.clientWidth || innerWidth || this.cam.w || 390, h = c.clientHeight || innerHeight || this.cam.h || 844; if (!this.gfx?.pr.comp) return
+    this.cam.size(w, h); this.stale = true
+    for (;;) {
+      const k = Math.min(devicePixelRatio || 1, 2) * [0.55, 0.72, 0.86, 1][this.lvl], W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k)); if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
+      if (this.gfx.targets(W, H, this.lvl > (this.small ? 2 : 0) ? 4 : 2) || this.lvl === 0 || this.gfx.gl.isContextLost()) return
+      this.lvl--; this.top = this.lvl
+    }
+  }
   pan(dx: number, dy: number): void { this.cam.pan(dx, dy) }
   zoomAt(x: number, y: number, f: number): void { this.cam.zoomAt(x, y, f) }
   flyTo(p: number, o: { zoom?: number; ms?: number; pad?: Pad } = {}): void { const W = this.W; if (!W || p < 0) return; const c = W.L.lots[p].c, h = Math.min(70, W.plots[p].built?.h ?? 10), d = o.zoom ? this.cam.base / o.zoom : Math.min(this.cam.d, this.cam.base * 1.1); this.cam.flyTo(c[0] + VIEW[0] * h * 0.45, c[1] + VIEW[1] * h * 0.45, d, this.calmMotion && (o.ms ?? 600) > 0 ? 1 : o.ms ?? 600, o.pad ?? NOPAD) }
@@ -302,7 +346,7 @@ export class City implements CityView {
     cam.w = canvas.width; cam.h = canvas.height; cam.fov = 0.36; cam.tilt = 0.5; items = items.filter(i => { if (!i.plot || i.buf === tmp || i === q.item) return true; const b = i.box, x = (b[0] + b[1]) / 2 - B.c[0], z = (b[2] + b[3]) / 2 - B.c[1]; return x * VIEW[0] + z * VIEW[1] > -8 || Math.hypot(x, z) > 190 }); const R = Math.sqrt(Math.abs(area(B.foot))) * 0.56, asp = cam.w / cam.h; cam.d = Math.max((R * 1.5 + 5) / Math.min(1, asp), B.h * 0.74 + 11) / Math.tan(0.18) * 0.92; cam.x = B.c[0] + VIEW[0] * B.h * 0.8; cam.z = B.c[1] + VIEW[1] * B.h * 0.8; cam.update(); this.gfx.photo(items, cam, canvas); this.gfx.free(tmp)
   }
   quality(): number { return this.q }
-  setQuality(q: number): void { this.q = q; const l = q >= 0.93 ? 3 : q >= 0.75 ? 2 : q >= 0.55 ? 1 : 0; if (l !== this.lvl) { this.lvl = l; if (this.ready) this.resize() } }
+  setQuality(q: number): void { this.q = q; const l = Math.min(this.top, q >= 0.93 ? 3 : q >= 0.75 ? 2 : q >= 0.55 ? 1 : 0); if (l !== this.lvl) { this.lvl = l; if (this.ready) this.resize() } }
   stats(): Record<string, number> { return { draws: this.gfx.draws, triangles: Math.round(this.gfx.tris), ms: +this.lastMs.toFixed(2), rebuilt: this.rebuilt, d: Math.round(this.cam.d), level: this.lvl, w: this.gfx.W, h: this.gfx.H, sparks: this.spark.live, ...this.timings } }
 }
 const rise = (a: Anim): boolean => a.to - a.from > 1

@@ -19,8 +19,8 @@ export class Fx {
   safe = { t: 0, r: 0, b: 0, l: 0 }
   home: () => { x: number; y: number } = () => ({ x: 60, y: 60 })
   arrive: (last: boolean) => void = () => {}
-  private a: Anchor = { x: 0, y: 0, on: false, k: 1 }; private dirty = false; private time = 0
-  constructor(host: HTMLElement) { this.c = el<HTMLCanvasElement>('canvas.fx'); host.appendChild(this.c); this.g = this.c.getContext('2d')!; this.resize() }
+  private a: Anchor = { x: 0, y: 0, on: false, k: 1 }; private dirty = false; private time = 0; private askAt = 0
+  constructor(host: HTMLElement) { this.c = el<HTMLCanvasElement>('canvas.fx'); host.appendChild(this.c); this.g = this.c.getContext('2d') as CanvasRenderingContext2D; this.resize() }
   resize(): void { this.d = Math.min(2, devicePixelRatio || 1); this.w = innerWidth; this.h = innerHeight; this.c.width = this.w * this.d; this.c.height = this.h * this.d }
   /** Coins leave a roof and arc to the ledger in the corner. */
   pay(x: number, y: number, n: number): void {
@@ -35,8 +35,10 @@ export class Fx {
   float(p: number, text: string, col = '#ffe2ae', size = 19): void { for (const f of this.floats) if (f.p === p && f.t < 500) f.y -= 20; this.floats.push({ p, x: 0, y: 0, t: 0, d: isCalm() ? 900 : 1250, text, col, size }); if (this.floats.length > 24) this.floats.shift() }
   sweep(x: number, y: number): void { this.trail.push(x, y); if (this.trail.length > 44) this.trail.splice(0, 2); this.trailT = 260 }
   frame(dt: number, view: CityView): void {
-    const { g, a } = this
     this.time += dt
+    // a phone short of memory may refuse this layer at first: go without, and ask again
+    if (!this.g) { if (this.time > this.askAt) { this.askAt = this.time + 1500; this.g = this.c.getContext('2d') as CanvasRenderingContext2D } if (!this.g) { for (const c of this.coins) if (c.live) { c.live = false; if (c.last) this.arrive(true) } this.floats.length = 0; this.trail.length = 0; return } }
+    const { g, a } = this
     const busy = this.deltas.length || this.captions.length || this.tills.length || this.numbers.length || this.floats.length || this.trail.length || this.coins.some(c => c.live)
     if (!busy && !this.dirty) return
     g.setTransform(this.d, 0, 0, this.d, 0, 0); g.clearRect(0, 0, this.w, this.h); this.dirty = !!busy

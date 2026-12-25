@@ -44,7 +44,7 @@ body{position:fixed;inset:0;overflow:hidden;overflow:clip}
 <div id="ui"></div>
 <div id="veil" role="img" aria-label="Half the City. The lights are coming on."><canvas></canvas><!--MARK--><h1>Half<i>the</i>City</h1><!--/MARK--></div>
 <div id="elsewhere" class="note-over" hidden><div role="alertdialog" aria-labelledby="ew"><h2 id="ew">The city is open somewhere else</h2><p>You opened it again in another tab, and it can only have one owner at a time. Everything is safe over there.</p><button id="here">Play here instead</button></div></div>
-<div id="trouble" class="note-over" hidden><div role="alertdialog"><h2>The lights did not come on</h2><p></p><button onclick="location.reload()">Try again</button></div></div>
+<div id="trouble" class="note-over" hidden><div role="alertdialog"><h2>The lights did not come on</h2><p>Your city is safe. Close a few other apps or tabs, then try again.</p><button onclick="location.reload()">Try again</button></div></div>
 <noscript><div class="note-over"><div><h2>The city needs JavaScript</h2><p>Turn it on for this page and the lights will come up.</p></div></div></noscript>
 <script>
 /* The waiting picture: the far bank before anybody has lit a window. One comes on with every step of the way. */
@@ -73,9 +73,10 @@ body{position:fixed;inset:0;overflow:hidden;overflow:clip}
   }
   function row(t,L){var px=-r()*40*k;while(px<W+10){var w=k*(L.w0+r()*L.w1),m=Math.abs((px+w/2)/W-.5)<.12?L.mid:1;house(t,px,w,k*(L.h0+r()*r()*L.h1)*m*tall*(H/844)*1.02,L);px+=w*(L.gap+r()*.2)}}
   function draw(){
+    if(!x&&!(x=c.getContext('2d')))return
     var i,g;seed=7;wins=[];d=Math.min(2,window.devicePixelRatio||1);k=Math.max(1,Math.min(1.75,Math.sqrt(W/390)));S=Math.round(H*.7);tall=W>H?.74:1
     c.width=W*d;c.height=H*d;land=document.createElement('canvas');land.width=W*d;land.height=S*d
-    var t=land.getContext('2d');t.setTransform(d,0,0,d,0,0)
+    var t=land.getContext('2d');if(!t){land=null;x.setTransform(d,0,0,d,0,0);x.fillStyle=lin(x,0,H,[[0,'#070c18'],[.5,'#1e3252'],[.7,'#4a5f80'],[.71,'#0a1222'],[1,'#05080f']]);x.fillRect(0,0,W,H);return}t.setTransform(d,0,0,d,0,0)
     x.setTransform(d,0,0,d,0,0);x.fillStyle=lin(x,0,S,[[0,'#070c18'],[.35,'#0e1a30'],[.66,'#1e3252'],[.88,'#3c5272'],[1,'#5f6d83']]);x.fillRect(0,0,W,S+2)
     // the last of the day behind the roofs, and cloud
     g=x.createRadialGradient(W*.3,S,0,W*.3,S,W*.75+120);g.addColorStop(0,'rgba(196,150,110,.34)');g.addColorStop(.4,'rgba(130,118,124,.16)');g.addColorStop(1,'rgba(80,96,130,0)');x.fillStyle=g;x.fillRect(0,0,W,S)
@@ -87,7 +88,7 @@ body{position:fixed;inset:0;overflow:hidden;overflow:clip}
     row(t,{u:.92,w0:34,w1:44,h0:42,h1:178,gap:1,mid:.5,near:1,top:'#0d1626',foot:'#131f35',side:'rgba(3,7,15,.36)',edge:'rgba(150,178,216,.26)',shade:'rgba(2,5,12,.36)',win:'122,150,194'});haze(.13,H*.05)
     // the quay: a wall, an arcade of dark arches, unlit lamps
     t.fillStyle='#0a111f';t.fillRect(0,S-k*7,W,k*7);t.fillStyle='rgba(160,184,220,.2)';t.fillRect(0,S-k*7,W,.8);for(i=0;i<W;i+=k*9){t.fillStyle='rgba(2,5,11,.7)';t.beginPath();t.arc(i,S-k*2.6,k*2.7,P,0);t.fill();t.fillRect(i-k*2.7,S-k*2.6,k*5.4,k*2.6);if((i/(k*9)|0)%4===0){t.fillStyle='#0a111f';t.fillRect(i+k*4.2,S-k*16,k*.7,k*9);t.fillRect(i+k*3.4,S-k*17.500,k*2.300,k*2)}}
-    x.drawImage(land,0,0,W,S);water()}
+    x.drawImage(land,0,0,W,S);water();land.width=land.height=1;land=null}
   // the river turns everything over and tears it a little
   function water(){
     var y,h=H-S,i;x.fillStyle='#0a1222';x.fillRect(0,S,W,h)
@@ -103,10 +104,10 @@ body{position:fixed;inset:0;overflow:hidden;overflow:clip}
     g.addColorStop(0,'rgba('+rgb+',.62)');g.addColorStop(.12,'rgba('+rgb+',.26)');g.addColorStop(.4,'rgba('+rgb+',.07)');g.addColorStop(1,'rgba('+rgb+',0)');x.fillStyle=g;x.fillRect(X-R,Y-R,R*2,R*2)
     var up=S-Y,len=Math.min(H-S-4,up*1.1+H*.09);for(i=0;i<len;i+=1.5){var e=(i-up*.8)/(H*.075),f=Math.exp(-e*e)*.34+.075*(1-i/len),q=i/(H-S);x.fillStyle='rgba('+rgb+','+f.toFixed(3)+')';var z=Math.sin((i+a[3]*77)*127.1)*43758.5;z-=Math.floor(z);if(z<.18+q*.5)continue;var w=a[2]*(1.2+i*.028)*(.45+z*1.1);x.fillRect(X-w/2+(z-.6)*(1+q*11)+Math.sin(i*.17+a[3]*6)*q*5,S+i,w,1.15)}
     x.globalCompositeOperation='source-over';x.fillStyle=core;x.fillRect(a[0]-.2,a[1],a[2]*1.65+.4,a[2]*3.5)}
-  function paint(){var n=Math.min(wins.length,Math.ceil(Math.min(want,.98)*wins.length));while(lit<n)glow(wins[lit++],'255,166,66','#ffe9b8');if(want>=1&&his){glow(his,'130,198,250','#eaf6ff');his=null}}
-  function size(){W=innerWidth||390;H=innerHeight||844;lit=0;draw();paint()}
+  function paint(){if(!x)return;var n=Math.min(wins.length,Math.ceil(Math.min(want,.98)*wins.length));while(lit<n)glow(wins[lit++],'255,166,66','#ffe9b8');if(want>=1&&his){glow(his,'130,198,250','#eaf6ff');his=null}}
+  function size(){W=innerWidth||390;H=innerHeight||844;lit=0;try{draw();paint()}catch(e){wins=[]}}
   size();addEventListener('resize',function(){if(v.parentNode)size()})
-  window.__veil=function(f){if(f>want){want=f;paint()}if(f>=1)setTimeout(function(){v.classList.add('gone');setTimeout(function(){v.remove();land=null;window.__veil=null},1500)},260)}
+  window.__veil=function(f){if(f>want){want=f;if(!x)size();else try{paint()}catch(e){}}if(f>=1)setTimeout(function(){v.classList.add('gone');setTimeout(function(){v.remove();c.width=c.height=1;x=null;window.__veil=null},1500)},260)}
 })()
 </script>
 <!--APP-->

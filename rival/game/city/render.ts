@@ -17,7 +17,7 @@ export const PALETTE = new Float32Array([
   /* 10 wasted */ 1, 0.4, 0.02, /* 11 can */ 1, 0.8, 0.52, /* 12 cannot */ 0.32, 0.4, 0.55, /* 13 take */ 1, 0.24, 0.09, /* 14 station */ 0.36, 0.95, 0.72, /* 15 white */ 1, 0.94, 0.82])
 
 export class Gfx {
-  gl: WebGL2RenderingContext; W = 0; H = 0; T: Record<string, Tex> = {}; pr: Record<string, Prog> = {}; cur!: Prog; tLight: Tex | null = null; tMask: Tex | null = null; tSign: WebGLTexture | null = null; empty!: WebGLVertexArrayObject
+  gl: WebGL2RenderingContext; W = 0; H = 0; T: Record<string, Tex> = {}; pr: Record<string, Prog> = {}; cur!: Prog; tLight: Tex | null = null; tMask: Tex | null = null; tSign: WebGLTexture | null = null; empty!: WebGLVertexArrayObject; /** A small machine: maps and lettering at half size. */ small = false; private signsDue = 0
   msaa = 4; hdr = true; draws = 0; tris = 0; float = 0; cam!: Camera; pending: (() => void)[] = []
   constructor(gl: WebGL2RenderingContext) { this.gl = gl }
   /** Compile everything; the driver may do it in parallel, so ask first and look later. */
@@ -35,7 +35,7 @@ export class Gfx {
       for (const h of sh) gl.deleteShader(h)
       tick((i + 1) / P.length); if (!par && i % 3 === 2) await new Promise(r => setTimeout(r, 0))
     }
-    this.empty = gl.createVertexArray()!; this.T = {}; this.W = this.H = 0; this.tLight = this.tex(2048, 2048, gl.RGBA8, 12); this.tMask = this.tex(1024, 1024, gl.RGBA8); this.signs()
+    this.empty = gl.createVertexArray()!; this.T = {}; this.W = this.H = 0; const m = this.small ? 1024 : 2048; this.tLight = this.tex(m, m, gl.RGBA8, this.small ? 11 : 12); this.tMask = this.tex(m / 2, m / 2, gl.RGBA8); this.signs()
   }
   use(n: string): void { this.cur = this.pr[n]; this.gl.useProgram(this.cur.p) }
   f1(n: string, v: number): void { this.gl.uniform1f(this.cur.u[n] ?? null, v) }
@@ -72,19 +72,28 @@ export class Gfx {
   }
   depth(o: Tex, s = 0): void { const gl = this.gl, r = gl.createRenderbuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); gl.bindRenderbuffer(gl.RENDERBUFFER, r); if (s) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, gl.DEPTH_COMPONENT24, o.w, o.h); else gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, o.w, o.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, r); o.r = r }
   kill(o: Tex | null): void { if (!o) return; const gl = this.gl; if (o.t) gl.deleteTexture(o.t); if (o.r) gl.deleteRenderbuffer(o.r); if (o.c) gl.deleteRenderbuffer(o.c); gl.deleteFramebuffer(o.f) }
-  targets(W: number, H: number, msaa: number): void {
-    const gl = this.gl; if (W === this.W && H === this.H && msaa === this.msaa && this.T.A) return
+  /** The pictures everything is painted into. False when the machine had no room for them: ask for less. */
+  targets(W: number, H: number, msaa: number): boolean {
+    const gl = this.gl; if (W === this.W && H === this.H && msaa === this.msaa && this.T.A) return true
+    for (let i = 0; i < 9 && gl.getError(); i++) { /* old news */ }
     for (const k in this.T) this.kill(this.T[k]); this.T = {}; this.W = W; this.H = H; this.msaa = msaa
     const T = this.T; T.refl = this.tex(Math.max(2, W >> 1), Math.max(2, H >> 1)); this.depth(T.refl); T.A = this.tex(W, H); this.depth(T.A); T.B = this.tex(W, H); this.depth(T.B)
     if (msaa > 1) {
       for (const n of [msaa, 2]) { const f = gl.createFramebuffer()!, c = gl.createRenderbuffer()!, o: Tex = { t: null, f, c, w: W, h: H }; gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, this.hdr ? gl.RGBA16F : gl.RGBA8, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); this.depth(o, n); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) { T.ms = o; break } this.kill(o) }
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, T.A.f); if (this.hdr && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { this.hdr = false; this.W = 0; this.targets(W, H, msaa); return }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.A.f); if (this.hdr && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { this.hdr = false; this.W = 0; return this.targets(W, H, msaa) }
     for (let i = 0, a = W >> 1, b = H >> 1; i < 6; i++) { T['d' + i] = this.tex(Math.max(a, 2), Math.max(b, 2)); a >>= 1; b >>= 1 }
+    for (let i = 0; i < 9; i++) { const e = gl.getError(); if (!e) break; if (e === gl.OUT_OF_MEMORY) { this.W = 0; return false } }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.B.f); const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; if (!ok) this.W = 0; return ok
   }
+  /** The lettering needs a drawing surface of its own. A phone short of memory may refuse one: blank boards, and ask again later. */
+  letters(now: number): boolean { if (!this.signsDue || now < this.signsDue) return false; this.signs(); return !this.signsDue }
   signs(): void {
-    const gl = this.gl, c = document.createElement('canvas'); c.width = 1024; c.height = 2048; const x = c.getContext('2d')!; x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 2048); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'
-    SIGNS.forEach((t, i) => { x.font = '700 112px "Copperplate","Futura","Avenir Next Condensed","Bodoni 72","Noto Serif Display",Georgia,serif'; const w = x.measureText(t).width; x.save(); x.translate(512, 2048 - (i + 0.5) * 128 + 4); x.scale(Math.min(3.2, 950 / w), 1); x.fillText(t, 0, 0); x.restore() })
+    const gl = this.gl, c = document.createElement('canvas'); let x: CanvasRenderingContext2D | null = null, k = this.small ? 0.5 : 1; if (this.tSign) gl.deleteTexture(this.tSign)
+    for (; k >= 0.25 && !x; k /= 2) { c.width = 1024 * k; c.height = 2048 * k; x = c.getContext('2d') } this.signsDue = x ? 0 : performance.now() + 2500
+    if (!x) { const t = this.tSign = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); c.width = c.height = 1; return }
+    const X = x; x.scale(c.width / 1024, c.width / 1024); x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 2048); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'
+    SIGNS.forEach((t, i) => { const x = X; x.font = '700 112px "Copperplate","Futura","Avenir Next Condensed","Bodoni 72","Noto Serif Display",Georgia,serif'; const w = x.measureText(t).width; x.save(); x.translate(512, 2048 - (i + 0.5) * 128 + 4); x.scale(Math.min(3.2, 950 / w), 1); x.fillText(t, 0, 0); x.restore() })
     const t = this.tSign = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); c.width = c.height = 1
   }
   /** Street light as a map of the ground: every lamp and every shop front leaves a stain. */
