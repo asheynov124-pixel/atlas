@@ -34,6 +34,7 @@ function bottle(s) {
   };
 }
 function wares(s) {
+  const purse = E.purse(s);
   const all = E.stallWorth(s) || 1;
   return WARES.map((d, i) => {
     const w = s.wares[i], seen = E.canSee(s, i), next = E.nextMilestone(w.n), toNext = next - w.n;
@@ -43,11 +44,11 @@ function wares(s) {
     const worth = E.worthOf(s, i), has = w.hand;
     return {
       i, id: d.id, name: d.name, blurb: d.blurb, owned: w.n > 0, count: w.n, worth, share: worth / all,
-      state: w.n ? 'owned' : !seen ? 'hidden' : cost.one <= s.money ? 'open' : 'shadow',
+      state: w.n ? 'owned' : !seen ? 'hidden' : cost.one <= purse ? 'open' : 'shadow',
       cost, n: { next: toNext, max: maxN },
-      can: { one: seen && cost.one <= s.money, ten: seen && cost.ten <= s.money, next: seen && cost.next <= s.money, max: maxN > 0 },
+      can: { one: seen && cost.one <= purse, ten: seen && cost.ten <= purse, next: seen && cost.next <= purse, max: maxN > 0 },
       milestone: { from: prev, at: next, share: (w.n - prev) / (next - prev), x: run(s, 'milestoneX', { x: 2, ware: i, at: next }).x },
-      hand: { has, cost: E.hireCost(s, i), can: !has && w.n > 0 && s.money >= E.hireCost(s, i), cycle: E.handMs(s, i), share: Math.min(1, w.cyc),
+      hand: { has, cost: E.hireCost(s, i), can: !has && w.n > 0 && purse >= E.hireCost(s, i), cycle: E.handMs(s, i), share: Math.min(1, w.cyc),
         pays: w.n ? E.quote(s, { src: 'hand', ware: i, ringN: s.copy ? s.copy.ring : 1, stall: E.handStall(s, i) }).total : 0 },
     };
   });

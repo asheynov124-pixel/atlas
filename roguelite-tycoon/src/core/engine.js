@@ -83,7 +83,7 @@ export function setCrack(s, p) {
 }
 export function makePour(s, t0) {
   const r = run(s, 'ringRate', { rate: 1, ware: s.fill, start: 0 });
-  const p = { t0, rate: Math.max(0.05, r.rate), start: r.start, ware: s.fill, lastRing: Math.floor(r.start), told: false, crackAt: 0, crackT: 0, free: false, autoTap: false };
+  const p = { t0, rate: Math.max(0.05, r.rate), start: r.start, ware: r.ware, lastRing: Math.floor(r.start), told: false, crackAt: 0, crackT: 0, free: false, autoTap: false };
   setCrack(s, p);
   return p;
 }
@@ -128,14 +128,34 @@ function letGo(s, t, shelve) {
     nextCustomer(s);
     return ok({ verdict: 'shelved' });
   }
-  sell(s, { src: 'thumb', ware: p.ware, ringN: j.ring, verdict: j.verdict, over: j.over, line: j.line, tap: j.tap, off: j.off, msToCrack: p.crackT - t, held: j.heldMs });
+  sell(s, { src: 'thumb', ware: p.ware, ringN: j.ring, verdict: j.verdict, over: j.over, line: j.line, tap: j.tap, off: j.off, msToCrack: p.crackT - t, held: j.heldMs, at: t });
   nextCustomer(s);
   return ok({ verdict: j.verdict });
 }
+// Perks that break glass. `smash` breaks the bottle in the hand; `alsoBreak` lets a sold one fall: every onCrack rule runs, nothing is lost but the sweeping up.
+export function smash(s) {
+  const p = s.pour; if (!p || p.smash || s.t < p.t0) return false;
+  p.smash = true; p.crackAt = Math.max(1, posAt(s, p, s.t) + TUNE.snap); p.crackT = s.t; return true;
+}
+export function alsoBreak(s, { ringN, ware, value }) {
+  s.stats.crack++; s.readyAt = Math.max(s.readyAt, s.t + TUNE.sweepMs);
+  run(s, 'onCrack', { pos: ringN, ringN, ware, value, share: 0, free: true, fell: true });
+  emit(s, 'crack', { ring: ringN, value: 0, crowdDelta: 0, free: true });
+}
+// Serve the present customer without the thumb leaving the glass: sell what is in it, then fill again at once.
+export function serveHeld(s, t = s.t) {
+  const p = s.pour; if (!p || s.depth || t < p.t0) return null;
+  const j = judge(s, p, t);
+  if (j.verdict === 'cracked') { crack(s); return j; }
+  s.pour = null;
+  sell(s, { src: 'thumb', ware: p.ware, ringN: j.ring, verdict: j.verdict, over: j.over, line: j.line, tap: j.tap, off: j.off, msToCrack: p.crackT - t, held: j.heldMs, at: t });
+  nextCustomer(s); startPour(s, t);
+  return j;
+}
 function crack(s) {
   const p = s.pour, ringN = Math.max(1, Math.floor(p.crackAt));
-  const e = { pos: p.crackAt, ringN, ware: p.ware, value: 0, share: TUNE.crackShare, free: false };
-  e.value = quote(s, { src: 'thumb', ware: p.ware, ringN: Math.min(ringN, s.rings), verdict: 'greedy', over: 0, line: s.cust.line }).total;
+  const e = { pos: p.crackAt, ringN, ware: p.ware, value: 0, share: TUNE.crackShare, free: false, smash: !!p.smash };
+  e.value = quote(s, { src: 'thumb', ware: p.ware, ringN: p.smash ? ringN : Math.min(ringN, s.rings), verdict: 'greedy', over: 0, line: s.cust.line }).total;
   s.pour = null; s.lastTouch = s.t; s.readyFrom = s.t; s.readyAt = s.t + TUNE.sweepMs; s.streak = 0;
   if (s.meta.first && s.stats.crack === 0) e.free = true;      // the first one is a joke, not a wound
   s.stats.crack++;
@@ -281,6 +301,13 @@ export function maxBuy(s, i) {
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (rawCost(s, i, m) <= s.money) lo = m; else hi = m; }
   return lo;
 }
+// What you may spend: money, plus whatever a perk lets you put on the debt.
+export const purse = s => s.money + Math.max(0, run(s, 'credit', { n: 0 }).n);
+function spend(s, cost) {
+  const short = Math.max(0, cost - s.money);
+  s.money = Math.max(0, s.money - cost); if (short) addDebt(s, short);
+  return short;
+}
 export function nextMilestone(n) { return TUNE.milestones.find(m => m > n) || Math.ceil((n + 1) / 100) * 100; }
 export const canSee = (s, i) => i === 0 || s.wares[i].n > 0 || s.wares[i - 1].n > 0;
 export function buy(s, i, want) {
@@ -290,18 +317,18 @@ export function buy(s, i, want) {
   const n = want === 'max' ? maxBuy(s, i) : want === 'next' ? nextMilestone(w.n) - w.n : Math.floor(want || 1);
   if (n < 1) return no('Not enough money.');
   const cost = rawCost(s, i, n);
-  if (cost > s.money) return no('Not enough money.');
-  s.money -= cost;
-  gain(s, i, n, cost);
+  if (cost > purse(s)) return no('Not enough money.');
+  const short = spend(s, cost);
+  gain(s, i, n, cost, short);
   return ok({ n, cost });
 }
 // Put `n` more of a ware on the stall, however it was come by.
-export function gain(s, i, n, cost = 0) {
+export function gain(s, i, n, cost = 0, short = 0) {
   const w = s.wares[i], first = w.n === 0, before = w.n;
   w.n += n;
   if (first && s.fillAuto) s.fill = i;
   emit(s, 'buy', { ware: i, n, cost, count: w.n, first });
-  run(s, 'onBuy', { ware: i, n, cost, first });
+  run(s, 'onBuy', { ware: i, n, cost, first, short });
   for (let m = nextMilestone(before); m <= w.n; m = nextMilestone(m)) {
     const e = run(s, 'milestoneX', { x: 2, ware: i, at: m });
     w.x = fin(w.x * e.x);
@@ -314,10 +341,10 @@ function hire(s, i) {
   const w = s.wares[i];
   if (!w || !w.n) return no('Nothing for it to sell.');
   if (w.hand) return no('That one has a Hand already.');
-  if (s.money < hireCost(s, i)) return no('Not enough money.');
-  s.money -= hireCost(s, i); w.hand = true; w.cyc = 0;
+  if (purse(s) < hireCost(s, i)) return no('Not enough money.');
+  const short = spend(s, hireCost(s, i)); w.hand = true; w.cyc = 0;
   emit(s, 'hire', { ware: i, cost: hireCost(s, i) });
-  run(s, 'onHire', { ware: i, cost: hireCost(s, i) });
+  run(s, 'onHire', { ware: i, cost: hireCost(s, i), short });
   return ok();
 }
 export const handMs = (s, i) => Math.max(50, run(s, 'handCycle', { ms: WARES[i].cycle / (s.leg ? s.leg.handX : 1), ware: i }).ms);
@@ -652,8 +679,8 @@ const STALL = {
   cancel(s) { s.pour = null; return ok(); },
   gesture(s, a, t) {
     if (!s.pour || t < s.pour.t0) return no('Nothing in your hand.');
-    const pos = posAt(s, s.pour, t); run(s, 'onGesture', { kind: a.kind, pos, ring: Math.max(1, Math.floor(pos + TUNE.snap)) });
-    if (s.pour) setCrack(s, s.pour);
+    const pos = posAt(s, s.pour, t); run(s, 'onGesture', { kind: a.kind, pos, ring: Math.max(1, Math.floor(pos + TUNE.snap)), t });
+    if (s.pour) { if (s.pour.smash) crack(s); else setCrack(s, s.pour); }
     return ok();
   },
   fill(s, a) {

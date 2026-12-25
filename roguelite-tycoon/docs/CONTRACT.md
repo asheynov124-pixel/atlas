@@ -247,6 +247,7 @@ A sale is always worked out in this order, whoever makes it:
 | `handCycle` | value | `{ms, ware}` |
 | `shelfRate` `shelfCap` `shelfPlaces` | value | `{ms}` per doubling, `{cap}` doublings, `{n}` |
 | `buyCost` | value | `{cost, ware, n}` |
+| `credit` | value | `{n}` how much more than your money you may spend; the shortfall goes on the debt (`onBuy`, `onHire` then carry `short`) |
 | `milestoneX` | value | `{x, ware, at}` |
 | `tollDue` | value | `{due, leg}` |
 | `debtTerms` | value | `{offer, costs, growth}` |
@@ -256,7 +257,7 @@ A sale is always worked out in this order, whoever makes it:
 | `onRing` | event | `{ring}` the fill passed a ring while held |
 | `onGesture` | event | `{kind, pos, ring}` |
 | `afterSale` | event | the finished sale: `{src, ware, ringN, ring, verdict, over, stall, crowd, total, crowdDelta, depth, data, tap, off, msToCrack}` |
-| `onCrack` | event | `{pos, ringN, value, ware, share, free}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts |
+| `onCrack` | event | `{pos, ringN, value, ware, share, free, smash?, fell?}` set `share` (of the crowd that leaves) or `free=true` before the crowd reacts. `smash`: broken on purpose by `h.smash()`. `fell`: a bottle already sold, broken by `h.alsoBreak()` |
 | `onHandSale` | event | same as `afterSale`, only `src:'hand'`, run just before it |
 | `onShelve` `onShelfTick` `onShelfSell` | event | `{slot, bottle, value?}` bottle = `{ware, stall, ringN, age, ms}`. In `onShelfSell` you may set `e.x` (extra multiplier) |
 | `onCrowd` | event | `{from, to, why}` |
@@ -291,6 +292,8 @@ A sale is always worked out in this order, whoever makes it:
 | `drop(kind, {value, ttl, data})` | put a thing on the sand; returns its id |
 | `newCustomer({line, kind})` | replace the present customer |
 | `after(ms, data)` | calls this perk's `hooks.onTimer(c, data)` later in stall time |
+| `smash()` | break the bottle in the hand, now, wherever it has filled to |
+| `alsoBreak({ringN, ware, value})` | a sold bottle breaks after all: all `onCrack` rules run, nobody leaves, but there is sweeping up |
 | `isHolding()` `idleMs()` | thumb on the glass? ms since it last was |
 
 Rules for authors: one sentence; no plain percentage; the multiplier's limit is in the sentence; it must change what the thumb does, when you let go, what you buy, or what counts as success. Text never has an em dash. Always call `h.fire` when something happens. Add nothing to state except `c.me`.

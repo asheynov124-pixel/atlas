@@ -80,6 +80,8 @@ export function helpers(s, id) {
     drop: (kind, o) => E.dropThing(s, kind, o),
     newCustomer: o => E.nextCustomer(s, o),
     after: (ms, data) => { s.timers.push({ at: s.t + ms, id, data }); },
+    smash: () => E.smash(s),
+    alsoBreak: o => E.alsoBreak(s, o),
     isHolding: () => !!s.pour && s.pour.t0 <= s.t,
     idleMs: () => (s.pour ? 0 : s.t - s.lastTouch),
     // stops only
