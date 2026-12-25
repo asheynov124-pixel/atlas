@@ -27,13 +27,20 @@ No dependencies, only + - * / and comparisons, so they play the same in Node and
 Measured over 100 fresh maps per pairing, so any single figure can be off by up to about 10 points.
 
 ## The boss
-Mirror was built by an AI coach whose whole idea is counterpunching. It won the league's first ranked round on the real city
-(2,160 games, nine entrants) and then a final of 400 fresh maps per pairing, fixed in advance: 91.5% against Feral, 81.0% against
-Meridian, 95.0% against Foresight. Every lower bound, corrected for the number of comparisons, is above 74%.
+Mirror is a strong boss, **not the league champion**. It won round one and its final. In round two, with all seven coaches entered
+and improved, a second final (400 fresh maps per pairing, fixed in advance, intervals corrected for all comparisons) found **no champion**:
+
+| | against Mirror | verdict |
+|---|---|---|
+| Actuary, second version | wins 57.5% | too close to call |
+| Meridian, second version | wins 65.3% | really better |
+| Famine, first version | wins 53.3% | too close to call |
+
+Actuary really beats Famine (62.0%); Actuary and Meridian are tied (55.0%), and so are Meridian and Famine (52.5%).
+Those three are in `rival/league/versions/city-1.0.0/` but are not packaged for the game yet. Mirror stays the boss until one is.
 
 ## Honestly
-- **Champion of round one, not of a finished league.** Two of the seven coaches (Famine and All In) had not entered yet, nobody had a second round,
-  and no exploiter has tried to break Mirror. A weakness may be easy to find.
+- Two ranked rounds only (5,075 games), and no exploiter has tried to break anyone. A weakness may be easy to find.
 - Steps 1 to 6 are early evolved bots: characters for a ladder, not contenders. The jump from step 6 to step 7 is steep.
 - Never tested in the long solo game, only in sixty-day duels. After day 57 Mirror keeps the last page of its timetable.
 - Never played against a person.
