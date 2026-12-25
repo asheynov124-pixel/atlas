@@ -138,7 +138,7 @@ export default [
   },
   {
     id: 'hare.let_it_ride', backer: 'hare', name: 'Let It Ride', rarity: 2,
-    text: 'Honest pours also fill a pot, paid times the pours in it, up to x10: press to take it before one dishonest pour empties it.',
+    text: 'Each honest pour also adds its price to a pot: press to take it times its pours, up to x10, before any other pour empties it.',
     gild: 'Up to x25.',
     init: { pot: 0, n: 0 },
     counter: c => ({ n: Math.min(c.g ? 25 : 10, c.me.n), max: c.g ? 25 : 10, label: 'riding' }),
