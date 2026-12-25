@@ -146,4 +146,13 @@ export function scarf(c, t, len = 190, dir = 1, { bone = BONE, ink = INK, k = 1 
   const e = up[N], f = dn[N]; e[2] = f[2] = 1; const tip = [[e[0] - dir * 13, lerp(e[1], f[1], .5), 1]]; const p = spl([...up, ...tip, ...dn.reverse()]); key(c, p, RED, 3, bone); c.fillStyle = RED2; const q = new Path2D(); for (let i = 1; i < N; i += 2) { const a = up[i], b = up[i + 1], m = dn[N - i] || a; wedge(q, a[0], lerp(a[1], m[1], .35), (a[0] + b[0]) / 2, lerp(a[1], m[1], .7), b[0] + dir * 14, lerp(a[1], m[1], .45), 3.4, .5) } c.fill(q);
   key(c, spl('-19,-146! 0,-138 20,-147! 23,-136 12,-128 -10,-128 -21,-136'), RED, 2.4, bone); c.fillStyle = RED2; c.fill(cut('-14,-139 0,-132 16,-140 2.6 .5'));
 }
-export { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD };
+
+// ---------- one spoken line from src/story, remembered so it is not said twice. app.story may offer say(kind) itself.
+import * as STORY from '../story/index.js';
+import { pick, pickDawn, render, mark } from '../story/select.js';
+export const memOf = app => app.mem || (app.profile && app.profile.flags && app.profile.flags.story) || STORY.newMemory();
+export function keepMem(app, mem) { if (app.setMem) return app.setMem(mem); if (app.mem !== undefined) app.mem = mem; if (app.profile) { app.profile.flags = app.profile.flags || {}; app.profile.flags.story = mem } app.saveProfile && app.saveProfile() }
+export function tell(app, kind, live = true) { try { const m = memOf(app), f = STORY.factsFor(m, app.profile || {}, live ? app.v : null), e = pick(kind, f, m.seen, Math.random); if (!e) return null; keepMem(app, { ...m, seen: mark(m.seen, e.id) }); return render(e, f) } catch (e) { return null } }
+export function tellDawn(app) { try { const m = memOf(app), f = STORY.factsFor(m, app.profile || {}, null); return { facts: f, talks: pickDawn(f, m.seen, Math.random).map(e => ({ id: e.id, lines: render(e, f) })) } } catch (e) { return { facts: STORY.emptyFacts(), talks: [] } } }
+export const heard = (app, id) => { const m = memOf(app); keepMem(app, { ...m, seen: mark(m.seen, id) }) };
+export { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, STORY };

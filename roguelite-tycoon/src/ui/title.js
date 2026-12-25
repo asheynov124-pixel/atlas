@@ -7,8 +7,8 @@ import { fmt } from '../core/index.js';
 const WALK = ['-4,0! -5,-12 -3,-19 -1,-22 -2,-26 1,-28 4,-25 3,-21 5,-14 5,0!', '-5,0! -3,-14 -2,-17 -6,-19! 0,-21 1,-26 3,-21 7,-18! 3,-17 4,-10 6,0!', '-5,0! -5,-14 -3,-19 -1,-20! -1,-27! 4,-27! 4,-20! 5,-14 5,0!'];
 const S = { t0: 0, spent: 0, up: 0 };
 const place = L => { const s = L.H / 844; return L.land
-  ? { m: [L.W * .615, 508], r: 172, girl: [L.W * .615 - 40, 716, 1.18], hor: 712, coin: [L.W * .13, 742, 184], word: [['MOONWRACK', 34, 262, L.W - 68, 1.62]] }
-  : { m: [L.W * .6, 490 * s + L.top * .3], r: 103 * min(1.1, s), girl: [L.W * .6 - 26, 634 * s + 6, .8 * min(1.1, s)], hor: 630 * s, coin: [L.W / 2, L.H - L.bot - 82 * s, 112 * min(1, s)], word: [['MOON', 14, L.top + 128 * s, L.W - 28, 1.3 * s], ['WRACK', 14, L.top + 264 * s, L.W - 28, 1.62 * s]] } };
+  ? { m: [L.W * .63, 526], r: 160, girl: [L.W * .63 - 40, 716, 1.12], hor: 712, coin: [L.W * .13, 742, 184], word: [['MOONWRACK', 34, 262, L.W - 68, 1.62]] }
+  : { m: [L.W * .61, 500 * s + L.top * .3], r: 103 * min(1.1, s), girl: [L.W * .6 - 26, 634 * s + 6, .8 * min(1.1, s)], hor: 630 * s, coin: [L.W / 2, L.H - L.bot - 82 * s, 112 * min(1, s)], word: [['MOON', 14, L.top + 128 * s, L.W - 28, 1.3 * s], ['WRACK', 14, L.top + 264 * s, L.W - 28, 1.62 * s]] } };
 function word(c, W, col, dx = 0, dy = 0) { for (const [s, x, y, w, sy] of W) { const z = w / measure(c, s, 1); txt(c, s, x + dx, y + dy, z, col, { sy }) } }
 function plate(L, p) { // everything that does not move, printed once
   return baked('title', L.W, L.H, c => {
@@ -43,8 +43,10 @@ export default {
     const go = fresh => { if (S.spent) return; S.spent = kit.t; app.audio && app.audio.ui && app.audio.ui('coin'); setTimeout(() => app.go(run && !fresh ? 'continue' : 'begin'), kit.calm ? 60 : 520) };
     region('coin', x - z * .8, y0 - z * .7, z * 1.6, z * 1.5, { tap: () => go(false), key: ['Enter', 'Space'], label: run ? 'Carry on with the night' : 'Tap the coin to begin' });
     if (sp) return; const zt = 17 * k;
-    if (L.land) { txt(c, run ? 'CARRY ON' : 'SPEND IT', x + z * .72, y0 + 26, 62, INK, { sy: 1.25 }); txt(c, run ? this.line(app) : 'One coin. One night. The sea is waiting.', x + z * .72, y0 + 62, 25, INK, { f: LAB, ls: .3 }) }
-    else txt(c, run ? 'CARRY ON' : 'TAP THE COIN', x, y0 - z * .66, zt, INK, { f: LAB, a: 'center', ls: 1 });
+    if (L.land) { txt(c, run ? 'CARRY ON' : 'SPEND IT', x + z * .72, y0 + 44, 62, INK, { sy: 1.25 }); txt(c, run ? this.line(app) : 'One coin. One night. The sea is waiting.', x + z * .72, y0 + 80, 25, INK, { f: LAB, ls: .3 }) }
+    else { txt(c, run ? 'CARRY ON' : 'TAP THE COIN', x, y0 - z * (run ? .84 : .66), zt, INK, { f: LAB, a: 'center', ls: 1 }); if (run) txt(c, this.line(app), x, y0 - z * .66, 15, INK, { f: LAB, a: 'center', ls: .2 }) }
+    const by = L.H - L.bot - (L.land ? 62 : 44); tag(c, 'settings', L.W - (L.land ? 40 : 14), by, 'SETTINGS', { a: 'right', size: L.land ? 19 : 15, tap: () => app.go('pause', { from: 'title' }), key: 'KeyP' });
+    if (run) tag(c, 'fresh', L.land ? L.W - 210 : 14, by, 'NEW NIGHT', { a: L.land ? 'right' : 'left', size: L.land ? 19 : 15, tap: () => go(true), key: 'KeyN' });
   },
-  line(app) { return 'Tonight is not over.' },
+  line(app) { const r = typeof app.savedRun === 'object' && app.savedRun; return r && r.leg ? `Toll ${r.leg.i + 1} of 12. ${r.lamps} ${r.lamps === 1 ? 'lamp' : 'lamps'} lit.` : 'Tonight is not over.' },
 };
