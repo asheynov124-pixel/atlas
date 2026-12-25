@@ -5,7 +5,7 @@ account. They work on a phone or a laptop and remember your entries in that brow
 
 | App | What it does | Same logic as |
 |---|---|---|
-| [Trade Governor](trade-governor.html) | An order ticket. Fill it in and the governor stamps it APPROVED or BLOCKED, with every reason, against your rules and your account. A journal records what you did next. | [`schwab-copilot/governor.py`](../schwab-copilot/governor.py) |
+| [Trade Governor](trade-governor.html) | An order ticket. Fill it in and the governor stamps it APPROVED or BLOCKED, with every reason, against your rules and your account. A journal records what you did next, and an order you placed counts toward your limits until you update your numbers. | [`schwab-copilot/governor.py`](../schwab-copilot/governor.py) |
 | [ICM Trainer](icm-trainer.html) | How good a hand must be to call an all-in near the money: the ICM bar, the chip-EV bar, and twenty hands ranked between them. Plus prize equity and a scored drill. | [`wsop-coach/icm.py`](../wsop-coach/icm.py) |
 
 ## As Mac apps
@@ -36,16 +36,23 @@ and *Paste a backup* once to move your rules, account and journal into it.
 - **On a phone:** use the copies Claude published for you (links in the chat), or host this folder
   the way Jelly Loop is hosted. Any static host works; there is no server code.
 
+In the Trade Governor, *My account* asks you to confirm the numbers are right, as of now. After 15
+minutes (your rule to change) they are old, and new risk is blocked until you confirm them again.
+Orders that only reduce risk still pass, with a warning.
+
 Your entries live in that browser's storage, on that device. Nothing is sent anywhere, which is
 the point for a restricted list of firm clients. The flip side: a phone and a laptop each keep
 their own copy, and clearing the browser's data clears them. Use the *Copy* buttons for a backup
-on Scoreboard Sunday; the backups are the same JSON files the command-line tools read.
+on Scoreboard Sunday; the backups are the same JSON files the command-line tools read. Pasting one
+in checks it first: an empty, damaged or different file is refused and nothing changes.
 
 ## How they stay honest
 
 Each page keeps its rules in one block, `<script id="core">`, written line for line from the
 Python. [`parity.mjs`](parity.mjs) runs thousands of random orders and tournament spots through
-both and fails on the first difference, down to the wording of each reason. It runs on every push
+both and fails on the first difference, down to the wording of each reason. A third of the orders
+are damaged on purpose: junk values, missing fields, misspelled names. It also checks how the Trade
+Governor loads backups, adds up positions and counts placed orders. It runs on every push
 (see `.github/workflows/proving-ground.yml`), and by hand with:
 
 ```

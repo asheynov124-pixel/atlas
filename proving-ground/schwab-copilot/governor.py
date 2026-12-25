@@ -557,7 +557,8 @@ def check(order: dict, constitution: dict, account: dict, now: str | None = None
     # 3. Instruments and direction. Options and shorts always block until they can be sized.
     for name in r["old_settings"]:
         warn("old-setting", f"{name} in your rules no longer does anything. The governor cannot "
-             "size options or short sales yet, so it always blocks them. Delete that line.")
+             "size options or short sales yet, so it always blocks them. Remove it from your "
+             "rules.")
     if o["option"]:
         block("instrument", "This is an option. The governor cannot size options yet, so it "
               "always blocks them.")
