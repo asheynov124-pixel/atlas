@@ -20,11 +20,16 @@ export interface Purse {
    * one has only set aside, instead of stopping or being cut short over money that is about to come back.
    */
   shared?: boolean;
+  /** Told when such a wait begins and ends, in the context of the work that waits. */
+  onWait?: (waiting: boolean) => void;
   /** Called after each paid call so the job can save its running total. */
   onSpend?: (spentUsd: number) => void;
 }
 
 const store = new AsyncLocalStorage<Purse>();
+
+/** Long enough for a whole file and the thinking before it. With money for one full-length reply but not two, both sides get this instead of taking turns. */
+const ROOMY_OUTPUT_TOKENS = 32_000;
 
 /** Shorter replies than this aren't worth paying for, so the job pauses instead. */
 const MIN_OUTPUT_TOKENS = 1000;
@@ -67,17 +72,37 @@ function moneyBack(purse: Purse, signal?: AbortSignal) {
   });
 }
 
+function wake(purse: Purse) {
+  for (const go of [...(waiting.get(purse) ?? [])]) go();
+}
+
+/** From now on only one piece of work uses this purse, so nothing in it is kept back for another. */
+export function stopSharing(purse: Purse) {
+  purse.shared = false;
+  wake(purse);
+}
+
 /** `reserve`, except that in a shared purse it waits while the other piece of work holds money this call needs. */
 export async function reserveInTurn(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0, signal?: AbortSignal): Promise<Hold> {
-  while (purse?.shared && purse.reservedUsd > 0) {
-    signal?.throwIfAborted();
-    const need = ((inputTokens * price[0] + (thinkingTokens + maxTokens) * price[1]) / 1e6) * (1 - 1e-9);
-    const left = Math.min(purse.limitUsd - purse.spentUsd - purse.reservedUsd, (budgetRemaining() ?? Infinity) - monthReserved);
-    if (need <= left) break;
-    await moneyBack(purse, signal);
+  let waited = false;
+  let tokens = maxTokens;
+  try {
+    while (purse?.shared) {
+      signal?.throwIfAborted();
+      const cost = (n: number) => ((inputTokens * price[0] + (thinkingTokens + n) * price[1]) / 1e6) * (1 - 1e-9);
+      const left = Math.min(purse.limitUsd - purse.spentUsd - purse.reservedUsd, (budgetRemaining() ?? Infinity) - monthReserved);
+      tokens = 2 * cost(maxTokens) <= left ? maxTokens : Math.min(maxTokens, ROOMY_OUTPUT_TOKENS);
+      if (cost(tokens) <= left || !(purse.reservedUsd > 0)) break;
+      if (!waited) purse.onWait?.(true);
+      waited = true;
+      await moneyBack(purse, signal);
+    }
+  } finally {
+    if (waited) purse?.onWait?.(false);
   }
   signal?.throwIfAborted();
-  return reserve(purse, price, inputTokens, maxTokens, thinkingTokens);
+  // The other one may have finished meanwhile, and then there is nobody to leave anything for.
+  return reserve(purse, price, inputTokens, purse?.shared ? tokens : maxTokens, thinkingTokens);
 }
 
 /** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. `thinkingTokens` is for companies that bill thinking on top of the reply length. */
@@ -111,11 +136,10 @@ export function reserve(purse: Purse | undefined, price: [number, number], input
       purse.reservedUsd = Math.max(0, purse.reservedUsd - held);
       // Float sums can leave a crumb behind, which nobody would ever hand back.
       if (purse.reservedUsd < 1e-9) purse.reservedUsd = 0;
-      if (costUsd > 0) {
-        purse.spentUsd += costUsd;
-        purse.onSpend?.(purse.spentUsd);
-      }
-      for (const go of [...(waiting.get(purse) ?? [])]) go();
+      if (costUsd > 0) purse.spentUsd += costUsd;
+      // Before anything that could fail, or the other one would wait for ever.
+      wake(purse);
+      if (costUsd > 0) purse.onSpend?.(purse.spentUsd);
     },
   };
 }

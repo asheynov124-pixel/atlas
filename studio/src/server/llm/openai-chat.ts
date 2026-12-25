@@ -309,10 +309,10 @@ export const openaiChatAdapter: ProviderAdapter = {
     try {
       yield* runOnce(req, model, ctx, false);
     } catch (err) {
-      if (req.showThinking && ctx.providerId === 'google' && !thinkingRefused && isThinkingRefused(err)) {
+      if (req.showThinking && ctx.providerId === 'google' && isThinkingRefused(err)) {
         thinkingRefused = true;
         console.error(`[ai] Google wouldn't show Gemini's thinking, so it carries on without: ${(err as Error).message.slice(0, 200)}`);
-        yield* openaiChatAdapter.stream(req, model, ctx);
+        yield* openaiChatAdapter.stream({ ...req, showThinking: false }, model, ctx);
         return;
       }
       if (req.tools?.length && isToolsUnsupported(err)) {

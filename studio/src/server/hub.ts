@@ -218,7 +218,7 @@ export function subscribe(
     if ((ev.seq ?? -1) <= lastSeq) return;
     lastSeq = ev.seq!;
     // Coalesced text/reasoning were already delivered live as deltas. Say how far that was, or a phone that reconnects gets them twice.
-    if (ev.type === 'text' || ev.type === 'reasoning') return onEvent({ type: 'mark', seq: ev.seq });
+    if (ev.type === 'text' || ev.type === 'reasoning') return onEvent({ type: 'mark', seq: ev.seq, of: ev.type, channel: ev.channel });
     onEvent(ev);
   };
   const onDelta = (ev: RunEvent) => onEvent({ ...ev, live: true });

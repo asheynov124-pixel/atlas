@@ -238,6 +238,23 @@ test('when one runs into a limit, the other finishes its step before the job pau
   assert.equal(job.status, 'ready', job.message);
 });
 
+test('removing a job whose AI is slow to let go leaves nothing behind', async () => {
+  let letGo!: () => void;
+  const held = new Promise<void>((r) => (letGo = r));
+  ai.build = (r) => ({ ...write(GOOD('ok')), wait: held });
+  const id = await start();
+  while (!log.some((c) => c.kind === 'build')) await new Promise((r) => setTimeout(r, 5));
+  const { runId } = saved(id);
+  // Stopping waits up to 8 seconds; the clock is moved on instead of sitting through it.
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((f: any, ms: number, ...a: any[]) => real(f, ms === 8000 ? 1 : ms, ...a)) as any;
+  try { assert.equal((await call('DELETE', `/${id}`)).status, 200); } finally { globalThis.setTimeout = real; }
+  letGo();
+  const left = () => [get<any>('SELECT COUNT(*) n FROM run_events WHERE run_id = ?', runId).n, get<any>('SELECT status FROM runs WHERE id = ?', runId).status];
+  for (let i = 0; i < 200 && (left()[1] === 'running' || left()[0]); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(left(), [0, 'cancelled']);
+});
+
 test('their thinking and every file can be followed, each on its own channel, and go when the job is removed', async () => {
   ai.build = (r) => ({ ...write(`${GOOD(`build by ${r.model}`)}\n// ${'x'.repeat(20_000)}`), reasoning: `${r.model} thinks about plants.` });
   ai.test = () => ({ text: JSON.stringify(verdict()), reasoning: 'Is the button big enough?' });

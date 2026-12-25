@@ -77,6 +77,14 @@ export function foldEvent(items: TimelineItem[], ev: RunEvent): TimelineItem[] {
   }
 }
 
+/** Takes back the last `n` letters of a stream. They were shown before they were saved, so a reconnect sends them again. */
+export function unsay(items: TimelineItem[], kind: 'text' | 'reasoning', channel: string | undefined, n: number): TimelineItem[] {
+  const at = items.findLastIndex((i) => i.kind === kind && i.channel === channel);
+  if (at < 0 || !n) return items;
+  const text = (items[at].text ?? '').slice(0, -n);
+  return text ? items.with(at, { ...items[at], text }) : items.toSpliced(at, 1);
+}
+
 export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent) => void): RunState {
   const [state, setState] = useState<RunState>({ items: [], events: [], status: 'idle', cost: 0 });
   const cb = useRef(onEvent);
@@ -93,6 +101,7 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
     let retry = 0;
     // Words arrive many times a second, from two AIs at once in a race. Draw them a few times a second instead.
     let words: RunEvent[] = [];
+    const unsaved = new Map<string, { kind: 'text' | 'reasoning'; channel?: string; n: number }>();
     let timer: number | undefined;
     const draw = () => {
       window.clearTimeout(timer);
@@ -112,9 +121,16 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
           if (ev.seq <= lastSeq) return;
           lastSeq = ev.seq;
         }
-        if (ev.type === 'mark') return;
+        if (ev.type === 'mark') {
+          unsaved.delete(`${ev.of} ${ev.channel}`);
+          return;
+        }
         cb.current?.(ev);
         if (ev.type === 'text' || ev.type === 'reasoning' || ev.type === 'writing') {
+          if (ev.type !== 'writing' && ev.seq == null) {
+            const key = `${ev.type} ${ev.channel}`;
+            unsaved.set(key, { kind: ev.type, channel: ev.channel, n: (unsaved.get(key)?.n ?? 0) + ev.delta.length });
+          }
           words.push(ev);
           timer ??= window.setTimeout(draw, 100);
           return;
@@ -141,6 +157,10 @@ export function useRun(runId: string | null | undefined, onEvent?: (ev: RunEvent
       es.onerror = () => {
         es?.close();
         if (stopped) return;
+        draw();
+        const again = [...unsaved.values()];
+        unsaved.clear();
+        if (again.length) setState((s) => ({ ...s, items: again.reduce((items, u) => unsay(items, u.kind, u.channel, u.n), s.items) }));
         retry++;
         setTimeout(open, Math.min(10_000, 500 * 2 ** retry));
       };

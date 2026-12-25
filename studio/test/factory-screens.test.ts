@@ -5,7 +5,7 @@ import { headline, seasonRows } from '../src/web/components/duel/words.js';
 import { cleanReport, problemsIn } from '../src/web/components/factory/probe.js';
 import { doingNow, stepsOf } from '../src/web/components/factory/watching.js';
 import { isBusy, raceToShow, storyOf, versionStatus } from '../src/web/components/factory/words.js';
-import { foldEvent, type TimelineItem } from '../src/web/lib/useRun.js';
+import { foldEvent, unsay, type TimelineItem } from '../src/web/lib/useRun.js';
 
 const fine = { blank: false, errors: [], tooWide: [], smallTargets: [], smallText: [], pressed: 3, pressErrors: [] };
 
@@ -115,4 +115,12 @@ test('watching: two AIs talking over each other stay apart, and a draft gives wa
   assert.equal(doingNow(done), 'Working out what’s next');
   const broken = stepsOf(fold([{ type: 'tool_call', id: 'c', name: 'check_preview', input: {}, channel: 'a' }, { type: 'tool_result', id: 'c', name: 'check_preview', output: 'BUILD FAILED', isError: true, ms: 1, channel: 'a' }]), 'a') as any[];
   assert.deepEqual([broken[0].text, broken[0].code], ['Checked: it doesn’t open yet', 'BUILD FAILED']);
+});
+
+test('watching: words that will be sent again after a reconnect are taken back first', () => {
+  const items: TimelineItem[] = [{ kind: 'reasoning', channel: 'a', text: 'one two ' }, { kind: 'reasoning', channel: 'b', text: 'B' }];
+  const back = unsay(unsay(items, 'reasoning', 'a', 4), 'reasoning', 'b', 1);
+  assert.deepEqual(back, [{ kind: 'reasoning', channel: 'a', text: 'one ' }]);
+  assert.equal(foldEvent(back, { type: 'reasoning', channel: 'a', delta: 'two three' })[0].text, 'one two three');
+  assert.equal(unsay(items, 'text', 'a', 4), items);
 });

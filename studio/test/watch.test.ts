@@ -31,8 +31,8 @@ test('money: side by side, a call waits for money the other only set aside', asy
   const purse = newPurse(1);
   purse.shared = true;
   const price: [number, number] = [0, 10]; // $0.80 for 80,000 tokens
-  const a = await reserveInTurn(purse, price, 0, 80_000);
-  assert.equal(a.maxTokens, 80_000);
+  const a = await reserveInTurn(purse, [0, 25], 0, 32_000);
+  assert.equal(a.maxTokens, 32_000);
   const got: Awaited<ReturnType<typeof reserveInTurn>>[] = [];
   const waiting = reserveInTurn(purse, price, 0, 80_000).then((h) => got.push(h));
   await new Promise((r) => setTimeout(r, 20));
@@ -40,16 +40,34 @@ test('money: side by side, a call waits for money the other only set aside', asy
   a.settle(0.1);
   await waiting;
   const [b] = got;
-  assert.equal(b.maxTokens, 80_000);
+  assert.equal(b.maxTokens, 32_000);
   // Stop is heard while waiting.
   const stop = new AbortController();
-  const third = reserveInTurn(purse, price, 0, 80_000, 0, stop.signal);
+  const third = reserveInTurn(purse, [0, 20], 0, 80_000, 0, stop.signal);
   stop.abort(new Error('stopped'));
   await assert.rejects(third, /stopped/);
   b.settle(0.895);
   // With nobody left to wait for, the limit is the limit.
   await assert.rejects(reserveInTurn(purse, price, 0, 80_000), /spending limit/);
   assert.ok(purse.spentUsd <= purse.limitUsd);
+});
+
+test('money: with too little for two full replies, both get shorter ones instead of taking turns', async () => {
+  const purse = newPurse(0.7);
+  purse.shared = true;
+  const waits: boolean[] = [];
+  purse.onWait = (w) => waits.push(w);
+  const price: [number, number] = [0, 10]; // $0.64 for 64,000 tokens
+  const [a, b] = [await reserveInTurn(purse, price, 0, 64_000), await reserveInTurn(purse, price, 0, 64_000)];
+  assert.deepEqual([a.maxTokens, b.maxTokens, waits], [32_000, 32_000, []]);
+  const c = reserveInTurn(purse, price, 0, 64_000);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(waits, [true], 'and it says so when one really has to wait');
+  // Saving the new total fails, which must not leave the other one waiting for ever.
+  purse.onSpend = () => { throw new Error('disk full'); };
+  assert.throws(() => a.settle(0.01), /disk full/);
+  assert.equal((await c).maxTokens, 32_000);
+  assert.deepEqual(waits, [true, false]);
 });
 
 test('two streams at once are saved apart, and a reconnect repeats nothing', async () => {
@@ -66,6 +84,7 @@ test('two streams at once are saved apart, and a reconnect repeats nothing', asy
   const second: any[] = [];
   subscribe(run.id, seen + 1, (e) => second.push(e), () => {})();
   assert.deepEqual(second.map((e) => e.delta), ['more']);
+  assert.deepEqual(first.filter((e) => e.type === 'mark').map((e) => [e.of, e.channel]), [['reasoning', 'a'], ['reasoning', 'b']]);
   run.finish();
 });
 
@@ -118,7 +137,8 @@ test('Gemini: thinking is asked for only when somebody is watching, and a refusa
   assert.deepEqual(await ask({ showThinking: true }), { text: 'Hi', reasoning: 'Hmm.', said: 'Hi' });
   assert.deepEqual([bodies[1].reasoning_effort, bodies[1].extra_body], [undefined, { google: { thinking_config: { thinking_level: 'high', include_thoughts: true } } }]);
   refuse = true;
-  assert.deepEqual(await ask({ showThinking: true }), { text: 'Hi', reasoning: '', said: 'Hi' });
+  // Two at the same moment: both carry on, not only the first.
+  for (const r of await Promise.all([ask({ showThinking: true }), ask({ showThinking: true })])) assert.deepEqual(r, { text: 'Hi', reasoning: '', said: 'Hi' });
   const n = bodies.length;
   await ask({ showThinking: true });
   assert.equal(bodies.length, n + 1, 'it isn’t asked again after a refusal');

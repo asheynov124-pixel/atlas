@@ -18,7 +18,7 @@ export * from './types.js';
 export { monthSpend, budgetStatus } from './budget.js';
 export { isLimit, plainError, troubleOf } from './errors.js';
 export { healthOf } from './health.js';
-export { newPurse, withPurse, type Purse } from './purse.js';
+export { newPurse, stopSharing, withPurse, type Purse } from './purse.js';
 export { chosenModel, otherCompany, resolveModel, resolveVerifier, switchNote } from './switch.js';
 export { aiName, companyOf } from './providers.js';
 

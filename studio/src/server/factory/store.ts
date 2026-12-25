@@ -121,6 +121,9 @@ export function deleteJob(jobId: string) {
   jobs.delete(jobId);
 }
 
+/** For a run that was still winding down when its job was deleted. */
+export const deleteEvents = (runId: string) => void run('DELETE FROM run_events WHERE run_id = ?', runId);
+
 export function listJobs(): Job[] {
   ensureTable();
   return all<{ data: string }>('SELECT data FROM factory_jobs ORDER BY created_at DESC').map((r) => JSON.parse(r.data));

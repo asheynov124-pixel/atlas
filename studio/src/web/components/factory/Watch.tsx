@@ -12,7 +12,9 @@ const SHOW = 60;
 /** Both AIs at work: what each is thinking, and the files it writes as it writes them. */
 export function Watch({ job, items }: { job: FactoryJob; items: TimelineItem[] }) {
   const [side, setSide] = useState<Side>('a');
-  const moments = { a: stepsOf(items, 'a'), b: stepsOf(items, 'b') };
+  // Once it has stopped, a file it was in the middle of isn't being written any more.
+  const of = (s: Side) => stepsOf(items, s).filter((m) => m.kind !== 'writing' || isBusy(job, s));
+  const moments = { a: of('a'), b: of('b') };
   const working = isBusy(job, 'a') || isBusy(job, 'b');
   const sides = (['a', 'b'] as const).filter((s) => moments[s].length || isBusy(job, s));
   if (!sides.length) return null;

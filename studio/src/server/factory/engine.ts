@@ -3,7 +3,7 @@ import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
-import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, testProvider, troubleOf, withPurse } from '../llm/index.js';
+import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, stopSharing, testProvider, troubleOf, withPurse, type Purse } from '../llm/index.js';
 import { assertBudget, budgetRemaining } from '../llm/budget.js';
 import { canUse } from '../llm/health.js';
 import { getSettings } from '../settings.js';
@@ -18,7 +18,7 @@ import { findComplaints, material, readable, webReviews, writeBrief } from './pl
 import { phoneBugs, readReport } from './probe.js';
 import { showWork } from './watch.js';
 import { line as oneLine, printOf, reviewVersion } from './review.js';
-import { createJob, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
+import { createJob, deleteEvents, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
 import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type Finish, type FinishEnd, type JobKind, type JobSummary, type Question, type Side, type Step, type Version } from './types.js';
 
 /**
@@ -47,6 +47,7 @@ interface Work {
   payer: Side | null;
   /** While both versions are worked on: what is going on with each, so neither hides the other. */
   says?: Partial<Record<Side, string>>;
+  purse?: Purse;
 }
 
 /** The side whose AI is being paid, when both are at work. */
@@ -187,7 +188,7 @@ async function work(w: Work) {
     saveJob(job);
     w.run.emit({ type: 'spend', spentUsd: spent } satisfies FactoryEvent);
   });
-  purse.shared = true;
+  w.purse = purse;
   await withPurse(purse, async () => {
     if (job.hidden.change) return makeChange(w);
     if (isFinishing(job)) return runFinish(w);
@@ -230,6 +231,18 @@ async function sideBySide(w: Work, steps: Step[]) {
   const { job } = w;
   under(job, steps);
   const says: Work['says'] = {};
+  const purse = w.purse!;
+  const before: Work['says'] = {};
+  const told = new Set<Side>();
+  purse.shared = steps.length > 1;
+  purse.onWait = (waits) => {
+    const side = paying.getStore();
+    if (!side) return;
+    if (waits) before[side] = says[side];
+    if (waits && !told.has(side)) w.run.emit({ type: 'notice', channel: side, message: 'What is left of the spending limit only covers one AI at a time, so they are taking turns.' });
+    told.add(side);
+    tell({ ...w, payer: side, says }, waits ? `Version ${side.toUpperCase()} is waiting for its turn, because what is left of the limit only covers one AI at a time.` : before[side]);
+  };
   const ends = await Promise.allSettled(
     steps.map((step) => {
       const side = sideOf(step)!;
@@ -246,7 +259,7 @@ async function sideBySide(w: Work, steps: Step[]) {
         }
         if (job.sides[side].status !== 'failed') delete says[side];
         stepDone(mine, step);
-      });
+      }).finally(() => stopSharing(purse));
     }),
   );
   const troubles = ends.flatMap((e) => (e.status === 'rejected' ? [e.reason] : []));
@@ -1451,8 +1464,11 @@ export async function savePhoneTest(id: string, body: any): Promise<FactoryJob> 
 export async function removeJob(id: string) {
   await stopJob(id);
   const job = getJob(id);
-  if (!working.has(id)) for (const s of ['a', 'b'] as const) await dropFixes(job, s);
+  const live = working.get(id);
+  if (!live) for (const s of ['a', 'b'] as const) await dropFixes(job, s);
   deleteJob(id);
+  // An AI that was slow to let go still writes down how its run ended.
+  void live?.finished.then(() => deleteEvents(live.run.id));
 }
 
 /** Called once when the server starts: carry on with jobs a restart cut off, from their last finished step. */
