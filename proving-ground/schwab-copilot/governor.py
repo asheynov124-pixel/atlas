@@ -134,7 +134,7 @@ def _option_root(v) -> str | None:
     """The stock behind an option contract symbol: 'ACME  270115C00050000' gives ACME."""
     if not isinstance(v, str):
         return None
-    m = re.fullmatch(r"\.?([A-Za-z]{1,6})(?=[ -~]*[0-9])[ 0-9][ -~]*", v.strip(" \t\r\n"))
+    m = re.fullmatch(r"\.?([A-Za-z]{1,6})(?=[ -~]*[0-9])[ _0-9][ -~]*", v.strip(" \t\r\n"))
     return m[1].upper() if m else None
 
 
