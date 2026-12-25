@@ -71,15 +71,9 @@ enum SearchTokenizer {
         }
     }
 
-    /// PNG with the aspect ratio of an iPhone or iPad screen.
+    /// Same rule as Clean Up: an imported PNG the size of an iPhone or iPad screen.
     static func isScreenshot(_ item: MediaItem) -> Bool {
-        guard item.uti == "public.png", item.pixelWidth > 0, item.pixelHeight > 0 else { return false }
-        let long = Double(max(item.pixelWidth, item.pixelHeight))
-        let short = Double(min(item.pixelWidth, item.pixelHeight))
-        let ratio = long / short
-        // 19.5:9 iPhones, 16:9 iPhones, 3:2 classic iPhone, iPad 4:3, iPad Air / Pro.
-        let screenRatios: [Double] = [2.1667, 2.1641, 1.7778, 1.5, 1.3333, 1.4317, 1.4390, 1.4400]
-        return screenRatios.contains { abs($0 - ratio) < 0.012 }
+        IntelligenceText.isDeviceScreenshot(item)
     }
 
     // MARK: Search
