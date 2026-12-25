@@ -1,0 +1,11 @@
+node_modules/
+.shots/
+art/*/*.png
+art/*/test*
+*.cpuprofile
+*.wav
+dist/page/
+dist/dev.html
+dist/page/
+dist/play.html
+dist/art.html

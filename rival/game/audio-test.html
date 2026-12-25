@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Listen to the score and every effect. From rival/:
+     npx esbuild game/audio.ts --format=esm --outdir=game --servedir=game
+     then open http://localhost:8000/audio-test.html (esbuild serves audio.js from memory; nothing is written). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Half the City: sound check</title>
+<style>
+  body { margin: 0 auto; max-width: 720px; padding: 24px 16px 60px; background: #17191f; color: #e9e2d3; font: 16px/1.45 Georgia, serif }
+  h1 { font-weight: 400; font-size: 26px; margin: 0 0 4px } p { color: #a9a294; margin: 0 0 18px }
+  label { display: grid; grid-template-columns: 90px 1fr 48px; gap: 12px; align-items: center; margin: 8px 0 } input[type=range] { width: 100%; accent-color: #d9a441 }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
+  button { min-height: 44px; padding: 0 14px; border: 1px solid #4a4c55; border-radius: 6px; background: #23262e; color: inherit; font: inherit } button[aria-pressed=true] { background: #d9a441; border-color: #d9a441; color: #17191f }
+</style></head><body>
+<h1>Sound check</h1><p id="say">Press Start, then change the city.</p>
+<div class="row"><button id="start">Start</button><button id="music" aria-pressed="true">Music</button><button id="fx" aria-pressed="true">Effects</button><button id="sleep">Suspend</button><button id="wake">Resume</button><button id="many">20 taps a second</button></div>
+<div class="row" id="songs"></div><div id="dials"></div><div class="row" id="sfx"></div>
+<script type="module">
+import { CityAudio, LEITMOTIFS } from './audio.js'
+const $ = id => document.getElementById(id), a = new CityAudio(), m = { era: 1, mogul: 0, lead: 0, heat: 0, wealth: 0.5, night: 0, duel: false, title: false }
+window.audio = a
+const push = () => a.set(m)
+$('start').onclick = () => { a.unlock(); push(); $('say').textContent = 'Playing. Dials are what the game tells the band.' }
+for (const [id, f] of [['music', v => a.music(v)], ['fx', v => a.effects(v)]]) $(id).onclick = e => { const v = e.target.getAttribute('aria-pressed') !== 'true'; e.target.setAttribute('aria-pressed', v); f(v) }
+$('sleep').onclick = () => a.suspend(); $('wake').onclick = () => a.resume()
+let run = 0; $('many').onclick = () => { clearInterval(run); let i = 0; run = setInterval(() => { a.sfx('collect', { pitch: Math.min(1, i / 40) }); if (++i > 60) clearInterval(run) }, 50) }
+const songs = [['Title', { title: true, duel: false }], ['Street', { era: 1 }], ['Dig', { era: 2 }], ['Night', { era: 3 }], ['Procession', { era: 4 }], ['Duel', { duel: true, title: false }]]
+songs.forEach(([name, set], i) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', i === 1); b.onclick = () => { Object.assign(m, { title: false, duel: false }, set); push(); for (const x of $('songs').children) x.setAttribute('aria-pressed', x === b) }; $('songs').append(b) })
+for (const [k, lo, hi, st] of [['wealth', 0, 1, 0.01], ['heat', 0, 1, 0.01], ['night', 0, 1, 0.01], ['lead', -1, 1, 0.01], ['mogul', 0, LEITMOTIFS.length - 1, 1], ['volume', 0, 1, 0.01]]) {
+  const l = document.createElement('label'), v = k === 'volume' ? 0.8 : m[k]; l.innerHTML = `<span>${k}</span><input type="range" min="${lo}" max="${hi}" step="${st}" value="${v}"><output>${v}</output>`
+  l.children[1].oninput = e => { const x = +e.target.value; l.children[2].textContent = x; if (k === 'volume') a.volume(x); else { m[k] = x; push() } }; $('dials').append(l)
+}
+for (const s of 'collect build upgrade tier unlock runner card bid take lost fire calm event letter lamp tunnel page open close deny defeat era arrive tick win lose headline'.split(' ')) { const b = document.createElement('button'); b.textContent = s; b.onclick = () => a.sfx(s, { pitch: Math.random() }); $('sfx').append(b) }
+const b = document.createElement('button'); b.textContent = "the rival's bid"; b.onclick = () => a.sfx('bid', { pitch: -1 }); $('sfx').append(b)
+</script></body></html>

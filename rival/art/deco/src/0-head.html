@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>Aurum House</title>
+<style>
+:root{--cream:#fae8c4;--ink:#241a1c;--sans:"Futura","Avenir Next Condensed","Gill Sans","Century Gothic","URW Gothic","Jost","Carlito","Liberation Sans",sans-serif;--serif:"Didot","Bodoni 72","Bodoni MT","Playfair Display","Baskerville","Caladea","Liberation Serif",serif}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}html,body{height:100%;overflow:hidden;background:#0c1a22;font-family:var(--sans);color:var(--cream);-webkit-user-select:none;user-select:none}
+#city{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.p{position:fixed;isolation:isolate}.plate{position:absolute;inset:0;width:100%;height:100%;z-index:-1;overflow:visible}
+#purse{left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));width:236px;height:92px;padding:14px 18px 0 20px}
+#sum{display:flex;align-items:flex-end;gap:9px;height:44px}.num{display:block;overflow:visible}#purse .mil{font:italic 400 19px/1 var(--serif);color:#f3cf86;padding-bottom:1px}
+#rate{font-size:13.5px;letter-spacing:.02em;margin-top:6px;color:#f5dca6}
+#time{right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:118px;height:92px;padding:12px 12px;text-align:center}
+#time svg.face{width:39px;height:39px;display:block;margin:0 auto 3px}#day{font:400 14px/1 var(--serif)}#hr{font-size:11.5px;line-height:1.2;color:#e6c88e;margin-top:2px}
+#rival{left:max(12px,env(safe-area-inset-left));top:calc(max(12px,env(safe-area-inset-top)) + 100px);width:300px;height:74px}
+#rival .face{position:absolute;left:0;top:0;width:74px;height:74px}#rival .say{position:absolute;left:64px;top:9px;right:0;height:56px;padding:8px 14px 0 20px}
+#rival .say{transition:opacity .5s,transform .5s cubic-bezier(.2,.8,.2,1);transform-origin:0 50%}#rival.hush .say{opacity:0;transform:scaleX(.1);pointer-events:none}#rival{pointer-events:none}#rival .face{pointer-events:auto;cursor:pointer;z-index:1}@media(prefers-reduced-motion:reduce){#rival .say{transition:none}}#rival .plate path:first-child{fill:url(#blood)}#rival q{display:block;font:italic 400 14.5px/1.22 var(--serif);quotes:none;color:#ffe6cf}#rival q::before,#rival q::after{content:none}
+#alarm{left:max(12px,env(safe-area-inset-left));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 150px);height:34px;padding:0 24px 0 38px;font:500 13px/34px var(--sans);color:#ffe9c8;background:none;border:0;cursor:pointer}#alarm svg.fl{position:absolute;left:13px;top:6px;width:15px;height:21px}#alarm .plate path:first-child{fill:#8e2018}
+#deal{left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));width:min(366px,calc(100vw - 24px));height:142px;padding:17px 20px;color:var(--ink)}#deal[hidden],#alarm[hidden]{display:none}
+#dn{font:400 25px/1 var(--serif);letter-spacing:-.005em;white-space:nowrap}#dk{font-size:13px;margin-top:5px;color:#6b3e30}#pips{position:absolute;right:20px;top:18px;display:flex;gap:4px;align-items:flex-end;height:26px}
+#de,#du{position:absolute;left:20px;font-size:13.5px;line-height:1.25;width:176px}#de{bottom:41px}#de b{font-weight:600}#du{bottom:18px;color:#6b3e30;font-size:12.5px}
+#raise{position:absolute;right:16px;bottom:16px;width:136px;height:52px;border:0;background:none;color:var(--cream);font-family:var(--sans);cursor:pointer;isolation:isolate;text-align:center;padding:0}#raise i{display:block;font:italic 400 16px/1.1 var(--serif)}#raise b{display:block;font-weight:500;font-size:13px;margin-top:3px;color:#ffd98c}#raise:active{transform:translateY(1px)}#raise:disabled{opacity:.55}#raise[hidden]{display:none}button:focus-visible{outline:2px solid #ffd98c;outline-offset:3px}
+@media(min-width:700px){#purse{left:22px;top:22px;width:286px;height:112px;padding:17px 22px 0 24px}#sum{height:54px}#purse .mil{font-size:25px}#rate{font-size:15px;margin-top:8px}#time{left:320px;right:auto;top:22px;height:112px;width:128px;padding-top:15px}#time svg.face{width:54px;height:54px}#rival{left:auto;right:22px;top:22px;width:386px;height:112px}#rival .face{width:112px;height:112px}#rival .say{left:98px;top:20px;height:72px;padding:13px 18px 0 26px}#rival q{font-size:18px}#alarm{top:144px;bottom:auto;left:22px}#deal{left:22px;transform:none;bottom:22px;width:400px;height:150px}#dn{font-size:28px}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="leaf" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#fff2c8"/><stop offset=".38" stop-color="#f2c56a"/><stop offset=".52" stop-color="#b87a2c"/><stop offset=".62" stop-color="#ffe39c"/><stop offset="1" stop-color="#c98a35"/></linearGradient>
+<linearGradient id="leafH" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#ffe9ae"/><stop offset=".3" stop-color="#c4873a"/><stop offset=".55" stop-color="#ffdf93"/><stop offset=".8" stop-color="#9c6424"/><stop offset="1" stop-color="#f6cd77"/></linearGradient>
+<linearGradient id="leafD" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f0bb55"/><stop offset=".5" stop-color="#d49a3a"/><stop offset=".5" stop-color="#94591f"/><stop offset="1" stop-color="#7a4519"/></linearGradient>
+<linearGradient id="lacq" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#1f4a52"/><stop offset=".5" stop-color="#11303a"/><stop offset="1" stop-color="#0a1c26"/></linearGradient>
+<linearGradient id="paper" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fdf0d2"/><stop offset=".6" stop-color="#f4dcae"/><stop offset="1" stop-color="#dfb67e"/></linearGradient>
+<linearGradient id="blood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7e1c1c"/><stop offset="1" stop-color="#230d16"/></linearGradient>
+<linearGradient id="sk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3bf"/><stop offset="1" stop-color="#eebf90"/></linearGradient><linearGradient id="hr1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b3038"/><stop offset=".4" stop-color="#1a1018"/></linearGradient>
+<clipPath id="med"><path d="M34 2H86V10H98V22H110V34H118V86H110V98H98V110H86V118H34V110H22V98H10V86H2V34H10V22H22V10H34Z"/></clipPath></defs></svg>
+<canvas id="city" aria-label="The city of Meridian"></canvas>
+<div class="p" id="purse" data-plate="dark"><div id="sum"><span id="fig"></span><span class="mil">million</span></div><div id="rate"></div></div>
+<div class="p" id="time" data-plate="dark"><svg class="face" viewBox="-30 -30 60 60"><circle r="28" fill="url(#leafH)"/><circle r="24.5" fill="#fbecca"/><g stroke="#2a1c1e" stroke-width="1.6"><path d="M0-23V-18M0 23V18M23 0H18M-23 0H-18"/><path stroke-width=".8" d="M11.5-19.9L9.5-16.5M19.9-11.5L16.5-9.5M19.9 11.5L16.5 9.5M11.5 19.9L9.5 16.5M-11.5 19.9L-9.5 16.5M-19.9 11.5L-16.5 9.5M-19.9-11.5L-16.5-9.5M-11.5-19.9L-9.5-16.5"/></g><path id="hh" d="M-1.8 3L0-13L1.8 3Z" fill="#a22a1e"/><path id="mh" d="M-1.2 4L0-20L1.2 4Z" fill="#2a1c1e"/><circle r="2.2" fill="#2a1c1e"/></svg><div id="day"></div><div id="hr"></div></div>
+<div class="p" id="rival"><div class="say" data-plate="dark"><q>You light the city, darling. I own the switch.</q></div>
+<svg class="face" viewBox="0 0 120 120" role="img" aria-label="Augusta Vane"><g clip-path="url(#med)"><rect width="120" height="120" fill="#a3281e"/><g fill="#d24a2c">PLACERAYS</g>
+PORTRAIT</g><path d="M34 2H86V10H98V22H110V34H118V86H110V98H98V110H86V118H34V110H22V98H10V86H2V34H10V22H22V10H34Z" fill="none" stroke="url(#leafH)" stroke-width="3.4"/></svg></div>
+<button class="p" id="alarm" data-plate="dark"><svg class="fl" viewBox="0 0 15 21"><path d="M8 0C9 6 15 8 14 14C13.500 19 10 21 7 21C3 21 0 18 1 13C2 9 6 8 8 0Z" fill="#ff9a3c"/><path d="M8 9C9 13 11 14 10 17C9 20 5 20 4.500 17C4 14 7 13 8 9Z" fill="#fff0c0"/></svg>Fire at Kestrel Brewery</button>
+<div class="p" id="deal" data-plate="paper"><div id="dn"></div><div id="dk"></div><div id="pips"></div><div id="de"></div><div id="du"></div><button id="raise"></button></div>
+<script>
+'use strict';
