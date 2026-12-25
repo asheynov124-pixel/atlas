@@ -6,14 +6,19 @@
 //   <slot dir>/index.snc                         VaultIndex as JSON, SNC1-sealed with masterKey.indexKey; written atomically
 //   <slot dir>/blobs/<2 hex>/<uuid>.<variant>.snc one SNC1 file per (item, variant)
 //   <slot dir>/intruders/*.sealed                (IntruderCapture)
+//   <slot dir>/captures/<uuid>.<ext>             private-camera files until their sealed copy is in the saved index
+//                                                (VaultCaptures.swift); never mirrored, exported or shown
 //   <tmp>/sanctum-plain/                         short-lived plaintext for share/export; wiped on lock and on launch
 //   <tmp>/sanctum-import/                        plaintext on its way into the vault (ImportTempStorage); wiped likewise
 //
 // Durability and lifecycle (see DL-1, DL-2, LOCK-04 in docs/AUDIT-1.json):
 // - Every index write is atomic and fsync'd; failures are recorded in `lastSaveError` and thrown by `flushDurably()`.
 // - One IndexWriter per slot directory (VaultSlotRegistry), shared by every VaultStore instance of that slot.
+// - A failed index write is retried until one lands (`saveWarning` says so meanwhile). If the last write before a
+//   lock fails, the sealed index stays in memory and the next unlock continues from it.
 // - `tearDown()` closes the store: new adds throw "Vault locked", in-flight adds finish, the index is flushed,
-//   then plaintext temp is wiped. `load()` of any store waits for stores that are still tearing down.
+//   then plaintext temp is wiped. `load()` of any store waits for stores that are still tearing down; that holds
+//   from the moment `beginTearDown()` returns.
 // - `purge` writes the index before deleting blobs; blobs go only once an index without them is on disk.
 //
 // Implementation notes: heavy work lives in Core/Media (MediaProcessor, DecryptingResourceLoader) and
@@ -65,6 +70,19 @@ final class VaultStore {
     private(set) var lastSaveError: Error? = nil
     /// True once `tearDown()` has finished: the store writes nothing any more and refuses new work.
     private(set) var isClosed: Bool = false
+    /// Private-camera shots whose sealed copy is not in the saved index yet. Set only by VaultCaptures.swift.
+    var unsavedCaptureCount: Int = 0
+
+    /// Shown for as long as something in this vault is not on disk yet; nil when everything is saved.
+    var saveWarning: String? {
+        if unsavedCaptureCount > 0 {
+            return unsavedCaptureCount == 1
+                ? "1 camera shot isn't in the vault yet. Free up some space on your iPhone. Sanctum keeps trying."
+                : "\(unsavedCaptureCount) camera shots aren't in the vault yet. Free up some space on your iPhone. Sanctum keeps trying."
+        }
+        guard lastSaveError != nil else { return nil }
+        return "Your latest changes aren't saved yet. Free up some space on your iPhone and keep Sanctum open. Sanctum keeps trying."
+    }
 
     private var storedSettings = VaultSettings()
 
@@ -75,8 +93,12 @@ final class VaultStore {
     @ObservationIgnored private var positions: [UUID: Int] = [:]
     @ObservationIgnored private var indexFileBytes: Int64 = 0
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// `systemUptime` of the first change no index write has picked up yet.
+    @ObservationIgnored private var unsavedSince: TimeInterval?
+    /// Repeats a failed save until it lands.
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
     /// Set when teardown starts: new adds / plaintext requests throw; in-flight ones still finish and are saved.
-    @ObservationIgnored private var isClosing = false
+    @ObservationIgnored private(set) var isClosing = false
     @ObservationIgnored private var inFlightOperations = 0
     @ObservationIgnored private var drainWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var teardownTask: Task<Void, Never>?
@@ -87,6 +109,13 @@ final class VaultStore {
     private let previewCache = NSCache<NSUUID, UIImage>()
     @ObservationIgnored private var thumbnailTasks: [UUID: Task<UIImage?, Never>] = [:]
     @ObservationIgnored private var previewTasks: [UUID: Task<UIImage?, Never>] = [:]
+    /// One rebuild of a damaged or missing thumbnail / preview per item while the vault is open.
+    @ObservationIgnored private var renditionRebuilds: [UUID: Task<Bool, Never>] = [:]
+    @ObservationIgnored private var lastRenditionRebuild: Task<Bool, Never>?
+    // Private-camera captures (VaultCaptures.swift).
+    @ObservationIgnored var openCaptures: [UUID: VaultCapture] = [:]
+    @ObservationIgnored var unwrittenCaptures: [UUID: UnwrittenCapture] = [:]
+    @ObservationIgnored var heldCaptureTask: Task<Int, Never>?
 
     private static let trashRetention: TimeInterval = 30 * 24 * 60 * 60
     private static let logger = Logger(subsystem: "app.sanctum", category: "vault-store")
@@ -142,11 +171,15 @@ final class VaultStore {
         guard !isClosing else { throw VaultStoreError.io("Vault locked") }
         let paths = self.paths
         let indexKey = session.masterKey.indexKey
-        let loaded: (index: VaultIndex?, blobBytes: Int64, indexBytes: Int64) = try await Task.detached(priority: .userInitiated) {
+        let unsaved = VaultSlotRegistry.unsavedIndex(for: paths)
+        let loaded: (index: VaultIndex?, isUnsaved: Bool, blobBytes: Int64, indexBytes: Int64) = try await Task.detached(priority: .userInitiated) {
             try VaultFiles.prepareDirectories(paths)
             VaultFiles.wipeAllPlaintextTemp()
-            let index = try IndexCodec.read(from: paths.indexURL, key: indexKey)
+            // The last lock couldn't write the index: continue from the sealed copy it kept in memory.
+            let kept = unsaved?.index(replacing: paths.indexURL, key: indexKey)
+            let index = try kept ?? IndexCodec.read(from: paths.indexURL, key: indexKey)
             return (index: index,
+                    isUnsaved: kept != nil,
                     blobBytes: VaultFiles.totalSize(of: paths.blobsDirectory),
                     indexBytes: VaultFiles.fileSize(at: paths.indexURL) ?? 0)
         }.value
@@ -160,26 +193,65 @@ final class VaultStore {
         storageBytes = loaded.blobBytes + loaded.indexBytes
         rebuildPositions()
         isLoaded = true
+        if let unsaved {
+            if loaded.isUnsaved { pendingBlobDeletions.formUnion(unsaved.purgedIDs) }
+            VaultSlotRegistry.forgetUnsavedIndex(for: paths)
+        }
 
         let cutoff = Date().addingTimeInterval(-Self.trashRetention)
         let expired = allItems.filter { ($0.deletedAt ?? .distantFuture) < cutoff }.map(\.id)
         let purgedExpired = removeForPurge(expired)
-        if purgedExpired || loaded.index == nil {
+        if purgedExpired || loaded.index == nil || loaded.isUnsaved {
             // Writes the index first; the expired items' blobs are deleted only after it landed.
             await flush()
         }
+        // Camera files an earlier session could not seal (a lock, a full iPhone, a crash).
+        if !VaultCaptureFiles.heldFiles(in: paths).isEmpty {
+            Task { await self.recoverHeldCaptures() }
+        }
     }
 
-    /// Debounced atomic save of the index; call after mutations (the mutators below already do).
+    /// Debounced atomic save of the index; call after mutations (the mutators below already do). A steady run of
+    /// changes can't put the write off: see `saveDelay(unsavedFor:)`.
     func save() {
         guard isLoaded, !isClosed else { return }
         saveTask?.cancel()
+        let now = ProcessInfo.processInfo.systemUptime
+        let firstChange = unsavedSince ?? now
+        unsavedSince = firstChange
+        let delay = Self.saveDelay(unsavedFor: now - firstChange)
         // Holds the store strongly until the write is done, so a store released right after a change
         // (camera, Studio, a lock) still persists it.
         saveTask = Task { [self] in
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
             try? await self.writeIndexNow()
+        }
+    }
+
+    /// How long a save may still wait for more changes when the oldest unsaved one is `age` seconds old: 0.4 s, and
+    /// never beyond 2 s after that first change.
+    nonisolated static func saveDelay(unsavedFor age: TimeInterval) -> TimeInterval {
+        min(0.4, max(0, 2 - age))
+    }
+
+    /// Tries again until the index and every camera capture are on disk, less and less often (2 s up to a minute).
+    /// `tearDown()` ends it and makes the last attempts itself.
+    func scheduleSaveRetry() {
+        guard retryTask == nil, !isClosing else { return }
+        retryTask = Task { [weak self] in
+            var seconds: UInt64 = 2
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+                guard !Task.isCancelled, let store = self, !store.isClosing else { return }
+                if store.lastSaveError != nil { try? await store.writeIndexNow() }
+                if store.unsavedCaptureCount > 0 { await store.recoverHeldCaptures() }
+                if store.lastSaveError == nil, store.unsavedCaptureCount == 0 {
+                    store.retryTask = nil
+                    return
+                }
+                seconds = min(seconds * 2, 60)
+            }
         }
     }
 
@@ -219,6 +291,7 @@ final class VaultStore {
         guard missing.isEmpty else {
             let error = VaultStoreError.io("The saved vault index is missing \(missing.count) item(s).")
             lastSaveError = error
+            scheduleSaveRetry()
             throw error
         }
     }
@@ -230,13 +303,15 @@ final class VaultStore {
         // must not land on top of the index a newer store for this slot owns.
         guard !isClosed else { return }
         let generation = indexWriter.nextGeneration()
-        let snapshot = VaultIndex(version: 1, items: allItems, albums: albums, settings: storedSettings)
+        let snapshot = currentIndex
+        unsavedSince = nil
         let written: Bool
         do {
             written = try await indexWriter.write(snapshot, generation: generation)
         } catch {
             lastSaveError = error
             Self.logger.error("Index save failed: \(String(describing: error), privacy: .public)")
+            scheduleSaveRetry()
             throw error
         }
         // Skipped means a newer snapshot already landed; that write handled everything below.
@@ -247,6 +322,33 @@ final class VaultStore {
             indexFileBytes = size
         }
         await deletePendingBlobs(notListedIn: snapshot)
+    }
+
+    private var currentIndex: VaultIndex {
+        VaultIndex(version: 1, items: allItems, albums: albums, settings: storedSettings)
+    }
+
+    /// The write a closing store can't put off. If it keeps failing (no space, or the iPhone locked and its files are
+    /// out of reach), the sealed index stays in memory for the next unlock instead of being lost.
+    private func writeFinalIndex() async {
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+            do {
+                try await writeIndexNow()
+                return
+            } catch {
+                continue
+            }
+        }
+        let snapshot = currentIndex
+        let indexKey = session.masterKey.indexKey
+        let sealed = try? await Task.detached(priority: .userInitiated) {
+            try IndexCodec.encode(snapshot, key: indexKey)
+        }.value
+        guard let sealed else { return }
+        VaultSlotRegistry.keepUnsavedIndex(
+            UnsavedIndex(sealed: sealed, purgedIDs: pendingBlobDeletions, replaces: IndexFileIdentity(of: paths.indexURL)),
+            for: paths)
     }
 
     /// Deletes the blobs of purged items the written snapshot no longer lists. Deletions run one after another;
@@ -275,12 +377,12 @@ final class VaultStore {
     // MARK: In-flight work (lock safety)
 
     /// Counts an add / plaintext request so `tearDown()` can wait for it. Throws once the store is closing.
-    private func beginOperation() throws {
+    func beginOperation() throws {
         guard !isClosing, !isClosed else { throw VaultStoreError.io("Vault locked") }
         inFlightOperations += 1
     }
 
-    private func endOperation() {
+    func endOperation() {
         inFlightOperations = max(0, inFlightOperations - 1)
         guard inFlightOperations == 0, !drainWaiters.isEmpty else { return }
         let waiters = drainWaiters
@@ -297,18 +399,18 @@ final class VaultStore {
 
     // MARK: Adding
 
-    /// Seals a file (moved/copied from `fileURL`, plaintext source deleted afterwards if it lives in tmp),
+    /// Seals a file (copied from `fileURL`; the plaintext source is deleted afterwards if it lives in tmp),
     /// generates thumbnail + preview off the main actor, reads pixel size/duration/EXIF date/GPS if not given.
+    /// When it throws, the source is left alone: it may be the only copy, so the caller decides.
     /// Throws `VaultStoreError.io("Vault locked")` once `tearDown()` has started.
     @discardableResult
     func add(fileAt fileURL: URL, metadata: ImportMetadata) async throws -> MediaItem {
-        defer {
-            VaultFiles.removeIfTemporary(fileURL)
-            VaultFiles.removeIfTemporary(metadata.pairedVideoURL)
-        }
         try beginOperation()
         defer { endOperation() }
-        return try await sealAndInsert(fileAt: fileURL, metadata: metadata)
+        let item = try await sealAndInsert(fileAt: fileURL, metadata: metadata)
+        VaultFiles.removeIfTemporary(fileURL)
+        VaultFiles.removeIfTemporary(metadata.pairedVideoURL)
+        return item
     }
 
     @discardableResult
@@ -329,13 +431,21 @@ final class VaultStore {
         return try await sealAndInsert(fileAt: url, metadata: metadata)
     }
 
-    /// The body of both `add` variants; the caller has counted the operation.
-    private func sealAndInsert(fileAt fileURL: URL, metadata: ImportMetadata) async throws -> MediaItem {
+    /// The body of both `add` variants and of camera captures; the caller has counted the operation.
+    /// `captureID` is set for a camera file: the item takes that ID, a recording that can't be opened (cut short by a
+    /// crash) is sealed as it is instead of refused, and the sealed original is read back before it counts.
+    func sealAndInsert(fileAt fileURL: URL, metadata: ImportMetadata, captureID: UUID? = nil) async throws -> MediaItem {
         guard let plainSize = VaultFiles.fileSize(at: fileURL) else { throw VaultStoreError.notFound }
 
-        let analysis = try await Task.detached(priority: .userInitiated) {
-            try await MediaProcessor.analyze(fileAt: fileURL, metadata: metadata)
-        }.value
+        let analysis: MediaAnalysis
+        do {
+            analysis = try await Task.detached(priority: .userInitiated) {
+                try await MediaProcessor.analyze(fileAt: fileURL, metadata: metadata)
+            }.value
+        } catch {
+            guard captureID != nil, plainSize >= VaultCaptureFiles.smallestCapture else { throw error }
+            analysis = MediaAnalysis()
+        }
 
         let createdAt = Self.wholeSeconds(Self.captureDate(metadata: metadata, analysis: analysis))
         if let existing = await existingCopy(of: fileURL, byteSize: plainSize, createdAt: createdAt, metadata: metadata) {
@@ -344,13 +454,25 @@ final class VaultStore {
             return item(id: existing.id) ?? existing
         }
 
-        let id = UUID()
+        let id = captureID ?? UUID()
+        let readsBack = captureID != nil
         let paths = self.paths
         let masterKey = session.masterKey
         let pairedVideo = metadata.kind == .livePhoto ? metadata.pairedVideoURL : nil
-        let sealed = try await Task.detached(priority: .userInitiated) {
-            try MediaProcessor.seal(id: id, original: fileURL, pairedVideo: pairedVideo,
-                                    analysis: analysis, paths: paths, masterKey: masterKey)
+        let sealed = try await Task.detached(priority: .userInitiated) { () -> VaultSealResult in
+            let result = try MediaProcessor.seal(id: id, original: fileURL, pairedVideo: pairedVideo,
+                                                 analysis: analysis, paths: paths, masterKey: masterKey)
+            if readsBack {
+                do {
+                    let length = try VaultFiles.authenticateBlob(at: paths.blobURL(for: id, variant: .original),
+                                                                 key: masterKey.blobKey(for: id, variant: .original))
+                    guard length == plainSize else { throw VaultStoreError.io("The sealed copy is incomplete.") }
+                } catch {
+                    VaultFiles.removeBlobs(of: id, paths: paths)
+                    throw error
+                }
+            }
+            return result
         }.value
 
         let item = MediaItem(
@@ -379,6 +501,8 @@ final class VaultStore {
     /// Dedupe applies to imports only (Photos library, Files): camera, Studio, editor and break-in captures are
     /// always new items. A candidate must match plaintext size, capture second and filename, still have its
     /// blobs on disk (an entry whose blobs are gone is dropped), and have byte-identical content (SHA-256).
+    /// A Live Photo only matches a Live Photo whose motion is identical too: matching the still alone would leave
+    /// the motion out of the vault while the import reports it as secured.
     private func existingCopy(of fileURL: URL, byteSize: Int64, createdAt: Date,
                               metadata: ImportMetadata) async -> MediaItem? {
         guard metadata.source == .photosLibrary || metadata.source == .files else { return nil }
@@ -391,7 +515,9 @@ final class VaultStore {
 
         let paths = self.paths
         let masterKey = session.masterKey
+        let incomingMotion = metadata.kind == .livePhoto ? metadata.pairedVideoURL : nil
         for candidate in candidates {
+            if incomingMotion != nil, candidate.kind != .livePhoto { continue }
             guard Self.hasCompleteBlobs(candidate, paths: paths) else {
                 dropStaleEntry(candidate.id)
                 continue
@@ -401,8 +527,14 @@ final class VaultStore {
                 guard let incoming = try? Self.sha256(ofFileAt: fileURL),
                       let stored = try? Self.sha256(
                         ofBlobAt: paths.blobURL(for: candidateID, variant: .original),
-                        key: masterKey.blobKey(for: candidateID, variant: .original)) else { return false }
-                return incoming == stored
+                        key: masterKey.blobKey(for: candidateID, variant: .original)),
+                      incoming == stored else { return false }
+                guard let incomingMotion else { return true }
+                guard let motion = try? Self.sha256(ofFileAt: incomingMotion),
+                      let storedMotion = try? Self.sha256(
+                        ofBlobAt: paths.blobURL(for: candidateID, variant: .livePhotoVideo),
+                        key: masterKey.blobKey(for: candidateID, variant: .livePhotoVideo)) else { return false }
+                return motion == storedMotion
             }.value
             if identical, let current = item(id: candidateID) { return current }
         }
@@ -490,6 +622,7 @@ final class VaultStore {
     /// index pointing at deleted blobs. Await `flush()` to wait for both.
     func purge(_ ids: [UUID]) {
         guard !isClosed, removeForPurge(ids) else { return }
+        discardCaptureFiles(for: ids)
         saveTask?.cancel()
         saveTask = Task { [self] in
             try? await self.writeIndexNow()
@@ -563,14 +696,18 @@ final class VaultStore {
 
     // MARK: Reading
 
-    /// Decrypted images, memory-cached (NSCache), decoded off the main actor.
+    /// Decrypted images, memory-cached (NSCache), decoded off the main actor. One that is missing or damaged is
+    /// made again from the original, once per item while the vault is open.
     func thumbnail(for id: UUID) async -> UIImage? {
-        await cachedImage(for: id, variant: .thumbnail)
+        if let image = await cachedImage(for: id, variant: .thumbnail) { return image }
+        guard await rebuildRenditions(for: id) else { return nil }
+        return await cachedImage(for: id, variant: .thumbnail)
     }
 
     func preview(for id: UUID) async -> UIImage? {
         if let image = await cachedImage(for: id, variant: .preview) { return image }
-        return await thumbnail(for: id)
+        if await rebuildRenditions(for: id), let image = await cachedImage(for: id, variant: .preview) { return image }
+        return await cachedImage(for: id, variant: .thumbnail)
     }
 
     /// Synchronous cache peek for instant scrolling.
@@ -640,31 +777,42 @@ final class VaultStore {
     }
 
     /// Called by the app on lock. Closes the store: new adds and plaintext requests throw "Vault locked" at once;
-    /// adds already in flight (a camera capture, a sealing video) finish and are included in the final index
-    /// write; then caches are dropped and every plaintext temp area is wiped. Afterwards the store writes nothing.
-    /// Safe to call more than once; every caller returns when the teardown is complete. Stores loading meanwhile
-    /// (a quick re-unlock) wait for it.
+    /// adds already in flight (a sealing video) finish and are included in the final index write, a running camera
+    /// recording is stopped and sealed; then caches are dropped and every plaintext temp area is wiped. Afterwards
+    /// the store writes nothing. Safe to call more than once; every caller returns when the teardown is complete.
+    /// Stores loading meanwhile (a quick re-unlock) wait for it.
     func tearDown() async {
-        if let teardownTask {
-            await teardownTask.value
-            return
-        }
+        beginTearDown()
+        await teardownTask?.value
+    }
+
+    /// The part of `tearDown()` that must not wait for a later turn of the main actor: from the moment this returns,
+    /// new work is refused and any store that loads (another vault, a quick re-unlock) waits for this one. A caller
+    /// that can't await calls this directly, then `tearDown()` from a task.
+    func beginTearDown() {
+        guard teardownTask == nil else { return }
         isClosing = true
+        retryTask?.cancel()
+        retryTask = nil
         let task = Task { [self] in
             await self.performTearDown()
         }
         teardownTask = task
         let token = VaultSlotRegistry.registerClosing(task)
-        await task.value
-        VaultSlotRegistry.finishClosing(token)
+        Task {
+            await task.value
+            VaultSlotRegistry.finishClosing(token)
+        }
+        stopOpenCaptures()
     }
 
     private func performTearDown() async {
         await waitForInFlightOperations()
+        await writeOutUnwrittenCaptures()
         if isLoaded {
             saveTask?.cancel()
             saveTask = nil
-            try? await writeIndexNow()
+            await writeFinalIndex()
         }
         isClosed = true
         thumbnailTasks.values.forEach { $0.cancel() }
@@ -703,6 +851,47 @@ final class VaultStore {
             cache.setObject(image, forKey: id as NSUUID)
         }
         return image
+    }
+
+    /// Makes an item's thumbnail and preview again from its original. Returns whether new ones were sealed.
+    private func rebuildRenditions(for id: UUID) async -> Bool {
+        if let running = renditionRebuilds[id] { return await running.value }
+        guard let item = item(id: id), item.kind != .audio, !isClosing else { return false }
+        // One at a time: a video is decrypted to the plaintext area for it.
+        let previous = lastRenditionRebuild
+        let task = Task { [self] () -> Bool in
+            _ = await previous?.value
+            return await self.sealNewRenditions(for: item)
+        }
+        renditionRebuilds[id] = task
+        lastRenditionRebuild = task
+        return await task.value
+    }
+
+    private func sealNewRenditions(for item: MediaItem) async -> Bool {
+        let id = item.id
+        guard (try? beginOperation()) != nil else { return false }
+        defer { endOperation() }
+        guard let plain = try? await temporaryPlaintextURL(for: id) else { return false }
+        defer { discardTemporaryPlaintext([plain]) }
+        let metadata = ImportMetadata(kind: item.kind, uti: item.uti, source: item.source)
+        let paths = self.paths
+        let masterKey = session.masterKey
+        let added = try? await Task.detached(priority: .utility) { () -> Int64 in
+            let analysis = try await MediaProcessor.analyze(fileAt: plain, metadata: metadata)
+            guard analysis.thumbnailJPEG != nil else { throw VaultStoreError.notFound }
+            let before = MediaProcessor.renditionBytes(of: id, paths: paths)
+            try MediaProcessor.sealRenditions(id: id, analysis: analysis, paths: paths, masterKey: masterKey)
+            return MediaProcessor.renditionBytes(of: id, paths: paths) - before
+        }.value
+        guard positions[id] != nil else {
+            // Deleted for good meanwhile: nothing of it may come back.
+            VaultFiles.removeBlobs(of: id, paths: paths)
+            return false
+        }
+        guard let added else { return false }
+        storageBytes = max(0, storageBytes + added)
+        return true
     }
 
     private func setTask(_ task: Task<UIImage?, Never>?, for id: UUID, variant: BlobVariant) {
