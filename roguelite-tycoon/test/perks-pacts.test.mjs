@@ -205,7 +205,7 @@ test('every one of them jerks its string at least once in play', () => {
     for (let k = 0; k < 40 && !n; k++) {
       if (k === 7) act(s, { type: 'borrow' });
       if (k % 5 === 4) { smashIt(s); bottle(s, 1); bottle(s, 1); } else if (k % 5 === 3) act(s, { type: 'sellShelf', slot: 0 });
-      else { asks(s, k % 5 === 2 ? 1 : 6, s.cust.kind); press(s); climb(s, k % 5 === 2 ? 1 : 6.2); if (k % 5 === 1) act(s, { type: 'gesture', kind: 'side' }); climbOr(s, 7.2, k); if (s.pour) act(s, { type: 'release' }); }
+      else { asks(s, k % 5 === 2 ? 1 : k === 6 ? 2 : 6, s.cust.kind); press(s); climb(s, k % 5 === 2 ? 1 : 6.2); if (k % 5 === 1) act(s, { type: 'gesture', kind: 'side' }); climbOr(s, 7.2, k); if (s.pour) act(s, { type: 'release' }); }
       act(s, { type: 'perk', id: p.id }); n += fired(s).filter(e => e.id === p.id).length; drainEvents(s);
     }
     assert.ok(n, p.id + ' never fired');
