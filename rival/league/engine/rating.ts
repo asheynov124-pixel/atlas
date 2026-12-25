@@ -33,9 +33,10 @@ export function rate(games: G[], boots = 300, seed = 7): Rating[] {
   const gamma = () => Math.max(1e-3, -Math.log(rnd()) * Math.cos(2 * Math.PI * rnd()) ** 2); // Gamma(1/2), mean 1/2
   const S = ids.map(() => [] as number[]), R = ids.map(() => [] as number[]);
   for (let b = 0; b < boots; b++) { const e = fit(n, table(new Float64Array(maps.size).map(() => -Math.log(rnd()))), half.map(gamma), half.map(gamma), base); const ord = [...e.keys()].sort((x, y) => e[y] - e[x]); ord.forEach((i, k) => R[i].push(k + 1)); e.forEach((v, i) => S[i].push(1500 + ELO * v)); }
-  const q = (v: number[], p: number) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
+  const q = (v: number[], p: number) => { const k = Math.max(1, Math.floor(Math.min(p, 1 - p) * (v.length + 1))); return v[p < 0.5 ? k - 1 : v.length - k]; };
+  const K = maps.size, wide = Math.sqrt((K + 1) / Math.max(1, K - 1)); // random weights understate the spread a little when maps are few
   const played = new Int32Array(n), wins = new Int32Array(n), draws = new Int32Array(n); for (let k = 0; k < N; k++) { played[I[k]]++; played[J[k]]++; if (V[k] === 1) wins[I[k]]++; else if (V[k] === 0) wins[J[k]]++; else { draws[I[k]]++; draws[J[k]]++; } }
-  return ids.map((id, i) => { const s = S[i].slice().sort((a, b) => a - b), k = R[i].slice().sort((a, b) => a - b), m = s.reduce((a, b) => a + b, 0) / s.length;
+  return ids.map((id, i) => { const mid = q(S[i].slice().sort((a, b) => a - b), 0.5), s = S[i].map((v) => mid + wide * (v - mid)).sort((a, b) => a - b), k = R[i].slice().sort((a, b) => a - b), m = s.reduce((a, b) => a + b, 0) / s.length;
     return { id, elo: Math.round(1500 + ELO * base[i]), lo: Math.round(q(s, 0.025)), hi: Math.round(q(s, 0.975)), se: Math.round(Math.sqrt(s.reduce((a, b) => a + (b - m) ** 2, 0) / s.length)), games: played[i], wins: wins[i], draws: draws[i], rankLo: q(k, 0.025), rankHi: q(k, 0.975), pTop: R[i].filter((x) => x === 1).length / boots };
   }).sort((a, b) => b.elo - a.elo);
 }

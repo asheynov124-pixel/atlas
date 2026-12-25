@@ -5,13 +5,13 @@ export interface Lever { id: string; ask: string; stops: [Stop, Stop, Stop] }
 export interface Orders { at: Record<string, 0 | 1 | 2>; trades: number[] }
 export const LEVERS: Lever[] = [
   { id: 'grow', ask: 'Growth', stops: [
-    { name: 'Build up', say: 'Put money into the shops you have before opening new ones.', set: { 9: -0.8 } },
+    { name: 'Build up', say: 'Improve the shops you have. Runners upgrade as soon as they can pay.', set: { 9: -0.3, 11: -0.6 } },
     { name: 'Balanced', say: 'New shop or bigger shop, whichever pays back sooner.', set: {} },
-    { name: 'Spread out', say: 'Open new shops before improving old ones.', set: { 9: 0.7 } }] },
+    { name: 'Spread out', say: 'Open new shops first. Improve old ones when money is plentiful.', set: { 9: 0.6, 11: 0.2 } }] },
   { id: 'purse', ask: 'Money', stops: [
-    { name: 'Spend it', say: 'Hold nothing back. Improve shops as soon as you can pay.', set: { 10: -1, 11: -0.8 } },
+    { name: 'Spend it', say: 'Every coin goes back into the city.', set: { 10: -1 } },
     { name: 'Balanced', say: 'Keep a fifth of your cash in hand.', set: {} },
-    { name: 'Save it', say: 'Keep more than a third in hand and wait for bargains.', set: { 10: 0.8, 11: 0.7 } }] },
+    { name: 'Save it', say: 'Keep two fifths of your cash in hand.', set: { 10: 1 } }] },
   { id: 'order', ask: 'Trouble', stops: [
     { name: 'Keep order', say: 'Runners calm a shop at the first sign of trouble.', set: { 14: 1 } },
     { name: 'Balanced', say: 'Runners step in once trouble halves a shop\u2019s takings.', set: {} },

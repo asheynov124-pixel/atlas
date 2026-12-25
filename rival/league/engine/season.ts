@@ -1,7 +1,7 @@
 // node engine/season.ts round [pairs=20]   play a full ranked round; writes data/<core>/...
 // Entrants: coaches/<id>/bot.js (snapshotted as <id>.vN when changed), evolved/*.js, exploiters/<id>/bot.js, bots/public/*.js
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
-import * as C from './core.ts'; import { runAll, type Job } from './pool.ts'; import { rate, duel } from './rating.ts'; import { narrate } from './narrate.ts'; import { SandboxedBot } from './sandbox.ts'; import { play, replay } from './match.ts';
+import * as C from './core.ts'; import { runAll, type Job } from './pool.ts'; import { rate, duel, circles, leadCall } from './rating.ts'; import { narrate } from './narrate.ts'; import { SandboxedBot } from './sandbox.ts'; import { play, replay } from './match.ts';
 const root = path.resolve(import.meta.dirname, '..'), P = (...x: string[]) => path.join(root, ...x);
 const pairs = +(process.argv[3] ?? 60), threads = +(process.env.THREADS ?? 3);
 const dir = process.env.LEAGUE_DATA ?? P('data', C.CORE_VERSION); fs.mkdirSync(dir, { recursive: true });
@@ -32,7 +32,8 @@ const all = fs.readFileSync(gf, 'utf8').trim().split('\n').map((l) => { const g 
 const table = rate(all, 200); const live = table.filter((r) => field.has(r.id));
 const cross: Record<string, Record<string, number[]>> = {}; for (const a of current) { cross[a] = {}; for (const b of current) if (a !== b) { const d = duel(all, a, b); cross[a][b] = [+d.rate.toFixed(3), +d.lo.toFixed(3), +d.hi.toFixed(3), d.pairs]; } }
 const style = J(path.join(dir, 'style.json'), {}) as Record<string, { n: number; sum: number[] }>; for (const r of res) if (r.stats) [r.a, r.b].forEach((id, k) => { const e = (style[id] ??= { n: 0, sum: new Array(42).fill(0) }); e.n++; r.stats![k].forEach((v, i) => { e.sum[i] += i >= 16 && i < 32 ? v / Math.max(1, r.days) : v; }); e.sum[40] += r.days; e.sum[41] += r.reason === 'districts' && r.winner === k ? 1 : 0; }); fs.writeFileSync(path.join(dir, 'style.json'), JSON.stringify(style));
-reg.totalGames += res.length; reg.rounds.push({ round, at: new Date().toISOString(), games: res.length, seeds, seconds: Math.round((Date.now() - t0) / 1000), table: live, cross });
+const loops = circles(all, current), lead = live.length ? leadCall(all, live[0].id, current, Object.keys(reg.entrants)) : { real: false, open: [] }; // open: live bots the leader has not yet provably beaten
+reg.totalGames += res.length; reg.rounds.push({ round, at: new Date().toISOString(), games: res.length, seeds, seconds: Math.round((Date.now() - t0) / 1000), table: live, cross, lead, circles: loops });
 fs.writeFileSync(path.join(dir, 'registry.json'), JSON.stringify(reg)); fs.writeFileSync(path.join(dir, 'alltime.json'), JSON.stringify(table));
 // Highlights: upsets, comebacks, lead changes, photo finishes.
 const elo = new Map(table.map((t) => [t.id, t.elo])); const inter = (r: any) => r.winner < 0 || r.reason.startsWith('refused') || /dice|miser/.test(r.a + r.b) ? -1 : (r.flips ?? 0) * 0.5 + (r.hole ?? 0) * 12 + 2 * (1 - Math.min(1, Math.abs(r.score[0] - r.score[1]) / (0.1 * (Math.abs(r.score[0]) + Math.abs(r.score[1])) + 1))) + ((elo.get(r.a)! + elo.get(r.b)!) / 2 - 1500) / 250 + Math.max(0, (elo.get([r.b, r.a][r.winner])! - elo.get([r.a, r.b][r.winner])!) / 200);
@@ -47,5 +48,6 @@ for (const kind of ['coaches', 'exploiters']) for (const d of ls(P(kind))) { con
   for (const [o] of rows.slice(0, 3)) { const L = bad.filter((r) => (r.a === o || r.b === o) && r.winner >= 0 && [r.a, r.b][r.winner] === o); const g = L[Math.floor(L.length / 2)]; if (!g) continue; const f = play(new SandboxedBot(g.a, src[g.a]), new SandboxedBot(g.b, src[g.b]), g.seed, { record: true }); md += `\n## A loss to ${o}, seed ${g.seed}, you are side ${g.a === me ? 'A' : 'B'}\n\`\`\`\n${narrate(f)}\n\`\`\`\n`; }
   fs.writeFileSync(P(kind, d, 'REPORT.md'), md); }
 console.log(`ROUND ${round} on ${C.CORE_VERSION}: ${res.length} games in ${((Date.now() - t0) / 1000).toFixed(0)}s, ${reg.totalGames} ranked games so far\n${board}`);
-const [x, y] = live; if (y) { const d = duel(all, x.id, y.id); console.log(`Leader check: ${x.id} over ${y.id} ${(d.rate * 100).toFixed(1)}% [${(d.lo * 100).toFixed(1)}-${(d.hi * 100).toFixed(1)}], P(top) ${(x.pTop * 100).toFixed(0)}% -> ${x.lo > y.hi || x.pTop > 0.975 ? 'LEAD IS REAL' : 'NOT SEPARATED, call it a tie'}`); }
+const [x, y] = live; if (y) { const d = duel(all, x.id, y.id); console.log(`Leader check: ${x.id} over ${y.id} ${(d.rate * 100).toFixed(1)}% [${(d.lo * 100).toFixed(1)}-${(d.hi * 100).toFixed(1)}], P(top) ${(x.pTop * 100).toFixed(0)}% -> ${lead.real ? 'LEAD IS REAL, it has provably beaten every live bot' : `NOT SEPARATED, call it a tie; not yet provably beaten: ${lead.open.join(', ')}`}. The title is decided by: node engine/final.ts ${x.id} ${y.id}`); }
+if (loops.length) console.log(`Circles, each step 95% sure, so no single ranking tells the whole story: ${loops.slice(0, 5).map((c) => [...c, c[0]].join(' beats ')).join('; ')}${loops.length > 5 ? `; and ${loops.length - 5} more` : ''}`);
 const rej = res.filter((r) => /refused|hang|crash|clock/.test(r.reason)); if (rej.length) console.log('Irregular:', JSON.stringify(rej.slice(0, 5).map((r) => [r.a, r.b, r.reason])), rej.length);
