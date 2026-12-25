@@ -75,9 +75,10 @@ public final class UploadSink: @unchecked Sendable {
 }
 
 /// The mirror: exact copies of each vault's ciphertext plus a SHA-256 cache per vault
-/// (`state/<vault>/manifest.json`, keyed on size + mtime).
+/// (`state/<vault>/manifest.json`, keyed on size + mtime). What it replaces or deletes goes to `MirrorHistory`.
 public actor MirrorStore {
     public let paths: HarborPaths
+    private let history: MirrorHistory
 
     struct CacheEntry: Codable, Equatable {
         var size: Int64
@@ -94,8 +95,9 @@ public actor MirrorStore {
     private var dirty: Set<VaultID> = []
     private var flushScheduled = false
 
-    public init(paths: HarborPaths) {
+    public init(paths: HarborPaths, now: @escaping @Sendable () -> Date = { Date() }) {
         self.paths = paths
+        self.history = MirrorHistory(paths: paths, now: now)
     }
 
     // MARK: Manifest
@@ -114,6 +116,10 @@ public actor MirrorStore {
 
         guard let enumerator = FileManager.default.enumerator(atPath: directory.path) else { return [] }
         while let relative = enumerator.nextObject() as? String {
+            if isHistoryFolder(relative) {
+                enumerator.skipDescendants()
+                continue
+            }
             let name = (relative as NSString).lastPathComponent
             if name == ".DS_Store" { continue }
             guard let path = MirrorPath(relative) else { continue }
@@ -157,6 +163,10 @@ public actor MirrorStore {
             var bytes: Int64 = 0
             var newest: Double?
             while let relative = enumerator.nextObject() as? String {
+                if isHistoryFolder(relative) {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 guard let path = MirrorPath(relative),
                       let stat = FileOps.stat(paths.fileURL(vault, path)), stat.isRegularFile else { continue }
                 files += 1
@@ -167,6 +177,11 @@ public actor MirrorStore {
                                        updatedAt: newest.map { Date(timeIntervalSince1970: $0.rounded(.down)) }))
         }
         return result.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+    }
+
+    /// Whether a path inside a vault folder is one of `MirrorHistory`'s own folders, which are never listed.
+    private func isHistoryFolder(_ relative: String) -> Bool {
+        relative == MirrorHistory.trashFolder || relative == MirrorHistory.versionsFolder
     }
 
     public struct FileInfo: Sendable, Equatable {
@@ -199,7 +214,8 @@ public actor MirrorStore {
         return try UploadSink(tempURL: temp, expectedSHA256: expectedSHA256, expectedLength: expectedLength)
     }
 
-    /// Verifies the hash, fsyncs and atomically renames the upload into place.
+    /// Verifies the hash, fsyncs and atomically renames the upload into place. A different file already there
+    /// is kept in `MirrorHistory` first; if that fails, the upload is refused and the old file stays.
     public func commit(_ sink: UploadSink, vault: VaultID, path: MirrorPath) throws {
         let digest: String
         do {
@@ -219,11 +235,7 @@ public actor MirrorStore {
         let destination = paths.fileURL(vault, path)
         do {
             try FileOps.ensureDirectory(destination.deletingLastPathComponent())
-            // A directory where the file should go (an old layout) would make rename fail; clear it.
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                try FileManager.default.removeItem(at: destination)
-            }
+            try setAside(vault, path, replacedBy: digest)
             try FileOps.atomicRename(sink.tempURL, to: destination)
             FileOps.syncDirectory(destination.deletingLastPathComponent())
         } catch {
@@ -240,13 +252,25 @@ public actor MirrorStore {
         markDirty(vault)
     }
 
+    private func setAside(_ vault: VaultID, _ path: MirrorPath, replacedBy digest: String) throws {
+        guard let stat = FileOps.stat(paths.fileURL(vault, path)) else { return }
+        if stat.isRegularFile {
+            if let current = try? fileInfo(vault, path), current.sha256 == digest { return }
+            try history.keepBeforeReplacing(vault, path)
+        } else {
+            // A directory where the file should go (an old layout) would make rename fail; move it out of the way.
+            try history.moveAway(vault, path)
+        }
+    }
+
     // MARK: Delete
 
+    /// Takes the file out of the mirror. It moves to `MirrorHistory`, and leaves the disk 30 days later.
     public func delete(_ vault: VaultID, _ path: MirrorPath) throws {
         let url = paths.fileURL(vault, path)
         if let stat = FileOps.stat(url) {
             guard stat.isRegularFile else { throw MirrorError.storageFailed }
-            try FileManager.default.removeItem(at: url)
+            try history.moveAway(vault, path)
             FileOps.pruneEmptyDirectories(from: url.deletingLastPathComponent(), stopAt: paths.vaultDirectory(vault))
         }
         var cache = loadCache(vault)
@@ -254,6 +278,11 @@ public actor MirrorStore {
             caches[vault] = cache
             markDirty(vault)
         }
+    }
+
+    /// Deletes for good what has been in the trash for more than 30 days. `harbor serve` runs it regularly.
+    public func removeExpiredTrash() {
+        history.removeExpiredTrash()
     }
 
     // MARK: Cache persistence

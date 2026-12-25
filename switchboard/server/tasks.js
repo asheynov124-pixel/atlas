@@ -184,24 +184,32 @@ export class TaskStore {
     const text = replyText(conv, from);
     const line = firstLine(text);
     const project = conv?.projectId ? this.projects?.get(conv.projectId) : null;
+    let unfiled = '';
     if (text && project) {
       const seen = conv.projectSeen;
       const before = project.revision;
       const body = text.length > MAX_FILE ? text.slice(0, MAX_FILE) : text;
-      const file = await this.#libraryFile(project, conv, task, body);
-      if (!file) return;
-      task.fileId = file.id;
+      let file = null;
+      try {
+        file = await this.#libraryFile(project, conv, task, body);
+      } catch (err) {
+        console.error('[tasks] library:', err.message);
+        unfiled = notFiled(err);
+      }
+      task.fileId = file?.id || null;
       // Filing this reply is not news to the thread that wrote it. A memory,
       // instruction, or library change from another thread during the run
       // is still unseen, and the next message has to include it.
-      if (seen === before) {
+      if (file && seen === before) {
         conv.projectSeen = project.revision;
         await this.store.saveConversation(conv);
       }
     }
     task.status = 'finished';
     task.waitingOn = '';
-    if (line) task.summary = line.slice(0, MAX_SUMMARY);
+    // The reply itself worked, and it is in the thread. Only the copy is missing.
+    if (unfiled) task.summary = unfiled;
+    else if (line) task.summary = line.slice(0, MAX_SUMMARY);
     await this.save(task);
   }
 
@@ -302,10 +310,10 @@ export class TaskStore {
         } catch (err) {
           console.error('[tasks] recover:', err.message);
           if (task.status === 'running' || task.status === 'waiting') {
-            task.status = 'failed';
+            task.status = 'finished';
             task.waitingOn = '';
             task.approvalId = null;
-            task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
+            task.summary = notFiled(err);
           }
           try {
             await this.save(task);
@@ -344,34 +352,16 @@ export class TaskStore {
     }
     const prior = [...project.library].reverse().find((item) => item.name === name && item.sourceThreadId === conv.id && item.id !== task.fileId);
     if (prior) candidates.push(prior);
-    const fail = async (err) => {
-      console.error('[tasks] library:', err.message);
-      task.status = 'failed';
-      task.waitingOn = '';
-      task.fileId = null;
-      task.summary = String(err.message || 'The reply could not be saved to the library.').slice(0, MAX_SUMMARY);
-      await this.save(task);
-      return null;
-    };
     for (const item of candidates) {
-      let found = null;
-      try {
-        found = await this.projects.readFile(project, item.id);
-      } catch (err) {
-        return fail(err);
-      }
+      const found = await this.projects.readFile(project, item.id);
       if (found?.text === body) return item;
     }
-    try {
-      return await this.projects.addFile(project, {
-        name,
-        text: body,
-        kind: 'artifact',
-        sourceThreadId: conv.id,
-      });
-    } catch (err) {
-      return fail(err);
-    }
+    return this.projects.addFile(project, {
+      name,
+      text: body,
+      kind: 'artifact',
+      sourceThreadId: conv.id,
+    });
   }
 
   save(task) {
@@ -434,6 +424,10 @@ function cleanTitle(value) {
 
 function firstLine(value) {
   return String(value || '').split('\n').find((line) => line.trim())?.trim() || '';
+}
+
+function notFiled(err) {
+  return `The reply is in the thread, but it was not saved to the library. ${err?.message || ''}`.trim().slice(0, MAX_SUMMARY);
 }
 
 function failureOf(conv, run) {

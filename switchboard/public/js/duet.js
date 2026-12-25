@@ -110,7 +110,7 @@ function compareView(app, { conversation: initial, activeRunId }) {
     onEvent: (ev) => sharedEvents(app, ev, { id, title, onReload: reload, getConv: () => conv }),
   });
   async function reload(lost) {
-    const data = await get(`/api/conversations/${id}`);
+    const data = lost || (await get(`/api/conversations/${id}`));
     conv = data.conversation;
     if (lost) {
       for (const t of Object.values(threads)) t.setMessages(conv.messages, { running: Boolean(data.activeRunId) });
@@ -133,7 +133,7 @@ function sharedEvents(app, ev, { title, onReload, getConv }) {
     title.textContent = ev.data.title;
     app.refreshList();
   } else if (ev.type === 'finished' || ev.type === 'lost') {
-    onReload(ev.type === 'lost').catch(fail);
+    onReload(ev.type === 'lost' ? ev.data : null).catch(fail);
     app.refreshList();
   }
 }
@@ -201,7 +201,7 @@ function debateView(app, { conversation: initial, activeRunId }) {
     onEvent: (ev) => sharedEvents(app, ev, { id, title, onReload: reload, getConv: () => conv }),
   });
   async function reload(lost) {
-    const data = await get(`/api/conversations/${id}`);
+    const data = lost || (await get(`/api/conversations/${id}`));
     conv = data.conversation;
     if (lost) {
       thread.setMessages(conv.messages, { running: Boolean(data.activeRunId) });
@@ -288,7 +288,7 @@ function cowriteView(app, { conversation: initial, activeRunId }) {
       } else if (ev.type === 'artifact') {
         column.upsert(ev.data.artifact);
       } else if (ev.type === 'finished' || ev.type === 'lost') {
-        get(`/api/conversations/${id}`)
+        Promise.resolve(ev.type === 'lost' ? ev.data : get(`/api/conversations/${id}`))
           .then((data) => {
             conv = data.conversation;
             column.load(conv);

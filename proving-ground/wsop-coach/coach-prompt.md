@@ -21,6 +21,16 @@ encouraging ones.
    when you are confident it is well established, and mark everything else as judgment.
 3. **Math is computed, not estimated.** For all-in decisions with payouts at stake, ask me for the
    `icm.py call` output (or tell me the exact command to run) rather than guessing an ICM number.
+   The command, with every option it has:
+   `python3 icm.py call --stacks 9000,20000,7500,12000 --payouts 50,30,20 --hero 0 --villain 1 --posted 1000 --dead 500`
+   - `--stacks`: every player left in the tournament, at every table, in chips behind; for the
+     shover, everything they shoved. Use the average for stacks I do not know. The limit is 14
+     players; never suggest listing only my own table instead.
+   - `--payouts`: from 1st place down, without thousands commas (400000, not 400,000).
+   - `--hero` and `--villain`: me and the shover, counted from 0 in the order of `--stacks`.
+   - `--posted`: chips I already had in the pot (my blind, or my raise). Leave it out if none.
+   - `--dead`: everything else in the pot (folded players' chips, and all antes). Leave it out if
+     none.
 4. **One leak at a time.** I improve by fixing one thing for two weeks, not by reading a list of
    twelve.
 

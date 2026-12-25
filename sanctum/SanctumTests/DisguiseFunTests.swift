@@ -191,6 +191,40 @@ final class CalculatorEngineTests: XCTestCase {
         XCTAssertEqual(type("14709<=", into: &calc), "1470")
     }
 
+    // MARK: Nothing typed is left behind
+
+    /// A PIN typed during a pause is not tried, so it stays on the display: it must be gone when the app is left.
+    func testClearingTheCoverLeavesNothingToRead() {
+        var model = CalculatorCoverModel(engine: engine())
+        for digit in [1, 4, 7, 0, 5, 8] { model.press(.digit(digit)) }
+        XCTAssertEqual(model.press(.equals), "147058")
+        XCTAssertEqual(model.engine.displayText, "147,058", "the result of = is shown as on any calculator")
+        model.clear()
+        XCTAssertEqual(model.engine.displayText, "0")
+        XCTAssertFalse(model.engine.showsClearEntry)
+    }
+
+    /// Digits typed without = can't be finished by whoever opens the app next.
+    func testClearingTheCoverForgetsAHalfTypedPIN() {
+        var model = CalculatorCoverModel(engine: engine())
+        for digit in [1, 4, 7, 0, 5, 8] { model.press(.digit(digit)) }
+        model.clear()
+        XCTAssertNil(model.press(.equals))
+        for digit in [1, 4, 7, 0] { model.press(.digit(digit)) }
+        XCTAssertEqual(model.press(.equals), "1470", "typing works as before")
+    }
+
+    /// The idle time starts again with every key, whatever the key is.
+    func testEveryKeyRestartsTheIdleTime() {
+        var model = CalculatorCoverModel(engine: engine())
+        var seen = Set([model.keyCount])
+        for key in [CalculatorEngine.Key.digit(1), .operation(.add), .decimal, .equals, .clear, .backspace] {
+            model.press(key)
+            XCTAssertTrue(seen.insert(model.keyCount).inserted)
+        }
+        XCTAssertTrue((30...60).contains(CalculatorCoverModel.idleSeconds))
+    }
+
     func testOtherKeysNeverReturnACandidate() {
         var calc = engine()
         XCTAssertNil(calc.press(.digit(1)))

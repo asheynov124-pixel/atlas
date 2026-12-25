@@ -8,7 +8,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { newId, isId } from './store.js';
 import { cleanSettings, resolveHomeVoice, HttpError } from './engine.js';
-import { latestSlot, nextSlot, zonedParts } from './scheduler.js';
+import { latestSlot, nextSlot, retryOf, zonedParts } from './scheduler.js';
 import { timeZoneOf } from './spend.js';
 
 const MAX_BOTS = 24;
@@ -78,7 +78,8 @@ export class BotStore {
         enabled: routine.enabled,
         createdAt: routine.createdAt,
         lastRunAt: routine.lastRunAt,
-        nextRunAt: routine.enabled ? nextSlot(now, zone, routine) : null,
+        nextRunAt: routine.enabled ? Math.min(nextSlot(now, zone, routine), routine.retry?.at ?? Infinity) : null,
+        lastError: routine.lastError || '',
       })),
       live,
       createdAt: bot.createdAt,
@@ -253,6 +254,7 @@ export class BotStore {
 
   async markRan(bot, routine, at) {
     routine.lastRunAt = at;
+    routine.retry = null;
     await this.save(bot);
   }
 
@@ -262,11 +264,12 @@ export class BotStore {
       for (const routine of bot.routines) {
         if (!routine.enabled) continue;
         const slot = latestSlot(now, zone, routine);
-        if (slot == null) continue;
         const since = routine.lastRunAt || routine.createdAt || 0;
         // A new routine does not catch up a slot that already passed. After
         // it has run once, a missed slot runs once, not once per missed hour.
-        if (slot > since) out.push({ bot, routine });
+        // One that failed is also due when its next try has come.
+        if (slot != null && slot > since) out.push({ bot, routine, retry: false });
+        else if (routine.retry && now >= routine.retry.at) out.push({ bot, routine, retry: true });
       }
     }
     return out;
@@ -281,7 +284,7 @@ export class BotStore {
     for (const bot of this.cache.values()) {
       for (const routine of bot.routines) {
         if (!routine.enabled) continue;
-        const at = nextSlot(now, zone, routine);
+        const at = Math.min(nextSlot(now, zone, routine), routine.retry?.at ?? Infinity);
         if (best == null || at < best) best = at;
       }
     }
@@ -442,6 +445,7 @@ function normalize(raw) {
     log: [],
     conversationId: typeof raw.conversationId === 'string' ? raw.conversationId : null,
     routines: [],
+    notedOn: typeof raw.notedOn === 'string' ? raw.notedOn : '',
     createdAt: Number(raw.createdAt) || now,
     updatedAt: Number(raw.updatedAt) || now,
   };
@@ -470,6 +474,8 @@ function normalize(raw) {
         createdAt: Number(routine.createdAt) || bot.createdAt,
         lastRunAt: Number(routine.lastRunAt) || null,
         pending: routinePending(routine.pending),
+        retry: retryOf(routine.retry),
+        lastError: typeof routine.lastError === 'string' ? routine.lastError : '',
       });
     }
   }

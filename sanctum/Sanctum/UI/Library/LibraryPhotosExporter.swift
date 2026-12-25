@@ -27,6 +27,8 @@ enum LibraryPhotosExporter {
         var exported = 0
         var lastError: Error?
         for item in exportable {
+            // The vault locked: nothing more leaves it.
+            if store.isClosed { break }
             do {
                 try await export(item, from: store)
                 exported += 1

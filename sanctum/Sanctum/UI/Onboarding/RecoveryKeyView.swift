@@ -49,7 +49,14 @@ struct RecoveryKeyView: View {
 
     private var lastGroup: String { groups.last ?? "" }
 
+    static func showsKey(requiresConfirmation: Bool, isChecking: Bool) -> Bool {
+        !(requiresConfirmation && isChecking)
+    }
+
     private var headerText: String {
+        if !Self.showsKey(requiresConfirmation: requiresConfirmation, isChecking: hasConfirmedSaved) {
+            return String(localized: "Look at the copy you saved. If you can't find it, show the key again and save it first.")
+        }
         if isFirstTime {
             return String(localized: "If you ever forget your PIN, this is the only way back in. It also restores your encrypted backups on a new iPhone. Sanctum can't show it again, and nobody — including us — can recover it for you.")
         }
@@ -73,8 +80,12 @@ struct RecoveryKeyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 header
-                keyCard
-                actions
+                // During the check the key is off the screen, not just faded: typing it back has to come from the
+                // copy the owner saved.
+                if Self.showsKey(requiresConfirmation: requiresConfirmation, isChecking: hasConfirmedSaved) {
+                    keyCard
+                    actions
+                }
                 if requiresConfirmation {
                     confirmation
                 } else {
@@ -83,7 +94,7 @@ struct RecoveryKeyView: View {
                         .accessibilityIdentifier(AXID.onboardingContinue)
                 }
                 if let onCancel {
-                    Button("Keep my current key") { onCancel() }
+                    Button(isFirstTime ? "Not now" : "Keep my current key") { onCancel() }
                         .buttonStyle(SanctumButtonStyle(kind: .plain))
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("recoverykey.cancel")
@@ -101,7 +112,7 @@ struct RecoveryKeyView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(isFirstTime ? "Step 4 of 4" : "New Recovery Key", color: Theme.accent)
+            Eyebrow(isFirstTime && onCancel == nil ? "Step 4 of 4" : "New Recovery Key", color: Theme.accent)
             Text("Your Recovery Key")
                 .font(SanctumFont.display(34))
                 .foregroundStyle(Theme.textPrimary)

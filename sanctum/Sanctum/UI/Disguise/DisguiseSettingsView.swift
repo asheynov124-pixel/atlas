@@ -1,19 +1,34 @@
 import SwiftUI
 
-/// Settings hook: one section with "Disguise" and "Panic" rows. Insert into SettingsList inside
-/// `if isPrimarySlot { … }` (the decoy vault must not show, or be able to change, these).
+/// Settings hook: one section with "Disguise" and "Panic" rows, in every vault. From the decoy the switches are only
+/// on loan (`DeviceSwitchLoan`): the owner's choices come back when the real vault opens.
 struct DisguiseSettingsSection: View {
-    @AppStorage(DisguiseSettings.calculatorCoverKey) private var isCoverEnabled = false
-    @AppStorage(PanicSettings.faceDownKey) private var faceDown = false
-    @AppStorage(PanicSettings.shakeKey) private var shake = false
+    let store: VaultStore
+
+    @Environment(AppModel.self) private var app
+    // The stored switches, so these rows follow a change made on the next screen.
+    @AppStorage(DisguiseSettings.calculatorCoverKey) private var storedCover = false
+    @AppStorage(PanicSettings.faceDownKey) private var storedFaceDown = false
+    @AppStorage(PanicSettings.shakeKey) private var storedShake = false
+
+    private var switches: DeviceSwitches {
+        let controls = VaultControls(lock: app.lock, store: store)
+        var switches = controls.deviceSwitches
+        if controls.isPrimary {
+            switches.calculatorCover = storedCover
+            switches.faceDown = storedFaceDown
+            switches.shake = storedShake
+        }
+        return switches
+    }
 
     var body: some View {
         Section {
             NavigationLink {
-                DisguiseSettingsView()
+                DisguiseSettingsView(store: store)
             } label: {
                 LabeledContent {
-                    Text(isCoverEnabled ? "Calculator" : "Off")
+                    Text(switches.calculatorCover ? "Calculator" : "Off")
                         .foregroundStyle(Theme.textSecondary)
                 } label: {
                     SettingsLabel("Disguise", symbol: "theatermask.and.paintbrush")
@@ -22,10 +37,10 @@ struct DisguiseSettingsSection: View {
             .accessibilityIdentifier(AXID.settingsDisguise)
 
             NavigationLink {
-                PanicSettingsView()
+                PanicSettingsView(store: store)
             } label: {
                 LabeledContent {
-                    Text(faceDown || shake ? "On" : "Off")
+                    Text(switches.faceDown || switches.shake ? "On" : "Off")
                         .foregroundStyle(Theme.textSecondary)
                 } label: {
                     SettingsLabel("Panic", symbol: "hand.raised")
@@ -43,7 +58,10 @@ struct DisguiseSettingsSection: View {
 
 /// Calculator cover and home-screen icon.
 struct DisguiseSettingsView: View {
-    @AppStorage(DisguiseSettings.calculatorCoverKey) private var isCoverEnabled = false
+    let store: VaultStore
+
+    @Environment(AppModel.self) private var app
+    @State private var isCoverEnabled = false
     @State private var showsHowTo = false
 
     var body: some View {
@@ -77,18 +95,19 @@ struct DisguiseSettingsView: View {
 
             Section {
                 NavigationLink {
-                    PanicSettingsView()
+                    PanicSettingsView(store: store)
                 } label: {
                     SettingsLabel("Panic: face down or shake", symbol: "hand.raised")
                 }
             } footer: {
-                Text("Lock Sanctum, or swap to your decoy vault, without touching the screen.")
+                Text("Lock Sanctum, or swap to a decoy vault, without touching the screen.")
             }
             .listRowBackground(Theme.surface)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .sanctumBackground()
+        .onAppear { isCoverEnabled = controls.deviceSwitches.calculatorCover }
         .navigationTitle("Disguise")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Getting in", isPresented: $showsHowTo) {
@@ -98,8 +117,11 @@ struct DisguiseSettingsView: View {
         }
     }
 
+    private var controls: VaultControls { VaultControls(lock: app.lock, store: store) }
+
     private func setCover(_ isOn: Bool) {
         isCoverEnabled = isOn
+        controls.changeDeviceSwitches { $0.calculatorCover = isOn }
         Haptics.tap()
         if isOn { showsHowTo = true }
     }

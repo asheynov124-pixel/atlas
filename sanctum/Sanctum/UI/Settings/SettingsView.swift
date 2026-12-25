@@ -41,27 +41,12 @@ private struct SettingsList: View {
 
     @State private var confirmsEmptyTrash = false
 
-    private var isPrimarySlot: Bool { app.lock.session?.slot != .decoy }
-
     var body: some View {
         List {
-            if isPrimarySlot {
-                SecuritySettingsSection()
-                // The calculator cover and icon choice are device-wide, so only the real vault shows them.
-                DisguiseSettingsSection()
-            }
-            protectionSection
-            librarySection
-            storageSection
-            BackupSettingsSection(store: store)
-            // Both vaults: each slot has its own Mirror ID.
-            macMirrorSection
-            studioSection
-            aboutSection
-            // Erase Everything removes every slot and Keychain item, so it never appears in the decoy (DL-7);
-            // AppModel.eraseEverything refuses a decoy session as well.
-            if isPrimarySlot {
-                DangerZoneSection()
+            // Every vault shows the same sections, so Settings never says which one is open. What a row may change
+            // from the decoy is decided where it acts: `VaultControls`, and `AppModel.eraseEverything` (DL-7).
+            ForEach(SettingsSectionID.allCases) { section in
+                sectionView(section)
             }
         }
         .listStyle(.insetGrouped)
@@ -88,6 +73,23 @@ private struct SettingsList: View {
     }
 
     // MARK: Sections
+
+    @ViewBuilder
+    private func sectionView(_ section: SettingsSectionID) -> some View {
+        switch section {
+        case .security: SecuritySettingsSection(store: store)
+        case .disguise: DisguiseSettingsSection(store: store)
+        case .protection: protectionSection
+        case .library: librarySection
+        case .storage: storageSection
+        case .backup: BackupSettingsSection(store: store)
+        // Each vault has its own pairing and Mirror ID.
+        case .macMirror: macMirrorSection
+        case .studio: studioSection
+        case .about: aboutSection
+        case .dangerZone: DangerZoneSection()
+        }
+    }
 
     private var protectionSection: some View {
         Section {
@@ -118,7 +120,7 @@ private struct SettingsList: View {
         } header: {
             Eyebrow("Protection")
         } footer: {
-            Text("Break-in photos are taken silently with the front camera and shown to you the next time you unlock. Sanctum always hides itself in the app switcher.")
+            Text("Break-in photos are taken silently with the front camera after wrong PINs, and stored encrypted. Sanctum always hides itself in the app switcher.")
         }
         .listRowBackground(Theme.surface)
     }
@@ -205,7 +207,7 @@ private struct SettingsList: View {
                 SettingsLabel("Version", symbol: "info.circle")
             }
             NavigationLink {
-                ProtectionExplainerView()
+                ProtectionExplainerView(store: store)
             } label: {
                 SettingsLabel("How Sanctum protects you", symbol: "checkmark.shield")
             }

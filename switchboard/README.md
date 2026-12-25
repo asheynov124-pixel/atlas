@@ -55,6 +55,11 @@ To make the Mac a round-the-clock host:
   connected. It messages you only when something needs you. A send, a payment,
   or a delete waits on the same approval card as a terminal command. API calls
   stop for the day at the spend ceiling under Settings (the default is $25).
+  Chats, workers, research, pictures and clips all count. Where a service does
+  not say what something cost, the amount is an estimate on the high side.
+  Models on this computer (Ollama, LM Studio) count as free. What Claude Code
+  and Codex spend is not counted, but they do not start once the day is at the
+  ceiling.
   The gap stays a few hours so the check does not spend the day's credits by
   polling.
 - **Bots:** each bot has one job, its own rules, and a dated work log. A short
@@ -79,6 +84,8 @@ Out of the box Switchboard answers only on the Mac itself. Run
 2. **A temporary public link** for testing: `./scripts/tunnel-mac.sh quick`
 3. **A permanent public address** on a domain you keep at Cloudflare (free):
    `./scripts/tunnel-mac.sh permanent chat.example.com`
+   Use an address nothing else is on. If it is already in use, you are asked
+   before its DNS record is replaced.
 
 On a phone, use the browser's "Add to Home Screen" and it behaves like an app.
 
@@ -117,7 +124,8 @@ Two ways, either is fine:
    sign in to the Claude Console (platform.claude.com, a separate account from
    claude.ai). Then add a Claude connection with the key box left blank. The
    sign-in lapses after some weeks; when Claude stops answering, run
-   `ant auth login` again.
+   `ant auth login` again. The sign-in is only ever sent to Anthropic. A
+  Claude-style connection with another address needs its own key.
 2. **Paste an API key**, created at platform.claude.com > Settings > API keys.
    This is the lower-maintenance choice for a machine that runs unattended, and
    the only choice on a cloud host.
@@ -197,9 +205,13 @@ exactly why the decision stays with you.
 ## How it is protected
 
 - **One password** guards everything, stored only as a salted hash. Five wrong
-  guesses lock that address out, with the lockout doubling each time.
+  guesses lock sign-in for a while, with the lockout doubling each time. The
+  public address has a lock of its own. If it is locked, you can still sign in
+  on the Mac at `http://localhost:4747` or at your Tailscale address.
 - **Sessions** are cookies the page's scripts cannot read and other sites cannot
-  send; they last 30 days. Changing the password signs every other browser out.
+  send; they last 30 days. Changing the password signs every other browser out
+  and closes any terminal or reply it has open. Your shells and tasks keep
+  running.
 - **Other websites cannot drive it.** Requests that change anything must come
   from Switchboard's own pages, and the terminal connection checks this too.
 - **Model output cannot run code in your browser or phone home.** Replies are
@@ -236,7 +248,9 @@ On a cloud host the Terminal tab is a shell on *that* machine, not on your Mac.
 
 **Moving house:** everything (chats, connections, settings, logs) lives in one
 folder, `~/.switchboard`. Copy it to the new machine and start Switchboard
-there.
+there. The folder also holds `config.json.bak`, a copy of the settings and
+keys that is used if `config.json` is ever damaged. Keep it as private as the
+original.
 
 | Setting | Default | Meaning |
 |---|---|---|

@@ -136,9 +136,10 @@ html.desk header.band{padding-top:52px}
   <div class="panel">
     <div class="presets" id="presets"></div>
     <div class="scroll"><table class="seats"><thead><tr><th>Seat</th><th>Chips behind</th><th>You</th><th>Shover</th><th></th></tr></thead><tbody id="seats"></tbody></table></div>
-    <div style="margin-top:10px"><button type="button" id="add">Add a player</button></div>
-    <div class="f"><label for="pay">Payouts, 1st place first</label><input id="pay" inputmode="decimal" spellcheck="false"><small>Dollars or percent of the pool; only the ratios matter. List only the paid places.</small></div>
-    <div class="f"><label for="dead">Dead money in the pot</label><input id="dead" type="number" inputmode="numeric" min="0" step="any"><small>Chips already in the middle from players who are out of the hand: blinds and antes.</small></div>
+    <div class="f"><button type="button" id="add">Add a player</button><small id="addnote"></small></div>
+    <div class="f"><label for="pay">Payouts, 1st place first</label><input id="pay" inputmode="decimal" spellcheck="false"><small>Dollars or percent of the pool; only the ratios matter. List only the paid places. Write 400000, not 400,000.</small></div>
+    <div class="f"><label for="posted">Chips you already have in the pot</label><input id="posted" type="number" inputmode="numeric" min="0" step="any"><small>Your own blind, or your raise before the shove. Do not count these in your chips behind.</small></div>
+    <div class="f"><label for="dead">Dead money in the pot</label><input id="dead" type="number" inputmode="numeric" min="0" step="any"><small>Everything else in the middle: blinds and bets from players who are out of the hand, and all antes, yours too.</small></div>
   </div>
   <div class="result" id="result" aria-live="polite"></div>
 </div></section>
@@ -165,12 +166,41 @@ html.desk header.band{padding-top:52px}
 <script id="core">
 /* The same model as wsop-coach/icm.py. parity.mjs checks that they agree. */
 var ICM = (function () {
+  var MOST_PLAYERS = 14; // exact ICM doubles in work with every extra player
+  function amount(x) { return x >= 0 && x < Infinity; } // also false for NaN
+  function check(stacks, payouts) {
+    if (!stacks.every(amount)) throw new Error("stacks must be numbers, zero or more");
+    var live = stacks.filter(function (s) { return s > 0; }).length;
+    if (!live) throw new Error("no player has chips");
+    if (live > MOST_PLAYERS) throw new Error("too many players to price exactly (the limit is " + MOST_PLAYERS + "). Do not list only your own table instead: that hides the bubble and sets the bar too low");
+    if (!payouts.every(amount)) throw new Error("payouts must be numbers, zero or more");
+    if (!payouts.some(function (p) { return p > 0; })) throw new Error("enter the payouts, 1st place first");
+    if (payouts.some(function (p, i) { return i > 0 && p > payouts[i - 1]; })) throw new Error("payouts must run from 1st place down, and no place can pay more than the one above it. Write amounts without thousands commas: 400000, not 400,000");
+  }
+  // Reads a list split by commas, semicolons or spaces. Refuses thousands separators.
+  function nums(text) {
+    var parts = text.trim().split(/([\s,;]+)/), words = [], kinds = {}, cut = false, glued = false;
+    for (var i = 0; i < parts.length; i += 2) {
+      var left = parts[i], gap = parts[i + 1], right = parts[i + 2];
+      if (left) words.push(left);
+      if (!left || !right) continue;
+      var blank = !/[,;]/.test(gap);
+      kinds[gap.indexOf(";") >= 0 ? ";" : blank || gap === "," ? gap : ", "] = true;
+      if ((blank || gap === ",") && /^[0-9]{1,3}$/.test(left) && /^[0-9]{3}(\.[0-9]*)?$/.test(right)) {
+        cut = true;
+        if (/[^,\x00-\x20]/.test(gap)) glued = true; // a no-break or thin space holds one number together
+      }
+    }
+    // "400,000, 247,000" splits its numbers one way and its list another; "000" is half a number.
+    if (glued || (cut && Object.keys(kinds).length > 1) || words.some(function (w) { return /^0[0-9]/.test(w); })) throw new Error("write amounts without thousands commas or spaces (400000, not 400,000), and separate the whole list the same way: 500, 300, 200");
+    words.forEach(function (w) { if (!/^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(w)) throw new Error('"' + w + '" is not a number'); });
+    return words.map(Number);
+  }
   function equity(stacks, payouts) {
+    check(stacks, payouts);
     var n = stacks.length;
-    if (stacks.some(function (s) { return s < 0; })) throw new Error("stacks cannot be negative");
     var live = []; for (var i = 0; i < n; i++) if (stacks[i] > 0) live.push(i);
     var L = live.length;
-    if (L > 14) throw new Error("more than 14 live stacks: exact ICM gets slow; trim to the table");
     var pay = payouts.slice(0, L).map(Number); while (pay.length < L) pay.push(0);
     var memo = new Map();
     function rec(mask) {
@@ -206,11 +236,22 @@ var ICM = (function () {
     if (busted.length > 1) throw new Error("only one player can bust in a two-way all-in");
     return afterBust(stacks, payouts, busted[0]);
   }
-  function callThreshold(stacks, payouts, hero, villain, dead) {
-    dead = dead || 0;
+  // posted: what hero already has in the pot (not in stacks). villain's stack is their whole shove.
+  // Hero's posted chips and the part of the shove that matches them are no longer at risk, so both
+  // count as dead money. Players with 0 chips are already out and change nothing.
+  function callThreshold(stacks, payouts, hero, villain, dead, posted) {
+    dead = dead === undefined ? 0 : dead; posted = posted === undefined ? 0 : posted;
     if (hero === villain) throw new Error("hero and villain must be different players");
-    var s = stacks.map(Number), eff = Math.min(s[hero], s[villain]);
-    if (!(eff > 0)) throw new Error("both players need chips");
+    check(stacks, payouts);
+    if (!amount(dead)) throw new Error("dead money must be a number, zero or more");
+    if (!amount(posted)) throw new Error("the chips you already have in the pot must be a number, zero or more");
+    if (!(stacks[hero] > 0 && stacks[villain] > 0)) throw new Error("both players need chips");
+    if (posted >= stacks[villain]) throw new Error("you already have the whole shove covered in the pot, so there is nothing to decide");
+    var seats = []; stacks.forEach(function (c, i) { if (c > 0) seats.push(i); });
+    var s = seats.map(function (i) { return stacks[i]; });
+    hero = seats.indexOf(hero); villain = seats.indexOf(villain);
+    s[villain] -= posted; dead += 2 * posted;
+    var eff = Math.min(s[hero], s[villain]);
     var fold = s.slice(), win = s.slice(), lose = s.slice();
     fold[villain] += dead;
     win[hero] += eff + dead; win[villain] -= eff;
@@ -221,7 +262,7 @@ var ICM = (function () {
     return { effective_stack: eff, chip_ev_needs: chip, icm_needs: icm, risk_premium: Math.abs(premium) < 1e-9 ? 0 : premium,
       bubble_factor: gain > 0 ? (risk / eff) / (gain / (eff + dead)) : Infinity, ev_fold: evF, ev_win: evW, ev_lose: evL };
   }
-  return { equity: equity, callThreshold: callThreshold };
+  return { equity: equity, callThreshold: callThreshold, nums: nums, MOST_PLAYERS: MOST_PLAYERS };
 })();
 if (typeof module !== "undefined") module.exports = ICM;
 </script>
@@ -241,31 +282,35 @@ const store = {get(k, d) { try { const v = localStorage.getItem(k); return v ? J
 const p1 = x => (x * 100).toFixed(1) + "%";
 const n0 = x => Math.round(x).toLocaleString("en-US");
 const amt = x => x >= 1000 ? n0(x) : x.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const nums = s => s.split(/[\s,;]+/).filter(Boolean).map(Number);
+const say = m => m.charAt(0).toUpperCase() + m.slice(1) + ".";
+const place = i => (i + 1) + ([11, 12, 13].includes((i + 1) % 100) ? "th" : ["th", "st", "nd", "rd"][(i + 1) % 10] || "th");
+const typed = el => el.validity.badInput ? NaN : Number(el.value);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 let st = store.get("icm.state", null) || {chips: PRESETS[0].chips.slice(), pay: PRESETS[0].pay, hero: 2, vill: 1, dead: 0};
 
 /* ---------- Call or fold ---------- */
 function drawSeats() {
   $("seats").innerHTML = st.chips.map((c, i) => `<tr><td>${i + 1}</td><td><input type="number" inputmode="numeric" min="0" step="any" data-i="${i}" value="${esc(c)}" aria-label="Seat ${i + 1} chips"></td><td><input type="radio" name="hero" value="${i}" ${st.hero === i ? "checked" : ""} aria-label="Seat ${i + 1} is you"></td><td><input type="radio" name="vill" value="${i}" ${st.vill === i ? "checked" : ""} aria-label="Seat ${i + 1} shoved"></td><td>${st.chips.length > 2 ? `<button type="button" data-del="${i}" aria-label="Remove seat ${i + 1}">✕</button>` : ""}</td></tr>`).join("");
-  $("pay").value = st.pay; $("dead").value = st.dead || "";
-  $("add").disabled = st.chips.length >= 10;
+  $("pay").value = st.pay;
+  // An entry that was refused (NaN) stays in its box, so it can be seen and put right.
+  for (const k of ["posted", "dead"]) if (!Number.isNaN(st[k])) $(k).value = st[k] || "";
+  const full = st.chips.length >= ICM.MOST_PLAYERS;
+  $("add").disabled = full;
+  $("addnote").textContent = (full ? `${ICM.MOST_PLAYERS} players is the most this can price. If more are left, do not leave anyone out: the bar would come out too low.` : "List every player left in the tournament, at every table, not only yours. If you do not know a stack, use the average.") + " For the shover, enter everything they shoved, blind included.";
 }
 function problem() {
   if (st.chips.some(c => !(c > 0))) return "Every seat needs chips. Remove players who are out.";
-  const pay = nums(st.pay);
-  if (!pay.length || pay.some(p => !(p >= 0)) || !pay.some(p => p > 0)) return "Enter the payouts as numbers, 1st place first.";
   if (st.hero == null || st.vill == null) return "Mark which seat is you and which seat shoved.";
   if (st.hero === st.vill) return "You and the shover have to be different seats.";
   return null;
 }
 function compute() {
   const p = problem(); if (p) return {err: p};
-  try { return {r: ICM.callThreshold(st.chips, nums(st.pay), st.hero, st.vill, Number(st.dead) || 0)}; } catch (e) { return {err: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "."}; }
+  try { const pay = ICM.nums(st.pay); return {pay, r: ICM.callThreshold(st.chips, pay, st.hero, st.vill, st.dead, st.posted)}; } catch (e) { return {err: say(e.message)}; }
 }
 function cls(eq, T, C) { return eq >= T + 1 ? "call" : eq > T - 1 ? "close" : eq >= C ? "leak" : "fold"; }
 function drawResult() {
-  const {r, err} = compute(), box = $("result");
+  const {r, pay, err} = compute(), box = $("result");
   if (err) { box.innerHTML = `<p class="lab">Can't price this spot yet</p><p class="err" style="margin-top:8px">${esc(err)}</p>`; $("bar").textContent = err; return; }
   const T = r.icm_needs * 100, C = r.chip_ev_needs * 100, bf = r.bubble_factor;
   const lo = Math.max(0, Math.min(45, Math.floor(Math.min(C, T) / 5) * 5 - 5)), hi = 100, x = v => (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * 100;
@@ -277,6 +322,7 @@ function drawResult() {
   const why = !isFinite(bf) ? "Winning this pot gains you nothing in prize money, so calling only risks it." : bf < 1.05 ? "Chips here are worth the same won or lost, so chip-EV is right: call whenever you get the price." : `Each chip you could lose is worth ${bf.toFixed(2)} times a chip you could win, because busting forfeits every payout above you.`;
   box.innerHTML = `<p class="lab">ICM says call if you win at least</p><p class="big">${T.toFixed(1)}%</p>
     <div class="figs"><div><b>${C.toFixed(1)}%</b><span>chip-EV says</span></div><div><b>${(r.risk_premium * 100 >= 0 ? "+" : "") + (r.risk_premium * 100).toFixed(1)}</b><span>points of risk premium</span></div><div><b>${isFinite(bf) ? bf.toFixed(2) : "∞"}</b><span>bubble factor</span></div><div><b>${n0(r.effective_stack)}</b><span>chips at risk</span></div></div>
+    <p class="muted" style="font-size:13px;margin-top:12px">Priced with ${st.chips.length} players left in the tournament, paying ${pay.map((p, i) => `${place(i)} ${p.toLocaleString("en-US")}`).join(" · ")}.</p>
     <p class="why">${esc(why)}</p>
     <p class="verdict"><b>${esc(call)}</b></p>
     <div class="ladder" role="img" aria-label="Hands ranked by equity against any two cards, with the ICM and chip-EV call lines">${C < T ? `<div class="zone" style="${span}"></div>` : ""}${mk(C, "chip", "chip-EV " + C.toFixed(1))}${mk(T, "icm", "ICM " + T.toFixed(1))}${rows}</div>
@@ -290,15 +336,17 @@ $("presets").addEventListener("click", e => { const b = e.target.closest("[data-
 $("seats").addEventListener("input", e => { const i = e.target.dataset.i; if (i != null) { st.chips[i] = e.target.value === "" ? 0 : Number(e.target.value); save(); } });
 $("seats").addEventListener("change", e => { if (e.target.name === "hero") st.hero = +e.target.value; if (e.target.name === "vill") st.vill = +e.target.value; save(); });
 $("seats").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; const i = +b.dataset.del; st.chips.splice(i, 1); const fix = v => v === i ? null : v > i ? v - 1 : v; st.hero = fix(st.hero); st.vill = fix(st.vill); drawSeats(); save(); });
-$("add").addEventListener("click", () => { if (st.chips.length < 10) { st.chips.push(5000); drawSeats(); save(); } });
+$("add").addEventListener("click", () => { if (st.chips.length < ICM.MOST_PLAYERS) { st.chips.push(5000); drawSeats(); save(); } });
 $("pay").addEventListener("input", e => { st.pay = e.target.value; save(); });
-$("dead").addEventListener("input", e => { st.dead = Number(e.target.value) || 0; save(); });
+$("dead").addEventListener("input", e => { st.dead = typed(e.target); save(); });
+$("posted").addEventListener("input", e => { st.posted = typed(e.target); save(); });
 
 /* ---------- Prize equity ---------- */
 function drawEquity() {
-  const pay = nums(st.pay);
-  if (st.chips.some(c => !(c > 0)) || !pay.some(p => p > 0)) { $("eqfind").textContent = "Fix the seats and payouts on the Call or fold tab."; $("eqrows").innerHTML = ""; return; }
-  const eq = ICM.equity(st.chips, pay), chips = st.chips.reduce((a, b) => a + b, 0), pool = pay.slice(0, st.chips.length).reduce((a, b) => a + b, 0);
+  let pay, eq;
+  try { pay = ICM.nums(st.pay); eq = ICM.equity(st.chips, pay); } catch (e) { eq = null; }
+  if (!eq || st.chips.some(c => !(c > 0))) { $("eqfind").textContent = "Fix the seats and payouts on the Call or fold tab."; $("eqrows").innerHTML = ""; return; }
+  const chips = st.chips.reduce((a, b) => a + b, 0), pool = pay.slice(0, st.chips.length).reduce((a, b) => a + b, 0);
   const cs = st.chips.map(c => c / chips), ps = eq.map(e => e / pool), top = Math.max(...cs, ...ps);
   const big = cs.indexOf(Math.max(...cs)), small = cs.indexOf(Math.min(...cs));
   $("eqfind").textContent = st.chips.length < 3 ? `Heads-up, prize equity moves in a straight line with chips: ${p1(cs[0])} of the chips is worth ${p1(ps[0])} of what is left to pay.` : `The chip leader holds ${p1(cs[big])} of the chips but only ${p1(ps[big])} of the prize money still to be paid; the short stack holds ${p1(cs[small])} of the chips and ${p1(ps[small])} of the money.`;

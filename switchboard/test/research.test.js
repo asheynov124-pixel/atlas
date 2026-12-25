@@ -28,6 +28,7 @@ import {
   isPrivateAddress,
   htmlToText,
   memoRequest,
+  writeMemo,
   startResearch,
   getThread,
   stopResearch,
@@ -591,4 +592,43 @@ test('a failed save does not leave the finished turn active', async (t) => {
   assert.equal(follow.id, thread.id);
   await waitFor(() => getThread(store, thread.id).status !== 'running');
   await store.flush();
+});
+
+test('the memo is written over a stream, and a cut-off memo says so', async () => {
+  const sent = [];
+  let stopReason = 'end_turn';
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    sent.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const event = (value) => res.write(`event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`);
+    const text = JSON.stringify(memoDraft());
+    event({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: OPUS_ID, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: stopReason === 'max_tokens' ? text.slice(0, 20) : text } });
+    event({ type: 'content_block_stop', index: 0 });
+    event({ type: 'message_delta', delta: { stop_reason: stopReason }, usage: { output_tokens: 9 } });
+    event({ type: 'message_stop' });
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const ask = () => writeMemo({
+    provider: { type: 'anthropic', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'test-key' },
+    model: OPUS_ID,
+    question: 'When did the harbour open?',
+    pages: [{ id: 'p1', title: 'Harbour', url: 'https://example.com/a', fetched: HARBOUR }],
+  });
+  try {
+    const draft = await ask();
+    assert.equal(draft.sentences[0].text, 'The harbour opened in 1921.');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].stream, true);
+    assert.equal(sent[0].max_tokens, 32000);
+    stopReason = 'max_tokens';
+    await assert.rejects(ask(), /length limit/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

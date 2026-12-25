@@ -273,7 +273,7 @@ final class MirrorEngine {
         do {
             let cache = MirrorHashCache(slot: slot)
             let local = try await Task.detached(priority: .utility) {
-                try MirrorScanner.scan(slotDirectory: slotDirectory, cache: cache)
+                try MirrorScanner.scan(slotDirectory: slotDirectory, cache: cache, slot: slot)
             }.value
             try Task.checkCancellation()
             let remote = try await client.manifest(vault: vaultID)
@@ -282,7 +282,7 @@ final class MirrorEngine {
 
             let totalBytes = plan.uploads.reduce(Int64(0)) { $0 + $1.size }
             state = .uploading(done: 0, total: plan.uploads.count, bytes: 0)
-            try await upload(plan.uploads, client: client, vaultID: vaultID, totalBytes: totalBytes)
+            try await upload(plan.uploads, client: client, vaultID: vaultID, slot: slot, totalBytes: totalBytes)
 
             for path in plan.deletions {
                 try Task.checkCancellation()
@@ -309,7 +309,8 @@ final class MirrorEngine {
 
     /// Two uploads at a time. Small mutable files (index, keys) are snapshotted first so the hash always
     /// matches the bytes sent, even if the store rewrites them mid-run.
-    private func upload(_ files: [MirrorLocalFile], client: HarborClient, vaultID: String, totalBytes: Int64) async throws {
+    private func upload(_ files: [MirrorLocalFile], client: HarborClient, vaultID: String, slot: VaultSlot,
+                        totalBytes: Int64) async throws {
         guard !files.isEmpty else { return }
         let blobs = files.filter { $0.path.hasPrefix("blobs/") }
         let metadataFiles = files.filter { !$0.path.hasPrefix("blobs/") }
@@ -335,7 +336,7 @@ final class MirrorEngine {
 
         for file in metadataFiles {
             try Task.checkCancellation()
-            try await uploadSnapshot(of: file, client: client, vaultID: vaultID)
+            try await uploadSnapshot(of: file, client: client, vaultID: vaultID, slot: slot)
             done += 1
             bytes += file.size
             state = .uploading(done: done, total: files.count, bytes: bytes)
@@ -366,14 +367,20 @@ final class MirrorEngine {
         }
     }
 
-    private func uploadSnapshot(of file: MirrorLocalFile, client: HarborClient, vaultID: String) async throws {
+    private func uploadSnapshot(of file: MirrorLocalFile, client: HarborClient, vaultID: String,
+                                slot: VaultSlot) async throws {
         let snapshot = try await Task.detached(priority: .utility) { () throws -> (url: URL, sha: String) in
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("sanctum-mirror", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appendingPathComponent(UUID().uuidString, isDirectory: false)
             do {
-                try FileManager.default.copyItem(at: file.url, to: copy)
+                if file.path == VaultKeyFile.fileName {
+                    try VaultKeyFile.bytesForExport(at: file.url, slot: slot)
+                        .write(to: copy, options: [.atomic, .completeFileProtection])
+                } else {
+                    try FileManager.default.copyItem(at: file.url, to: copy)
+                }
             } catch {
                 throw HarborError.io("Sanctum couldn't read a vault file. Unlock your iPhone and try again.")
             }
@@ -500,8 +507,9 @@ final class MirrorEngine {
 // MARK: - Local scan
 
 enum MirrorScanner {
-    /// keys.json, index.snc and every finished blob (temp and hidden files skipped), with hashes.
-    static func scan(slotDirectory: URL, cache: MirrorHashCache) throws -> [MirrorLocalFile] {
+    /// keys.json, index.snc and every finished blob (temp and hidden files skipped), with hashes. keys.json is
+    /// described as it is sent (`VaultKeyFile.bytesForExport`), so an unchanged vault has nothing to upload.
+    static func scan(slotDirectory: URL, cache: MirrorHashCache, slot: VaultSlot) throws -> [MirrorLocalFile] {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: slotDirectory.appendingPathComponent("keys.json").path) else {
             throw HarborError.io("This vault has nothing to mirror yet.")
@@ -530,6 +538,13 @@ enum MirrorScanner {
                   values.isRegularFile == true else { continue }
             let size = Int64(values.fileSize ?? 0)
             let modified = values.contentModificationDate ?? .distantPast
+            if candidate.path == VaultKeyFile.fileName {
+                let bytes = try? VaultKeyFile.bytesForExport(at: candidate.url, slot: slot)
+                files.append(MirrorLocalFile(path: candidate.path, url: candidate.url,
+                                             size: bytes.map { Int64($0.count) } ?? size, modified: modified,
+                                             sha256: bytes.map { HarborHash.sha256Hex(of: $0) }))
+                continue
+            }
             var sha = cache.lookup(path: candidate.path, size: size, modified: modified)
             if sha == nil {
                 sha = try? HarborHash.sha256Hex(ofFileAt: candidate.url)

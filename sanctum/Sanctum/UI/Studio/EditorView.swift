@@ -124,7 +124,9 @@ struct EditorView: View {
     }
 
     private func save(store: VaultStore) async {
-        if await model.saveCopy(store: store) {
+        let isSaved = await model.saveCopy(store: store)
+        guard app.isShowing(store) else { return }
+        if isSaved {
             Haptics.success()
             app.showToast("Saved to Library")
             close()

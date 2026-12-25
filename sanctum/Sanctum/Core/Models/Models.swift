@@ -103,6 +103,28 @@ struct VaultSettings: Codable, Hashable, Sendable {
     var lockOnScreenRecording: Bool = true
     /// Lock when the phone is put face down (motion), off by default.
     var lockWhenFaceDown: Bool = false
+    /// Only in the decoy: what its own Security, Disguise and Mac Mirror rows are set to. Nil in indexes written
+    /// before this field, and in the primary, whose rows are the real switches.
+    var ownSwitches: OwnSwitches? = nil
+}
+
+/// The decoy's own copy of the switches that belong to the real vault or to the whole iPhone. They live and die
+/// with the decoy; the real vault never reads them.
+struct OwnSwitches: Codable, Hashable, Sendable {
+    var passcodeBackup: Bool = false
+    var hasSecondPIN: Bool = false
+    var mirrorsAtNight: Bool = false
+    /// Nil until changed from the decoy: until then its rows show what the lock screen already shows.
+    var device: DeviceSwitches? = nil
+}
+
+/// The disguise and panic switches that live in UserDefaults because they apply while Sanctum is locked.
+struct DeviceSwitches: Codable, Hashable, Sendable {
+    var calculatorCover: Bool = false
+    var faceDown: Bool = false
+    var shake: Bool = false
+    /// `PanicAction.rawValue`.
+    var panicAction: String = "lock"
 }
 
 /// The whole encrypted catalogue of one vault slot.

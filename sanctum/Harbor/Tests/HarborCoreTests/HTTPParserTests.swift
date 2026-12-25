@@ -32,6 +32,19 @@ final class HTTPParserTests: XCTestCase {
         XCTAssertEqual(result.consumed, 4 + "GET /v1/hello HTTP/1.1\r\n\r\n".utf8.count)
     }
 
+    func testBlankLinesBeforeARequestAreLimited() {
+        for blanks in [20, 20_000] {
+            let only = Array(String(repeating: "\r\n", count: blanks / 2).utf8)
+            XCTAssertThrowsError(try HTTPRequestParser.parseHead(only)) {
+                XCTAssertEqual($0 as? HTTPParseError, .headerTooLarge)
+            }
+            let followed = only + Array("GET /v1/hello HTTP/1.1\r\n\r\n".utf8)
+            XCTAssertThrowsError(try HTTPRequestParser.parseHead(followed)) {
+                XCTAssertEqual($0 as? HTTPParseError, .headerTooLarge)
+            }
+        }
+    }
+
     func testPipelinedRequests() throws {
         let one = "GET /v1/hello HTTP/1.1\r\n\r\n"
         let two = "DELETE /v1/jobs/x HTTP/1.1\r\nConnection: close\r\n\r\n"

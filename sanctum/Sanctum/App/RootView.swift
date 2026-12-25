@@ -77,6 +77,18 @@ struct RootView: View {
         } message: {
             Text(biometricNoticeMessage)
         }
+        .alert(recoveryKeyNoticeTitle, isPresented: recoveryKeyNoticeBinding) {
+            Button(app.lock.recoveryKeyNotice == .neverConfirmed ? "Get a Recovery Key" : "Start again") {
+                let isFirstKey = app.lock.recoveryKeyNotice == .neverConfirmed
+                app.lock.acknowledgeRecoveryKeyNotice()
+                app.sheet = .recoveryKey(isFirstKey: isFirstKey)
+            }
+            Button("Not now", role: .cancel) {
+                app.lock.acknowledgeRecoveryKeyNotice()
+            }
+        } message: {
+            Text(recoveryKeyNoticeMessage)
+        }
         // Face-down / shake panic: runs only while unlocked, in front, with a trigger on. Locks via lockNow().
         .sanctumPanicMonitor()
     }
@@ -101,6 +113,31 @@ struct RootView: View {
     private var biometricNoticeMessage: String {
         let enrolled = app.lock.biometryType == .touchID ? "fingerprints" : "faces"
         return "\(biometryName) was turned off because the \(enrolled) enrolled on this iPhone changed. Turn it on again in Settings."
+    }
+
+    // MARK: Recovery Key left unfinished
+
+    /// After an unlock of the real vault, once the library is showing: setup or a key replacement was cut short, so the
+    /// owner may be holding no key, or one that opens nothing. Waits for the Face ID notice, one alert at a time.
+    private var recoveryKeyNoticeBinding: Binding<Bool> {
+        Binding(
+            get: {
+                phase == .main && app.lock.session?.slot == .primary && app.lock.recoveryKeyNotice != nil
+                    && !app.lock.biometricEnrolmentNoticePending
+            },
+            set: { _ in }
+        )
+    }
+
+    private var recoveryKeyNoticeTitle: String {
+        app.lock.recoveryKeyNotice == .replacementNotActivated
+            ? "Your new Recovery Key isn't active" : "Save a Recovery Key"
+    }
+
+    private var recoveryKeyNoticeMessage: String {
+        app.lock.recoveryKeyNotice == .replacementNotActivated
+            ? "Sanctum locked before you finished the check. Your current Recovery Key still works. Throw away the new one if you saved it, or start again."
+            : "Setup ended before you confirmed that you saved your Recovery Key. Without one, a forgotten PIN means your photos are lost. Sanctum can give you a new key now."
     }
 
     @ViewBuilder

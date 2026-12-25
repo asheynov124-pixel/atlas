@@ -30,29 +30,41 @@ learned it for free instead of for tuition.
 `governor.py` takes a proposed order, your constitution and your account, and returns APPROVE or
 BLOCK with every reason. It never talks to a broker. Standard library only.
 
+It fails closed. Anything missing, misspelled or unreadable blocks new risk and names the field; to
+switch a rule off, write `null` instead of leaving it out. An order that only reduces risk (selling
+what you hold, or buying back a short) still passes with a warning, unless the unreadable part is
+one that order itself depends on, such as the restricted list.
+
 | Check | What it stops |
 |---|---|
 | restricted list | trading a firm client, an adversary, anything you might know from the inside |
-| universe, instrument, no shorts | options, shorts and tickers you never chose, until you choose them on purpose |
+| universe | tickers you never chose, once you list the ones you do |
+| options, short sales | always: the governor cannot size them yet, so no setting allows them. An option contract's symbol counts as an option whatever the order calls it |
 | limit orders only | a fast market filling you at a price you never agreed to |
 | order size, position size | one idea quietly becoming a third of the account |
-| daily loss stop | after the stop, only orders that reduce risk pass until tomorrow |
+| daily loss stop | after the stop, only orders that reduce risk pass until tomorrow, even if the account bounces |
+| account age | new risk judged on numbers more than 15 minutes old (`max_account_age_minutes`), or not from today |
 | tilt cooldown | new risk within N minutes of closing a loser |
-| order throttle, trading window | overtrading; the opening and closing scramble |
+| order throttle, trading window | overtrading; the opening and closing scramble; weekends, NYSE holidays and 1 p.m. closes (tables for 2026 to 2028; any other year blocks new risk) |
 | buying power, good-faith | cash-account trades that break settlement rules |
-| wash sales | rebuying inside the 61-day window; rebuying in an IRA (the loss is deleted, Rev. Rul. 2008-5) |
+| wash sales | rebuying inside the 61-day window; rebuying in an IRA (the loss is deleted, Rev. Rul. 2008-5). Selling at a loss after a recent buy gets a warning, a strong one if that buy was in an IRA |
+| account type | a buy in an account whose name it does not know. It knows taxable, ira, roth_ira, 401k and their usual spellings |
 
 The easiest way in is the app: [`../apps/trade-governor.html`](../apps/trade-governor.html), the
 same rules on an order ticket you fill in and tap, on a phone or a laptop. The command line does
-the same checks. From the repository root, on a Mac (the command is `python3`):
+the same checks. To practise on the example files, from the repository root on a Mac (the command
+is `python3`):
 
 ```
 python3 proving-ground/schwab-copilot/governor.py demo
-python3 proving-ground/schwab-copilot/governor.py check buy 4 VTI 300
-python3 proving-ground/schwab-copilot/governor.py check buy 1 TSLA 400 ira
-python3 proving-ground/schwab-copilot/governor.py check '{"symbol":"VTI","side":"buy","qty":4,"limit_price":300}'
+python3 proving-ground/schwab-copilot/governor.py check buy 4 VTI 300 --now 2026-12-07T10:20
+python3 proving-ground/schwab-copilot/governor.py check buy 1 TSLA 400 ira --now 2026-12-07T10:20
+python3 proving-ground/schwab-copilot/governor.py check '{"symbol":"VTI","side":"buy","qty":4,"limit_price":300}' --now 2026-12-07T10:20
 cd proving-ground/schwab-copilot && python3 -m unittest -v
 ```
+
+`--now` sets the clock by hand to match the made-up account, and the output says so in capitals.
+Leave it off for a real order: the governor then uses the real New York time and your own files.
 
 A few lines of the demo:
 
@@ -66,12 +78,20 @@ BLOCK    buy 2 ACME @ 50
 -- Rebuy after a loss (IRA)
 BLOCK    buy 1 TSLA @ 400
    [BLOCK] wash-sale-ira: You sold TSLA at a $640 loss on 2026-11-20. Buying it back in a
-   retirement account inside 30 days does not defer the loss, it deletes it (Rev. Rul. 2008-5).
+   retirement account inside 30 days does not defer the loss, it deletes it (Rev. Rul. 2008-5, on
+   IRAs).
 ```
 
-Your real `constitution.json` and `account.json` are git-ignored (this repository is public) and
-win over the `*.example.json` files when present. Every `check` is appended to `journal.jsonl`,
-also ignored. The app's *Copy* buttons produce those same files, so the two stay interchangeable.
+A real order needs your own `constitution.json` and `account.json`. Copy the two `*.example.json`
+files, take out `.example`, and put your own numbers in. Without them `check` gives no verdict: the
+examples only serve `demo` and practice. Both are git-ignored (this repository is public). Every
+`check` is appended to `journal.jsonl`, also ignored, which is also how the loss stop is remembered
+until the day ends. The app's *Copy* buttons produce those same files, so the two stay
+interchangeable.
+
+`as_of` in `account.json` says when its numbers were true. Times are New York time; one with a zone
+marker, such as `2026-12-07T15:15:00Z`, is converted. Orders you have placed that the numbers do not
+show yet go in `pending_orders`, and count toward every limit until you take them out.
 
 ## Three things that changed in 2026
 

@@ -14,6 +14,15 @@ struct ShareItemChoice: Equatable, Sendable {
     var kind: String?
 }
 
+/// A part of the original that isn't in the copy the share sheet takes. One file is sealed per item.
+enum ShareLeftOut: Equatable, Sendable {
+    /// A Live Photo's motion.
+    case motion
+    /// The still picture that came with a video.
+    case still
+    case raw
+}
+
 enum ShareItemVerdict: Equatable, Sendable {
     case ok
     case tooLarge
@@ -60,6 +69,10 @@ enum ShareItemClassifier {
             if let image = types.first(where: { $0.conforms(to: .image) }) {
                 return ShareItemChoice(typeIdentifier: image.identifier, kind: "photo")
             }
+            // A Live Photo offered without its still: the motion is all there is to take.
+            if let movie = types.first(where: isMovie) {
+                return ShareItemChoice(typeIdentifier: movie.identifier, kind: "video")
+            }
         }
         if let audio = types.first(where: { $0.conforms(to: .audio) }) {
             return ShareItemChoice(typeIdentifier: audio.identifier, kind: "audio")
@@ -67,12 +80,29 @@ enum ShareItemClassifier {
         // A file of some other declared type: load it as data and decide from its extension.
         // Text snippets and URLs (public.file-url included) conform to public.data too; they are not
         // file contents, so a bare file URL is loaded as public.data instead.
-        if let file = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }) {
+        if let file = types.first(where: {
+            $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) && !$0.conforms(to: .livePhoto)
+        }) {
             return ShareItemChoice(typeIdentifier: file.identifier, kind: nil)
         }
         if types.contains(where: { $0.conforms(to: .fileURL) }) {
             return ShareItemChoice(typeIdentifier: UTType.data.identifier, kind: nil)
         }
+        return nil
+    }
+
+    /// What the provider offered beside `choice` that the sealed copy won't have. Nil doesn't promise the copy is
+    /// complete: an app may not say what else the original holds.
+    static func leftOut(registeredTypeIdentifiers identifiers: [String], choice: ShareItemChoice?) -> ShareLeftOut? {
+        guard let choice, let chosen = UTType(choice.typeIdentifier) else { return nil }
+        let others = identifiers.compactMap { UTType($0) }
+        if isMovie(chosen) {
+            return others.contains(where: isImage) ? .still : nil
+        }
+        // An animation is often offered beside a video of the same thing; that isn't a Live Photo.
+        guard chosen.conforms(to: .image), !chosen.conforms(to: .gif) else { return nil }
+        if others.contains(where: { $0.conforms(to: .livePhoto) || isMovie($0) }) { return .motion }
+        if !chosen.conforms(to: .rawImage), others.contains(where: { $0.conforms(to: .rawImage) }) { return .raw }
         return nil
     }
 
@@ -142,5 +172,87 @@ enum ShareItemClassifier {
         if audio > 0 { parts.append(audio == 1 ? "1 recording" : "\(audio) recordings") }
         if files > 0 { parts.append(files == 1 ? "1 file" : "\(files) files") }
         return parts.isEmpty ? "Nothing selected" : parts.joined(separator: " · ")
+    }
+}
+
+/// Counts for one run of the share sheet.
+struct ShareTally: Equatable, Sendable {
+    var sealed = 0
+    var tooLarge = 0
+    var unsupported = 0
+    /// The file came through but can't be opened as a photo, video or recording.
+    var unreadable = 0
+    var failed = 0
+    /// Sealed items known to be missing a part of the original.
+    var withoutMotion = 0
+    var withoutStill = 0
+    var withoutRAW = 0
+
+    mutating func countLeftOut(_ part: ShareLeftOut?) {
+        switch part {
+        case .motion?: withoutMotion += 1
+        case .still?: withoutStill += 1
+        case .raw?: withoutRAW += 1
+        case nil: break
+        }
+    }
+}
+
+struct ShareNote: Equatable, Sendable {
+    enum Tone: Equatable, Sendable { case info, skipped, incomplete, problem }
+    var tone: Tone
+    var text: String
+}
+
+/// The words on the finished card. The extension can't know whether an item will be the whole original, or when
+/// and where it will be opened, so the card says only what has happened and never suggests deleting anything.
+enum ShareCopy {
+    static func finishedTitle(_ tally: ShareTally) -> String {
+        tally.sealed > 0 ? "✓ Sealed for Sanctum" : "Nothing was sealed"
+    }
+
+    static func notes(_ tally: ShareTally) -> [ShareNote] {
+        var notes: [ShareNote] = []
+        if tally.withoutMotion > 0 {
+            notes.append(ShareNote(tone: .incomplete, text: tally.withoutMotion == 1
+                ? "1 Live Photo was sealed as a still. Its motion isn't included."
+                : "\(tally.withoutMotion) Live Photos were sealed as stills. Their motion isn't included."))
+        }
+        if tally.withoutStill > 0 {
+            notes.append(ShareNote(tone: .incomplete, text: tally.withoutStill == 1
+                ? "1 item was sealed as a video. The still picture that came with it isn't included."
+                : "\(tally.withoutStill) items were sealed as videos. The still pictures that came with them aren't included."))
+        }
+        if tally.withoutRAW > 0 {
+            notes.append(ShareNote(tone: .incomplete, text: tally.withoutRAW == 1
+                ? "1 photo was sealed without its RAW file."
+                : "\(tally.withoutRAW) photos were sealed without their RAW files."))
+        }
+        if tally.tooLarge > 0 {
+            notes.append(ShareNote(tone: .info, text: tally.tooLarge == 1
+                ? "Too large for the share sheet — use Import in Sanctum"
+                : "\(tally.tooLarge) items: too large for the share sheet — use Import in Sanctum"))
+        }
+        if tally.unsupported > 0 {
+            notes.append(ShareNote(tone: .skipped, text: tally.unsupported == 1
+                ? "1 item was skipped. The share sheet takes photo, video and audio files."
+                : "\(tally.unsupported) items were skipped. The share sheet takes photo, video and audio files."))
+        }
+        if tally.unreadable > 0 {
+            notes.append(ShareNote(tone: .problem, text: tally.unreadable == 1
+                ? "1 item wasn't sealed because Sanctum can't open its format. Keep the original."
+                : "\(tally.unreadable) items weren't sealed because Sanctum can't open their format. Keep the originals."))
+        }
+        if tally.failed > 0 {
+            notes.append(ShareNote(tone: .problem, text: tally.failed == 1
+                ? "1 item couldn't be read from the app you shared from."
+                : "\(tally.failed) items couldn't be read from the app you shared from."))
+        }
+        if tally.sealed > 0 {
+            notes.append(ShareNote(tone: .info, text: "The originals stay where they were. A shared copy can leave out "
+                + "Live Photo motion, RAW files and edits. To move something out of Photos, use Import in Sanctum: "
+                + "it checks that everything was kept."))
+        }
+        return notes
     }
 }

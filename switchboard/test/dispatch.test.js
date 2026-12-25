@@ -523,3 +523,50 @@ test('dispatch rejects an empty task and requires a sign-in', async (t) => {
   assert.equal(anon.status, 401);
   assert.equal(app.dispatch.list(project.id).length, 0);
 });
+
+test('Claude Code gets a key only with the address it belongs to, and never a third-party one', async (t) => {
+  const started = [];
+  const spawn = (bin, args, opts) => {
+    started.push(opts.env);
+    throw new Error('stop here');
+  };
+  const dispatch = localDispatch(t, { spawn });
+  const row = (preset, baseUrl, apiKey) => ({ id: `p_${apiKey || 'none'}`, name: preset, preset, type: 'anthropic', baseUrl, apiKey, extraModels: [] });
+  const gateway = row('custom', 'https://gateway.example', 'gateway-key');
+  const start = async (...providers) => {
+    dispatch.store.config.providers = providers;
+    const outcome = await dispatch.start({ projectId: 'j_project0001', conversationId: 'c_coord000001', worker: 'claude-code', task: 'look' });
+    return { outcome, env: started.pop() };
+  };
+  const only = await start(gateway);
+  assert.equal(only.env, undefined);
+  assert.match(only.outcome.output, /Add a Claude connection/);
+  const official = await start(gateway, row('anthropic', 'https://proxy.example', 'proxy-key'), row('anthropic', '', 'owner-key'));
+  assert.equal(official.env.ANTHROPIC_API_KEY, 'owner-key');
+  assert.equal(official.env.ANTHROPIC_BASE_URL, undefined);
+  const moved = await start(gateway, row('anthropic', 'https://proxy.example', 'proxy-key'));
+  assert.equal(moved.env.ANTHROPIC_API_KEY, 'proxy-key');
+  assert.equal(moved.env.ANTHROPIC_BASE_URL, 'https://proxy.example');
+
+  const before = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'computer-key';
+  t.after(() => {
+    if (before === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = before;
+  });
+  const keyless = await start(row('anthropic', 'https://proxy.example', ''));
+  assert.equal(keyless.env, undefined);
+  assert.match(keyless.outcome.output, /Add an Anthropic API key/);
+});
+
+test('Claude Code and Codex do not start once the day is at the ceiling', async (t) => {
+  const { app, runner } = await setup(t);
+  await app.store.updateSettings({ spend: { dailyUsd: 0 } });
+  for (const worker of ['claude-code', 'codex']) {
+    const outcome = await app.dispatch.start({ projectId: 'j_project0001', conversationId: 'c_coord000001', worker, task: 'look' });
+    assert.equal(outcome.isError, true);
+    assert.equal(outcome.record.ran, false);
+    assert.match(outcome.output, /ceiling/);
+  }
+  assert.equal(runner.calls.length, 0);
+});

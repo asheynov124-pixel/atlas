@@ -9,6 +9,11 @@ const MAX_SESSIONS = 8;
 const SCROLLBACK_CHARS = 250_000;
 const ONE_SHOT_KEEP_HEAD = 12_000;
 const ONE_SHOT_KEEP_TAIL = 28_000;
+// How long a command's processes have to exit after SIGTERM before SIGKILL,
+// and how long after that its output is still waited for.
+const STOP_GRACE_MS = 3000;
+const CLOSE_GRACE_MS = 1000;
+const DRAIN_MS = 250;
 
 let ptyModule;
 async function loadPty() {
@@ -109,6 +114,8 @@ export class TerminalManager {
   constructor(store) {
     this.store = store;
     this.sessions = new Map();
+    this.commands = new Map(); // stop function -> promise of the result
+    this.closing = false;
     this.counter = 0;
   }
 
@@ -133,11 +140,14 @@ export class TerminalManager {
     rows = clamp(rows, 5, 200);
 
     const pty = await loadPty();
+    let ended;
+    session.ended = new Promise((resolve) => (ended = resolve));
     const onExit = (code) => {
       session.exited = true;
       session.exitCode = code ?? null;
       session.broadcast({ t: 'x', code: session.exitCode });
       this.store.appendAudit({ kind: 'terminal_closed', session: session.id });
+      ended();
     };
 
     if (pty) {
@@ -187,24 +197,39 @@ export class TerminalManager {
     return true;
   }
 
-  closeAll() {
+  // Ends every shell and every approved command, and waits a moment for them
+  // to go. Nothing this app started for a model keeps running without it.
+  async closeAll() {
+    this.closing = true;
+    const ending = [...this.sessions.values()].map((session) => session.ended);
     for (const id of [...this.sessions.keys()]) this.close(id);
+    for (const [stop, result] of this.commands) {
+      ending.push(result);
+      stop();
+    }
+    let timer;
+    const longEnough = new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_GRACE_MS + DRAIN_MS * 2)));
+    await Promise.race([Promise.all(ending), longEnough]);
+    clearTimeout(timer);
   }
 
-  // Wires one browser WebSocket to a session.
-  attach(ws, session) {
+  // Wires one browser WebSocket to a session. `allowed` says whether the
+  // browser is still signed in; it is asked again before every message.
+  attach(ws, session, allowed = () => true) {
     session.clients.add(ws);
     ws.send(JSON.stringify({ t: 's', d: session.scrollback, exited: session.exited, code: session.exitCode }));
     ws.on('message', (raw) => {
+      if (!allowed()) return ws.terminate();
       let msg;
       try {
         msg = JSON.parse(raw.toString('utf8'));
       } catch {
-        return;
+        return undefined;
       }
-      if (session.exited) return;
+      if (session.exited) return undefined;
       if (msg.t === 'i' && typeof msg.d === 'string') session.write(msg.d);
       else if (msg.t === 'r' && Number.isFinite(msg.c) && Number.isFinite(msg.r)) session.resize(msg.c, msg.r);
+      return undefined;
     });
     ws.on('close', () => session.clients.delete(ws));
     ws.on('error', () => session.clients.delete(ws));
@@ -213,19 +238,23 @@ export class TerminalManager {
   // Runs one command to completion and returns what it printed. Used only
   // for commands the owner has approved.
   runOnce(command, { signal, onChunk } = {}) {
+    // An approval that lands while the app is stopping starts nothing.
+    if (this.closing) return new Promise(() => {});
     const settings = this.store.settings.terminal;
     const shell = resolveShell(settings.shell);
     const cwd = resolveCwd(settings.cwd);
     const timeoutMs = settings.timeoutSec * 1000;
     const started = Date.now();
 
-    return new Promise((resolve) => {
+    let stopForClose;
+    const running = new Promise((resolve) => {
       let head = '';
       let tail = '';
       let total = 0;
       let timedOut = false;
       let stopped = false;
       let settled = false;
+      let stopNote = '';
 
       // A login shell, so PATH matches what the owner sees in their own
       // terminal even when this app was started by the system at boot.
@@ -242,9 +271,25 @@ export class TerminalManager {
           }
         }
       };
-      const terminate = () => {
+      const terminate = (graceMs = STOP_GRACE_MS) => {
         killGroup('SIGTERM');
-        setTimeout(() => killGroup('SIGKILL'), 3000).unref();
+        setTimeout(() => {
+          killGroup('SIGKILL');
+          // A program that left the command's process group can still hold
+          // its output open. The result does not wait for that program.
+          setTimeout(() => {
+            if (settled) return;
+            child.stdout.destroy();
+            child.stderr.destroy();
+            stopNote += '\n[a program this command started may still be running]';
+            finish(child.exitCode);
+          }, DRAIN_MS).unref();
+        }, graceMs).unref();
+      };
+      stopForClose = () => {
+        stopped = true;
+        stopNote = '\n[Switchboard was shutting down, so this command was stopped]';
+        terminate(CLOSE_GRACE_MS);
       };
 
       const timer = setTimeout(() => {
@@ -282,12 +327,15 @@ export class TerminalManager {
         if (tail.length > ONE_SHOT_KEEP_TAIL) tail = tail.slice(-ONE_SHOT_KEEP_TAIL);
         const omitted = total - head.length - tail.length;
         let output = omitted > 0 ? `${head}\n[... ${omitted} characters omitted ...]\n${tail}` : head + tail;
+        output += stopNote;
         if (spawnError) output += `${output ? '\n' : ''}Could not start the command: ${spawnError.message}`;
         resolve({ output, exitCode, timedOut, stopped, truncated: omitted > 0, durationMs: Date.now() - started, cwd, shell });
       };
       child.on('error', (err) => finish(null, err));
       child.on('close', (code) => finish(code));
     });
+    this.commands.set(stopForClose, running);
+    return running.finally(() => this.commands.delete(stopForClose));
   }
 }
 

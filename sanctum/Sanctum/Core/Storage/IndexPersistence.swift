@@ -67,6 +67,35 @@ actor IndexWriter {
     }
 }
 
+/// Tells whether `index.snc` is still the same file: every write swaps in a new one. Readable while the iPhone is
+/// locked, when the contents are not.
+struct IndexFileIdentity: Equatable, Sendable {
+    private let fileNumber: UInt64?
+    private let modified: Date?
+
+    init(of url: URL) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        fileNumber = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
+        modified = attributes?[.modificationDate] as? Date
+    }
+}
+
+/// The catalogue a closing store could not write. Ciphertext only: it stays in memory after a lock, when the key and
+/// the plaintext catalogue are gone.
+struct UnsavedIndex: Sendable {
+    let sealed: Data
+    /// Items deleted for good whose blobs still have to go once an index without them is on disk.
+    let purgedIDs: Set<UUID>
+    /// `index.snc` as it was when the write failed.
+    let replaces: IndexFileIdentity
+
+    /// The kept catalogue, or nil when it belongs to another key or `index.snc` changed since (a restored backup).
+    func index(replacing url: URL, key: SymmetricKey) -> VaultIndex? {
+        guard IndexFileIdentity(of: url) == replaces else { return nil }
+        return try? IndexCodec.decode(sealed, key: key)
+    }
+}
+
 /// Process-wide bookkeeping per vault slot, shared by every `VaultStore` instance.
 @MainActor
 enum VaultSlotRegistry {
@@ -77,10 +106,11 @@ enum VaultSlotRegistry {
 
     private static var entries: [String: Entry] = [:]
     private static var closingStores: [UUID: Task<Void, Never>] = [:]
+    private static var unsavedIndexes: [String: UnsavedIndex] = [:]
 
     /// The single index writer for `paths.root` (a new one if the slot was re-created with another key).
     static func writer(for paths: VaultPaths, key: SymmetricKey) -> IndexWriter {
-        let slot = paths.root.standardizedFileURL.resolvingSymlinksInPath().path
+        let slot = slotKey(paths)
         let digest = Data(SHA256.hash(data: key.withUnsafeBytes { Data($0) }))
         if let entry = entries[slot], let writer = entry.writer, entry.keyDigest == digest {
             return writer
@@ -91,6 +121,22 @@ enum VaultSlotRegistry {
         entry.keyDigest = digest
         entries[slot] = entry
         return writer
+    }
+
+    private static func slotKey(_ paths: VaultPaths) -> String {
+        paths.root.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    static func keepUnsavedIndex(_ index: UnsavedIndex, for paths: VaultPaths) {
+        unsavedIndexes[slotKey(paths)] = index
+    }
+
+    static func unsavedIndex(for paths: VaultPaths) -> UnsavedIndex? {
+        unsavedIndexes[slotKey(paths)]
+    }
+
+    static func forgetUnsavedIndex(for paths: VaultPaths) {
+        unsavedIndexes[slotKey(paths)] = nil
     }
 
     /// Registers a store's teardown so stores opened meanwhile wait for its final flush and plaintext wipe.

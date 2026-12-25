@@ -105,10 +105,22 @@ enum InboxMetadataMapper {
     }
 }
 
+/// One sealed item waiting in an inbox.
+struct InboxDrop {
+    /// File name of the sealed copy.
+    let name: String
+    let origin: InboxProblem.Origin
+    /// The sealed bytes, or nil when they can't be read right now.
+    let load: @MainActor () async -> Data?
+    /// Deletes the sealed copy.
+    let delete: @MainActor () async -> Void
+}
+
 @MainActor
 enum InboxImporter {
     /// One-call hook for `AppModel` after the store has loaded. Publishes the primary inbox public key for the
-    /// share extension, then imports everything waiting. Returns the number of items imported.
+    /// share extension, then imports everything waiting. Returns the number of items imported; `report(for:)` has
+    /// the rest.
     @discardableResult
     static func runAfterUnlock(store: VaultStore) async -> Int {
         guard let keys = InboxKeys.forSession(store.session) else {
@@ -124,29 +136,105 @@ enum InboxImporter {
     /// True while an import is walking the inbox. Every import goes through `importPending`, which holds it.
     private(set) static var isRunning = false
 
-    /// Opens every `*.snx` in `AppGroup.inboxDirectory` (primary slot only: the extension seals to the primary
-    /// key) and, when paired, every item in Harbor's `/v1/inbox/{vault}`. Imports through
-    /// `store.add(data:metadata:)` and deletes the sealed copy only after a successful add.
+    /// Opens every `*.snx` in `localInbox` (primary slot only: the extension seals to the primary key) and, when
+    /// paired, every item in Harbor's `/v1/inbox/{vault}`. Imports through `store.add(data:metadata:)` and deletes a
+    /// sealed copy only once the item is in the saved vault index.
     /// One import at a time (the post-unlock run, Night shift's Collect, a quick lock/unlock): a second caller
     /// returns 0 at once, so the same sealed item is never opened and added twice.
     static func importPending(store: VaultStore,
                               inboxPrivateKey: Curve25519.KeyAgreement.PrivateKey,
-                              harbor: HarborClient?) async -> Int {
+                              harbor: HarborClient?,
+                              localInbox: URL? = AppGroup.inboxDirectory) async -> Int {
         guard !isRunning else { return 0 }
         isRunning = true
         defer { isRunning = false }
-        let rawKey = inboxPrivateKey.rawRepresentation
-        var imported = 0
-        if store.session.slot == .primary, let directory = AppGroup.inboxDirectory {
-            imported += await importLocal(from: directory, store: store, rawKey: rawKey)
+        lastReport = InboxImportReport()
+        lastReportStore = store
+        var drops: [InboxDrop] = []
+        if store.session.slot == .primary, let localInbox {
+            drops += localDrops(in: localInbox)
         }
         if let harbor, let vault = HarborVaultID.existing(for: store.session.slot) {
-            imported += await importRemote(harbor: harbor, vault: vault, store: store, rawKey: rawKey)
+            drops += await remoteDrops(harbor: harbor, vault: vault)
         }
-        return imported
+        let report = await importDrops(drops, store: store, rawKey: inboxPrivateKey.rawRepresentation)
+        lastReport = report
+        return report.imported
     }
 
-    /// Erase everything: removes the published public key and every drop waiting in the App Group. The drops were
+    private static var lastReport = InboxImportReport()
+    private weak static var lastReportStore: VaultStore?
+
+    /// What the last import left waiting for this vault. Empty for every other vault, so one vault never shows
+    /// what arrived for another.
+    static func report(for store: VaultStore) -> InboxImportReport {
+        lastReportStore === store ? lastReport : InboxImportReport()
+    }
+
+    // MARK: Items that can't be opened
+
+    /// Opens a waiting share-sheet item and writes its file to the plaintext temp area, so the owner can keep it
+    /// somewhere else. The caller hands the copy to `LibrarySharePresenter`, which deletes it afterwards.
+    static func plaintextCopy(of problem: InboxProblem, store: VaultStore,
+                              localInbox: URL? = AppGroup.inboxDirectory) async throws -> URL {
+        guard problem.canSaveCopy, let file = localFile(for: problem, in: localInbox),
+              let keys = InboxKeys.forSession(store.session) else { throw VaultStoreError.notFound }
+        return try await plaintextCopy(ofSealedFileAt: file, rawKey: keys.privateKey.rawRepresentation)
+    }
+
+    static func plaintextCopy(ofSealedFileAt file: URL, rawKey: Data) async throws -> URL {
+        try await Task.detached(priority: .userInitiated) { () -> URL in
+            let sealed = try Data(contentsOf: file, options: [.mappedIfSafe])
+            guard case .opened(let header, let payload) = Self.openSealed(sealed, rawKey: rawKey) else {
+                throw VaultStoreError.notFound
+            }
+            let folder = VaultPaths.plaintextDirectory(for: UUID())
+                .appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
+            try VaultFiles.createProtectedDirectory(at: folder)
+            var name = InboxMetadataMapper.sanitizedFilename(header.filename) ?? "Shared item"
+            if (name as NSString).pathExtension.isEmpty, let ext = UTType(header.uti)?.preferredFilenameExtension {
+                name += ".\(ext)"
+            }
+            let copy = folder.appendingPathComponent(name, isDirectory: false)
+            do {
+                try payload.write(to: copy, options: [.completeFileProtection])
+            } catch {
+                try? FileManager.default.removeItem(at: folder)
+                throw VaultStoreError.io("Could not prepare a temporary copy.")
+            }
+            return copy
+        }.value
+    }
+
+    /// Deletes a waiting item the owner no longer wants, and takes it off the list.
+    static func discard(_ problem: InboxProblem, store: VaultStore,
+                        localInbox: URL? = AppGroup.inboxDirectory) async throws {
+        switch problem.origin {
+        case .shareSheet:
+            guard let file = localFile(for: problem, in: localInbox) else { throw VaultStoreError.notFound }
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
+        case .mac:
+            let slot = store.session.slot
+            guard let harbor = HarborClient.paired(slot: slot),
+                  let vault = HarborVaultID.existing(for: slot) else { throw VaultStoreError.notFound }
+            try await harbor.deleteInboxItem(vault: vault, name: problem.id)
+        }
+        if lastReportStore === store {
+            lastReport.problems.removeAll { $0 == problem }
+        }
+    }
+
+    private static func localFile(for problem: InboxProblem, in directory: URL?) -> URL? {
+        guard problem.origin == .shareSheet, let directory else { return nil }
+        return directory.appendingPathComponent(problem.id, isDirectory: false)
+    }
+
+    // MARK: Shared with the extension
+
+    /// Erase everything: removes the published public key, every drop waiting in the App Group and the extension's
+    /// scratch copies. The drops were
     /// sealed to the erased vault's key and can never be opened; without the key file the share extension stops
     /// sealing to it until a new vault publishes its own.
     static func eraseSharedState() {
@@ -156,6 +244,8 @@ enum InboxImporter {
            let contents = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
             for url in contents { try? fileManager.removeItem(at: url) }
         }
+        if let scratch = AppGroup.shareScratchDirectory { ShareScratch.wipe(scratch) }
+        lastReport = InboxImportReport()
     }
 
     /// Writes the raw 32-byte public key to `AppGroup.publicKeyURL` atomically (skips identical content).
@@ -170,79 +260,115 @@ enum InboxImporter {
         }
     }
 
-    // MARK: Local (share extension)
+    // MARK: Sources
 
-    private static func importLocal(from directory: URL, store: VaultStore, rawKey: Data) async -> Int {
+    /// The share extension's sealed files.
+    private static func localDrops(in directory: URL) -> [InboxDrop] {
         let files: [URL] = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]
         ))?.filter { $0.pathExtension.lowercased() == "snx" }.sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
-        var imported = 0
-        for file in files {
-            if Task.isCancelled { break }
-            let opened = await Task.detached(priority: .userInitiated) { () -> OpenOutcome in
-                guard let data = try? Data(contentsOf: file, options: [.mappedIfSafe]) else { return .unreadable }
-                return Self.openSealed(data, rawKey: rawKey)
-            }.value
-            switch opened {
-            case .opened(let header, let payload):
-                if await add(payload, header: header, to: store) {
-                    try? FileManager.default.removeItem(at: file)
-                    imported += 1
-                }
-            case .garbage:
-                // Not an SNX1 file at all; it can never be opened by any key.
-                try? FileManager.default.removeItem(at: file)
-            case .otherKey, .unreadable:
-                // Sealed to another vault (or not readable yet): leave it for the right unlock.
-                continue
-            }
+        return files.map { file in
+            InboxDrop(
+                name: file.lastPathComponent,
+                origin: .shareSheet,
+                load: {
+                    await Task.detached(priority: .userInitiated) { () -> Data? in
+                        try? Data(contentsOf: file, options: [.mappedIfSafe])
+                    }.value
+                },
+                delete: { try? FileManager.default.removeItem(at: file) }
+            )
         }
-        return imported
     }
 
-    // MARK: Remote (Harbor night shift)
-
-    private static func importRemote(harbor: HarborClient, vault: String, store: VaultStore, rawKey: Data) async -> Int {
+    /// Night shift results waiting on the paired Mac.
+    private static func remoteDrops(harbor: HarborClient, vault: String) async -> [InboxDrop] {
         let items: [HarborInboxItem]
         do {
             items = try await harbor.inbox(vault: vault)
         } catch {
             inboxLogger.notice("Harbor inbox unavailable: \(String(describing: error), privacy: .private)")
-            return 0
+            return []
         }
-        var imported = 0
-        for item in items {
+        return items.map { item in
+            InboxDrop(
+                name: item.name,
+                origin: .mac,
+                load: {
+                    do {
+                        return try await harbor.inboxItem(vault: vault, name: item.name)
+                    } catch {
+                        inboxLogger.notice("Harbor inbox item not downloaded")
+                        return nil
+                    }
+                },
+                delete: { try? await harbor.deleteInboxItem(vault: vault, name: item.name) }
+            )
+        }
+    }
+
+    // MARK: Importing
+
+    /// Opens, stores and confirms each item in turn. The sealed copy is often the only one there is, so it is
+    /// deleted only after the item is in the vault index on disk with its blobs beside it.
+    static func importDrops(_ drops: [InboxDrop], store: VaultStore, rawKey: Data) async -> InboxImportReport {
+        var report = InboxImportReport()
+        func note(_ drop: InboxDrop, _ reason: InboxProblem.Reason, filename: String? = nil) {
+            report.problems.append(InboxProblem(id: drop.name, origin: drop.origin, filename: filename, reason: reason))
+        }
+        for drop in drops {
             if Task.isCancelled { break }
-            let sealed: Data
-            do {
-                sealed = try await harbor.inboxItem(vault: vault, name: item.name)
-            } catch {
-                inboxLogger.notice("Harbor inbox item not downloaded")
+            guard let sealed = await drop.load() else {
+                // A result the Mac couldn't send now is simply fetched next time.
+                if drop.origin == .shareSheet { note(drop, .unreadable) }
                 continue
             }
             let opened = await Task.detached(priority: .userInitiated) { Self.openSealed(sealed, rawKey: rawKey) }.value
             switch opened {
             case .opened(let header, let payload):
-                if await add(payload, header: header, to: store) {
-                    try? await harbor.deleteInboxItem(vault: vault, name: item.name)
-                    imported += 1
+                switch await add(payload, header: header, to: store) {
+                case .saved:
+                    await drop.delete()
+                    report.imported += 1
+                case .cannotOpen(let reason):
+                    note(drop, reason, filename: InboxMetadataMapper.sanitizedFilename(header.filename))
+                case .notAdded:
+                    report.notSaved += 1
+                case .indexNotSaved:
+                    // Every further item would meet the same failure; they all stay sealed for the next unlock.
+                    report.notSaved += 1
+                    return report
                 }
             case .garbage:
-                try? await harbor.deleteInboxItem(vault: vault, name: item.name)
-            case .otherKey, .unreadable:
-                continue
+                // Not an SNX1 file at all; it can never be opened by any key.
+                await drop.delete()
+            case .otherKey:
+                // Sealed to another vault: left where it is. The share sheet only ever seals to this one, so there
+                // it means the vault has been replaced since.
+                if drop.origin == .shareSheet { note(drop, .otherVault) }
+            case .unreadable:
+                note(drop, .unreadable)
             }
         }
-        return imported
+        return report
     }
-
-    // MARK: Shared
 
     private enum OpenOutcome: Sendable {
         case opened(InboxHeader, Data)
         case garbage
         case otherKey
         case unreadable
+    }
+
+    private enum AddOutcome {
+        /// In the vault index on disk, with its blobs: the sealed copy is no longer needed.
+        case saved
+        /// It will never import as it is.
+        case cannotOpen(InboxProblem.Reason)
+        /// This item couldn't be written now.
+        case notAdded
+        /// The vault index couldn't be written and confirmed.
+        case indexNotSaved
     }
 
     private nonisolated static func openSealed(_ sealed: Data, rawKey: Data) -> OpenOutcome {
@@ -252,24 +378,52 @@ enum InboxImporter {
             return .opened(opened.header, opened.payload)
         } catch let error as InboxSealError {
             switch error {
-            case .badMagic, .truncated: return .garbage
+            case .badMagic: return .garbage
             case .authenticationFailed: return .otherKey
-            case .badHeader, .tooLarge: return .unreadable
+            case .truncated, .badHeader, .tooLarge: return .unreadable
             }
         } catch {
             return .unreadable
         }
     }
 
-    private static func add(_ payload: Data, header: InboxHeader, to store: VaultStore) async -> Bool {
-        guard !payload.isEmpty else { return false }
+    private static func add(_ payload: Data, header: InboxHeader, to store: VaultStore) async -> AddOutcome {
+        guard !payload.isEmpty else { return .cannotOpen(.empty) }
         let metadata = InboxMetadataMapper.metadata(for: header)
+        let itemID: UUID
         do {
-            try await store.add(data: payload, metadata: metadata)
-            return true
+            if let existing = await itemAlreadyStored(payload, metadata: metadata, in: store) {
+                itemID = existing
+            } else {
+                itemID = try await store.add(data: payload, metadata: metadata).id
+            }
+        } catch VaultStoreError.unsupportedMedia(_) {
+            return .cannotOpen(.unsupported)
         } catch {
             inboxLogger.error("Inbox item import failed: \(String(describing: error), privacy: .private)")
-            return false
+            return .notAdded
         }
+        do {
+            try await store.flushDurably(verifying: [itemID])
+        } catch {
+            inboxLogger.error("Inbox item not confirmed in the vault index: \(String(describing: error), privacy: .private)")
+            return .indexNotSaved
+        }
+        return store.hasCompleteBlobs(for: itemID) ? .saved : .notAdded
+    }
+
+    /// A sealed copy can outlive its import (the vault locked before the save was confirmed, or the Mac was away
+    /// when it should have been deleted). The store recognises files and Photos imports it already has; Studio
+    /// results are always new to it, so the same bytes under the same name are recognised here.
+    private static func itemAlreadyStored(_ payload: Data, metadata: ImportMetadata, in store: VaultStore) async -> UUID? {
+        guard metadata.source != .files, metadata.source != .photosLibrary else { return nil }
+        let candidates = store.allItems.filter {
+            $0.source == metadata.source && $0.byteSize == Int64(payload.count)
+                && $0.originalFilename == metadata.originalFilename
+        }
+        for candidate in candidates where store.hasCompleteBlobs(for: candidate.id) {
+            if let stored = try? await store.originalData(for: candidate.id), stored == payload { return candidate.id }
+        }
+        return nil
     }
 }

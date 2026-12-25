@@ -53,7 +53,7 @@ const drafts: Draft[] = [
     description: 'The man the song is about',
     aliases: ['Ulysses'],
     first: 1,
-    spoil: 1,
+    spoil: 8,
     layer: 'story',
     lead: ['**Odysseus** is already known at this watermark. On [[scheria|Scheria]] he sits in the hall of [[alcinous|Alcinous]] and weeps when the bard sings of [[troy|Troy]].'],
     facts: [{ label: 'First', value: 'Book 1' }, { label: 'Safe at', value: 'Book 8' }],
@@ -118,7 +118,7 @@ const drafts: Draft[] = [
     layer: 'story',
     lead: ['**Penelope** is a name you already know. Her later trial belongs to book 19. Opening her as Extra does not move the watermark.'],
     facts: [{ label: 'First', value: 'Book 1' }, { label: 'Sealed after', value: 'Book 19' }],
-    sections: [{ heading: 'Not yet', paragraphs: ['The hall, the bow, and [[the-return|the return]] stay on the other side of the clock.'] }],
+    sections: [{ heading: 'After book 19', paragraphs: ['What follows her trial is not told on this page.'] }],
     categories: ['character', 'story'],
   },
   {

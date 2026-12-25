@@ -46,6 +46,29 @@ public enum FileOps {
         }
     }
 
+    /// Gives the file at `source` a second name, `destination` (which mustn't exist yet), without taking more
+    /// space. On a volume without hard links it makes a copy instead.
+    static func linkOrCopy(_ source: URL, to destination: URL, tmpDirectory: URL) throws {
+        if link(source.path, destination.path) == 0 { return }
+        try copyDurably(source, to: destination, tmpDirectory: tmpDirectory)
+    }
+
+    /// Copies a file by way of `tmpDirectory`, so `destination` only ever appears complete and flushed to disk.
+    static func copyDurably(_ source: URL, to destination: URL, tmpDirectory: URL) throws {
+        try ensureDirectory(tmpDirectory)
+        let temp = tmpDirectory.appendingPathComponent("c-" + UUID().lowercasedString + ".tmp")
+        do {
+            try FileManager.default.copyItem(at: source, to: temp)
+            let handle = try FileHandle(forReadingFrom: temp)
+            fullSync(handle.fileDescriptor)
+            try handle.close()
+            try atomicRename(temp, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
+        }
+    }
+
     /// Writes `data` to a temp file in `tmpDirectory`, fsyncs it, sets `mode` and renames it over `destination`.
     public static func writeAtomically(_ data: Data, to destination: URL, tmpDirectory: URL, mode: Int = 0o600) throws {
         try ensureDirectory(tmpDirectory)

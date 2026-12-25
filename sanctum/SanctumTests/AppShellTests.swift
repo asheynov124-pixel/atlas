@@ -446,4 +446,73 @@ final class AppShellTests: XCTestCase {
         app.lockNow()
         await settle()
     }
+
+    // MARK: - Banners and locks
+
+    /// A banner names what happened in a vault: it must not stay over the lock screen or the calculator cover.
+    @MainActor
+    func testLockingClearsTheBanner() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        let app = AppModel(lock: manager)
+        await app.didUnlock()
+        app.showToast("Moved 3 items to Recently Deleted")
+        XCTAssertNotNil(app.toast)
+
+        app.lockNow()
+        XCTAssertNil(app.toast)
+        app.showToast("Saved 3 items to Photos")
+        XCTAssertNil(app.toast, "work that ends after the lock stays silent")
+        app.showToast("Sanctum couldn't open your vault. Try again.", evenWhenLocked: true)
+        XCTAssertNotNil(app.toast)
+        await settle()
+    }
+
+    @MainActor
+    func testErasingClearsTheBanner() async throws {
+        let manager = makeManager()
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        let app = AppModel(lock: manager)
+        await app.didUnlock()
+        app.showToast("Moved 3 items to Recently Deleted")
+        try await app.eraseEverything()
+        XCTAssertNil(app.toast)
+    }
+
+    // MARK: - Setup that was cut short
+
+    @MainActor
+    func testFinishingOnboardingConfirmsTheRecoveryKey() async throws {
+        let manager = makeManager()
+        defer { try? manager.eraseEverything() }
+        let app = AppModel(lock: manager)
+        app.isCompletingOnboarding = true
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        await app.finishOnboarding()
+        app.lockNow()
+        _ = await manager.unlock(pin: "1470")
+        XCTAssertNil(manager.recoveryKeyNotice)
+        await settle()
+    }
+
+    // MARK: - Demo mode
+
+    /// The demo's vault is a throwaway one: erasing it leaves the real vault's switches outside it alone.
+    @MainActor
+    func testErasingTheDemoLeavesTheRealSwitchesAlone() async throws {
+        let manager = makeManager()
+        _ = try await manager.setUp(pin: "1470", enableBiometrics: false, enablePasscodeFallback: false)
+        let key = PanicSettings.shakeKey
+        let before = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+
+        let app = AppModel(lock: manager, isDemo: true, attachesToSystem: true)
+        try await app.eraseEverything()
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
+        await app.eraseExtrasState(for: .decoy)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
+        XCTAssertEqual(manager.state, .needsSetup)
+    }
 }

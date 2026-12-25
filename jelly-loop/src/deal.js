@@ -186,11 +186,14 @@ var Deal = (function () {
         }).join('');
       });
     }
+    // Always more jellies than the loop can seat (7 at most), or the round would finish itself.
+    var chunk = jellyChunk(8 + Math.floor(r() * 4), n);
+    while (chunk > 1 && jelliesFor(art, chunk).length < 8) chunk--;
     return {
       name: name,
       art: art,
       cols: 3 + Math.min(2, Math.floor(step / 4)),
-      chunk: jellyChunk(8 + Math.floor(r() * 4), n),
+      chunk: chunk,
       mix: Math.min(6, 2 + Math.floor(step / 5)),
       mystery: step >= 8 ? Math.min(0.3, 0.1 + step * 0.005) : (base.mystery || 0)
     };

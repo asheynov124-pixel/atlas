@@ -8,17 +8,34 @@ var endTimer = 0;
 var combo = 0, comboAt = 0, chain = 0;
 var shownSec = -1;
 var result = null;   // { stars, coins, keys, time } of the round just won
+var roundDay = '';   // the day the round started: a Daily Challenge counts for that day
 var mode = '';       // '' | 'bolt' | 'grab': a booster waiting for its tap
 var lastFull = 0;
 var save = {};
 var $ = function (id) { return document.getElementById(id); };
 
-try {
-  save = JSON.parse(localStorage.getItem('jellyloop1') || 'null') || {};
-} catch (e) { save = {}; }
+var raw = stored();   // the save as this page last read or wrote it
+try { save = JSON.parse(raw || 'null') || {}; } catch (e) { save = {}; }
 
+function stored() {
+  try { return localStorage.getItem('jellyloop1'); } catch (e) { return raw; }
+}
 function persist() {
-  try { localStorage.setItem('jellyloop1', JSON.stringify(save)); } catch (e) { /* private mode: play without saving */ }
+  var text = JSON.stringify(save);
+  try { localStorage.setItem('jellyloop1', text); raw = text; } catch (e) { /* private mode: play without saving */ }
+}
+// Save, unless another tab or window has saved (or erased) since: then carry on from that.
+function sync() {
+  var now = stored(), v = save.v;
+  if (now === raw) { persist(); return; }
+  raw = now;
+  save = JSON.parse(now) || {};
+  if (!(save.v >= v)) normalise();
+  applyLooks();
+  if ($('home').hidden) { syncBoosts(); updateBar(); return; }
+  $('modal').hidden = true;
+  modalClose = null;
+  showHome(homePage);
 }
 
 // Fill in anything an older save does not have yet.
@@ -105,6 +122,7 @@ function starsFor(lv, sec) {
 
 // pre = { fire, wild, seat }: boosters chosen on the level card
 function startLevel(i, pre) {
+  roundDay = today();
   pre = pre || {};
   levelIndex = i;
   level = i === DAILY ? dailyLevel() : Deal.get(i, LEVELS);
@@ -247,9 +265,9 @@ function winRound() {
   var stars = starsFor(level, game.time), daily = levelIndex === DAILY, prev = daily ? 3 : save.stars[levelIndex] || 0;
   var coins = 20 + 15 * Math.max(0, stars - prev), keys = 1 + (stars === 3 ? 1 : 0), first = false;
   if (daily) {
-    first = !dailyDone();
+    first = save.dailyDay !== roundDay;
     if (first) {
-      save.dailyDay = today();
+      save.dailyDay = roundDay;
       save.dailyWins++;
       grant(DAILY_PRIZE);
       coins = 20 + DAILY_PRIZE.coins;
@@ -488,7 +506,7 @@ document.addEventListener('touchmove', function (e) {
 document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 window.addEventListener('resize', function () { if (game) layout(game); });
 window.addEventListener('orientationchange', function () { setTimeout(function () { if (game) layout(game); }, 250); });
-window.addEventListener('pagehide', persist);
+['storage', 'visibilitychange', 'pageshow', 'pagehide'].forEach(function (t) { window.addEventListener(t, sync); });
 
 function syncPause() {
   $('tSound').textContent = save.muted ? 'Off' : 'On';

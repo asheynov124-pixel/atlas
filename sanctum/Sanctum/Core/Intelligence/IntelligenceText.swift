@@ -69,14 +69,48 @@ enum IntelligenceText {
         return text
     }
 
-    /// PNG with the aspect ratio of an iPhone or iPad screen (same rule the search index uses).
+    /// A screenshot, for captions: by its pixels, or because the search index says so. An index entry for a PNG
+    /// proves nothing on its own (older indexes went by shape), so a PNG is always judged by its pixels.
     static func isScreenshot(_ item: MediaItem) -> Bool {
-        if item.searchTokens.contains("screenshot") { return true }
-        guard item.uti == "public.png", item.pixelWidth > 0, item.pixelHeight > 0 else { return false }
-        let long = Double(max(item.pixelWidth, item.pixelHeight))
-        let short = Double(min(item.pixelWidth, item.pixelHeight))
-        let ratio = long / short
-        let screenRatios: [Double] = [2.1667, 2.1641, 1.7778, 1.5, 1.3333, 1.4317, 1.4390, 1.4400]
-        return screenRatios.contains { abs($0 - ratio) < 0.012 }
+        if isDeviceScreenshot(item) { return true }
+        guard !isMadeInApp(item), item.uti != "public.png" else { return false }
+        return item.searchTokens.contains("screenshot")
     }
+
+    /// An imported PNG with exactly the pixel size of an iPhone or iPad screen. The only rule Clean Up and the search
+    /// index use: shape alone also fits generated art, scans and edited photos.
+    static func isDeviceScreenshot(_ item: MediaItem) -> Bool {
+        guard item.kind == .photo, item.uti == "public.png", !isMadeInApp(item) else { return false }
+        let size = ScreenSize(short: min(item.pixelWidth, item.pixelHeight), long: max(item.pixelWidth, item.pixelHeight))
+        return screenSizes.contains(size)
+    }
+
+    /// Studio results and edits, private camera shots and break-in photos are never screenshots.
+    private static func isMadeInApp(_ item: MediaItem) -> Bool {
+        if item.generation != nil { return true }
+        switch item.source {
+        case .studio, .camera, .intruder: return true
+        case .photosLibrary, .files, .demo: return false
+        }
+    }
+
+    private struct ScreenSize: Hashable {
+        let short: Int
+        let long: Int
+    }
+
+    /// Screenshot sizes in pixels, Display Zoom included. Left out: 768×1024 (the first iPads), a common size for
+    /// pictures that are not screenshots.
+    private static let screenSizes: Set<ScreenSize> = {
+        let sizes: [(short: Int, long: Int)] = [
+            // iPhone
+            (640, 960), (640, 1136), (750, 1334), (750, 1624), (828, 1792), (960, 2079), (1125, 2001), (1125, 2436),
+            (1170, 2532), (1179, 2556), (1206, 2622), (1242, 2208), (1242, 2688), (1260, 2736), (1284, 2778),
+            (1290, 2796), (1320, 2868),
+            // iPad
+            (1488, 2266), (1536, 2048), (1620, 2160), (1640, 2360), (1668, 2224), (1668, 2388), (1668, 2420),
+            (2048, 2732), (2064, 2752),
+        ]
+        return Set(sizes.map { ScreenSize(short: $0.short, long: $0.long) })
+    }()
 }

@@ -14,8 +14,11 @@ struct CalculatorCoverView: View {
 
     /// Optional: the facade is also hosted in the privacy-shield window, which has no AppModel in its environment.
     @Environment(AppModel.self) private var app: AppModel?
-    @State private var engine = CalculatorEngine()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var model = CalculatorCoverModel()
     @State private var isCheckingPIN = false
+
+    private var engine: CalculatorEngine { model.engine }
 
     private var isInteractive: Bool { onReveal != nil }
 
@@ -40,6 +43,24 @@ struct CalculatorCoverView: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .allowsHitTesting(isInteractive)
+        // The number shown may be a PIN. It goes before the app-switcher card is drawn, and is never there on return.
+        // A PIN still being checked is not affected: the check has its own copy.
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { _ in
+            model.clear()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { model.clear() }
+        }
+        .onChange(of: app?.isScreenCaptured ?? false) { _, isCaptured in
+            if isCaptured { model.clear() }
+        }
+        // Back to 0 after a while without a key, whatever the number is.
+        .task(id: model.keyCount) {
+            guard model.keyCount > 0 else { return }
+            try? await Task.sleep(for: .seconds(CalculatorCoverModel.idleSeconds))
+            guard !Task.isCancelled else { return }
+            model.clear()
+        }
     }
 
     // MARK: Display
@@ -66,7 +87,7 @@ struct CalculatorCoverView: View {
                         // Swipe sideways across the display to delete the last digit.
                         guard isInteractive, abs(value.translation.width) > 40,
                               abs(value.translation.width) > abs(value.translation.height) else { return }
-                        engine.press(.backspace)
+                        model.press(.backspace)
                     }
             )
             .accessibilityElement(children: .ignore)
@@ -116,7 +137,7 @@ struct CalculatorCoverView: View {
 
     private func press(_ key: CalculatorEngine.Key) {
         guard isInteractive else { return }
-        let candidate = engine.press(key)
+        let candidate = model.press(key)
         if let candidate { tryPIN(candidate) }
     }
 
@@ -130,9 +151,12 @@ struct CalculatorCoverView: View {
         if let until = app.lock.lockedOutUntil, until > Date() { return }
         isCheckingPIN = true
         Task {
-            let result = await app.lock.unlock(pin: pin)
+            let check = await app.lock.checkPIN(pin)
             isCheckingPIN = false
-            if result == .success {
+            if check.interrupted {
+                // Cut short (the app left the foreground, a recording started): the digits don't stay on screen.
+                model.clear()
+            } else if check.result == .success {
                 await app.didUnlock()
             }
         }

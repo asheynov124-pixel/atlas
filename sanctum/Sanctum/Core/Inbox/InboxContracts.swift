@@ -140,6 +140,66 @@ enum AppGroup {
     static var inboxDirectory: URL? { containerURL?.appendingPathComponent("Inbox", isDirectory: true) }
     /// <group>/inbox-public.key — the primary slot's raw X25519 inbox public key (not secret).
     static var publicKeyURL: URL? { containerURL?.appendingPathComponent("inbox-public.key") }
+    /// <group>/ShareScratch/ — the share extension's short-lived plaintext copies (see `ShareScratch`).
+    static var shareScratchDirectory: URL? { containerURL?.appendingPathComponent("ShareScratch", isDirectory: true) }
+}
+
+/// Plaintext copies the share extension makes while it seals. They live in the App Group, not in the extension's
+/// own tmp folder, so the app can wipe what an extension that was killed left behind. Each run of the extension
+/// has its own folder, with one folder per item inside it.
+enum ShareScratch {
+    /// A run touches its folder for every item. One that has been still for longer than this has ended.
+    static let abandonedAfter: TimeInterval = 10 * 60
+
+    /// `.completeUnlessOpen`, so a copy that is being written survives the phone locking; once closed it is
+    /// unreadable while the phone is locked.
+    static let protection = FileProtectionType.completeUnlessOpen
+
+    /// A fresh folder for one run of the extension.
+    static func makeRunDirectory(in root: URL) throws -> URL {
+        let url = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: protection])
+        var excluded = root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? excluded.setResourceValues(values)
+        return url
+    }
+
+    /// Copies a file into its own folder inside `run`. A copy can keep the protection class of its source, so the
+    /// class is set on the file itself.
+    static func copy(_ source: URL, named name: String, into run: URL) throws -> URL {
+        let folder = run.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: protection])
+        let target = folder.appendingPathComponent(name.isEmpty ? "shared-item" : name, isDirectory: false)
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+            try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: target.path)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        return target
+    }
+
+    /// Deletes every copy, whoever made it.
+    static func wipe(_ root: URL) {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Deletes the copies of runs that have ended, and leaves a share that is still going alone.
+    static func wipeAbandoned(in root: URL, now: Date = Date()) {
+        let fileManager = FileManager.default
+        guard let runs = try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for run in runs {
+            let attributes = try? fileManager.attributesOfItem(atPath: run.path)
+            if let touched = attributes?[.modificationDate] as? Date,
+               abs(now.timeIntervalSince(touched)) < abandonedAfter { continue }
+            try? fileManager.removeItem(at: run)
+        }
+    }
 }
 
 // MARK: - Header JSON

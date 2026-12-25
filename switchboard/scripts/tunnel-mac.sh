@@ -11,8 +11,8 @@
 # is the one door in, and everything through it is encrypted (HTTPS).
 set -euo pipefail
 
-PORT="${PORT:-4747}"
-DATA_DIR="${SWITCHBOARD_DATA:-$HOME/.switchboard}"
+# shellcheck source=saved-settings.sh
+. "$(dirname "${BASH_SOURCE[0]}")/saved-settings.sh"
 LABEL="com.switchboard.tunnel"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 TUNNEL_NAME="switchboard"
@@ -51,6 +51,26 @@ get_cloudflared() {
   tar -xzf "$tmp/cloudflared.tgz" -C "$BIN_DIR"
   chmod +x "$BIN_DIR/cloudflared"
   rm -rf "$tmp"
+}
+
+# Points the address at the tunnel. An address that is already in use is only
+# taken over when the owner types its name.
+route_address() {
+  local host="$1" result answer=""
+  if result="$("$CF" tunnel route dns "$TUNNEL_NAME" "$host" 2>&1)"; then
+    printf '%s\n' "$result"
+    return 0
+  fi
+  printf '%s\n' "$result" >&2
+  printf '%s' "$result" | grep -qi "already exists" || die "Cloudflare did not accept the address. The lines above say why."
+  say "$host is already in use"
+  note "It has a DNS record at Cloudflare. A website or service may be using it, and"
+  note "that stops working if the address moves to Switchboard. The old record is not"
+  note "saved here, so copy it from Cloudflare's dashboard first (DNS > Records)."
+  printf '  Type %s to replace it, or press Return to stop: ' "$host"
+  read -r answer || true
+  [ "$answer" = "$host" ] || die "Nothing was changed for $host. Choose another address, for example chat.example.com."
+  "$CF" tunnel route dns --overwrite-dns "$TUNNEL_NAME" "$host"
 }
 
 require_running() {
@@ -92,7 +112,7 @@ case "${1:-help}" in
     fi
     TUNNEL_ID="$("$CF" tunnel list 2>/dev/null | awk -v n="$TUNNEL_NAME" '$2 == n { print $1 }')"
     [ -n "$TUNNEL_ID" ] || die "Could not read the tunnel's id from cloudflared."
-    "$CF" tunnel route dns --overwrite-dns "$TUNNEL_NAME" "$HOSTNAME_WANTED"
+    route_address "$HOSTNAME_WANTED"
 
     mkdir -p "$DATA_DIR/logs"
     cat > "$DATA_DIR/tunnel.yml" <<YAML
@@ -176,6 +196,8 @@ Three ways to reach Switchboard from somewhere other than this Mac:
   3. A PERMANENT PUBLIC ADDRESS on your own domain (free; the domain must be
      on a Cloudflare account):
          $0 permanent chat.example.com
+     Use an address nothing else is on. If it is already in use, you are asked
+     before its DNS record is replaced.
 
 Whichever you choose, the Switchboard password is what guards your chats, your
 saved API keys and the terminal. Make it a long one (Settings > Security).

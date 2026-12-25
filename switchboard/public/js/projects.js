@@ -1,7 +1,7 @@
 // A project: one coordinator chat, standing instructions, shared memory, a
 // library, and threads that run beside each other and report back.
 import { get, post, patch, del } from './api.js';
-import { h, fill, fail, toast, confirmBox, dialog, promptBox, openMenu, when, icon } from './util.js';
+import { h, fill, fail, toast, confirmBox, dialog, promptBox, openMenu, when, icon, showHidden } from './util.js';
 import { loadModels, hasClaude, hasConnections } from './models.js';
 
 const COLUMNS = [
@@ -115,11 +115,15 @@ async function openProject(app, id) {
   const title = h('h2', null, data.project.title || 'Project');
   const overviewEl = h('div', { class: 'overview' });
   const memory = h('textarea', { rows: 8, 'aria-label': 'Project memory' });
+  const newerMemory = h('div', { hidden: true });
   const instructions = h('textarea', { rows: 5, 'aria-label': 'Standing instructions' });
   const libraryEl = h('div', { class: 'library' });
   const workersEl = h('div', { class: 'library' });
   const coordChip = h('span');
   let memoryDirty = false;
+  // The memory the box started from. A save says which one, so it cannot
+  // replace a newer memory the box has not shown.
+  let memoryRevision = data.project.memoryRevision;
   let instructionsDirty = false;
   let gone = false;
   const openLibrary = new Map();
@@ -137,7 +141,10 @@ async function openProject(app, id) {
     title.textContent = data.project.title || 'Project';
     fill(coordChip, data.coordinatorBusy ? h('span', { class: 'chip warn' }, 'Working') : null);
     if (!instructionsDirty && document.activeElement !== instructions) instructions.value = data.project.instructions || '';
-    if (!memoryDirty && document.activeElement !== memory) memory.value = data.project.memory || '';
+    if (!memoryDirty && document.activeElement !== memory) {
+      memory.value = data.project.memory || '';
+      memoryRevision = data.project.memoryRevision;
+    }
     if (!overviewEl.contains(document.activeElement)) paintOverview();
     paintLibrary();
     paintWorkers();
@@ -146,15 +153,35 @@ async function openProject(app, id) {
   const saveFields = async (fields, which) => {
     try {
       data = await patch(`/api/projects/${id}`, fields);
-      if (which === 'memory') memoryDirty = false;
+      if (which === 'memory') {
+        memoryDirty = false;
+        memoryRevision = data.project.memoryRevision;
+        newerMemory.hidden = true;
+      }
       if (which === 'instructions') instructionsDirty = false;
       toast('Saved');
       paintOverview();
       app.refreshList();
     } catch (err) {
-      fail(err);
+      if (which === 'memory' && err.status === 409) await showNewerMemory();
+      else fail(err);
     }
   };
+
+  // What the owner typed stays in the box. The newer memory is shown under it,
+  // and only then does the next save count as replacing that one.
+  async function showNewerMemory() {
+    memoryDirty = true;
+    await refresh();
+    if (gone || data.project.memoryRevision === memoryRevision) return;
+    memoryRevision = data.project.memoryRevision;
+    fill(
+      newerMemory,
+      h('p', { class: 'form-error', role: 'alert' }, 'Not saved. The memory changed while you were editing. The newer version is below. Add what you need from it to yours, then save again.'),
+      h('pre', { class: 'file-body' }, data.project.memory || '(empty)'),
+    );
+    newerMemory.hidden = false;
+  }
 
   function paintOverview() {
     fill(
@@ -212,7 +239,7 @@ async function openProject(app, id) {
         status,
       ),
       thread.summary ? h('p', { class: 'muted' }, thread.summary) : null,
-      thread.waitingOn ? h('p', { class: 'waiting-on' }, thread.waitingOn) : null,
+      thread.waitingOn ? h('p', { class: 'waiting-on' }, showHidden(thread.waitingOn)) : null,
     );
   }
 
@@ -370,7 +397,8 @@ async function openProject(app, id) {
           h('h3', null, 'Memory'),
           h('p', null, 'Every thread reads this and can update it. What you save here is what they see next.'),
           memory,
-          h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => saveFields({ memory: memory.value }, 'memory') }, 'Save memory')),
+          h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => saveFields({ memory: memory.value, memoryRevision }, 'memory') }, 'Save memory')),
+          newerMemory,
         ),
         h(
           'section',

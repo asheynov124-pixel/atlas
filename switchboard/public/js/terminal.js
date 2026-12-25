@@ -28,6 +28,7 @@ export async function terminalView(app) {
   let closedOnPurpose = false;
   let retry = null;
   let ctrl = false;
+  let replays = 0; // screens being drawn again from the saved output
 
   const term = new window.Terminal({
     cursorBlink: true,
@@ -53,6 +54,9 @@ export async function terminalView(app) {
     send({ t: 'r', c: term.cols, r: term.rows });
   };
   term.onData((data) => {
+    // Old output can hold questions a program once asked the terminal. Its
+    // answers must not reach the shell a second time, as if they were typed.
+    if (replays) return;
     if (ctrl && data.length === 1) {
       const code = data.toUpperCase().charCodeAt(0);
       if (code >= 64 && code <= 95) data = String.fromCharCode(code - 64);
@@ -100,7 +104,8 @@ export async function terminalView(app) {
       if (msg.t === 'o') term.write(msg.d);
       else if (msg.t === 's') {
         term.reset();
-        term.write(msg.d);
+        replays += 1;
+        term.write(msg.d, () => (replays -= 1));
         if (msg.exited) ended(id, msg.code);
       } else if (msg.t === 'x') ended(id, msg.code);
     };
