@@ -24,11 +24,12 @@ export function seal(tape: Tape, g: Game): void { const r = result(g.s); tape.to
 /** A duel that can be stood in front of and walked through, forwards or back. */
 export class Player {
   g: Game; i = 0
-  readonly tape: Tape; private brain: Brain
-  constructor(tape: Tape, brain: Brain) { this.tape = tape; this.brain = brain; this.g = createFinale(tape.seed, brain) }
+  readonly tape: Tape; brain: Brain; private sit: () => Brain
+  /** sit gives a fresh opponent, so one that remembers starts every showing knowing nothing. */
+  constructor(tape: Tape, sit: () => Brain) { this.tape = tape; this.sit = sit; this.brain = sit(); this.g = createFinale(tape.seed, this.brain) }
   to(t: number): void {
     t = Math.min(Math.floor(t), Math.max(this.tape.to, this.g.s.t))
-    if (t < this.g.s.t) { this.g = createFinale(this.tape.seed, this.brain); this.i = 0 }
+    if (t < this.g.s.t) { this.brain = this.sit(); this.g = createFinale(this.tape.seed, this.brain); this.i = 0 }
     const st = this.tape.steps
     while (this.i < st.length && st[this.i][0] <= t) { const m = st[this.i++]; advanceFinale(this.g, m[0], this.brain); act(this.g, m) }
     advanceFinale(this.g, t, this.brain)
@@ -36,7 +37,7 @@ export class Player {
   get exact(): boolean { return this.g.s.over && hashState(this.g.s) === this.tape.end }
 }
 /** Pick a running duel up where it was put down (the page was closed). */
-export function resume(tape: Tape, brain: Brain): Game { const p = new Player(tape, brain); p.to(tape.to); return p.g }
+export function resume(tape: Tape, sit: () => Brain): { g: Game; brain: Brain } { const p = new Player(tape, sit); p.to(tape.to); return p }
 
 // ---------- the city through time ----------
 const A = '0123456789abcdefghijklmnopqrstuvwxyz'

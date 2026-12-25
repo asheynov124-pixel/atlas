@@ -17,13 +17,6 @@ const gaps = (file, seen = new Set()) => {
 const pieces = {
   name: 'pieces',
   setup(b) {
-    // League bots, when that team's folder is there: rival/champions/index.ts (or .js, .mjs) exporting `league` or `champions`.
-    b.onResolve({ filter: /^virtual:league$/ }, () => ({ path: 'league', namespace: 'league' }))
-    b.onLoad({ filter: /.*/, namespace: 'league' }, () => {
-      const f = ['index.ts', 'index.js', 'index.mjs'].map(x => resolve(root, 'champions', x)).find(existsSync)
-      if (!f) return { contents: 'export const league = []', loader: 'js' }
-      return { contents: `import * as m from ${JSON.stringify(f)}; const x = m.league || m.champions || m.default || []; export const league = Array.isArray(x) ? x : Object.entries(x).map(([id, b]) => ({ id, ...b }))`, loader: 'js', resolveDir: root }
-    })
     // While a lead's piece is not there yet, a stub from game/test/ stands in, loudly.
     b.onResolve({ filter: /^\.\/(city\/city|ui\/ui|audio|fallback-champion)\.(ts|json)$/ }, a => {
       const want = resolve(a.resolveDir, a.path)

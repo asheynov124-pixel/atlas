@@ -23,7 +23,7 @@ for (const size of only) {
   const drag = async pts => { if (phone) { await touch('touchStart', pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) for (let k = 1; k <= 5; k++) { await touch('touchMove', pts[i - 1].x + ((pts[i].x - pts[i - 1].x) * k) / 5, pts[i - 1].y + ((pts[i].y - pts[i - 1].y) * k) / 5); await wait(20) } await touch('touchEnd') } else { await p.mouse.move(pts[0].x, pts[0].y); await p.mouse.down(); for (let i = 1; i < pts.length; i++) { await p.mouse.move(pts[i].x, pts[i].y, { steps: 5 }); await wait(20) } await p.mouse.up() } await wait(300) }
   const click = async (sel, name) => { const l = typeof sel === 'string' ? p.locator(sel).first() : sel; await l.waitFor({ state: 'visible', timeout: 15000 }); phone ? await l.tap({ timeout: 10000 }) : await l.click({ timeout: 10000 }); await wait(300) }
   const button = (t, exact = false) => p.getByRole('button', { name: t, exact }).first()
-  const door = async w => { await click(p.locator('nav.dock button', { hasText: w })); await wait(500) }
+  const door = async w => { await click(p.locator('nav.doors button', { hasText: w })); await wait(500) }
   const calm = () => until(() => !document.documentElement.classList.contains('in-moment') && __hc.stage.idle, null, 90000)
   const shut = async () => { await ev(() => __hc.ui.ui?.close()); await wait(400) }
   const step = async (name, f) => { if (pick && !pick.includes(name)) return; const t = Date.now(); try { const x = await f(); c.ok(x !== false, `${size} ${name}`, `${((Date.now() - t) / 1000).toFixed(1)} s${typeof x === 'string' ? '  ' + x : ''}`) } catch (e) { c.ok(false, `${size} ${name}`, String(e.message).split('\n')[0]); await p.screenshot({ path: `${SHOTS}${size}-FAILED-${name}.png` }).catch(() => {}); await ev(() => { __hc.ui.ui?.close() }).catch(() => {}) } }
@@ -36,7 +36,7 @@ for (const size of only) {
     await ev(() => { __hc.money(4000); __hc.jump(12) }); await wait(1800); await shot('second-lesson')
     const q = await ev(() => { let b = -1, v = 1e9; for (let q = 0; q < 120; q++) if (!__hc.S.canBuy(__hc.long, q) && Math.abs(__hc.long.s.map.dist[25 * 120 + q] - 1) < v) { v = Math.abs(__hc.long.s.map.dist[25 * 120 + q] - 1); b = q } return b })
     await tapPlot(q); await wait(900); await shot('choosing'); const k = await ev(() => __hc.long.s.cnt[0]); await click('.typestrip .yes'); await wait(900); await shot('built'); await shut(); return (await ev(() => __hc.long.s.cnt[0])) === k + 1 })
-  await step('upgrade', async () => { await tapPlot(25); await wait(700); await shot('deed'); const l = await ev(() => __hc.long.s.lv[25]); await click('button.act'); await wait(500); await shot('raised'); await shut(); return (await ev(() => __hc.long.s.lv[25])) > l })
+  await step('upgrade', async () => { await tapPlot(25); await wait(700); await shot('deed'); const l = await ev(() => __hc.long.s.lv[25]); await click('button.dact'); await wait(500); await shot('raised'); await shut(); return (await ev(() => __hc.long.s.lv[25])) > l })
   await step('runner', async () => {
     await ev(() => { __hc.money(20000); const s = __hc.long.s; let n = 0; const near = [...Array(120).keys()].sort((a, b) => s.map.dist[25 * 120 + a] - s.map.dist[25 * 120 + b]); for (const q of near) if (n < 5 && !__hc.app.do.build(q, 1 + (n % 2))) n++; __hc.jump(20) }); await wait(1500); await shot('street')
     await door('Runners'); await shot('runner-waiting')

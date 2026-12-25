@@ -2,13 +2,13 @@
 import * as S from '../core/solo.ts'
 import { DAY, BEAT, peekTill, income } from '../core/engine.ts'
 import { N, HOME } from '../core/map.ts'
-import { createFinale, advanceFinale } from '../core/finale.ts'
+import { createFinale, advanceFinale, type Brain } from '../core/finale.ts'
 import { City } from './city/city.ts'
 import { createUI } from './ui/ui.ts'
 import { conduct, type Stage } from './ui/moments/index.ts'
 import { CityAudio, type Mood } from './audio.ts'
 import { gather, type Rival } from './champions.ts'
-import { league } from 'virtual:league'
+import { league, STAND_IN_AFTER } from './league.ts'
 import fallback from './fallback-champion.json'
 import * as V from './save.ts'
 import { Diary, Player, resume, seal, newTape, write, type Tape, DO, counts } from './replay.ts'
@@ -27,7 +27,7 @@ const dom = <T extends HTMLElement>(id: string): T => document.getElementById(id
 const veil = (f: number): void => { const w = (window as any).__veil; if (w) w(f) }
 const breathe = (): Promise<void> => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r() } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 120) })
 
-const rivals: Rival[] = gather(league, fallback as any)
+const rivals: Rival[] = gather(league, fallback as any, STAND_IN_AFTER)
 const rivalBy = (id: string): Rival => rivals.find(r => r.id === id) || rivals[0]
 
 // ---------- state ----------
@@ -40,6 +40,7 @@ let at = 0                           // wall clock that belongs to `clock`
 let game: Game                       // what is on screen
 let mode: App['mode'] = 'city'
 let tape: Tape | null = null         // the running duel
+let mind: Brain = () => []            // who is across the table right now, with what it has seen of you so far
 let duelClock = 0, paused = false, speed = 1
 let tapes: Tape[] = []
 let diary = new Diary()
@@ -162,7 +163,7 @@ const commands: Commands = {
 /** Bring the core up to this very second before a command, so a tap counts from the moment of the tap. */
 function settle(): void {
   if (mode === 'city') { const t = Math.floor(clock); if (t > long.s.t && t - long.s.t < 30) S.advance(long, t) }
-  else if (mode === 'finale' && tape) advanceFinale(game, Math.floor(duelClock), rivalBy(tape.rival).brain)
+  else if (mode === 'finale' && tape) advanceFinale(game, Math.floor(duelClock), mind)
 }
 
 // ---------- time away ----------
@@ -216,7 +217,8 @@ let worked = { seconds: 0, ms: 0, slice: 0 }, longest = 0
 const duelOf = (t: Tape): Duel => ({ id: t.id, rival: t.rival, rivalName: t.rivalName, seed: t.seed, when: t.when, day: t.day, won: t.won, score: t.score, moves: t.steps.length })
 function setMode(m: App['mode']): void { if (m === mode) return; mode = m; document.documentElement.dataset.mode = m; ui?.mode?.(m) }
 function startFinale(id?: string): string | null {
-  if (mode !== 'city' || job || asleep) return 'not now'
+  if (mode !== 'city' || asleep) return 'not now'
+  while (job) work()
   if (!S.canFinale(long) && !dev) return 'the last table is not set yet'
   const r = id ? rivals.find(x => x.id === id) : rivals[0]
   if (!r) return 'nobody has come'
@@ -224,7 +226,7 @@ function startFinale(id?: string): string | null {
   // the seed comes from the city and the number of duels so far, so nobody can fish for an easy one by asking twice
   const seed = (Math.imul(long.s.seed, 7919) + 104729 * (long.flags.duels = (long.flags.duels || 0) + 1)) >>> 0
   tape = newTape(seed, r.id, r.name, Date.now())
-  game = createFinale(seed, r.brain); duelClock = 0; paused = false; speed = FINALE_SPEED
+  mind = r.sit(); game = createFinale(seed, mind); duelClock = 0; paused = false; speed = FINALE_SPEED
   at = wall() - (clock - Math.floor(clock)) * 1000
   catchUp(game); setMode('finale'); view.select(-1); view.overlay(null); save(true)
   return null
@@ -253,13 +255,15 @@ function backToCity(): void {
 let player: Player | null = null, reel: Frame[] = [], head = 0, playing = false, playDuel: Duel | null = null
 function watch(id: string): void {
   const t = tapes.find(x => x.id === id)
-  if (!t || (mode !== 'city' && mode !== 'watch') || job) return
+  if (!t || (mode !== 'city' && mode !== 'watch')) return
+  while (job) work() // straight from the table: the city outside first lives through the evening it missed
   if (mode === 'city') { settle(); at = wall() - (clock - Math.floor(clock)) * 1000; save() }
-  player = new Player(t, rivalBy(t.rival).brain); game = player.g; head = 0; playing = true; playDuel = duelOf(t)
+  player = new Player(t, rivalBy(t.rival).sit); game = player.g; head = 0; playing = true; playDuel = duelOf(t)
   catchUp(game); setMode('watch'); view.select(-1); view.overlay(null)
 }
 function watchTime(): void {
-  if (mode !== 'city' || job) return
+  if (mode !== 'city') return
+  while (job) work()
   settle(); at = wall() - (clock - Math.floor(clock)) * 1000; save()
   reel = diary.frames(long); head = 0; playing = true; playDuel = null
   setMode('time'); view.select(-1); view.overlay(null)
@@ -279,7 +283,7 @@ function seek(f: number): void {
 const app: App = {
   get game() { return game }, get mode() { return mode }, get view() { return view }, get settings() { return settings },
   get now() { return mode === 'city' ? (job ? long.s.t : clock) : mode === 'finale' ? duelClock : mode === 'watch' ? head : reel.length ? reel[Math.min(reel.length - 1, Math.floor(head))].t : clock },
-  rivals, get duels() { return tapes.map(duelOf) }, get paused() { return paused }, get speed() { return speed }, get saved() { return saved },
+  rivals, get across() { const t = mode === 'watch' && player ? player.tape : tape; return t ? t.rivalName : '' }, get duels() { return tapes.map(duelOf) }, get paused() { return paused }, get speed() { return speed }, get saved() { return saved },
   do: commands,
   set(s) { settings = { ...settings, ...s }; albumDue = true; apply(); soon() },
   sound(name, amount) { try { ring(name, amount) } catch (e) { report(e) } },
@@ -323,7 +327,7 @@ function seat(c: V.City): void {
   const now = wall(), gone = Math.max(0, (now - c.at) / 1000)
   at = now; catchUp(long)
   if (tape) {
-    try { const r = rivalBy(tape.rival); game = resume(tape, r.brain); duelClock = game.s.t; at = Math.min(now, c.at); paused = true; speed = FINALE_SPEED; mode = 'finale'; document.documentElement.dataset.mode = 'finale'; seenLog = game.s.log[game.s.log.length - 1]; ui?.mode?.('finale'); return } catch (e) { report(e); tape = null; game = long; mode = 'city' }
+    try { const r = rivalBy(tape.rival), p = resume(tape, r.sit); game = p.g; mind = p.brain; duelClock = game.s.t; at = Math.min(now, c.at); paused = true; speed = FINALE_SPEED; mode = 'finale'; document.documentElement.dataset.mode = 'finale'; seenLog = game.s.log[game.s.log.length - 1]; ui?.mode?.('finale'); return } catch (e) { report(e); tape = null; game = long; mode = 'city' }
   }
   ui?.mode?.('city')
   if (gone > 1) depart(gone); else S.touch(long)
@@ -371,7 +375,7 @@ function advance(sec: number): void {
   } else if (mode === 'finale') {
     if (paused || !tape) return
     duelClock += sec * speed
-    advanceFinale(game, Math.floor(duelClock), rivalBy(tape.rival).brain); look(game)
+    advanceFinale(game, Math.floor(duelClock), mind); look(game)
     if (game.s.over) { duelClock = game.s.t; finaleEnds() }
   } else if (mode === 'watch' && player) {
     if (!playing) return

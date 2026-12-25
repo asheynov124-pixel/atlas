@@ -60,11 +60,11 @@ export class CitySheet implements Panel {
 }
 
 export class RivalSheet implements Panel {
-  kind = 'rival'; sheet: Sheet; private ui: UI; private box = el('div'); private key = ''
+  kind = 'rival'; sheet: Sheet; private ui: UI; private box = el('div'); private drawn = ''
   constructor(ui: UI) { this.ui = ui; this.sheet = ui.sheet('dossier', { title: ui.rivalName(), sub: V.cast(ui.g.mogul).epithet, label: 'The rival', onclose: () => ui.closed(this) }); this.sheet.body.append(this.box); this.refresh() }
   refresh(): void {
     const { ui } = this, g = ui.g, s = g.s, day = S.dayOf(g), h = ui.holds(), my = h.filter(x => x === 0).length, his = h.filter(x => x === 1).length, inc = short(E.income(s, 1))
-    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten, Math.ceil(S.leaseLeft(g)), g.sale, g.grip > 0.1].join(); if (key === this.key) return; this.key = key
+    const key = [g.mogul, g.phase, day, my, his, inc, g.hold, g.hisHold, g.beaten, Math.ceil(S.leaseLeft(g)), g.sale, g.grip > 0.1].join(); if (key === this.drawn) return; this.drawn = key
     const c = V.cast(g.mogul), mo = S.MOGULS[g.mogul], fin = !!g.flags.finale, who = V.ID[g.mogul] || 'champion'
     const inv = new Array(9).fill(0); let tot = 0; for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.ty[p] >= 0) { inv[s.ty[p]] += s.inv[p]; tot += s.inv[p] }
     const lean = inv.map((x, k) => ({ x, k })).filter(q => q.x > tot * 0.12).sort((a, b) => b.x - a.x).slice(0, 3)

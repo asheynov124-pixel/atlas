@@ -49,7 +49,7 @@ export class Stage {
     const app = this.app
     switch (h.kind) {
       case 'begin': if (this.lessons) this.teach(); return true
-      case 'return': void this.queue(() => homecoming(app, h.report), false); return true
+      case 'return': void this.queue(async () => { if (app.mode === 'city') await homecoming(app, h.report) }, false); return true
       case 'say':
         if (h.say.key === 'arrive' || h.say.key === 'arrive-memory') { if (app.mode !== 'city') return false; void this.queue(() => arrival(app, h.say)); return true }
         return h.say.key === 'defeat' || h.say.key === 'era'

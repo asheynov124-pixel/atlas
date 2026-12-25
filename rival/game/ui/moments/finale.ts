@@ -47,7 +47,7 @@ export class DuelHud {
   el: HTMLElement; private app: App; private day = el('b.num'); private you = el('span.num'); private him = el('span.num'); private bar = el('i'); private lamps = el('div.eight'); private rule = el('i'); private word = el('p.stand2'); private stop: HTMLElement; private speeds: HTMLElement[]; private key = ''; private t = 0; private said = -1
   constructor(app: App, o: { onquit?: () => void } = {}) {
     style(); this.app = app; document.documentElement.classList.add('dueling')
-    const r = app.game.s, name = app.rivals[0]?.name || rivalName(CHAMPION); void r
+    const r = app.game.s, name = app.across || rivalName(CHAMPION); void r
     this.stop = el('button.dw', { onclick: () => { app.pause(!app.paused); app.sound('tick'); this.draw() } }, 'Pause')
     this.speeds = [1, 3, 6].map(x => el('button.dw.sp', { 'data-x': x, 'aria-label': `${count(x)} times as fast`, onclick: () => { app.setSpeed(x); if (app.paused) app.pause(false); app.sound('tick'); this.draw() } }, x + '\u00d7'))
     this.el = el('section.duelhud', { 'aria-label': 'The duel' },

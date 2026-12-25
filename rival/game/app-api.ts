@@ -46,6 +46,7 @@ export interface App {
   readonly settings: Settings
   readonly now: number                                  // game seconds with fraction; use it with peekTill
   readonly rivals: Rival[]                              // who can be met in the finale, strongest first
+  readonly across: string                               // the name of whoever sits across the table in a duel, or ''
   readonly duels: Duel[]                                // finished finales, newest first
   readonly paused: boolean                              // only the finale can be paused
   readonly speed: number                                // 1 in the city; the finale runs at 6 unless changed

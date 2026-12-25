@@ -1,13 +1,13 @@
-// Who sits across the table. League bots are taken in at build time from rival/champions (virtual module 'league', see build.mjs);
-// until they arrive, a small evolved schedule from fallback-champion.json plays the last duel.
+// Who sits across the table: the league's bots (game/league.ts) and a small evolved schedule of our own (fallback-champion.json).
 import { brains } from '../core/solo.ts'
 import { DUEL_DAYS } from '../core/duel.ts'
 import type { Brain } from '../core/finale.ts'
 
 /** A day schedule: one 16-vector per knot, blended by the day, leaning on how the money is split and how the map is split. */
 export interface Schedule { days: number[]; knots: number[][]; behind: number[]; crowded: number[] }
-export interface Rival { id: string; name: string; style: string; brain: Brain; wins: Record<string, number>; league: boolean }
-export interface LeagueBot { id: string; name?: string; style?: string; act: (obs: ArrayLike<number>) => ArrayLike<number>; wins?: Record<string, number> }
+export interface Rival { id: string; name: string; style: string; /** A mind for one duel, with nothing in its memory. Ask for a new one every time a duel is begun, resumed or played again. */
+  sit(): Brain; wins: Record<string, number>; league: boolean }
+export interface LeagueBot { id: string; name?: string; style?: string; sit(): (obs: ArrayLike<number>) => ArrayLike<number>; wins?: Record<string, number> }
 
 const clamp = (x: number): number => (x > 1 ? 1 : x < -1 ? -1 : x === x ? x : 0)
 /** Plain arithmetic only, so Safari and Node agree and a recorded duel replays exactly. */
@@ -22,17 +22,17 @@ export function scheduleBrain(c: Schedule): Brain {
   }
 }
 /** League brains may be strangers to the long game: hand them clean numbers and accept only clean numbers. */
-function careful(act: LeagueBot['act']): Brain {
+function careful(act: (obs: ArrayLike<number>) => ArrayLike<number>): Brain {
   return obs => { const a = act(obs), v: number[] = []; for (let i = 0; i < 16; i++) v.push(clamp(+a[i])); return v }
 }
 
-export function gather(league: LeagueBot[], fallback: { id: string; name: string; style: string; wins: Record<string, number>; schedule: Schedule } | null): Rival[] {
+export function gather(league: LeagueBot[], fallback: { id: string; name: string; style: string; wins: Record<string, number>; schedule: Schedule } | null, after = ''): Rival[] {
   const out: Rival[] = []
   for (const b of league) {
-    if (!b || !b.id || typeof b.act !== 'function') continue
-    out.push({ id: b.id, name: b.name || b.id, style: b.style || '', brain: careful(b.act), wins: b.wins || {}, league: true })
+    if (!b || !b.id || typeof b.sit !== 'function') continue
+    out.push({ id: b.id, name: b.name || b.id, style: b.style || '', sit: () => careful(b.sit()), wins: b.wins || {}, league: true })
   }
-  if (fallback) out.push({ id: fallback.id, name: fallback.name, style: fallback.style, brain: scheduleBrain(fallback.schedule), wins: fallback.wins, league: false })
-  for (const r of out) brains[r.id] = r.brain
+  if (fallback) { const k = out.findIndex(r => r.id === after), brain = scheduleBrain(fallback.schedule); out.splice(k < 0 ? out.length : k + 1, 0, { id: fallback.id, name: fallback.name, style: fallback.style, sit: () => brain, wins: fallback.wins, league: false }) }
+  for (const r of out) brains[r.id] = r.sit()
   return out
 }
