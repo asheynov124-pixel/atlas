@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { Authority } from "./authorities.ts";
 import { findQuotes } from "./authorities.ts";
 import { type ModelProvider, quoteAppears } from "./model.ts";
+import { separateOpinions, voiceAt } from "./voice.ts";
 
 export interface Opinion { id: string; name: string; cite?: string; court: string; year?: number; text: string; url?: string }
 
@@ -130,9 +131,9 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
   };
   const has = (s: string) => found(s).length > 0;
   const by = { name: citing.name, cite: citing.cite, court: citing.court, year: citing.year, url: citing.url };
-  const all = sentences(citing.text);
+  const all = sentences(citing.text), separate = separateOpinions(all);
   const out: Treatment[] = [];
-  const classify = (s: string, carried: boolean): { kind: TreatmentKind; signal: string } | undefined => {
+  const classify = (s: string, carried: boolean): { kind: TreatmentKind; signal: string; at?: number } | undefined => {
     for (const [kind, re, signal, aim] of SIGNALS) {
       const m = s.match(re);
       if (!m) continue;
@@ -157,7 +158,7 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
         // "I would not overturn X" is a refusal, and a dissent's "the majority overturns X" is not the court speaking.
         if ((kind === "negative" || kind === "caution") && NEGATED.test(before)) return { kind: "cited", signal: `declined: not "${signal}"` };
         if ((kind === "negative" || kind === "caution") && SEPARATE_VOICE.test(s)) return { kind: "cited", signal: `"${signal}" in a separate opinion` };
-        return { kind, signal };
+        return { kind, signal, at: m.index! };
       }
       // The signal has an object and it is not the target: say so rather than guess.
       const others = [...side.matchAll(OTHER_CASE)].filter((x) => !GENERIC.has(x[0].toLowerCase()) && !STARTERS.test(x[0]));
@@ -173,10 +174,14 @@ export function treatmentsIn(citing: Opinion, target: { volume: number; reporter
     const hit = classify(s, carried || (i > 0 && has(all[i - 1])));
     if (!here && (!hit || hit.kind === "cited")) return;
     const quote = carried ? `${all[i - 1]} ${s}` : s;
-    const kind = hit?.kind ?? "cited";
+    // What a party said about the case is not what the court did with it; what another court did is, but say so.
+    const voice = hit?.at === undefined || hit.kind === "cited" ? undefined : voiceAt(all, i, hit.at);
+    if (!here && voice === "party") return;
+    const kind = voice === "party" ? "cited" : hit?.kind ?? "cited";
+    const signal = voice === "party" ? `a party argued "${hit!.signal}"` : voice === "below" && (kind === "negative" || kind === "caution") ? `${hit!.signal} (describing another court's ruling)` : hit && separate[i] && (kind === "negative" || kind === "caution") ? `${hit.signal} (in a concurrence or dissent)` : hit?.signal ?? "cited";
     // One opinion is often published in two copies; say each thing once.
     if (out.some((t) => t.quote.startsWith(quote.slice(0, 700)) && t.kind === kind)) return;
-    out.push({ kind, signal: hit?.signal ?? "cited", quote: quote.length > 700 ? quote.slice(0, 700) + "…" : quote, by });
+    out.push({ kind, signal, quote: quote.length > 700 ? quote.slice(0, 700) + "…" : quote, by });
   });
   return out;
 }
@@ -215,7 +220,9 @@ export async function checkAuthority(a: Authority, source: AuthoritySource, opts
   const citing = await source.citing(op, opts.limit ?? source.defaultLimit ?? 40);
   let treatments = citing.flatMap((c) => treatmentsIn(c, { volume: a.volume!, reporter: a.reporter!, page: a.page!, name: op.name }));
   if (opts.model) treatments = await reviewWithModel(opts.model, `${op.name}, ${a.key}`, treatments);
-  treatments.sort((x, y) => RANK[x.kind] - RANK[y.kind] || (y.by.year ?? 0) - (x.by.year ?? 0));
+  // Between equals, the court speaking for itself comes before a dissent or a description of another ruling.
+  const secondhand = (t: Treatment) => (/\((?:in a concurrence or dissent|describing another court's ruling)\)$/.test(t.signal) ? 1 : 0);
+  treatments.sort((x, y) => RANK[x.kind] - RANK[y.kind] || secondhand(x) - secondhand(y) || (y.by.year ?? 0) - (x.by.year ?? 0));
   const status = !citing.length ? "no-citing-cases" : treatments.length ? treatments[0].kind : "cited";
   return { ...base, name: a.name ?? op.name, found: true, nameMismatch, treatments, status, citingRead: citing.length };
 }

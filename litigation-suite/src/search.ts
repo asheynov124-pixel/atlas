@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { separateOpinions, syllabusEnds, turn, type Voice, voiceOf } from "./voice.ts";
 
 const STOP = new Set("a an and are as at be been but by can could did do does for from had has have how i if in into is it its may me my no not of on or our shall should so than that the their them then there these they this those to under upon was we were what when where whether which who whom whose why will with would you your about after against all also any because before between both each either here more most much must only other over same some such until very court courts case cases law held hold holding plaintiff plaintiffs defendant defendants v vs".split(" "));
 
@@ -107,20 +108,24 @@ export async function openIndex(dir: string): Promise<Index | undefined> {
 }
 
 /** The passage in a decision that best answers the query: the stretch of sentences holding the most distinct terms. */
-export function bestPassage(text: string, terms: string[], sentences: (t: string) => string[], max = 520): string {
+export function bestPassage(text: string, terms: string[], sentences: (t: string) => string[], max = 520): { text: string; voice?: Voice } {
   const stems = terms.flatMap((t) => t.toLowerCase().split(/\s+/)).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(?:ing|ed|es|s|ly|ment|tion)$/, "").slice(0, 7));
   const all = sentences(text);
-  let best = "", top = -1;
+  const ends = turn(all), syllabus = syllabusEnds(all), separate = separateOpinions(all);
+  let best = "", top = -Infinity, voice: Voice | undefined;
   for (let i = 0; i < all.length; i++) {
-    const win = all[i].length < 160 && all[i + 1] ? `${all[i]} ${all[i + 1]}` : all[i];
+    const two = all[i].length < 160 && !!all[i + 1], win = two ? `${all[i]} ${all[i + 1]}` : all[i];
     if (win.length < 40) continue;
     const low = win.toLowerCase();
     const got = new Set(stems.filter((s) => low.includes(s))).size, phrases = terms.filter((t) => /\s/.test(t) && low.includes(t.toLowerCase())).length;
     // Prefer the court's own reasoning to a recital of what a party argued.
-    const score = got * 2 + phrases * 3 + (/\b(?:we (?:hold|conclude|find|agree|reject)|held that|must (?:show|prove|establish)|is not|cannot|requires?)\b/i.test(win) ? 1 : 0) - (/\b(?:argues?|contends?|asserts?|alleg\w+)\b/i.test(win) ? 1 : 0);
-    if (score > top) { top = score; best = win; }
+    const base = got * 2 + phrases * 3 + (/\b(?:we (?:hold|conclude|find|agree|reject)|held that|must (?:show|prove|establish)|is not|cannot|requires?)\b/i.test(win) ? 1 : 0);
+    if (base <= top) continue;
+    // Someone else's words are used only when nothing the court said for itself comes close, and then they are labelled.
+    const who = voiceOf(all, i, two ? 2 : 1, ends, syllabus, separate), score = base - (who ? 4 : 0);
+    if (score > top) { top = score; best = win; voice = who; }
   }
-  return best.length > max ? `${best.slice(0, max)}…` : best;
+  return { text: best.length > max ? `${best.slice(0, max)}…` : best, voice };
 }
 
 /** The citation as a New Jersey brief writes it: reporter cite, then the court and year the reader needs. */

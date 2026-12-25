@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { StringDecoder } from "node:string_decoder";
 import { officialCite, sentences, shortNames, type AuthoritySource, type Opinion } from "./citator.ts";
+import type { Voice } from "./voice.ts";
 import { bestPassage, buildIndex, openIndex, toQuery } from "./search.ts";
 
 /** New Jersey Supreme Court, Appellate Division, Superior Court trial divisions, old Court of Chancery and Tax Court; D.N.J.; the Third Circuit; the U.S. Supreme Court. */
@@ -237,7 +238,7 @@ export async function libraryMeta(dir = libraryDir()): Promise<LibraryMeta | und
   return existsSync(join(dir, "meta.json")) ? JSON.parse(await readFile(join(dir, "meta.json"), "utf8")) : undefined;
 }
 
-export interface Found { decision: Opinion; passage: string; score: number; published: boolean; date: string }
+export interface Found { decision: Opinion; passage: string; /** Set when the passage is not the court speaking for itself. */ voice?: Voice; score: number; published: boolean; date: string }
 export type LibrarySource = AuthoritySource & {
   search(q: string, o: { courts?: string[]; limit?: number }): Promise<Opinion[]>;
   /** Ranked decisions on a question or a terms-and-connectors search, each with the passage that answers it. */
@@ -336,7 +337,7 @@ export async function librarySource(dir = libraryDir(), fallback?: AuthoritySour
         const weight = (COURT_WEIGHT.find(([re]) => re.test(c.court))?.[1] ?? 1) * (published ? 1.25 : 1) * (1 - Math.min(age, 60) / 150);
         return { c, published, score: h.score * weight };
       }).sort((a, b) => b.score - a.score).slice(0, limit);
-      const results = await Promise.all(ranked.map(async ({ c, published, score }) => { const decision = await opinion(c); return { decision, passage: bestPassage(decision.text, query.terms, sentences), score, published, date: c.date }; }));
+      const results = await Promise.all(ranked.map(async ({ c, published, score }) => { const decision = await opinion(c); const best = bestPassage(decision.text, query.terms, sentences); return { decision, passage: best.text, voice: best.voice, score, published, date: c.date }; }));
       return { results, total, matched, query: query.match };
     },
     async search(q, o) {

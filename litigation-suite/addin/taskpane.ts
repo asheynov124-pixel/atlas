@@ -140,7 +140,7 @@ async function insertTable() {
   });
 }
 
-interface Hit { name: string; cite: string; court: string; year: number; published: boolean; passage: string; url?: string; citing?: number; treatment?: { kind: string; signal: string; by: string; quote: string } }
+interface Hit { name: string; cite: string; court: string; year: number; published: boolean; passage: string; note?: string; url?: string; citing?: number; treatment?: { kind: string; signal: string; by: string; quote: string } }
 
 /** Put the citation after the sentence the lawyer selected, as a citation sentence of its own. */
 async function insertCite(h: Hit) {
@@ -182,6 +182,7 @@ async function findAuthority() {
       if (!h.published) { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "  unpublished: not precedent, R. 1:36-3"; cite.append(tag); }
       const passage = document.createElement("div"); passage.className = "passage"; passage.textContent = `"${h.passage}"`;
       el.append(cite, passage);
+      if (h.note) { const n = document.createElement("div"); n.className = "flag"; n.textContent = h.note; el.append(n); }
       if (h.treatment) { const flag = document.createElement("div"); flag.className = "flag"; flag.textContent = `${h.treatment.kind === "negative" ? "Negative treatment" : "Caution"}: ${h.treatment.signal} — ${h.treatment.by}. "${h.treatment.quote}"`; el.append(flag); }
       else if (h.citing !== undefined) { const ok = document.createElement("div"); ok.className = "tag"; ok.textContent = `No negative treatment in the ${h.citing} citing decisions read.`; el.append(ok); }
       const ins = document.createElement("button"); ins.textContent = "Insert cite"; ins.addEventListener("click", () => void insertCite(h).catch((e) => { status.textContent = `Could not insert: ${(e as Error).message}`; }));

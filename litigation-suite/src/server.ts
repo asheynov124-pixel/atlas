@@ -16,6 +16,7 @@ import { checkDocument, summarize } from "./check.ts";
 import { checkAuthority, checkQuotes, citatorReport, liveSource, type AuthoritySource } from "./citator.ts";
 import { libraryDir, libraryMeta, librarySource, type LibrarySource } from "./library.ts";
 import { citeFor } from "./search.ts";
+import { VOICE_NOTE } from "./voice.ts";
 import { compareWithModel } from "./compare.ts";
 import { searchTranscript } from "./depo.ts";
 import { withNumbers } from "./docx.ts";
@@ -129,7 +130,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         const lib = opts.source as Partial<LibrarySource> | undefined, authorities = [];
         if (lib?.find && lib.searchable) {
           const r = await lib.find(body.heading.slice(0, 1200), { limit: 18 });
-          for (const x of r.results.filter((y) => y.published).slice(0, 6)) {
+          for (const x of r.results.filter((y) => y.published && !y.voice).slice(0, 6)) {
             const d = x.decision, m = d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
             if (!m) continue;
             const e = await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!);
@@ -160,7 +161,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
           const d = x.decision, m = x.published && d.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
           const e = m ? await checkAuthority({ kind: "case", key: d.cite!, display: d.cite!, name: d.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, opts.source!) : undefined;
           const t = e && (e.status === "negative" || e.status === "caution") ? e.treatments[0] : undefined;
-          results.push({ name: d.name, cite: citeFor(d, x.date), court: d.court, year: +x.date.slice(0, 4), published: x.published, passage: x.passage, url: d.url,
+          results.push({ name: d.name, cite: citeFor(d, x.date), court: d.court, year: +x.date.slice(0, 4), published: x.published, passage: x.passage, note: x.voice && VOICE_NOTE[x.voice], url: d.url,
             treatment: t ? { kind: t.kind, signal: t.signal, by: `${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")})`, quote: t.quote.slice(0, 400) } : undefined,
             citing: e?.citingRead });
         }
