@@ -170,7 +170,7 @@ export function play(seed, spec, opt = {}) {
     if (s.pour === p) act(s, { type: by ? 'shelve' : 'release' });
     s.ev.length = 0;
   }
-  return { won: !!(s.over && s.over.won), leg: s.leg.i, min: (s.t / 1000 + bot.think + s.stats.legTimes.length * 5) / 60, at60: at60[0], moneyAt: s.stats.moneyAt, legT: s.stats.legTimes, missed: s.stats.missed, bySrc: s.stats.bySrc, best: s.best, picks: s.stats.picks, offers: s.stats.offers.flat(), pours: [s.stats.honest, s.stats.true, s.stats.greedy, s.stats.under, s.stats.crack], crowds: bot.crowds, wares: s.wares.map(w => w.n), stuck: s.phase !== 'over' };
+  return { won: !!(s.over && s.over.won), boss: s.firstBoss || null, leg: s.leg.i, min: (s.t / 1000 + bot.think + s.stats.legTimes.length * 5) / 60, at60: at60[0], moneyAt: s.stats.moneyAt, legT: s.stats.legTimes, missed: s.stats.missed, bySrc: s.stats.bySrc, best: s.best, picks: s.stats.picks, offers: s.stats.offers.flat(), pours: [s.stats.honest, s.stats.true, s.stats.greedy, s.stats.under, s.stats.crack], crowds: bot.crowds, wares: s.wares.map(w => w.n), stuck: s.phase !== 'over' };
 }
 
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(x => { const [k, ...v] = x.trim().split(' '); return [k, v.length ? v.join(' ') : true]; }));

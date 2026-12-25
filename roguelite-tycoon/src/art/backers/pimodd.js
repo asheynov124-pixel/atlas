@@ -3,7 +3,7 @@
 // The red lining runs on to x=800 so the figure can stand further left on wide screens and still bleed off the edge.
 import { BONE, PALE, INK, RED, RED2, GOLD, TAU, sin, cos, abs, min, max, floor, hypot, clamp, lerp, spl, cut, wedge, key, halftone, sprite, put } from '../ink.js';
 
-const W = 420, H = 620, UP = 90; // UP: how far the shoulders were hoisted
+const W = 420, H = 620, UP = 90, TOP = 768; // UP: how far the shoulders were hoisted
 const fill = (c, col, p) => { c.fillStyle = col; c.fill(typeof p === 'string' ? cut(p) : p) };
 // a lit shape on lit paper: bone halo, a contour that is thin where the light lands and thick where it does not
 function lit(c, p, dx = 3, dy = 3, w = 2.2, halo = 5) {
@@ -177,18 +177,16 @@ const plume = sw => spl(`-4,6! -8,-22 ${2 + sw * .3},-54 ${26 + sw * .7},-74 ${5
 function tag(c, x, y, r) { c.save(); c.translate(x, y); c.rotate(r) }
 
 const MOODS = ['idle', 'pleased', 'sour', 'laugh'];
-function draw(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = {}) {
-  if (layer === 'front') return; // nothing of theirs stands before the glass
+function paint(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = {}) {
   if (!MOODS.includes(mood)) mood = 'idle';
   if (!B.s) bake(clamp(c.getTransform().a || 2, .5, 4));
   const q = floor(t * 12) / 12, sour = mood === 'sour', laugh = mood === 'laugh', hap = mood === 'pleased';
   const sp = laugh ? 2.4 : hap ? 1.7 : sour ? .45 : 1, amp = sour ? .5 : laugh ? 1.3 : 1;
   const sw = sin(q * 1.55 * sp) * amp, sh = laugh && !calm ? sin(q * 22) * 1.6 : 0; // they always lean away from one another
   // who is speaking: they take turns, a clause each
-  const who = talk === 'pim' ? 0 : talk === 'odd' ? 1 : talk ? floor(q / 1.1) % 2 : -1, chat = typeof talk === 'number' ? jawAt(talk) : talk ? jawAt(abs(sin(q * 11.3) * .7 + sin(q * 17.7) * .45)) : 0;
+  const who = talk === 'pim' ? 0 : talk === 'odd' ? 1 : talk ? floor(q / 1.1) % 2 : -1, chat = typeof talk === 'number' ? talk : talk ? jawAt(abs(sin(q * 11.3) * .7 + sin(q * 17.7) * .45)) : 0;
   const jp = who === 0 ? chat : laugh ? jawAt(.5 + .5 * sin(q * 19)) : 0, jo = who === 1 ? chat : laugh ? jawAt(.5 + .5 * sin(q * 17 + 2)) : 0;
   c.save(); c.translate(-W, -H);
-  if (!layer && !heads) { c.beginPath(); c.rect(-160, -200, 980, H + 200); c.clip() }
   const lean = sin(q * .8) * .006 + gust * .01; c.translate(140, 620); c.rotate(lean); c.translate(-140, -620);
   if (!heads) put(c, B.lining);
   // arms: [shoulder, elbow, wrist, phase, tilt, odd?]
@@ -225,10 +223,20 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = 
   face(O, ODDPIV, 'o', jo);
   c.restore();
 }
+// Everything here moves on 2s, so a drawn frame is kept until the next tick: a cheap blit between.
+const F0 = { cv: null, k: '' };
+function draw(c, t, o = {}) {
+  if (o.layer === 'front') return; // nothing here stands before the glass
+  const m = c.getTransform(), a = hypot(m.a, m.b) || 1; if (!B.s) bake(clamp(a, .5, 4));
+  const s = B.s, x0 = -W - 120, x1 = min(385, max(20, abs(m.b) < .001 && c.canvas ? (c.canvas.width - m.e) / a + 6 : 385)), y0 = -TOP, w = Math.ceil((x1 - x0) * s), h = Math.ceil((TOP + (o.layer ? 60 : 0)) * s);
+  const talk = o.talk === true || typeof o.talk === 'string' ? o.talk : jawAt(o.talk || 0), g = Math.round((o.gust || 0) * 8) / 8, k = [floor(t * 12), o.mood, talk, g, o.calm, s, w, h].join();
+  if (F0.k !== k) { const v = F0.cv || (F0.cv = document.createElement('canvas')); if (v.width !== w || v.height !== h) { v.width = w; v.height = h } const q = v.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, w, h); q.setTransform(s, 0, 0, s, -x0 * s, -y0 * s); paint(q, t, { ...o, talk, gust: g }); F0.k = k }
+  c.drawImage(F0.cv, x0, y0, w / s, h / s);
+}
 // 200x200 portrait, origin top left
-function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.6, .6); c.translate(W - 40, H + 128); draw(c, 1, { mood, layer: 'still' }); c.restore() }
+function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.6, .6); c.translate(W - 40, H + 128); paint(c, 1, { mood }); c.restore() }
 // 100x100 medallion, origin top left: two heads, one blindfold
-function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.33, .33); c.translate(W - 54, H + 106); draw(c, 1, { mood, heads: true }); c.restore() }
+function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.33, .33); c.translate(W - 54, H + 106); paint(c, 1, { mood, heads: true }); c.restore() }
 // h is 740, not 620: the coat is absurdly long. Align the top of a crop with b.h. right: how far the lining runs past the origin.
 export default { id: 'pimodd', w: W, h: 740, right: 380, bake, draw, bust, drawSmall,
   speech: { x: -194, y: -196, w: 188, h: 176, col: PALE, by: GOLD[4] }, wide: { x: -186, y: -204, w: 270, h: 184, col: PALE, by: GOLD[4] } };

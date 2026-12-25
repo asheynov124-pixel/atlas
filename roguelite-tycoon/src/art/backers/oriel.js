@@ -1,9 +1,9 @@
-// ORIEL, who remembers. A long bowed neck out of a ruff of moth wings, other people's days wound on thirteen spools of hair,
+// ORIEL, who remembers. A long bowed neck out of a ruff of moth wings, other people's days wound on a dozen spools of hair,
 // and a moth where she would look at you. Authored in a box 420 x 620, plank at y=620; origin given to draw() is (420,620).
 // The gown runs on to x=800, past the origin, for wide screens.
 import { BONE, PALE, DUSK, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, floor, hypot, clamp, lerp, rng, spl, cut, wedge, key, halftone, sprite, put } from '../ink.js';
 
-const W = 420, H = 620;
+const W = 420, H = 620, TOP = 700, UP = 50; // UP: hoisted so the ruff clears the words
 const fill = (c, col, p) => { c.fillStyle = col; c.fill(typeof p === 'string' ? cut(p) : p) };
 function lit(c, p, dx = 2.4, dy = 2.4, w = 2, halo = 4.6) { // lit skin on lit paper: halo, thin line, thick line on the dark side
   c.lineJoin = 'round'; c.strokeStyle = BONE; c.lineWidth = (w + halo) * 2; c.stroke(p);
@@ -12,14 +12,14 @@ function lit(c, p, dx = 2.4, dy = 2.4, w = 2, halo = 4.6) { // lit skin on lit p
 }
 
 // ---------- the gown
-const GOWN = '196,372! 170,420 146,478 126,540 114,600 108,680! 810,680! 808,560 778,474 716,418 632,384 540,366 452,356 372,350 300,352';
+const GOWN = '196,372! 170,420 146,478 126,540 112,610 104,740! 810,740! 808,570 778,474 716,418 632,384 540,366 452,356 372,350 300,352';
 function gown(c) {
   const p = spl(GOWN); c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = BONE; c.stroke(p);
   c.save(); c.translate(-2.5, 2.5); c.fillStyle = RED; c.fill(p); c.restore(); c.save(); c.clip(p);
-  halftone(c, p, [100, 340, 810, 680], 8, .42, INK, (x, y) => max(clamp((y - 600) / 56) * .85, clamp((452 - y + abs(x - 290) * -.06) / 60) * .95, clamp((250 - x + (y - 480) * -.32) / 70) * .9, clamp((x - 500) / 330) * clamp((610 - y) / 200) * .8));
+  halftone(c, p, [96, 340, 810, 740], 8, .42, INK, (x, y) => max(clamp((y - 652) / 56) * .85, clamp((452 - y + abs(x - 290) * -.06) / 60) * .95, clamp((250 - x + (y - 480) * -.32) / 70) * .9, clamp((x - 500) / 330) * clamp((650 - y) / 220) * .8));
   // pleats: they fall from the ruff and open like a fan
-  fill(c, INK, `196,380 156,480 130,650 15 .5; 212,390 180,490 160,650 13 .5; 228,400 204,490 192,560 7 .3; 420,372 470,400 500,452 9 .3; 470,370 560,410 610,520 12 .4; 560,374 680,430 740,600 14 .5; 650,396 740,460 780,600 9 .5; 440,650 560,612 720,640 9 .5; 222,650 300,618 400,634 9 .5`);
-  fill(c, BONE, `186,410 158,490 138,600 4 .5; 206,410 182,490 170,600 3.4 .5; 560,370 690,412 776,520 4 .5; 480,366 580,392 640,450 3.4 .4`);
+  fill(c, INK, `196,380 154,500 126,720 15 .5; 212,390 178,510 156,720 13 .5; 228,400 204,500 190,590 7 .3; 420,372 470,400 500,452 9 .3; 470,370 560,410 610,520 12 .4; 560,374 680,430 740,600 14 .5; 650,396 740,460 780,600 9 .5; 440,696 560,660 720,690 9 .5; 222,694 300,664 400,680 9 .5`);
+  fill(c, BONE, `186,410 156,510 134,660 4 .5; 206,410 180,510 166,660 3.4 .5; 560,370 690,412 776,520 4 .5; 480,366 580,392 640,450 3.4 .4`);
   // days, labelled: a red thread of paper tags (wide screens)
   c.lineWidth = 6; c.strokeStyle = INK; const th = spl('452,372! 520,440 600,470 690,470 800,440!', false); c.stroke(th); c.lineWidth = 2; c.strokeStyle = BONE; c.stroke(th);
   const T = [[506, 428, .12], [578, 463, -.08], [654, 472, .1], [732, 463, -.12]];
@@ -46,11 +46,11 @@ const WING = [
     fill(c, BONE, `-4,-8 -16,-36 -26,-62 5 .5; 0,-8 -4,-36 -10,-56 4 .5; 4,-8 8,-34 10,-56 4 .5; 6,-8 16,-34 22,-60 5 .5; -8,-104 -7,-120 -9,-138 3.4 .5; -24,-84 -16,-92 -8,-94 3 .5; 6,-92 14,-90 22,-80 3 .5`); eyeSpot(c, -3, -76, 11, PALE); c.restore() },
 ];
 // ruff: [angle from up, length scale, width scale, kind, x, y]
-const BACK = [[-1.72, .98, .9, 0, 206, 350], [-1.36, 1.02, .9, 1, 212, 342], [-1.0, 1.08, .95, 0, 222, 334], [-.62, 1.06, .95, 2, 236, 330], [-.3, 1.0, .9, 1, 250, 328], [1.74, 1.04, .9, 0, 324, 350], [1.4, 1.06, .95, 1, 320, 340], [1.06, 1.14, 1, 0, 312, 334], [.7, 1.12, 1, 2, 302, 330], [.36, 1.1, .95, 1, 288, 328], [.04, 1.1, 1, 0, 270, 330]];
+const BACK = [[-1.74, .98, .9, 1, 206, 350], [-1.4, 1.02, .9, 0, 212, 342], [1.76, 1.02, .9, 1, 324, 350], [1.42, 1.06, .95, 0, 320, 340], [-1.04, 1.08, .95, 1, 222, 334], [1.08, 1.12, 1, 1, 312, 334], [-.36, 1.02, .86, 1, 250, 328], [.4, 1.12, .92, 1, 290, 328], [-.7, 1.1, .98, 0, 236, 330], [.74, 1.16, 1, 0, 302, 330], [-.1, 1.12, .92, 2, 258, 330], [.12, 1.2, .95, 0, 274, 330]];
 const FRONT = [[-2.12, .82, .86, 1, 214, 352], [2.1, .84, .86, 1, 322, 352], [-2.46, .74, .86, 0, 230, 356], [2.44, .74, .88, 0, 306, 356], [-2.84, .66, .86, 1, 250, 358], [2.8, .66, .86, 1, 288, 358], [3.14, .64, .9, 0, 269, 358]];
 
 // ---------- the head. frame: (0,0) middle of the face; she is bowed by the caller
-const SPOOLS = [[-122, -46, .92, 0, 1.9], [-106, -104, 1.12, 1, -.8], [-68, -152, .98, 0, 2.7], [-16, -186, 1.22, 2, .55], [44, -190, .96, 0, -1.6], [98, -164, 1.04, 1, 1.15], [134, -108, 1.14, 0, -.65], [140, -46, .9, 2, 2.3], [-74, -92, .8, 2, -3.1], [-34, -128, .84, 1, 1.4], [22, -136, .86, 0, -2.2], [72, -112, .84, 1, 3.4], [92, -62, .78, 0, -1.2]];
+const SPOOLS = [[-134, -34, .92, 0, 1.9], [-124, -96, 1.12, 1, -.8], [-78, -152, .98, 0, 2.7], [-16, -186, 1.22, 2, .55], [44, -190, .96, 0, -1.6], [98, -164, 1.04, 1, 1.15], [134, -108, 1.14, 0, -.65], [140, -46, .9, 2, 2.3], [-42, -122, .78, 1, 1.4], [22, -136, .86, 0, -2.2], [72, -112, .84, 1, 3.4], [92, -62, .78, 0, -1.2]];
 const SK = [8, -58];
 function hair(c) {
   for (const [x, y, s] of SPOOLS) { // each lock drawn out of the skull, thinned, and led onto its spool
@@ -117,7 +117,7 @@ const CUFF = '-18,20! -20,6 -14,-4! 0,-8 15,-4! 21,6 20,20!';
 const SPN = 12, B = { s: 0 };
 function bake(s = 2) {
   if (B.s === s) return; B.s = s;
-  B.gown = sprite(720, 350, s, gown, 98, 338);
+  B.gown = sprite(724, 410, s, gown, 94, 338);
   B.wing = WING.map(f => sprite(112, 166, s * 1.1, f, -58, -154));
   B.hair = sprite(320, 270, s, hair, -160, -216); B.face = sprite(140, 230, s * 1.1, face, -66, -120);
   B.mouth = {}; for (const k in MOUTH) B.mouth[k] = sprite(80, 60, s * 1.1, MOUTH[k], -54, 34);
@@ -128,7 +128,7 @@ function bake(s = 2) {
 
 const bez = (A, B1, C, D, t) => { const u = 1 - t; return [u * u * u * A[0] + 3 * u * u * t * B1[0] + 3 * u * t * t * C[0] + t * t * t * D[0], u * u * u * A[1] + 3 * u * u * t * B1[1] + 3 * u * t * t * C[1] + t * t * t * D[1]] };
 function neck(c, A, P, Q, D) {
-  const N = 11, o = [], L = [], R = []; for (let i = 0; i <= N; i++) { const t = i / N, a = bez(A, P, Q, D, max(0, t - .01)), b = bez(A, P, Q, D, min(1, t + .01)), m = hypot(b[0] - a[0], b[1] - a[1]) || 1, x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, nx = -(b[1] - a[1]) / m, ny = (b[0] - a[0]) / m, w = lerp(25, 15, Math.pow(t, .5)) + (t > .85 ? (t - .85) * 26 : 0); o.push([x, y, nx, ny, w]); L.push([x + nx * w, y + ny * w, 0]); R.push([x - nx * w, y - ny * w, 0]) }
+  const N = 11, o = [], L = [], R = []; for (let i = 0; i <= N; i++) { const t = i / N, a = bez(A, P, Q, D, max(0, t - .01)), b = bez(A, P, Q, D, min(1, t + .01)), m = hypot(b[0] - a[0], b[1] - a[1]) || 1, x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, nx = -(b[1] - a[1]) / m, ny = (b[0] - a[0]) / m, w = lerp(24, 13, Math.pow(t, .5)) + (t > .85 ? (t - .85) * 26 : 0); o.push([x, y, nx, ny, w]); L.push([x + nx * w, y + ny * w, 0]); R.push([x - nx * w, y - ny * w, 0]) }
   L[0][2] = R[0][2] = L[N][2] = R[N][2] = 1; lit(c, spl(L.concat(R.reverse())), 2, 2, 2, 4.4);
   // the outside of the bow is in shadow, notched by every bone in it
   const g = new Path2D(), at = (i, f) => [o[i][0] + o[i][2] * o[i][4] * f, o[i][1] + o[i][3] * o[i][4] * f];
@@ -139,25 +139,28 @@ function neck(c, A, P, Q, D) {
 }
 function thread(c, a, m, b, col = RED, w = 1.9) { const p = new Path2D(); p.moveTo(a[0], a[1]); p.quadraticCurveTo(m[0], m[1], b[0], b[1]); c.lineCap = 'round'; c.lineWidth = w + 3.4; c.strokeStyle = BONE; c.stroke(p); c.lineWidth = w + 1; c.strokeStyle = INK; c.stroke(p); if (col !== INK) { c.lineWidth = w; c.strokeStyle = col; c.stroke(p) } }
 
+const jawAt = v => v < .22 ? 0 : v < .62 ? .5 : 1;
 const MOODS = ['idle', 'pleased', 'sour', 'laugh'];
-function draw(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = {}) {
-  if (layer === 'front') return; if (!MOODS.includes(mood)) mood = 'idle';
+function paint(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = {}) {
+  if (!MOODS.includes(mood)) mood = 'idle';
   if (!B.s) bake(clamp(c.getTransform().a || 2, .5, 4));
   const q = floor(t * 12) / 12, sour = mood === 'sour', laugh = mood === 'laugh', hap = mood === 'pleased', br = sin(q * .9), sl = sin(q * .47);
-  c.save(); c.translate(-W, -H); if (!layer && !heads) { c.beginPath(); c.rect(-160, -120, 980, H + 120); c.clip() }
-  const F = [152 + sl * 5, 196 + br * 3 + (sour ? 16 : hap ? -6 : 0), -.3 + sl * .03 + (sour ? -.12 : hap ? .06 : 0) + (laugh && !calm ? sin(q * 20) * .02 : 0)], K = 1.02;
+  c.save(); c.translate(-W, -H - UP);
+  const F = [146 + sl * 5, 182 + br * 3 + (sour ? 16 : hap ? -6 : 0), -.3 + sl * .03 + (sour ? -.12 : hap ? .06 : 0) + (laugh && !calm ? sin(q * 20) * .02 : 0)], K = .95;
   const loc = (x, y) => [F[0] + K * (x * cos(F[2]) - y * sin(F[2])), F[1] + K * (x * sin(F[2]) + y * cos(F[2]))];
   const wings = set => set.forEach(([a, l, w, k, x, y], i) => { const fl = sin(q * (1.1 + i * .13) + i * 1.9), sh = (sin(q * .7 + i * 2.6) > .93 ? sin(q * 38) * .05 : 0) * (calm ? 0 : 1); c.save(); c.translate(x, y); c.rotate(a + fl * .025 + sh + gust * .1 * sin(q * 9 + i) + (sour ? (a > 0 ? .08 : -.08) : 0)); c.scale(w * (1 - .06 * (1 + fl)), l * (1 + br * .012)); put(c, B.wing[k]); c.restore() });
-  if (!heads) { put(c, B.gown); wings(BACK) }
-  const nk = loc(52, 14); neck(c, [270, 352], [318, 262], [310 + sl * 3, 128 + br * 2 + (sour ? 14 : 0)], [nk[0], nk[1]]);
+  if (!heads) { put(c, B.gown); wings(BACK); fill(c, INK, spl('216,344! 236,322 270,316 304,322 326,342! 306,366 270,374 236,366')) }
+  const nk = loc(52, 14); neck(c, [270, 366], [330, 262], [322 + sl * 3, 92 + br * 2 + (sour ? 14 : 0)], [nk[0], nk[1]]);
   const HX = 74 + sl * 2, HY = 418 + br * 3 + (sour ? 14 : 0), HA = -.05 + br * .03, pin = [HX + PINCH[0] * cos(HA) - PINCH[1] * sin(HA), HY + PINCH[0] * sin(HA) + PINCH[1] * cos(HA)];
   if (!heads) {
-    wings(FRONT);
     // sleeve: a black fall of cloth from under the ruff
     const sl0 = spl([[214, 418, 1], [180, 462, 0], [150, 520, 0], [118, 562, 0], [92, 566, 0], [70, 536, 0], [62, 490, 0], [HX - 17, HY + 14, 1], [HX + 19, HY + 14, 1], [104, 470, 0], [118, 486, 0], [136, 462, 0], [166, 408, 1]]); key(c, sl0, INK, 4.4);
     fill(c, BONE, `${HX - 8},${HY + 24} 74,500 92,540 5 .4; ${HX + 4},${HY + 24} 88,494 104,524 4 .4; 180,424 146,496 112,536 5 .5; 196,428 164,492 124,548 4 .5; 168,420 142,468 124,494 3.4 .5`);
+    wings(FRONT);
+    // the band the wings are sewn to, laced with red
+    const ring = spl('222,342! 240,357 270,362 300,357 322,340! 324,356 304,374 270,380 238,375 220,359!'); key(c, ring, INK, 3); fill(c, RED, spl('228,354! 246,365 270,368 298,364 317,352! 302,369 270,374 242,370')); fill(c, BONE, '236,358 240,364 246,368 2.6 .5; 254,364 258,369 264,372 2.6 .5; 274,366 278,370 284,372 2.6 .5; 294,362 298,366 303,366 2.6 .5');
     // the thread she is following, from two of the spools to her fingers, and on down to a needle
-    const a = loc(SPOOLS[0][0] - 8, SPOOLS[0][1] + 16), b = loc(SPOOLS[8][0] - 4, SPOOLS[8][1] + 14), hum = sin(q * 9) * 3;
+    const a = loc(SPOOLS[0][0] - 8, SPOOLS[0][1] + 16), hum = sin(q * 9) * 3;
     thread(c, a, [(a[0] + pin[0]) / 2 - 12 + hum, (a[1] + pin[1]) / 2], pin, INK, 1.6);
     const nd = [pin[0] - 16 + sin(q * 1.7) * 7 - gust * 14, pin[1] + 92]; thread(c, pin, [pin[0] - 2 + sin(q * 1.7 + .6) * 4, pin[1] + 40], nd);
     c.save(); c.translate(nd[0], nd[1]); c.rotate(.16 - sin(q * 1.7) * .12); key(c, spl('-3,-4! 0,-7 3,-4! 1.6,34! 0,42! -1.6,34!'), GOLD[3], 2.4, INK); c.fillStyle = INK; c.fillRect(-.9, -3, 1.8, 6); c.restore();
@@ -179,9 +182,19 @@ function draw(c, t, { mood = 'idle', talk = 0, gust = 0, layer, calm, heads } = 
   if (!heads) { const g = new Path2D(); for (let i = 0; i < 7; i++) { const u = (q * .11 + i * .37) % 1, x = F[0] - 70 + ((i * 53) % 150) + sin(q * 1.4 + i * 2) * 9, y = F[1] + 20 + u * 190, z = 3.4 * (1 - u) + 1; wedge(g, x - 3, y, x, y - 2, x + 3, y + 1, z, .5) } fill(c, INK, g) }
   c.restore();
 }
+// Everything here moves on 2s, so a drawn frame is kept until the next tick: a cheap blit between.
+const F0 = { cv: null, k: '' };
+function draw(c, t, o = {}) {
+  if (o.layer === 'front') return; // nothing here stands before the glass
+  const m = c.getTransform(), a = hypot(m.a, m.b) || 1; if (!B.s) bake(clamp(a, .5, 4));
+  const s = B.s, x0 = -W - 120, x1 = min(385, max(20, abs(m.b) < .001 && c.canvas ? (c.canvas.width - m.e) / a + 6 : 385)), y0 = -TOP, w = Math.ceil((x1 - x0) * s), h = Math.ceil((TOP + (o.layer ? 60 : 0)) * s);
+  const talk = o.talk === true || typeof o.talk === 'string' ? o.talk : jawAt(o.talk || 0), g = Math.round((o.gust || 0) * 8) / 8, k = [floor(t * 12), o.mood, talk, g, o.calm, s, w, h].join();
+  if (F0.k !== k) { const v = F0.cv || (F0.cv = document.createElement('canvas')); if (v.width !== w || v.height !== h) { v.width = w; v.height = h } const q = v.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, w, h); q.setTransform(s, 0, 0, s, -x0 * s, -y0 * s); paint(q, t, { ...o, talk, gust: g }); F0.k = k }
+  c.drawImage(F0.cv, x0, y0, w / s, h / s);
+}
 // 200x200 portrait, origin top left
-function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.56, .56); c.translate(W + 22, H - 6); draw(c, 1.2, { mood, layer: 'still', calm: true }); c.restore() }
+function bust(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(0, 0, 200, 200); c.clip(); c.scale(.54, .54); c.translate(W + 14, H + 66); paint(c, 1.2, { mood, calm: true }); c.restore() }
 // 100x100 medallion, origin top left
-function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.33, .33); c.translate(W - 2, H - 4); draw(c, 1.2, { mood, heads: true, calm: true }); c.restore() }
-export default { id: 'oriel', w: W, h: 630, right: 380, bake, draw, bust, drawSmall,
-  speech: { x: -194, y: -190, w: 188, h: 170, col: PALE, by: GOLD[4] }, wide: { x: -190, y: -196, w: 290, h: 176, col: PALE, by: GOLD[4] } };
+function drawSmall(c, mood = 'idle') { c.save(); c.beginPath(); c.rect(-6, -6, 112, 112); c.clip(); c.scale(.315, .315); c.translate(W + 6, H + 58); paint(c, 1.2, { mood, heads: true, calm: true }); c.restore() }
+export default { id: 'oriel', w: W, h: 680, right: 380, bake, draw, bust, drawSmall,
+  speech: { x: -196, y: -198, w: 190, h: 180, col: PALE, by: GOLD[4] }, wide: { x: -196, y: -206, w: 270, h: 186, col: PALE, by: GOLD[4] } };
