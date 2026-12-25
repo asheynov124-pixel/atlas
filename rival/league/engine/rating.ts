@@ -59,7 +59,7 @@ export function circles(games: G[], ids: string[]): string[][] {
  * such a score EVER passes 1/a is at most a, however often one looks. The shares a of all pairings add up to at most alpha: the t-th
  * entrant ever registered (order) brings t-1 pairings with alpha/(t(t-1)(t-1)) each. */
 export function leadCall(games: G[], x: string, live: string[], order: string[], alpha = 0.05): { real: boolean; open: string[] } {
-  const open = live.filter((y) => { if (y === x) return false; const v = units(games, x, y), w = v.filter((p) => p > 0.5).length, l = v.filter((p) => p < 0.5).length, A = 8, t = Math.max(2, order.indexOf(x) + 1, order.indexOf(y) + 1);
+  const open = live.filter((y) => { if (y === x) return false; const v = units(games, x, y), w = v.filter((p) => p > 0.5).length, l = v.filter((p) => p < 0.5).length, A = 2, t = Math.max(2, order.indexOf(x) + 1, order.indexOf(y) + 1);
     let e = (w + l) * Math.LN2; for (let i = 0; i < w; i++) e += Math.log(A + i); for (let i = 0; i < l; i++) e += Math.log(A + i); for (let i = 0; i < w + l; i++) e -= Math.log(2 * A + i);
     return !(w > l && e >= Math.log(t * (t - 1) * (t - 1) / alpha)); });
   return { real: live.length > 1 && !open.length, open };

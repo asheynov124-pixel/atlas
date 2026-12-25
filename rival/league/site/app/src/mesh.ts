@@ -143,13 +143,13 @@ export function cart(): Mesh { const g = new Mesh(); g.block(-0.12, -0.07, 0.1, 
 export function coin(): Mesh { const g = new Mesh(), n = 18; for (const [z, s] of [[0.02, 1], [-0.02, -1]]) for (let i = 0; i < n; i++) { const a = (i / n) * 6.28318 * s, b = ((i + 1) / n) * 6.28318 * s; const N: V3 = [0, 0, s]; g.tri([0, 0, z], [Math.cos(a), Math.sin(a), z], [Math.cos(b), Math.sin(b), z], [N, N, N], [[0.5, 0.5], [0.5 + Math.cos(a) / 2, 0.5 + Math.sin(a) / 2], [0.5 + Math.cos(b) / 2, 0.5 + Math.sin(b) / 2]], [1, 1], M.COIN); } return g; }
 export function label(aspect: number): Mesh { const g = new Mesh(), w = aspect / 2; const n: V3 = [0, 1, 0]; g.tri([-w, 0, 0.5], [w, 0, 0.5], [w, 0, -0.5], [n, n, n], [[0, 1], [1, 1], [1, 0]], [1, 1], M.TEXT); g.tri([-w, 0, 0.5], [w, 0, -0.5], [-w, 0, -0.5], [n, n, n], [[0, 1], [1, 0], [0, 0]], [1, 1], M.TEXT); return g; }
 // ---- the ground: two banks, the river, the streets that exist and the garden walls where one is missing
-export const U = 0.68, COLS = 12, ROWS = 10; export const px = (p: number) => ((p % COLS) - 5.5) * U; export const pz = (p: number) => { const r = Math.floor(p / COLS); return (r < 5 ? r - 5.12 : r - 3.88) * U; };
+export const U = 0.68, F = 0.9, COLS = 12, ROWS = 10; export const px = (p: number) => ((p % COLS) - 5.5) * U; export const pz = (p: number) => { const r = Math.floor(p / COLS); return (r < 5 ? r - 5.12 : r - 3.88) * U; };
 const BANK = 0.6 * U, EDGE = 4.5;
 export function streets(edges: number[][]): Mesh {
-  const g = new Mesh(), has = new Set(edges.map(([a, b]) => Math.min(a, b) * 120 + Math.max(a, b))); const h = 0.46 * U, m = 0.5 * U;
+  const g = new Mesh(), has = new Set(edges.map(([a, b]) => Math.min(a, b) * 120 + Math.max(a, b))); const h = 0.46 * U * F, m = 0.5 * U, l = 0.007;
   for (let p = 0; p < 120; p++) { const c = p % COLS, r = Math.floor(p / COLS), x = px(p), z = pz(p);
-    if (c < COLS - 1) { if (has.has(p * 120 + p + 1)) g.quad([x + m, 0.006, z + h * 0.42], [x + m, 0.006, z - h * 0.42], [x + m, 0.006, z - h * 0.42], [x + m, 0.006, z + h * 0.42], M.SOLID); else { g.block(x + m - 0.012, z - h, x + m + 0.012, z + h, 0, 0.075, M.BRICK, M.SOLID); for (let i = 0; i < 3; i++) g.tree(x + m, z - h * 0.7 + i * h * 0.7, 0.62); } }
-    if (r < ROWS - 1 && r !== 4 && !has.has(p * 120 + p + COLS)) { g.block(x - h, z + m - 0.012, x + h, z + m + 0.012, 0, 0.075, M.BRICK, M.SOLID); for (let i = 0; i < 3; i++) g.tree(x - h * 0.7 + i * h * 0.7, z + m, 0.62); }
+    if (c < COLS - 1) { if (has.has(p * 120 + p + 1)) g.top(x + m - l, z - h, x + m + l, z + h, 0.006, M.SOLID); else { g.block(x + m - 0.012, z - h, x + m + 0.012, z + h, 0, 0.075, M.BRICK, M.SOLID); for (let i = 0; i < 3; i++) g.tree(x + m, z - h * 0.7 + i * h * 0.7, 0.62); } }
+    if (r < ROWS - 1 && r !== 4 && has.has(p * 120 + p + COLS)) g.top(x - h, z + m - l, x + h, z + m + l, 0.006, M.SOLID); else if (r < ROWS - 1 && r !== 4) { g.block(x - h, z + m - 0.012, x + h, z + m + 0.012, 0, 0.075, M.BRICK, M.SOLID); for (let i = 0; i < 3; i++) g.tree(x - h * 0.7 + i * h * 0.7, z + m, 0.62); }
     if (r === 4 && has.has(p * 120 + p + COLS)) bridge(g, x); }
   return g;
 }
