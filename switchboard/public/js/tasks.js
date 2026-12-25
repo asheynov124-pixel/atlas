@@ -1,7 +1,7 @@
 // Tasks keep running on this computer after the browser closes. Finished
 // replies are files in the project library.
 import { get, post } from './api.js';
-import { h, fill, fail, toast } from './util.js';
+import { h, fill, fail, toast, showHidden } from './util.js';
 
 const COLUMNS = [
   ['running', 'Still running', 'Nothing is running.'],
@@ -166,7 +166,7 @@ async function taskList(app) {
       ),
       task.projectTitle ? h('p', { class: 'muted' }, task.projectTitle) : null,
       note ? h('p', null, note) : null,
-      task.waitingOn ? h('p', { class: 'waiting-on' }, task.waitingOn) : null,
+      task.waitingOn ? h('p', { class: 'waiting-on' }, showHidden(task.waitingOn)) : null,
       task.fileId
         ? h('p', null, h('a', { href: `#/projects/${task.projectId}` }, task.fileName || 'Library file'))
         : null,
