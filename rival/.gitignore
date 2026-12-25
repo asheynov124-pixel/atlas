@@ -1,2 +1,6 @@
 node_modules/
 .shots/
+art/*/*.png
+art/*/test*
+*.cpuprofile
+*.wav

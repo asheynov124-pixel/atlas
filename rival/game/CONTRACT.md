@@ -25,6 +25,8 @@ Words, not icons, wherever a word fits; drawn glyphs where it does not. Never em
 in rows, never a default control, no purple, no neon cyberpunk. Money reads "48.3 million". Text at least 13 px on a phone,
 tap targets at least 44 px, safe-area insets respected, prefers-reduced-motion respected.
 
+See `art/JURY.md` for what the jury demanded; it is binding.
+
 ## Rules for code
 TypeScript, erasable syntax, no dependencies, bundled by esbuild. No Math.random or Date in anything that affects the core.
 60 fps on an iPhone: no per-frame allocation storms, no layout thrash; the interface updates text at most 5 times a second

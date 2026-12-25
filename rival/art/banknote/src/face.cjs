@@ -1,0 +1,1 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:390,height:844},deviceScaleFactor:3});await p.goto('file:///home/user/atlas/rival/art/banknote/index.html');await p.waitForTimeout(1500);await p.screenshot({path:process.env.OUT+'face.png',clip:{x:0,y:115,width:290,height:95}});await b.close()})()

@@ -12,7 +12,7 @@ export interface CityMap {
   bw: Int32Array                            // pull weight 4/3/2 for distance 0/1/2
   dist: Int32Array                          // N*N street distance
 }
-export interface MapExtra { rails?: number[][]; cuts?: number[][]; reach?: number; adds?: number[][] }
+export interface MapExtra { rails?: number[][]; cuts?: number[][]; reach?: number; adds?: number[][]; sites?: number[][] } // sites: pairs of plot and extra residents
 /** Rotating the city half a turn sends plot i to 119-i and leaves it unchanged. */
 const cache = new Map<string, CityMap>()
 export function makeMap(seed: number, x: MapExtra = {}): CityMap {
@@ -44,6 +44,7 @@ function build(seed: number, x: MapExtra): CityMap {
   const site = new Int32Array(N), dis = new Int32Array(N)
   for (let i = 0; i < 60; i++) site[i] = site[N - 1 - i] = deg[i] >= 4 ? 3 : r() < 0.4 ? 2 : 1
   for (let i = 0; i < N; i++) dis[i] = (((i % W) / 3) | 0) + 4 * (((i / W) | 0) / 5 | 0)
+  for (const [p, d] of x.sites || []) site[p] = Math.max(0, site[p] + d)
   for (const [a, b] of x.cuts || []) del(key(a, b))
   for (const [a, b] of x.adds || []) add(key(a, b))
   for (const line of x.rails || []) for (let i = 0; i < line.length; i++) for (let j = i + 1; j < line.length; j++) add(key(line[i], line[j]))

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Port Guilder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+:root{--you:#083f2f;--pike:#7d1220;--black:#2a2925;--paper:#f7f1de;
+ --fig:"Bodoni 72","Didot","Bodoni MT","Playfair Display","Bitstream Charter",Georgia,serif;
+ --caps:"Copperplate","Copperplate Gothic Light","Cinzel","Optima","Bitstream Charter","Caladea",serif;
+ --text:"Baskerville","Hoefler Text","Libre Baskerville","Bitstream Charter",Georgia,serif}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#efe7cf;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+#city{position:fixed;inset:0;touch-action:none;cursor:grab}#city:active{cursor:grabbing}
+.slip{position:fixed;color:var(--black);font-family:var(--text);filter:drop-shadow(0 1px 0 #3a372e) drop-shadow(0 5px 7px rgba(40,34,20,.36))}
+.slip>canvas.fr{position:absolute;inset:0;pointer-events:none}.slip>*{position:relative}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#till{left:8px;right:8px;top:max(8px,env(safe-area-inset-top));height:112px;padding:16px 18px 0 20px;color:var(--you)}
+#sum{display:flex;align-items:flex-end;height:50px}#fig{display:block;margin-left:-3px}#unit{font:italic 400 21px/1 var(--text);margin:0 0 8px 1px}
+#rate{position:absolute;left:21px;top:66px;font:600 14px/1 var(--text);color:#7a4c08;font-variant-numeric:lining-nums tabular-nums}
+#rate:before{content:"+ "}
+#clock{position:absolute;right:21px;top:14px;display:flex;align-items:center;gap:8px;text-align:right}#clock b{display:block;font:700 13px/1.1 var(--caps);letter-spacing:.06em}#clock i{font:italic 400 13px/1.2 var(--text)}
+#sh{position:absolute;left:20px;right:20px;bottom:15px;height:9px}#share{display:block}
+#sk{position:absolute;right:21px;top:66px;font:600 11.5px/14px var(--text);display:flex;gap:9px;background:rgba(247,241,222,.0)}#sk span:nth-child(2){color:var(--pike)}#sk span:nth-child(3){color:#6b655a}
+#rival{left:8px;top:calc(max(8px,env(safe-area-inset-top)) + 118px);width:268px;height:74px;padding:13px 14px 0 70px;color:var(--pike)}
+#face{position:absolute!important;left:5px;top:-3px;filter:drop-shadow(0 2px 2px rgba(40,10,10,.35))}
+#rival h2{font:700 11.5px/1 var(--caps);letter-spacing:.09em}#rival p{font:italic 400 14.5px/17px var(--text);color:#2a1614;margin-top:6px;text-wrap:balance}
+#deed{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));height:158px;padding:20px 20px 0 138px;color:var(--ink)}
+#vig{position:absolute!important;left:17px;top:18px}
+#nm{font:700 21px/1.05 var(--fig);letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#kd{font:italic 400 13.5px/1.2 var(--text);color:var(--black);margin-top:2px}
+#ln{display:flex;align-items:center;justify-content:space-between;margin-top:8px;color:#7a4c08}#ln div{white-space:nowrap}#inc{font:700 18px/1 var(--fig)}#incU{font:italic 400 13px/1 var(--text);margin-left:4px}#seals{display:block}
+#act{all:unset;box-sizing:border-box;position:absolute;left:138px;right:20px;bottom:19px;height:46px;cursor:pointer;color:#fbf4dc;display:flex;align-items:center;justify-content:space-between;padding:0 16px;transition:transform .12s}
+#act:active{transform:translateY(1px) scale(.99)}#act:focus-visible{outline:2px solid #b97f16;outline-offset:2px}#act:disabled{opacity:.72;cursor:default}#act>*{position:relative}#actF{position:absolute!important;inset:0}
+#a1{font:700 14.5px/1 var(--text)}#a2{font:700 14.5px/1 var(--fig);color:#f2c14b;font-variant-numeric:lining-nums}
+@media(min-width:821px){
+ #till{left:22px;right:auto;top:20px;width:470px;height:138px;padding:20px 24px 0 27px}#sum{height:60px}#unit{font-size:27px;margin-bottom:9px}#rate{top:84px;left:28px;font-size:16px}#clock{right:28px;top:19px}#clock b{font-size:15px}#clock i{font-size:15px}#sh{left:27px;right:27px;bottom:19px}#sk{right:28px;top:85px;font-size:13px;gap:12px}
+ #rival{left:auto;right:22px;top:28px;width:352px;height:88px;padding:18px 18px 0 92px}#face{top:-7px;left:8px}#rival h2{font-size:13px}#rival p{font-size:17px;line-height:20px}
+ #deed{left:22px;right:auto;bottom:22px;width:448px;height:188px;padding:25px 26px 0 186px}#vig{left:24px;top:20px}#nm{font-size:26px}#kd{font-size:15.5px}#ln{margin-top:11px}#inc{font-size:22px}#incU{font-size:15px}#act{left:186px;right:26px;bottom:25px;height:50px}#a1,#a2{font-size:16px}}
+</style></head><body>
+<canvas id="city" aria-label="The city of Port Guilder. Drag to move, pinch or scroll to zoom, tap a building to select it."></canvas>
+<section class="slip" id="till"><canvas class="fr" id="tillF"></canvas><div id="sum"><canvas id="fig"></canvas><span id="unit"></span></div><div id="rate"></div>
+ <div id="clock"><div><b id="day"></b><i id="hour"></i></div><canvas id="dial"></canvas></div><div id="sk"><span id="sy"></span><span id="sp"></span><span id="so"></span></div><div id="sh"><canvas id="share"></canvas></div></section>
+<section class="slip" id="rival"><canvas class="fr" id="rivalF"></canvas><canvas id="face"></canvas><h2>Cornelia Pike</h2><p>Smoke on your wharf, darling? I do adore a fire sale.</p></section>
+<section class="slip" id="deed"><canvas class="fr" id="deedF"></canvas><canvas id="vig"></canvas><h1 id="nm"></h1><div id="kd"></div><div id="ln"><div><span id="inc"></span><span id="incU"></span></div><canvas id="seals"></canvas></div><button id="act"><canvas id="actF"></canvas><span id="a1"></span><span id="a2"></span></button></section>
+<script>
+/*JS*/
+</script></body></html>

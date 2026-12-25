@@ -1,9 +1,44 @@
+// node build.mjs [--dev]: everything into one file, dist/half-the-city.html. No network, no other files.
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-const dev = process.argv.includes('--dev')
-const r = await build({ entryPoints: ['game/app.ts'], bundle: true, write: false, format: 'iife', target: ['safari15.4', 'chrome100'], minify: !dev, sourcemap: dev ? 'inline' : false, loader: { '.css': 'text', '.svg': 'text', '.glsl': 'text', '.html': 'text', '.json': 'json' }, legalComments: 'none' })
-const js = r.outputFiles[0].text.replace(/<\/script/g, '<\\/script')
-const html = readFileSync('game/index.html', 'utf8').replace('<!--APP-->', () => `<script>${js}</script>`)
-mkdirSync('dist', { recursive: true })
-writeFileSync('dist/half-the-city.html', html)
-console.log('dist/half-the-city.html', (html.length / 1024).toFixed(0) + ' KB')
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs'
+import { dirname, resolve, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const root = dirname(fileURLToPath(import.meta.url)), dev = process.argv.includes('--dev'), strict = process.argv.includes('--strict')
+const out = process.argv.find(a => a.startsWith('--out='))?.slice(6) || 'dist/half-the-city.html'
+const stood = []
+const pieces = {
+  name: 'pieces',
+  setup(b) {
+    // League bots, when that team's folder is there: rival/champions/index.ts (or .js, .mjs) exporting `league` or `champions`.
+    b.onResolve({ filter: /^virtual:league$/ }, () => ({ path: 'league', namespace: 'league' }))
+    b.onLoad({ filter: /.*/, namespace: 'league' }, () => {
+      const f = ['index.ts', 'index.js', 'index.mjs'].map(x => resolve(root, 'champions', x)).find(existsSync)
+      if (!f) return { contents: 'export const league = []', loader: 'js' }
+      return { contents: `import * as m from ${JSON.stringify(f)}; const x = m.league || m.champions || m.default || []; export const league = Array.isArray(x) ? x : Object.entries(x).map(([id, b]) => ({ id, ...b }))`, loader: 'js', resolveDir: root }
+    })
+    // While a lead's piece is not there yet, a stub from game/test/ stands in, loudly.
+    b.onResolve({ filter: /^\.\/(city\/city|ui\/ui|audio|fallback-champion)\.(ts|json)$/ }, a => {
+      const want = resolve(a.resolveDir, a.path)
+      if (existsSync(want)) return null
+      const stub = resolve(root, 'game/test/stub-' + a.path.split('/').pop())
+      stood.push(relative(root, want)); return { path: stub }
+    })
+  },
+}
+const r = await build({
+  absWorkingDir: root, entryPoints: ['game/app.ts'], bundle: true, write: false, format: 'iife', target: ['safari15.4', 'chrome100'], minify: !dev, sourcemap: dev ? 'inline' : false, charset: 'utf8', metafile: true,
+  loader: { '.css': 'text', '.svg': 'text', '.glsl': 'text', '.vert': 'text', '.frag': 'text', '.html': 'text', '.json': 'json', '.woff2': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.webp': 'dataurl' }, legalComments: 'none', plugins: [pieces], logLevel: 'warning',
+})
+const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')
+const page = readFileSync(resolve(root, 'game/index.html'), 'utf8')
+if (!page.includes('<!--APP-->')) throw new Error('game/index.html has lost its <!--APP--> mark')
+const html = page.replace('<!--APP-->', () => `<script>${js}</script>`)
+const outside = html.match(/\b(?:src|href)\s*=\s*["']?https?:|url\(\s*["']?https?:|@import|\bfetch\(|XMLHttpRequest/g)
+if (outside) { console.error('reaches outside itself:', [...new Set(outside)].join('  ')); process.exitCode = 1 }
+const file = resolve(root, out)
+mkdirSync(dirname(file), { recursive: true })
+writeFileSync(file + '.tmp', html); renameSync(file + '.tmp', file)
+const big = {}
+for (const o of Object.values(r.metafile.outputs)) for (const [k, v] of Object.entries(o.inputs)) { const d = k.split('/').slice(0, k.startsWith('game/') ? 2 : 1).join('/'); big[d] = (big[d] || 0) + v.bytesInOutput }
+console.log(relative(root, file), (html.length / 1024).toFixed(0) + ' KB  ', Object.entries(big).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + ' ' + (v / 1024).toFixed(0)).join(', '))
+if (stood.length) { console.warn('STAND-INS USED for ' + stood.join(', ')); if (strict) process.exitCode = 2 }

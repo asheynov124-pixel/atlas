@@ -1,0 +1,40 @@
+/* ---------- 13. LETTERING: heavy-and-hairline numerals drawn for this game ---------- */
+const GLY={0:[40,'M19 0A19 30 0 0 0 19 60Z','M22 .8A17 29.2 0 0 1 22 59.2'],1:[23,'M8 0H20V60H8Z','M1 10L8 1'],2:[38,'M17 0A18 17.5 0 0 1 17 35ZM1 53.5H36V60H1Z','M2.5 14A14 13 0 0 1 17 .8M27 32L2 55'],3:[37,'M16 0A15 14.5 0 0 1 16 29ZM16 28A19 16 0 0 1 16 60Z','M2.5 11A14 10.5 0 0 1 16 .8M2 48A14 11.5 0 0 0 16 59.2'],4:[42,'M22 0H34V60H22Z','M22 1.5L2 42.5H40'],5:[37,'M16 22A19 19 0 0 1 16 60Z','M32 .8H6V26Q10 23 16 22.8M2 49A14 10.5 0 0 0 16 59.2'],6:[39,'M18 0A17 30 0 0 0 18 60Z','M18 .8A14 12 0 0 1 32 10M18 24.5A17.4 17.4 0 0 1 18 59.2'],7:[36,'M1 0H34V7H1ZM21.5 6H34L18 60H6Z',''],8:[39,'M18 0A15 14.5 0 0 0 18 29ZM18 28A18 16 0 0 0 18 60Z','M20.5 .8A13 13.6 0 0 1 20.5 28.2M20.5 28.8A16 15.2 0 0 1 20.5 59.2'],9:[39,'M20 0A17 30 0 0 1 20 60Z','M20 .8A17.4 17.4 0 0 0 20 35.5M20 59.2A14 12 0 0 1 6 50'],'.':[14,'M2 55A4.7 4.7 0 1 0 11.4 55A4.7 4.7 0 1 0 2 55Z',''],',':[14,'M2 55A4.7 4.7 0 1 1 11 57L5 68Z',''],'$':[38,'M17 5A15 13 0 0 0 17 31ZM19 29A16 13 0 0 1 19 55Z','M17 5.4A14 11 0 0 1 32 15M19 54.6A15 11 0 0 1 3 45M18 -4V64'],' ':[14,'','']};
+function letters(s,h,id='leaf',gap=4){let x=0,o='';for(const c of s){const g=GLY[c];if(!g)continue;o+=`<g transform="translate(${x} 0)"><path d="${g[1]}" fill="url(#${id})"/><path d="${g[2]}" fill="none" stroke="url(#${id})" stroke-width="1.9"/></g>`;x+=g[0]+gap}return`<svg class="num" height="${h}" viewBox="0 -5 ${x} 75" aria-label="${s}">${o}</svg>`}
+const $=q=>document.querySelector(q),money=n=>n>=1e6?`$${(n/1e6).toFixed(1)} million`:'$'+Math.round(n).toLocaleString('en-US');
+let cash=48.2e6,shown='',day=112,mins=18*60+40;
+const rate=()=>biz.reduce((s,b)=>s+(b.owner===1?income(b):0),0);
+const tellRate=()=>$('#rate').textContent='+'+money(rate())+' a second';
+const cost=b=>Math.round(income(b)*(b.fire?1400:210)/1e5)*1e5;
+/* stepped lacquer frames, cut to each panel's own size */
+function plate(el,dark){const w=el.offsetWidth,h=el.offsetHeight,s=6,p=(d,k=0)=>{const a=d,b=w-d,c=d,e=h-d,u=s-k*.0;return`M${a+2*u} ${c}H${b-2*u}V${c+u}H${b-u}V${c+2*u}H${b}V${e-2*u}H${b-u}V${e-u}H${b-2*u}V${e}H${a+2*u}V${e-u}H${a+u}V${e-2*u}H${a}V${c+2*u}H${a+u}V${c+u}H${a+2*u}Z`};
+ let s0=el.querySelector('svg.plate');if(!s0){s0=document.createElementNS('http://www.w3.org/2000/svg','svg');s0.setAttribute('class','plate');el.prepend(s0)}s0.setAttribute('viewBox',`0 0 ${w} ${h}`);s0.innerHTML=`<path d="${p(.5)}" fill="url(#${dark?'lacq':'paper'})"/><path d="${p(3)}" fill="none" stroke="url(#leafH)" stroke-width="1.6"/><path d="${p(6.5)}" fill="none" stroke="url(#leafH)" stroke-width=".6" opacity=".7"/>`}
+const KIND={hq:'Headquarters',rhq:'Headquarters',bank:'Bank',store:'Department store',theatre:'Theatre',foundry:'Foundry',shipping:'Shipping line',hotel:'Hotel',news:'Newspaper',market:'Market hall',brewery:'Brewery'};
+function panel(){const b=sel,el=$('#deal');if(!b){el.hidden=true;return}el.hidden=false;const own=b.owner===1,max=b.level>=4;$('#dn').textContent=b.name;$('#dk').textContent=KIND[b.type]+(own?'':b.owner?', held by Vane':', unclaimed');
+ $('#pips').innerHTML=[1,2,3,4].map(i=>`<svg viewBox="0 0 14 ${8+i*4}" height="${8+i*4}"><path d="M1 ${8+i*4}V${6+i*0}H4V3H6V0H8V3H10V6H13V${8+i*4}Z" fill="${i<=b.level?(b.owner===2?'#a92a20':'url(#leafD)'):'none'}" stroke="#4a2a20" stroke-width="${i<=b.level?.5:.9}"/></svg>`).join('');
+ const nx={...b,level:b.level+1,fire:0};$('#de').innerHTML=b.fire?'On fire. Earns almost nothing until it is rebuilt.':`Earns <b>${money(income(b))}</b> a second`;$('#du').textContent=b.fire?`Rebuilt, it earns ${money(income({...b,fire:0}))} a second`:b.owner===2?'She will not sell today':own?(max?'As grand as it can be':`At level ${b.level+1}: ${money(income(nx))} a second`):`Yours for ${money(cost(b)*2)}`;
+ const k=$('#raise');k.hidden=b.owner===2||(own&&max);const c=own?cost(b):cost(b)*2;k.innerHTML=`<svg class="plate"></svg><i>${b.fire?'Rebuild':own?'Raise a floor':'Buy'}</i><b>${money(c)}</b>`;k.disabled=cash<c;requestAnimationFrame(()=>{plate(el,0);if(!k.hidden)plate(k,1)})}
+function rebuilt(b){b.pal=palOf(b);const o=b.it.bb;record(b.it);castShadows();const n=b.it.bb,x0=Math.min(o[0],n[0])-60,x1=Math.max(o[2],n[2])+200,y0=Math.min(o[1],n[1])-20,y1=Math.max(o[3],n[3])+60;for(const T of TIERS)for(const [id,q] of T.map)if(q.x<x1&&q.x+q.u>x0&&q.y<y1&&q.y+q.u>y0){q.tex.forEach(t=>gl.deleteTexture(t));T.map.delete(id)}}
+$('#raise').onclick=()=>{const b=sel,c=b.owner===1?cost(b):cost(b)*2;if(cash<c)return;cash-=c;if(b.fire){b.fire=0;$('#alarm').hidden=true}else if(b.owner!==1)b.owner=1;else b.level++;rebuilt(b);gangsOf(b);tellRate();panel()};
+$('#alarm').onclick=()=>{sel=FIRE;fly(FIRE.c.x,FIRE.c.y*K-60,1.35);panel()};
+/* on a phone her line folds away so the skyline is clear; touch the portrait to hear it again */
+let hush=0;const speak=()=>{const r=$('#rival');r.classList.remove('hush');clearTimeout(hush);if(W<700)hush=setTimeout(()=>r.classList.add('hush'),9000)};$('#rival .face').onclick=speak;
+let flight=null;const fly=(x,y,z)=>{flight={x,y,z}};
+function step(dt){cash+=rate()*dt;mins+=dt*2;if(mins>=1440){mins-=1440;day++}if(flight){const k=1-Math.exp(-dt*5);cam.x=lerp(cam.x,flight.x,k);cam.y=lerp(cam.y,flight.y,k);cam.z=lerp(cam.z,flight.z,k);if(Math.abs(cam.x-flight.x)<.5&&Math.abs(cam.z-flight.z)<.005)flight=null;clampCam()}
+ const s='$'+(cash/1e6).toFixed(1);if(s!==shown){shown=s;$('#fig').innerHTML=letters(s,W<700?40:52)}
+ if(frameNo%20===0){const h=mins/60|0,m=mins%60|0;$('#hr').textContent=`${(h+11)%12+1}:${String(m).padStart(2,'0')} ${h<12?'am':'pm'}`;$('#day').textContent='Day '+day;$('#hh').setAttribute('transform',`rotate(${mins/2})`);$('#mh').setAttribute('transform',`rotate(${m*6})`)}}
+/* ---------- 14. HANDS ON THE MAP ---------- */
+const pts=new Map();let moved=0,pinch=0,vel=[0,0];
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;pinch=0;flight=null});
+cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);const A=[...pts.values()];if(A.length===1){cam.x-=dx/cam.z;cam.y-=dy/cam.z}else{const d=Math.hypot(A[0][0]-A[1][0],A[0][1]-A[1][1]),mx=(A[0][0]+A[1][0])/2,my=(A[0][1]+A[1][1])/2;if(pinch)zoomAt(mx,my,d/pinch);pinch=d;cam.x-=dx/2/cam.z;cam.y-=dy/2/cam.z}clampCam()});
+const up=e=>{if(!pts.delete(e.pointerId))return;pinch=0;if(moved<8&&e.type==='pointerup'){const x=cam.x+(e.clientX-W/2)/cam.z,y=cam.y+(e.clientY-H/2)/cam.z;let hit=null;for(const it of ORDER)if(it.b&&it.vol.some(([p,a,z])=>{const h=hull([...p.map(v=>V(v.x,v.y*K-a)),...p.map(v=>V(v.x,v.y*K-z))]);return inside(area(h)<0?h.reverse():h,x,y)}))hit=it.b;if(hit){sel=hit;panel()}}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function zoomAt(x,y,f){const wx=cam.x+(x-W/2)/cam.z,wy=cam.y+(y-H/2)/cam.z;cam.z*=f;cam.z=clamp(cam.z,minZ(),4.2);cam.x=wx-(x-W/2)/cam.z;cam.y=wy-(y-H/2)/cam.z}
+cv.addEventListener('wheel',e=>{e.preventDefault();flight=null;zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*(e.ctrlKey?.01:.0016)));clampCam()},{passive:false});
+addEventListener('resize',()=>{resize();shown='';plates();panel()});
+const plates=()=>document.querySelectorAll('[data-plate]').forEach(e=>plate(e,e.dataset.plate==='dark'));
+castShadows();resize();
+if(W<700){cam.x=962;cam.y=326;cam.z=.75}else{cam.x=880;cam.y=405;cam.z=Math.max(W/2000,H/1290)}clampCam();
+tellRate();step(0);plates();panel();speak();
+window.city={cam,set(x,y,z){cam.x=x;cam.y=y;cam.z=z;clampCam()},bake(){for(let i=0;i<60;i++){frameNo++;tiles()}},fps:()=>fps,cpu(){const a=performance.now();for(let i=0;i<60;i++){street(clockT+i/60,1/60);const n=nq;nq=0;sky(clockT+i/60);window._q=n+nq;nq=0}return[((performance.now()-a)/60).toFixed(2)+' ms',window._q+' quads']},plots:plots.length,biz:biz.length,items:items.length,pick(n){sel=biz.find(b=>b.name===n);panel()}};
+requestAnimationFrame(t=>{last=t/1000;frame(t)});

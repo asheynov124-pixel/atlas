@@ -1,0 +1,76 @@
+/* HALF THE CITY: tokens and shared pieces. Night underneath, paper on top.
+   Everything in ui/ and ui/moments/ uses these variables; do not invent colours next to them. */
+:root{
+  /* type */
+  --didone:"Didot","Bodoni 72","Bodoni MT","Noto Serif Display","Playfair Display","Bitstream Charter","Caladea",Georgia,serif;
+  --text:"Hoefler Text","Baskerville","Iowan Old Style","Bitstream Charter","Caladea",Georgia,serif;
+  /* night */
+  --night:#070b14; --night-2:#0d1524; --night-3:#16233a; --night-line:#34486a;
+  --cream:#f3e6cd; --cream-2:#c9bfae;
+  --amber:#ffc474; --amber-hi:#ffe9c4; --amber-deep:#f09a2e;
+  --ice:#a9d5f5; --ice-hi:#dcecf8; --ice-deep:#6fb3e6;
+  --alarm:#ffab84;
+  /* paper */
+  --paper:#e6d5b2; --paper-hi:#f3e5c6; --paper-lo:#b99a6b; --photo:#f6ecd6;
+  --ink:#231a14; --ink-2:#5b432c; --rule:#7d6140;
+  --ox:#7a2c12; --ox-line:#c98a55; --ox-ink:#f8e3b8;
+  --blue:#22405c; --blue-line:#8db6d4;
+  --gain:#2c5a35; --loss:#8f2a12;
+  /* sizes */
+  --z-hud:10; --z-dock:12; --z-sheet:20; --z-fx:30; --z-slip:40; --z-moment:60;
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px); --sr:env(safe-area-inset-right,0px);
+  --edge:18px;
+  --ease:cubic-bezier(.2,.8,.2,1); --quick:.18s; --slow:.34s;
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--night);color:var(--cream);font-family:var(--text);font-size:15px;line-height:1.32;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;font-variant-numeric:lining-nums}
+button{appearance:none;-webkit-appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:inherit;padding:0;cursor:pointer;touch-action:manipulation;font-variant-numeric:inherit}
+button:focus{outline:none}button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}.paper button:focus-visible{outline-color:var(--ox)}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--didone);font-weight:400;letter-spacing:-.01em;line-height:1.08}
+.didone{font-family:var(--didone);font-weight:400;letter-spacing:-.015em}
+.num{font-variant-numeric:lining-nums tabular-nums}
+
+/* paper: lamplit cream stock with a soft falloff */
+.paper{color:var(--ink);background:radial-gradient(130% 120% at 22% 0%,var(--paper-hi) 0%,#e3cfa6 52%,#c2a677 100%)}
+.paper .soft{color:var(--ink-2)}
+.paper hr{border:0;border-top:1px solid rgba(125,97,64,.5);margin:14px 0}
+
+/* sheet: from below on a phone, at the right on a wide screen */
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:var(--z-sheet);max-height:calc(100% - var(--st) - 118px);display:flex;flex-direction:column;pointer-events:auto;transform:translateY(104%);transition:transform var(--slow) var(--ease);box-shadow:0 -14px 34px rgba(0,0,0,.5);will-change:transform}
+.sheet.in{transform:none}.sheet.out{pointer-events:none}
+.sheet-head{position:relative;flex:none;padding:20px 62px 10px var(--edge);touch-action:none}
+.sheet-head h2{font-size:27px}.sheet-head .sub{font-style:italic;color:var(--ink-2);font-size:14px;margin-top:3px}
+.sheet-head .grip{position:absolute;left:50%;top:8px;width:46px;height:2px;margin-left:-23px;background:var(--rule);opacity:.55}
+.shut{position:absolute;right:8px;top:9px;width:46px;height:46px;display:grid;place-items:center;color:var(--ink-2)}
+.sheet-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 var(--edge) calc(20px + var(--sb));touch-action:pan-y;scrollbar-width:none}
+.sheet-body::-webkit-scrollbar{display:none}
+
+/* price plate */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:8px 18px 9px;font-family:var(--didone);font-size:20px;line-height:1.05;text-align:center;white-space:nowrap;position:relative;transition:transform .09s,filter .12s}
+.btn.ox{color:var(--ox-ink);background:var(--ox);box-shadow:inset 0 0 0 2px var(--ox),inset 0 0 0 3px var(--ox-line)}
+.btn.ice{color:#e3f1fb;background:var(--blue);box-shadow:inset 0 0 0 2px var(--blue),inset 0 0 0 3px var(--blue-line)}
+.btn.plain{color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule)}
+.btn.night{color:var(--cream);box-shadow:inset 0 0 0 1px rgba(243,230,205,.45)}
+.btn:active,.btn.held{transform:translateY(1px) scale(.985);filter:brightness(1.18)}
+.btn[aria-disabled=true]{filter:saturate(.35) brightness(1.12);opacity:.72}
+.btn.wide{width:100%}
+
+/* a phrase in a sentence that can be changed */
+.phrase{display:inline;border-bottom:1.5px dotted var(--ox);color:var(--ox);padding:9px 1px 1px;line-height:1.5}
+.phrase:active{background:rgba(122,44,18,.14)}
+/* words side by side, the chosen one underlined */
+.choice{display:flex;gap:4px}.choice button{min-width:44px;min-height:44px;padding:0 9px;color:var(--ink-2);font-size:15px;position:relative;text-align:center}
+.choice button.on{color:var(--ink)}.choice button.on::after{content:"";position:absolute;left:9px;right:9px;bottom:10px;height:2px;background:var(--ox)}
+.night .choice button,.choice.night button{color:var(--cream-2)}.choice.night button.on{color:var(--amber-hi)}.choice.night button.on::after{background:var(--amber)}
+
+.perf{height:0;border-top:1.5px dashed var(--rule);margin:0 8px}
+
+@media(min-width:700px){
+  :root{--edge:26px}
+  .sheet{left:auto;right:28px;top:28px;bottom:28px;width:430px;max-height:none;transform:translateX(calc(100% + 40px));box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  .sheet-head{padding-top:26px}.sheet-head .grip{display:none}
+}
+/* calm motion: things fade, nothing travels */
+.calm .sheet{transform:none;opacity:0;transition:opacity .15s}.calm .sheet.in{opacity:1}
+.calm *,.calm *::before,.calm *::after{animation-duration:.01ms!important;animation-iteration-count:1!important}

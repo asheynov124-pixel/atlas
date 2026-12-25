@@ -7,24 +7,28 @@ import { observe } from './duel.ts'
 import { decodeAction } from './engine.ts'
 
 export const SAVE_VERSION = 1
+export const START_CASH = 40
 export const UNLOCKS = [0, 60, 600, 4e3, 25e3, 15e4, 8e4, 1e6, 6e6]
-export const GATES = [3e8, 1e12, 1e15, 1e18]
+export const RUNNER_AT = 2000, RENOVATE_AT = 15e4
+export const GATES = [1e9, 3e13, 2e15, 1e17]
 export const ERAS = ['The Street', 'The Dig', 'The Night', 'The Procession']
 export const CHARTERS = ['None', 'Guild City', 'Carnival', 'Deep Tills']
 export const FIRST_CONTACT = 300, TAKEOVERS = 1800
-export interface Mogul { id: string; name: string; hand: number; need: number; v: Record<number, number> }
+/** hand: how much his places earn next to yours. might: the size, next to yours, that the bank will lend him up to.
+ *  stay: game days his lease runs; before that he cannot be driven out, after it the bank wants its money back. */
+export interface Mogul { id: string; name: string; hand: number; need: number; stay: number; might: number; v: Record<number, number> }
 export const MOGULS: Mogul[] = [
-  { id: 'pia', name: 'Nonna Pia', hand: 0.3, need: 5, v: { 2: 0.8, 14: 0.5, 15: -1 } },
-  { id: 'bruno', name: 'Bruno Kladd', hand: 0.5, need: 5, v: { 3: 0.8, 4: 0.5, 14: -1, 15: 0 } },
-  { id: 'vale', name: 'The Vale Twins', hand: 0.65, need: 5, v: { 5: 0.8, 2: 0.5, 12: 0.8 } },
-  { id: 'odile', name: 'Odile Marchetti', hand: 0.8, need: 5, v: { 1: 0.6, 7: 0.7, 10: 0.5, 14: 1 } },
-  { id: 'cass', name: 'Cass Orlov', hand: 0.9, need: 5, v: { 13: 1, 15: 1 } },
-  { id: 'sable', name: 'Mr. Sable', hand: 1, need: 5, v: { 11: 0.7, 8: 0.6, 10: 0.6, 14: 1 } },
-  { id: 'ida', name: 'Ida Quill', hand: 1.1, need: 5, v: { 14: 1 } },
+  { id: 'pia', name: 'Nonna Pia', hand: 0.6, need: 5, stay: 20, might: 0.5, v: { 2: 0.8, 14: 0.5, 15: -1 } },
+  { id: 'bruno', name: 'Bruno Kladd', hand: 0.7, need: 5, stay: 60, might: 0.9, v: { 3: 0.8, 4: 0.5, 14: -1, 15: 0 } },
+  { id: 'vale', name: 'The Vale Twins', hand: 0.8, need: 5, stay: 150, might: 1.25, v: { 5: 0.8, 2: 0.5, 12: 0.8 } },
+  { id: 'odile', name: 'Odile Marchetti', hand: 0.9, need: 5, stay: 240, might: 1.4, v: { 1: 0.6, 7: 0.7, 10: 0.5, 14: 1 } },
+  { id: 'cass', name: 'Cass Orlov', hand: 0.95, need: 5, stay: 360, might: 1.5, v: { 13: 1, 15: 1 } },
+  { id: 'sable', name: 'Mr. Sable', hand: 1, need: 5, stay: 480, might: 1.6, v: { 11: 0.7, 8: 0.6, 10: 0.6, 14: 1 } },
+  { id: 'ida', name: 'Ida Quill', hand: 1.05, need: 5, stay: 900, might: 1.7, v: { 14: 1 } },
 ]
 export interface Memory { mogul: number; type: number; district: number; how: number; day: number } // how: 0 out-earned 1 takeover 2 neglect
 export interface Say { t: number; who: number; key: string; a: number; b: number }
-export interface Event { kind: number; target: number; other: number; day: number; until: number; choice: number; done: number } // kind 0 festival 1 roadworks 2 walkout 3 estate offer 4 defector 5 tenant
+export interface Event { kind: number; target: number; other: number; day: number; until: number; choice: number; done: number } // kind 0 festival 1 roadworks 2 walkout 3 estate offer 4 defector 5 tenant 6 vault 7 flood
 export interface Game {
   v: number; s: State; era: number; eraStart: number; life: number; lifeTime: number
   legacy: number[]; mogul: number; phase: number // 0 nobody yet, 1 rival here, 2 between rivals
@@ -32,20 +36,30 @@ export interface Game {
   mem: Memory[]; say: Say[]; event: Event | null; nextEvent: number; dayEarn: number; toll: number
   lamp: number; crossings: number; tunnel: number; defector: number; tenant: number; letters: number
   takesAt: number; firesAt: number; champion: number; flags: Record<string, number>
-  peak: number; cardUse: number[]; bot: string // name of a league bot steering the current rival, '' for its own style
+  peak: number; cardUse: number[]
+  floors: number[][] // income of both moguls as last seen by day [0] and by night [1]
+  sale: number; saleUntil: number // his place now for sale (-1 none), and the day that ends
+  seen: number; eye: number // when you last gave an order, and whether your people still feel your eye on them
+  debt: number; grip: number // what the bank has lent this rival, and the share of his tills it now takes back
+  dog: number; walked: number[] // runner the stray follows (-1 none); when each of your routes was last redrawn
+  vault: number; vaultWas: number // plot of the vault under the Dig (-1 none yet); 0 undecided 1 open to the public 2 emptied
+  heirloom: number // your first kiosk: 0 nothing yet 1 somebody has noticed it 2 a landmark for visitors 3 you rebuilt it too soon
+  flood: number // 0 not yet 1 warned 2 water in the streets 3 gone, gardens left behind 4 held back by sandbags
+  bot: string // name of a league bot steering the current rival, '' for its own style
 }
 /** League bots register here; the city asks once a day. */
 export const brains: Record<string, (obs: Float64Array) => ArrayLike<number>> = {}
 
 export function createGame(seed: number): Game {
-  const s = E.newState(seed, 40)
-  s.unlocks = UNLOCKS.slice(); s.takeoverFrom = TAKEOVERS
+  const s = E.newState(seed, START_CASH)
+  s.soft = true; s.mult[0] = EYE; s.unlocks = UNLOCKS.slice(); s.takeoverFrom = TAKEOVERS
   E.place(s, 0, HOME[0], 0); E.full(s)
   s.log.length = 0
   return {
     v: SAVE_VERSION, s, era: 1, eraStart: 0, life: 0, lifeTime: 0, legacy: [], mogul: 0, phase: 0, arrive: FIRST_CONTACT, rivalSince: 0,
     hold: 0, hisHold: 0, grudge: 0, beaten: 0, lead: [0, 0], mem: [], say: [], event: null, nextEvent: 40, dayEarn: 0, toll: 0, lamp: -1, crossings: 0, tunnel: 0,
     defector: 0, tenant: 0, letters: 0, takesAt: 0, firesAt: 0, champion: 0, flags: {}, peak: 0, cardUse: [], bot: '',
+    floors: [[0, 0], [0, 0]], seen: 0, eye: 1, sale: -1, saleUntil: 0, debt: 0, grip: 0, dog: -1, walked: [], vault: -1, vaultWas: 0, heirloom: 0, flood: 0,
   }
 }
 export const dayOf = (g: Game): number => Math.floor(g.s.t / DAY)
@@ -63,10 +77,58 @@ function rivalVector(g: Game): number[] {
   if (m) { const c = COUNTER[m.type]; v[c] = Math.min(1, v[c] + 0.4); if (m.how === 1) v[14] = 1; else if (m.how === 2) v[12] = Math.max(v[12], 0.5); else v[15] = Math.min(1, v[15] + 0.5) }
   return v
 }
-function rivalMult(g: Game): void { g.s.mult[0] = legacyMult(g) * (g.tenant === 1 ? 1.05 : 1); g.s.mult[1] = legacyMult(g) * (MOGULS[g.mogul].hand + 0.05 * g.grudge + (g.tenant === 2 ? 0.05 : 0)) }
+function rivalMult(g: Game): void { g.s.mult[0] = legacyMult(g) * (g.tenant === 1 ? 1.05 : 1) * (g.eye ? EYE : 1); g.s.mult[1] = legacyMult(g) * (MOGULS[g.mogul].hand + 0.05 * g.grudge + (g.tenant === 2 ? 0.05 : 0)) * (1 - g.grip) }
+/** Income over a whole day and night, for either mogul. */
+export const dayIncome = (g: Game, side: number): number => (g.s.night ? (g.floors[0][side] + g.floors[1][side]) / 2 : E.income(g.s, side))
+/** Days his lease runs. Every place you take from him shortens it, to no less than two fifths. */
+export const leaseOf = (g: Game): number => Math.max(0.4 * MOGULS[g.mogul].stay, MOGULS[g.mogul].stay - HEART * (g.s.takes[0] - g.takesAt))
+/** The owner's eye: everybody works harder while you are about, and for some hours after. Seconds left of it. */
+export const eyeLeft = (g: Game): number => (g.eye ? Math.max(0, g.seen + EYE_FOR - g.s.t) : 0)
+export const EYE = 1.5, EYE_FOR = 3 * 3600
+/** Any word from the player. Every command calls it; the screen may call it when it opens. */
+export function touch(g: Game): void {
+  g.seen = g.s.t
+  if (g.eye) return
+  g.eye = 1; rivalMult(g); E.full(g.s)
+  if (!g.flags.eyeSaid) { g.flags.eyeSaid = 1; say(g, 'eye', -1, -1, -1) }
+}
+export const leaseLeft = (g: Game): number => (g.phase === 1 ? Math.max(0, leaseOf(g) - (g.s.t - g.rivalSince) / DAY) : 0)
+/** LOAN: what the bank lends in a day at most, in days of your own takings. HEART: days a takeover takes off his lease. BROKE: below this share of your income the bank closes him. */
+export const LOAN = 3, HEART = 8, BROKE = 0.3
+/** Every mogul lives on borrowed money. While his lease runs the bank lends until he is a match for you; after it, or when he is far too big, it helps itself to his tills. */
+function bank(g: Game, earned: number): void {
+  const s = g.s, stay = leaseOf(g), age = (s.t - g.rivalSince) / DAY, a = dayIncome(g, 0), r = a > 0 ? dayIncome(g, 1) / a : 0
+  const over = age - stay, want = MOGULS[g.mogul].might * (over < 0 ? Math.min(1, 0.4 + (1.2 * age) / stay) : stay / (stay + over)), g0 = g.grip
+  if (over < 0 && r < want) { const x = Math.max(0, earned) * LOAN * Math.min(1, (2 * (want - r)) / want); if (x > 0) { if (!g.debt) say(g, 'bank-lends'); s.cash[1] += x; g.debt += x } g.grip = Math.max(0, g.grip - 0.01) }
+  else if (over >= 0 || r > 1.2 * want) g.grip = Math.min(0.75, g.grip + 0.005)
+  if (g0 < 0.1 && g.grip >= 0.1) say(g, 'bank-calls')
+  if (g.grip !== g0) { rivalMult(g); s.dirty = true }
+  // short of money, he has to sell: one place at a time, for what he put in
+  if (g.sale >= 0 && (s.own[g.sale] !== 1 || dayOf(g) >= g.saleUntil)) { g.sale = -1; g.saleUntil = dayOf(g) + 2 }
+  if (g.sale < 0 && g.grip >= 0.1 && dayOf(g) >= g.saleUntil) {
+    let b = -1
+    for (let p = 0; p < N; p++) if (s.own[p] === 1 && s.map.dis[p] !== s.map.dis[HOME[1]] && E.inReach(s, 0, p) && (b < 0 || s.inv[p] > s.inv[b])) b = p
+    if (b >= 0) { g.sale = b; g.saleUntil = dayOf(g) + 10; if (g.flags.saleSaid !== g.rivalSince) { g.flags.saleSaid = g.rivalSince; say(g, 'he-sells', b) } }
+  }
+}
+export const salePrice = (g: Game): number => (g.sale >= 0 ? g.s.inv[g.sale] : 0)
+/** Buy the place he has to sell. No waiting, no conditions. */
+export function buySale(g: Game): string | null {
+  const s = g.s, p = g.sale, c = salePrice(g)
+  if (p < 0 || s.own[p] !== 1) return 'nothing is for sale'
+  if (s.cash[0] < c) return 'not enough money'
+  s.cash[0] -= c; s.cash[1] += c; change(g, p, c); s.takes[0]++; g.sale = -1; g.saleUntil = dayOf(g) + 2
+  return done(g)
+}
+/** One of his places becomes yours. */
+function change(g: Game, p: number, c: number): void {
+  const s = g.s
+  E.settle(s, p); s.own[p] = 0; s.cnt[0]++; s.cnt[1]--; s.till[p] = 0; s.vis[p] = s.t; s.version++; s.dirty = true
+  E.note(s, 2, 0, p, s.ty[p], c); say(g, 'sold', p)
+}
 function rivalArrives(g: Game): void {
   const s = g.s
-  g.phase = 1; g.rivalSince = s.t; g.hold = 0; g.hisHold = 0; g.takesAt = s.takes[0]; g.firesAt = s.fires[1]
+  g.phase = 1; g.rivalSince = s.t; g.debt = 0; g.grip = 0; g.sale = -1; g.saleUntil = 0; g.hold = 0; g.hisHold = 0; g.takesAt = s.takes[0]; g.firesAt = s.fires[1]
   rivalMult(g)
   if (!s.cnt[1]) {
     let p = HOME[1]
@@ -88,10 +150,12 @@ function rivalFalls(g: Game): void {
   say(g, 'defeat', best(inv), best(dis))
   g.mem.push({ mogul: g.mogul, type: best(inv), district: best(dis), how, day: dayOf(g) })
   E.note(s, 7, 0, -1, g.mogul, how)
-  g.beaten++; g.phase = 2; g.arrive = s.t + 5 * DAY; s.act[1] = null; s.run[1] = []; s.bid[1] = null; s.cool = DAY
+  g.beaten = Math.min(g.beaten + 1, g.era * 2); g.phase = 2; g.arrive = s.t + REST[g.era] * DAY; s.act[1] = null; s.run[1] = []; s.bid[1] = null; s.cool = DAY; g.sale = -1
   const last = g.era * 2 - 1
-  if (g.mogul < Math.min(last, MOGULS.length - 1)) { g.mogul++; g.grudge = 0 } else g.grudge++
+  if (g.mogul < Math.min(last, MOGULS.length - 1)) { g.mogul++; g.grudge = 0 } else { g.grudge++; g.arrive += 5 * REST[g.era] * DAY } // the last of an era comes back, but he takes his time
 }
+/** Quiet days between two rivals, by era. */
+export const REST = [0, 5, 15, 30, 30]
 /** Both of this era's moguls have fallen, or you have simply grown past the city. */
 export function canTurn(g: Game): boolean {
   if (g.era > 3) return false
@@ -100,7 +164,7 @@ export function canTurn(g: Game): boolean {
 }
 export const legacyFor = (g: Game): number => { const x = ln(g.s.earn[0] / GATES[g.era - 1]) / ln(10); return 1 + 2 * (1 + Math.max(0, Math.min(2, x))) }
 /** The finale opens in the last era once its mogul has fallen. */
-export const canFinale = (g: Game): boolean => g.era === 4 && (g.beaten >= 7 || g.s.earn[0] >= GATES[3])
+export const canFinale = (g: Game): boolean => g.era === 4 && g.s.earn[0] >= GATES[3] && (g.beaten >= 7 || g.s.earn[0] >= 30 * GATES[3])
 
 /** Turn the era. The city is rebuilt, never wiped: every address stays yours, floors come down to the foundations. */
 export function turnEra(g: Game, landmark: number, charter: number): string | null {
@@ -119,7 +183,7 @@ export function turnEra(g: Game, landmark: number, charter: number): string | nu
   s.landmark = landmark; s.unlocks = null; s.earn = [0, 0]; s.bid = [null, null]; s.charter = charter
   s.mapX = { ...s.mapX, reach: charter === 1 ? 1 : 2 }
   rebuildMap(g)
-  if (g.era >= 3) { s.night = true; s.phase = Math.floor(s.t / 120) & 1; if (s.phase) { s.phase = 0; E.swapFloor(s) } }
+  if (g.era >= 3) { s.handEvery = 12; s.night = true; s.phase = Math.floor(s.t / 120) & 1; if (s.phase) { s.phase = 0; E.swapFloor(s) } }
   if (g.era >= 4) s.crowd = crowdOn(g, dayOf(g))
   rivalMult(g)
   s.cash = [500 * s.mult[0], 500 * s.mult[1]]
@@ -178,7 +242,7 @@ export function answer(g: Game, choice: number): string | null {
     if (s.cash[0] < c) return 'not enough money'
     s.cash[0] -= c
     if (e.kind === 2) s.trb[e.target] = 0
-    if (e.kind === 3 && s.own[e.target] === 1) { E.settle(s, e.target); s.own[e.target] = 0; s.cnt[0]++; s.cnt[1]--; s.cash[1] += c; s.till[e.target] = 0; s.vis[e.target] = s.t; s.version++; E.note(s, 2, 0, e.target, s.ty[e.target], c); say(g, 'sold', e.target) }
+    if (e.kind === 3 && s.own[e.target] === 1) { s.cash[1] += c; change(g, e.target, c) }
   }
   e.choice = choice
   if (e.kind === 4) { g.defector = choice === 0 ? 1 : 2; if (g.defector === 2) g.flags.truce = dayOf(g) + 30; g.event = null }
@@ -194,14 +258,15 @@ function daily(g: Game): void {
   const earned = s.earn[0] - g.dayEarn
   if (inc > g.peak) g.peak = inc
   if (g.phase === 1) {
-    const mo = MOGULS[g.mogul], age = s.t - g.rivalSince
-    g.hold = h[0] >= mo.need && age >= 15 * DAY ? g.hold + 1 : 0
+    const mo = MOGULS[g.mogul], up = leaseLeft(g) <= 0, small = dayIncome(g, 1) < BROKE * dayIncome(g, 0)
+    g.hold = up && (h[0] >= mo.need || small) ? g.hold + 1 : 0
     g.hisHold = h[1] >= 5 ? g.hisHold + 1 : 0
     if (g.hisHold === 3) say(g, 'toll')
     if (g.hisHold >= 3 && earned > 0) { const x = Math.min(s.cash[0], earned * 0.1); s.cash[0] -= x; s.cash[1] += x; g.toll += x }
     if (h[0] > g.lead[0] && h[0] >= 3) say(g, 'you-gain', h[0]); else if (h[1] > g.lead[1] && h[1] >= 3) say(g, 'he-gains', h[1])
     if (g.hold >= 3) rivalFalls(g)
     else {
+      bank(g, earned)
       const f = g.bot && brains[g.bot]
       const v = f ? Array.from(f(observe(s, 1))) : rivalVector(g)
       if ((g.flags.truce || 0) > d) v[15] = -1; else if (g.defector === 1) v[15] = Math.min(1, v[15] + 0.5)
@@ -226,8 +291,9 @@ function daily(g: Game): void {
 }
 const crossesRiver = (a: number, b: number) => a < 60 !== b < 60
 function gameBeat(g: Game): void {
-  const s = g.s, f0 = s.fires[0], t1 = s.takes[1], t0 = s.takes[0], f1 = s.fires[1], b0 = s.bid[1], at = s.run[0].map(r => r.stops[r.i])
+  const s = g.s, ph = s.phase, f0 = s.fires[0], t1 = s.takes[1], t0 = s.takes[0], f1 = s.fires[1], b0 = s.bid[1], at = s.run[0].map(r => r.stops[r.i])
   E.beat(s)
+  if (s.night && s.phase !== ph) g.floors[s.phase] = [E.income(s, 0), E.income(s, 1)]
   for (let i = 0; i < at.length; i++) { const r = s.run[0][i]; if (at[i] !== undefined && crossesRiver(at[i], r.stops[r.i])) g.crossings++ }
   for (const [side, , c] of E.fired) if (side === 0) g.cardUse[c] = (g.cardUse[c] || 0) + 1
   if (g.phase === 1) {
@@ -238,6 +304,7 @@ function gameBeat(g: Game): void {
     if (s.fires[1] > f1 && s.t - (g.flags.hisFireSaid || -9e9) > 8 * DAY) { g.flags.hisFireSaid = s.t; say(g, 'his-fire') }
     if (s.bid[1] && s.bid[1] !== b0) say(g, 'he-bids', s.bid[1]!.p)
   }
+  if (g.eye && s.t > g.seen + EYE_FOR) { g.eye = 0; rivalMult(g); s.dirty = true }
   if (g.phase !== 1 && s.t >= g.arrive) rivalArrives(g)
   if (s.t % DAY === 0) daily(g)
 }
@@ -265,8 +332,8 @@ export function fastForward(g: Game, to: number, frames = 40, progress?: (f: num
 
 // ---------- what the player can do ----------
 const own = (g: Game, p: number) => g.s.own[p] === 0
-const done = (g: Game): null => { if (g.s.dirty) E.full(g.s); return null }
-export function tap(g: Game, p: number): number { return own(g, p) ? E.collect(g.s, 0, p) : 0 }
+const done = (g: Game): null => { touch(g); if (g.s.dirty) E.full(g.s); return null }
+export function tap(g: Game, p: number): number { touch(g); return own(g, p) ? E.collect(g.s, 0, p) : 0 }
 export function canBuy(g: Game, p: number): string | null {
   const s = g.s
   if (s.own[p] === 1) return 'his'
@@ -303,8 +370,8 @@ export function calm(g: Game, p: number): string | null { const s = g.s; if (!ow
 export function renovate(g: Game, p: number, k: number): string | null {
   const s = g.s
   if (!own(g, p) || s.ty[p] < 0 || s.ty[p] === k || p === s.landmark) return 'cannot change this'
-  if (!unlocked(g, k) || (s.unlocks && s.earn[0] < 15e4)) return 'not unlocked'
-  const L = E.levelFor(k, 0.7 * s.inv[p])
+  if (!unlocked(g, k) || (s.unlocks && s.earn[0] < RENOVATE_AT)) return 'not unlocked'
+  const L = E.levelFor(k, 0.7 * E.putIn(s, p))
   if (L < 1) return 'not enough put into this place yet'
   E.renovate(s, 0, p, k, k === 6 ? 1 : L); return done(g)
 }
@@ -317,7 +384,7 @@ export function bid(g: Game, p: number): string | null {
   if (s.cash[0] < c) return 'not enough money'
   s.bid[0] = { p, c }; E.note(s, 5, 0, p, s.ty[p], c); return null
 }
-export const runners = (g: Game): number => (g.s.unlocks && g.s.earn[0] < 2000 ? 0 : E.maxRunners(g.s, 0))
+export const runners = (g: Game): number => (g.s.unlocks && g.s.earn[0] < RUNNER_AT ? 0 : E.maxRunners(g.s, 0))
 export const cardSlots = (g: Game): number => (g.era >= 2 ? 3 : 2)
 export const DEFAULT_CARDS: Card[] = [{ when: 3, do: 2, type: 0, keep: 0 }, { when: 2, do: 0, type: 0, keep: 0 }]
 /** Beats a loop takes to walk. */
@@ -355,12 +422,20 @@ export function preview(g: Game, p: number, k: number, n = 1): number[][] {
   const s = g.s, c = copy(s), before = s.rate.slice()
   if (s.dirty) { E.full(c); before.set(c.rate) }
   if (c.own[p] === 0 && c.ty[p] >= 0 && c.ty[p] === k) c.lv[p] += n
-  else if (c.own[p] === 0 && c.ty[p] >= 0) { c.lv[p] = k === 6 ? 1 : Math.max(1, E.levelFor(k, 0.7 * c.inv[p])); c.ty[p] = k }
+  else if (c.own[p] === 0 && c.ty[p] >= 0) { c.lv[p] = k === 6 ? 1 : Math.max(1, E.levelFor(k, 0.7 * E.putIn(c, p))); c.ty[p] = k }
   else E.place(c, 0, p, k)
   E.full(c)
   const out: number[][] = []
   for (let i = 0; i < N; i++) { const d = c.rate[i] - before[i]; if (d !== 0 && Math.abs(d) > 1e-9) out.push([i, d, c.own[i]]) }
   return out
+}
+/** What a new or redrawn line would change in your income per second, on the floor now open. */
+export function previewRail(g: Game, line: number, stops: number[]): number {
+  const s = g.s, c = copy(s), rails = (s.mapX.rails || []).slice()
+  while (rails.length < RAILS) rails.push([])
+  rails[line] = stops.slice(0, STATIONS); c.mapX = { ...s.mapX, rails }; c.map = makeMap(s.seed, c.mapX)
+  E.full(c)
+  return E.income(c, 0) - E.income(s, 0)
 }
 /** Share of a place's income that is lost because nobody comes in time. 0 none, 1 all. */
 export function leak(g: Game, p: number): number {

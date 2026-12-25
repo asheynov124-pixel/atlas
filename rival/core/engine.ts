@@ -53,6 +53,7 @@ export interface State {
   extraSite: number // plot of the Square, -1 none
   version: number // bumps when buildings change; for the renderer
   dirty: boolean; log: LogEntry[]; logOn: boolean
+  soft: boolean // the long game's gentler fire rules; never set in a duel
 }
 
 export function newState(seed: number, cash: number): State {
@@ -62,7 +63,7 @@ export function newState(seed: number, cash: number): State {
     rate: f(), till: f(), since: n(), inv: f(), vis: n(), lock: n(), V: f(), Q: f(), P: f(), cap: n().fill(120),
     cash: [cash, cash], earn: [0, 0], cnt: [0, 0], mult: [1, 1], waste: [0, 0], takes: [0, 0], fires: [0, 0], lastTake: [-99999, -99999],
     run: [[], []], act: [null, null], bid: [null, null], hold: [0, 0], handEvery: 24, cool: 1440, takeoverFrom: 0, unlocks: null,
-    charter: 0, night: false, phase: 0, crowd: -1, landmark: -1, festival: -1, extraSite: -1, version: 1, dirty: false, log: [], logOn: true,
+    charter: 0, night: false, phase: 0, crowd: -1, landmark: -1, festival: -1, extraSite: -1, version: 1, dirty: false, log: [], logOn: true, soft: false,
   }
 }
 export function note(s: State, kind: number, side: number, p: number, type: number, amount: number): void {
@@ -277,7 +278,7 @@ function chooseReno(s: State, side: number): { p: number; k: number; L: number }
     const oc = s.rate[p] + EXT[k0] * (EMIT[k0] ? 1 + ((s.lv[p] / 10) | 0) : 1) || 1e-9
     for (let k = 0; k < 9; k++) {
       if (k === k0 || k === 6 || (s.unlocks && s.earn[side] < s.unlocks[k])) continue
-      const L = levelFor(k, 0.7 * s.inv[p])
+      const L = levelFor(k, 0.7 * putIn(s, p))
       if (L < 1) continue
       const T = (L / 10) | 0
       let v = OUT[k] * FL[L]
@@ -289,9 +290,12 @@ function chooseReno(s: State, side: number): { p: number; k: number; L: number }
   }
   return bp < 0 ? null : { p: bp, k: bk, L: bL }
 }
+/** Money a renovation can draw on. With two floors, only what went into this one. */
+export const putIn = (s: State, p: number): number => (s.night ? invested(s.ty[p], s.lv[p]) : s.inv[p])
 export function renovate(s: State, side: number, p: number, k: number, L: number): void {
   settle(s, p)
-  s.ty[p] = k; s.lv[p] = L; s.inv[p] *= 0.7; s.dirty = true; s.version++
+  if (s.night) s.inv[p] -= 0.3 * putIn(s, p); else s.inv[p] *= 0.7
+  s.ty[p] = k; s.lv[p] = L; s.dirty = true; s.version++
   note(s, 4, side, p, k, L)
 }
 /** Lay loops through the richest places. Used by computer moguls and by the player's "suggest a route". */
@@ -422,13 +426,15 @@ function dayChange(s: State): void {
   for (let i = 0; i < N; i++) {
     if (s.own[i] < 0) continue
     let g = (ty[i] >= 0 ? TROUBLE[ty[i]] * x2 : 0) - 1
-    for (let n = adjI[i]; n < adjI[i + 1]; n++) { const j = adj[n]; if (trb[j] >= 20) g += 2; if (ty[j] === 6) g -= 1 }
+    for (let n = adjI[i]; n < adjI[i + 1]; n++) { const j = adj[n]; if (trb[j] >= 20) g += s.soft ? 1 : 2; if (ty[j] === 6) g -= 1 }
     D[i] = g
   }
   for (let i = 0; i < N; i++) {
     if (s.own[i] < 0) continue
-    if (trb[i] >= 30) { trb[i] = 10; s.dirty = true; continue }
-    const o = trb[i], n = Math.max(0, Math.min(30, o + D[i]))
+    if (trb[i] >= 30) { trb[i] = s.soft ? 0 : 10; s.dirty = true; continue }
+    const o = trb[i]
+    let n = Math.max(0, Math.min(30, o + D[i]))
+    if (s.soft && n >= 30 && s.t - s.vis[i] < DAY) n = 29 // a place somebody looks in on may strike, but it never burns
     if (n >= 30) { if (ty[i] >= 0) { const L = Math.max(1, s.lv[i] - 2); if (((L / 10) | 0) !== ((s.lv[i] / 10) | 0)) s.version++; s.lv[i] = L } s.fires[s.own[i]]++; note(s, 3, s.own[i], i, ty[i], 0) }
     if (((n / 10) | 0) !== ((o / 10) | 0)) s.dirty = true
     trb[i] = n
