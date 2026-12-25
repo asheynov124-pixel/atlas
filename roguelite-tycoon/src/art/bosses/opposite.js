@@ -1,7 +1,7 @@
 // THE STALL OPPOSITE. Yours, printed the other way about. Eight seconds behind you and gaining.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, rng, floor, spl, wedge, cut, key, halftone, goldGrad, NUM, LAB } from '../ink.js';
 import { digit, knuckle } from './hand.js';
-import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 // You, as cut paper, both hands flat on your own plank. ink/paper swap to make the other one.
@@ -57,4 +57,18 @@ export function poster(c, L, a) {
     const s = land ? .8 : .5, k = a > 1.15 ? 'b1' : 'b0', o = { lit: true, look: a > 1.15, fill: .9 };
     if (land) { c.translate(W * .75, H * .86); c.scale(-1, 1); c.translate(-330 * s, -700 * s) } else { c.translate(W / 2, my - 2); c.scale(-1, -1); c.translate(-330 * s, -500 * s) } c.scale(s, s); if (!land) { c.beginPath(); c.rect(-300, -300, 1400, 800); c.clip() } lay(c, st(L, k, s, o)); c.restore();
     c.fillStyle = RED; const w = land ? 5 : 3; land ? c.fillRect(mx - w, 0, w * 2, H * q) : c.fillRect(0, my - w, W * q, w * 2) }
+}
+
+// ---------- on the stage: a strip of the night printed the other way about. Its edge is the score.
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, d = b.data || {}, sh = m.ease('sh', b.share ?? .5, 2.5), look = !!b.warn, k = S.k;
+  const far = L.W + 20, near = S.x0 - (land ? 10 : 2), ex = lerp(far, lerp(land ? S.x0 + 170 : S.x0 + 46, near, sh), m.in), top = land ? -20 : S.top, F = floor(t * 8);
+  const edge = new Path2D(), r = rng(5 + F % 3), P = []; for (let i = 0; i <= 18; i++) { const y = lerp(top, S.py + 4, i / 18); P.push([ex + (r() - .5) * 7 * k + (i % 4 === 1 ? 7 * k : 0) + (land ? (y - 300) * -.05 : 0), y]) }
+  edge.moveTo(L.W + 30, top); for (const q of P) edge.lineTo(...q); edge.lineTo(L.W + 30, S.py + 4); edge.closePath();
+  c.lineWidth = 7 * k; c.lineJoin = 'round'; c.strokeStyle = RED; c.stroke(edge); c.fillStyle = INK; c.fill(edge); c.save(); c.clip(edge);
+  const cx = land ? S.x1 - 268 : S.x1 - 84, cy = land ? S.yard - 60 : S.yard - 70; c.save(); c.translate(cx, cy); lay(c, shelf('opp.sr', 900 * k, 900 * k, px(), x => { x.fillStyle = '#2A231E'; x.fill(rays(0, 0, 30 * k, 640 * k, 26)) }, -450 * k, -450 * k)); c.restore();
+  const s = land ? .66 : .345, py = S.yard - (land ? 4 : 2), q = d.queue && d.queue[0], fill = q ? clamp(.12 + (1 - (q.ms % 8000) / 8000) * .8) : .5, f = Math.round(fill * 8) / 8, sw = d.sweeping, gx = look ? -1 : m.hit > .2 ? -.6 : 0, md = sw ? 's' : look ? 'l' : 'g';
+  c.translate(cx, py + (kit.calm ? 0 : sin(t * 1.6) * 1.4 * k)); c.scale(-1, 1); c.translate(-330 * s, -420 * s); c.scale(s, s); if (sw) { c.translate(330, 420); c.rotate(.13 * sin(t * 5)); c.translate(-330, -420) }
+  lay(c, st(L, 'b' + md + f, s, { lit: true, look: true, shut: sw, gx: -gx, fill: f }));
+  c.restore();
 }

@@ -11,15 +11,16 @@
 //   crowd                     overheard in the queue, every half minute or so
 //   boss.<id>.<part>          named enter taunt beaten lost; folded.unfold calling.settled opposite.cracked
 //                             opposite.look buyer.bought buyer.lantern
-//   stop.<kind>               also stop.crisis.<choice>, stop.gamble.won, stop.gamble.lost.   weather.<id>
+//   stop.<kind>               also stop.crisis.<choice>, stop.black.<choice>, stop.gamble.won, stop.gamble.lost.   weather.<id>
 //   tut.<cue>                 first run only: coin tap hold line honest rings greedy dare brim crack buy hand
 //                             ware toll pay miss perk lane shelf debt boss
 //   epitaph.<causeOfLoss>     the over screen; epitaph.won when it was a win
-//   dawn                      do not pick() these: pickDawn(facts, seen, rng) gives one or two conversations
-//   ending                    do not pick() these either: walk ENDING by `cue` and `at`
+//   dawn                      do not pick() these: pickDawn(facts, seen, rng) gives one to three conversations
+//   ending                    do not pick() these either: walk ENDING by `cue` and `at`, once `turn.rule` is in seen
 //
-// When `turn.coin` has been shown, set profile.flags.knowsCoin. NAMES holds shop tags, vessel intros,
-// tide remarks, act titles, lamp captions and the words for each new size of fortune. LOTS is for the outline screen.
+// facts.js says how to feed all this: watch(), extrasOf(), factsFor(), runFacts(), remember(), storyFlags().
+// NAMES holds shop tags, vessel intros, tide remarks, act titles, lamp captions and the words for each new size of
+// fortune. For the outline screen use outlineOf(facts), never LOTS itself: LOTS gives the ending away.
 import { ARCS } from './arc.js';
 import { GRAN } from './gran.js';
 import { DAWN } from './dawn.js';
@@ -32,6 +33,6 @@ import { EPITAPHS } from './epitaphs.js';
 
 export const STORY = [...GRAN, ...ARCS, ...DAWN, ...GREET, ...REACT, ...BARKS, ...CROWD, ...TUTORIAL, ...BOSS_LINES, ...STOP_LINES, ...EPITAPHS];
 
-export { LOTS, LOT_ORDER, ENDING } from './gran.js';
+export { LOTS, LOT_ORDER, WIN_LOTS, CLUES, ENDING, outlineOf } from './gran.js';
 export * as NAMES from './names.js';
 export * from './facts.js';

@@ -74,6 +74,8 @@ export function createAudio({ context = null, seed = 7, eager = true, solo = nul
     fill(pos, line, crackAt, wareId, style, tell) { if (ready() && !muted) sfx.fill(pos, line, crackAt, wareId, style, tell); },
     fillStop() { if (ready()) sfx.fillStop(); },
     play(name, payload) { if (!ready() || muted) return false; try { return sfx.play(name, payload); } catch (e) { if (offline) throw e; return false; } }, // sound may fail; the game may not
+    /** A press in the menus: ui() or ui('coin'), ui('back'), ui('no'). */
+    ui(kind) { return api.play(kind === 'back' ? 'uiBack' : kind === 'no' ? 'deny' : kind || 'ui'); },
     /** A batch from drainEvents. Hands' own 'sale' events are dropped in favour of 'handSale'. */
     events(list) { for (const ev of list || []) { if (QUIET.has(ev.e) || ev.e === 'sale' && ev.src === 'hand') continue; if (ev.e === 'sale' && ev.src === 'thumb') sfx && api.fillStop(); api.play(ev.e, ev); } },
     /** Everything update() and fill() need, taken from view(state). extra: {whistle, phase, tide} */

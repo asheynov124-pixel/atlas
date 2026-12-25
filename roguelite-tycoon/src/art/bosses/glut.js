@@ -1,6 +1,6 @@
 // THE GLUT. All your best stock coming home at once, up the sand, with its mouth open.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, rng, floor, spl, wedge, cut, key, halftone, NUM, LAB } from '../ink.js';
-import { shelf, plate, lay, block, ratio, rays, face, crate, good, smallStall, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, face, crate, good, smallStall, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 // the maw: a great packing case that has learned to swallow. local box 640 x 560. gape 0..1
@@ -59,4 +59,15 @@ export function poster(c, L, a) {
   at('f', bw, 560, bx, 330, .58, x => { heap(x, land ? FOOT.slice(1, 3) : [], WARE); for (const [X, Y, S, r, k] of GOODS.concat(land ? [[40, 660, 1.1, 1.2, 0], [-150, 700, 1, -.6, 1], [-330, 700, 1.1, 1.9, 2]] : [[330, 700, 1.1, .7, 2], [130, 740, 1.1, -1.1, 0], [450, 800, 1.1, .5, 1]])) { x.save(); x.translate(X, Y); x.rotate(r); x.scale(S, S); good(x, k); x.restore() } });
   // and you, in the way
   const e = out3(a / .2); c.save(); c.translate(land ? W * .13 : W * .28, land ? H * .885 : H * .93); const z = land ? 1.25 : .85; c.scale(z, z); if (a > .5) c.rotate(sin(a * 30) * .03 * Math.exp(-(a - .5) * 2)); lay(c, shelf('glut.you', 190, 180, px(z), x => smallStall(x, INK, BONE), -90, -160)); c.restore();
+}
+
+// ---------- on the stage: it climbs. The colder your price, the taller it stands.
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, s = land ? .72 : .335, heat = m.ease('heat', (b.data && b.data.heat) || 0, 5), u = Math.sqrt(clamp(heat / 16)), breath = sin(t * 2.2) * 5 * s, lo = S.yard - (land ? 238 : 100), hi = S.top + (land ? 6 : 14);
+  const x = S.x1 - (land ? 616 : 596) * s, y = lerp(lo, hi, u) + (1 - m.in) * 500 * s + breath - m.hit * 26 * s;
+  c.save(); c.translate(x + shiver(t, m.hit * 3), y); c.scale(s, s * (1 + m.hit * .05));
+  lay(c, shelf('glut.sb', 1100, 1500, px(s), q => heap(q, [[600, 520, 1.9, .2, 0, 3, 0], [420, 560, 1.8, -.1, 1, 1, 0], [180, 600, 1.8, .12, 2, 0, 0], [700, 660, 1.9, -.2, 1, 5, 0], [40, 700, 1.7, -.16, 0, 7, 0], [330, 740, 1.9, .06, 0, 4, 0], [560, 820, 2, -.1, 2, 2, 0], [150, 860, 1.9, .2, 1, 6, 0], [720, 960, 2, .1, 0, 0, 0], [380, 1010, 2, -.14, 1, 3, 0], [20, 1020, 1.9, .1, 2, 1, 0]], WARE), -200, 200));
+  const g = m.hit > .35 ? 2 : m.hit > .08 || sin(t * .9) > .93 ? 1 : 0; lay(c, shelf('glut.sm' + g, 900, 900, px(s), q => maw(q, [.12, .45, .9][g]), -120, -120)); c.restore();
+  // what it is about to eat next
+  if (m.hit > 0) { const v = 1 - m.hit; c.save(); c.translate(lerp(S.x0 + 20 * S.k, x + 230 * s, v), lerp(S.top + 40, y + 300 * s, v * v)); c.rotate(v * 5); const z = s * 1.2 * (1 - v * .4); c.scale(z, z); lay(c, shelf('glut.sc', 260, 240, px(s * 1.2), q => crate(q, 0, 'MORE', {}), -130, -170)); c.restore() }
 }

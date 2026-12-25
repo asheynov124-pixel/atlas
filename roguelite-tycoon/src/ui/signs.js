@@ -37,6 +37,10 @@ export const SIGN = {
   pool(c) { // the tenant
     I(c, '24,62 30,48 50,42 70,48 76,62 68,76 50,80 32,76'); for (const s of [1, -1]) { c.save(); c.translate(50, 0); c.scale(s, 1); I(c, '22,54! 34,44 34,32! 26,26 26,10 40,2! 37,14! 48,10! 46,26 40,34! 42,48 26,62!', 2); I(c, '22,66! 38,64 48,74! 38,70 24,72!', 1.4); I(c, '18,74! 32,76 40,88! 30,82 16,80!', 1.4); I(c, '4,46! 6,34! 10,34! 10,46!', 1); dot(c, 8, 32, 5, INK); dot(c, 8, 31, 2, PALE); c.restore() } W(c, '34,56 50,49 66,56 4 .5; 40,68 50,73 60,68 3.4 .5'); W(c, '-2,92 20,87 42,92 3 .5; 34,98 60,94 90,98 3 .5; 60,90 80,86 102,90 3 .5', INK); key(c, spl('43,82 50,80 57,83 55,90 46,90'), RED, 1.4, INK) },
   gilder(c) { c.save(); c.translate(-8, 4); key(c, spl('18,20 30,8 46,14 62,8 74,20 72,44 64,60 62,84 54,92 48,72 44,72 40,92 30,84 28,60 20,44'), goldGrad(c, 18, 8, 74, 92), 3, INK); W(c, '28,22 34,16 42,20 4 .5', GOLD[5]); W(c, '62,22 66,36 58,54 3.4 .5; 36,64 46,58 56,64 3 .5', INK); c.restore(); c.save(); c.translate(78, 44); c.rotate(.5); I(c, '-4,-46! 4,-46! 5,6! -5,6!', 1.8); key(c, spl('-7,4! 7,4! 7,16! -7,16!'), RED, 1.4); I(c, '-8,16! 8,16! 9,30 0,48! -9,30', 1.8); G(c, '-7,30 0,32 7,30 0,48!', 0); c.restore() },
+  black(c) { // under the plank: somebody has your size
+    c.fillStyle = INK; c.fill(spl('8,56! 92,56! 88,98! 12,98!')); I(c, '-2,46! 102,42! 103,56! -3,60!', 2); W(c, '6,50 34,49 64,48 2 .5; 54,54 76,53 98,51 2 .5');
+    I(c, '40,50! 38,34 30,26 28,14! 34,12 38,22! 38,4! 45,3 46,20! 49,0! 56,0 55,20! 60,4! 66,6 62,24! 66,20 72,18 72,24! 64,38 60,50!', 2.2); R(c, '36,46! 62,44! 64,54! 35,56!', 1.6); W(c, '44,28 50,31 57,28 2.4 .5');
+    for (const [x, y, r] of [[26, 76, 5], [40, 77, 5], [64, 84, 4], [76, 83, 4]]) { c.fillStyle = PALE; c.fill(cut(`${x - r},${y} ${x},${y - r * .6} ${x + r},${y} ${r * 1.5} .5`)); dot(c, x + 1, y - .5, r * .36, RED) } },
   lost(c) { c.save(); c.translate(50, 60); c.rotate(-.16); c.translate(-50, -60); R(c, '8,34! 22,12! 80,12! 94,34! 84,42 74,35 64,42 53,35 42,42 32,35 20,42', 2.4); W(c, '26,14 22,24 18,36 3 .5; 42,13 40,24 40,38 3 .5; 60,13 62,24 64,38 3 .5; 76,14 80,24 86,36 3 .5'); I(c, '14,36! 19,36! 20,96! 13,96!', 1.6); I(c, '82,36! 87,36! 88,96! 81,96!', 1.6); I(c, '6,64! 96,64! 95,76! 7,76!', 2); c.restore(); I(c, '45,36! 55,36! 58,41! 59,58! 41,58! 42,41!', 2); G(c, '45,42! 55,42! 56,55! 44,55!', 0); c.fillStyle = PALE; c.fill(spl('50,54 47,50 50,43! 53,50')); W(c, '-4,92 26,82 60,90 12 .5; 30,98 70,86 104,94 13 .5', DUSK2); W(c, '-4,95 26,88 60,95 3 .5; 40,99 72,92 104,97 3 .5', INK) },
 };
 export function sign(c, kind, weather) { const w = weather && (weather.id || weather); ((kind === 'weather' && WEATHER[w]) || SIGN[kind] || SIGN.table)(c) }
@@ -52,6 +56,7 @@ export function glass(c, colour, p, clear) {
     teal() { F(PALE); c.fillStyle = RED; st(5, i => c.fillRect(-49 + i * 22, 40, 11, 100)) },
     silver() { F(PALE); c.fillStyle = INK; st(48, i => { const x = i % 8, y = floor8(i); (x + y) % 2 && c.fillRect(-56 + x * 14, 44 + y * 16, 14, 16) }) },
     blue() { F(INK); c.fillStyle = PALE; st(4, i => c.fill(cut(`-50,${58 + i * 21} -20,${48 + i * 21} 0,${58 + i * 21} 8 .5; 0,${58 + i * 21} 22,${68 + i * 21} 50,${57 + i * 21} 8 .5`))) },
+    black() { F(INK); for (const s of [-1, 1]) { key(c, spl(`${s * 6},92! ${s * 18},76 ${s * 34},84! ${s * 24},98`), PALE); c.fillStyle = RED; c.beginPath(); c.arc(s * 19, 88, 6, 0, TAU); c.fill() } },
     gold() { c.fillStyle = goldGrad(c, -50, 48, 50, 132); c.fillRect(-60, 40, 120, 100) },
     lamp() { F(PALE); c.fillStyle = GOLD[3]; c.fill(spl('0,128 -26,108 -14,78 0,52! 14,78 26,108')); c.fillStyle = PALE; c.fill(spl('0,124 -11,110 0,84! 11,110')) },
   }[colour] || (() => F(GOLD[3])))();
@@ -63,7 +68,7 @@ const GLASS = '-37,46! 37,46! 48,72 48,106 36,133! -36,133! -48,106 -48,72';
 // Hung from (0,0), about 100 wide and 154 tall. o: {clear, kind, weather, colour, out}
 export function lantern(c, o) {
   c.lineJoin = 'round'; c.beginPath(); c.arc(0, 8, 7, 0, TAU); c.lineWidth = 8; c.strokeStyle = BONE; c.stroke(); c.lineWidth = 3.6; c.strokeStyle = INK; c.stroke();
-  const body = spl(GLASS); key(c, body, INK, 7.5, BONE); c.lineWidth = 8; c.strokeStyle = INK; c.stroke(body); if (o.out) key(c, body, INK); else glass(c, o.colour, body, o.clear);
+  const body = spl(GLASS); key(c, body, INK, 7.5, BONE); c.lineWidth = 8; c.strokeStyle = INK; c.stroke(body); if (o.out) { key(c, body, DUSK2); c.fillStyle = INK; c.fill(cut('-14,48 -4,74 -20,96 5 .4; -6,72 14,84 22,108 5 .3; -18,94 -26,106 -20,132 4 .3; 8,82 24,74 44,78 3.6 .4')); } else glass(c, o.colour, body, o.clear);
   key(c, spl('-11,14! 11,14! 14,23 34,32 46,40! 48,49! -48,49! -46,40! -34,32 -14,23'), INK, 3); key(c, spl('-42,131! 42,131! 47,140! 30,146! 25,153! -25,153! -30,146! -47,140!'), INK, 3);
   c.fillStyle = BONE; c.fill(cut('-36,41 0,38 36,41 2.8 .5; -9,19 -14,28 -28,34 2.4 .5; -34,137 0,134 34,137 2.6 .5'));
   if (o.clear) { c.save(); c.translate(-33, 57); c.scale(.66, .66); sign(c, o.kind, o.weather); c.restore() }

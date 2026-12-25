@@ -6,7 +6,7 @@ import { drawWave } from './shore.js';
 import { lantern, sign } from './signs.js';
 
 const WHO = { brack: 'Brack', lees: 'Grandmother Lees', pimodd: 'Pim and Odd', crake: 'Crake', tam: 'Tam', oriel: 'Oriel', hare: 'The Hare' };
-const LIGHT = { amber: 'An amber light', red: 'A red light', green: 'A striped light', violet: 'A torn light, red and black', brown: 'A brass light', teal: 'A light in red bars', white: 'A white light', silver: 'A chequered light', blue: 'A black light with waves in it', gold: 'A gold light', lamp: 'A lamp. Yours, by the look of it' };
+const LIGHT = { amber: 'An amber light', red: 'A red light', green: 'A striped light', violet: 'A torn light, red and black', brown: 'A brass light', teal: 'A light in red bars', white: 'A white light', silver: 'A chequered light', blue: 'A dark light with waves in it', black: 'A black light, with eyes', gold: 'A gold light', lamp: 'A lamp. Yours, by the look of it' };
 const BOSS_LEG = [3, 7, 11], LATER = { 7: { id: 'opposite', name: 'The Stall Opposite', tell: 'There is a light across the sand, exactly the shape of yours.' }, 11: { id: 'buyer', name: 'The Buyer', tell: 'The clouds have cuffs.' } };
 const GO = .5;
 
@@ -110,7 +110,7 @@ const screen = {
   // lamps and pearls in hand: half of the choices are about them
   purse(c, L, G, v, I, act) {
     const land = L.land, x = land ? 46 : 12, y = land ? 166 : G.hz - 84, n = v.lampsMax || 3;
-    cached(c, ['purse', act, v.lamps, n, v.pearls, y].join('|'), land ? 760 : 130, land ? 150 : 84, x, y, c => {
+    cached(c, ['purse', act, v.lamps, n, v.pearls, y].join('|'), land ? 900 : 130, land ? 150 : 84, x, y, c => {
       if (land) { txt(c, 'WHICH LIGHT?', 0, 92, 92, I.ink, { sy: 1.2 }); c.translate(measure(c, 'WHICH LIGHT?', 92) + 40, 14) }
       const k = land ? .42 : .235, sp = land ? 48 : 26; for (let i = 0; i < n; i++) { c.save(); c.translate(sp * (i + .5), 2); c.scale(k, k); lantern(c, { colour: 'lamp', out: i >= v.lamps }); c.restore() }
       const z = land ? 46 : 26, py = land ? 100 : 66, px0 = land ? n * sp + 18 : 0; if (land) { pearl(c, px0 + 20, 36, 19); txt(c, String(v.pearls), px0 + 50, 53, z, I.ink, { sy: 1.12 }) } else { pearl(c, 14, py - 6, 9.5); txt(c, String(v.pearls), 29, py + 4, z, I.ink, { sy: 1.12, w: 6, kc: I.light }) }

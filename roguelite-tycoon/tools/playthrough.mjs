@@ -1,0 +1,9 @@
+// node tools/playthrough.mjs <html> <outPrefix> [seed] [w] [h] : autoplays a run fast in a real browser, one screenshot per new phase, reports errors.
+import { createRequire } from 'node:module'; import { resolve } from 'node:path'; import { pathToFileURL } from 'node:url';
+const pw = createRequire('/')('playwright'); const [file, out, seed = 'x', w = '390', h = '844', speed = '20'] = process.argv.slice(2);
+const b = await pw.chromium.launch(), p = await (await b.newContext({ viewport: { width: +w, height: +h }, isMobile: +w < 700, hasTouch: true })).newPage(); let errs = 0;
+p.on('pageerror', e => { if (errs++ < 8) console.log('PAGEERROR', e.message, (e.stack || '').split('\n')[1] || '') }); p.on('console', m => { if (m.type() === 'error' && errs++ < 8) console.log('CONSOLE', m.text()) });
+await p.goto(pathToFileURL(resolve(file)).href + `?seed=${seed}&auto=1&speed=${speed}`); const seen = {}; const t0 = Date.now();
+while (Date.now() - t0 < 55000) { const s = await p.evaluate(() => { const v = window.__mw.app.v; return v && { ph: v.phase, leg: v.leg && v.leg.i + 1, boss: v.boss && v.boss.id, stop: v.stop && v.stop.kind, money: v.money, lamps: v.lamps, won: v.over && v.over.won, perks: v.perks.length } }); if (!s) { await p.waitForTimeout(200); continue }
+  const k = s.boss ? 'boss-' + s.boss : s.stop ? 'stop-' + s.stop : s.ph + (s.ph === 'stall' && s.leg > 1 ? '-act' + Math.ceil(s.leg / 4) : ''); if (!seen[k]) { seen[k] = 1; await p.waitForTimeout(s.ph === 'stall' ? 350 : 700); await p.screenshot({ path: `${out}-${k}.png` }); console.log(k, JSON.stringify(s)) } if (s.ph === 'over') { await p.waitForTimeout(2500); await p.screenshot({ path: `${out}-over2.png` }); break } await p.waitForTimeout(150) }
+console.log('errors', errs, 'secs', ((Date.now() - t0) / 1000).toFixed(0)); await b.close();

@@ -10,10 +10,10 @@ import { fmt, meta, WARES, PERK_BY_ID, BOSSES } from '../core/index.js';
 // ---------- what only the event stream knows. Call once a frame with this frame's events; keep `info` for the run.
 export function trackRun(info, events, v) {
   for (const e of events) {
-    if (e.t === 'sale' && e.total > (info.bestTotal || 0)) { info.bestTotal = e.total; info.bestSum = e.sum ? { ...e.sum, mults: (e.sum.mults || []).map(m => ({ ...m })) } : null; info.bestRing = e.ring; info.bestSrc = e.src }
-    if (e.t === 'crack') info.crackedAt = v ? v.t : 0; if (e.t === 'sale' && e.verdict !== 'cracked') info.crackedAt = null;
-    if (e.t === 'bossStart') info.bossId = e.id; if (e.t === 'bossBeaten') { info.bossesBeaten = [...(info.bossesBeaten || []), e.id]; info.bossId = null }
-    if (e.t === 'tollMissed') { info.had = e.had ?? e.taken; info.due = e.due }
+    if (e.e === 'sale' && e.total > (info.bestTotal || 0)) { info.bestTotal = e.total; info.bestSum = e.sum ? { ...e.sum, mults: (e.sum.mults || []).map(m => ({ ...m })) } : null; info.bestRing = e.ring; info.bestSrc = e.src }
+    if (e.e === 'crack') info.crackedAt = v ? v.t : 0; if (e.e === 'sale' && e.verdict !== 'cracked') info.crackedAt = null;
+    if (e.e === 'bossStart') info.bossId = e.id; if (e.e === 'bossBeaten') { info.bossesBeaten = [...(info.bossesBeaten || []), e.id]; info.bossId = null }
+    if (e.e === 'tollMissed') { info.had = e.had ?? e.taken; info.due = e.due }
   }
   if (v) { info.crowdPeak = max(info.crowdPeak || 1, v.crowd || 1); if (v.result && !v.result.paid) { info.had = v.result.had; info.due = v.result.due } info.crackedLast = info.crackedAt != null } return info;
 }

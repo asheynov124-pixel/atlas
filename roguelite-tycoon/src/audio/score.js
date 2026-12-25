@@ -28,7 +28,7 @@ export function createScore(desk, seed = 1) {
   let rich = 0, key = '', nextBar = -1, sec = null, bar = 0, formAt = 0, cycle = 0, barNo = 0, tunes = 0, padV = null, chV = null, arpV = null, ctrV = null, padEnd = null, lastX = 0, started = false, lostAt = -1, wonAt = -1, forced = null;
   const chords = []; // what is sounding when: the pour listens to this
   const actOf = () => (mode() === 'won' ? ACTS[4] : mode() === 'title' ? ACTS[0] : ACTS[clamp(st.act | 0, 1, 3)]);
-  function mode() { const p = String(st.phase); if (p === 'title' || p === 'tea' || p === 'menu') return 'title'; if (p === 'coin') return 'coin'; if (p === 'won' || p === 'lost') return p; if (p === 'over') return wonAt > lostAt ? 'won' : 'lost'; if (p === 'draft' || p === 'tollResult') return 'draft'; if (p === 'lane' || p === 'stop') return 'lane'; return st.boss ? 'boss' : 'trade'; }
+  function mode() { const p = String(st.phase); if (p === 'title' || p === 'tea' || p === 'dawn' || p === 'menu') return 'title'; if (p === 'coin') return 'coin'; if (p === 'won' || p === 'lost') return p; if (p === 'over') return wonAt > lostAt ? 'won' : 'lost'; if (p === 'draft' || p === 'tollResult') return 'draft'; if (p === 'lane' || p === 'stop') return 'lane'; return st.boss ? 'boss' : 'trade'; }
 
   /* ---- who is on the stage ---- */
   function stage() {

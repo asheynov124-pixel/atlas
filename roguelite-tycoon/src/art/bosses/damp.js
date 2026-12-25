@@ -1,6 +1,6 @@
 // THE DAMP. It came through the ceiling. It has been listening behind the shelf for some time.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, rng, floor, spl, wedge, cut, key, halftone, NUM, LAB } from '../ink.js';
-import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 // the wet edge: a running list of drips [x, half width, length]. returns spline points from right to left along y0(x)
@@ -67,3 +67,14 @@ export function poster(c, L, a) {
   const s = land ? .93 : .545, go = clamp((a - .55) / .5), n = Math.round(ease3(go) * 4) / 4; c.save(); c.translate(land ? W * .66 - 350 * s : W * .5 - 352 * s, (land ? -8 : 36) * 1 + dy); c.scale(s, s); lay(c, shelf('damp.f' + n, 700, 960, px(s), x => visage(x, n, { tongue: 90 + n * (land ? 130 : 150) }), 0, 0)); c.restore();
 }
 const ease3 = q => q * q * (3 - 2 * q);
+
+// ---------- on the stage: it comes in at the corner and lets itself down
+const SD = { p: [[226, 6, 40, 0], [250, 9, 86, 0], [286, 6, 52, 0], [330, 8, 70, 0], [362, 10, 120, 0], [384, 6, 60, 0]], l: [[920, 14, 90, 0], [980, 22, 190, 0], [1060, 13, 100, 0], [1160, 18, 130, 0], [1290, 16, 110, 0], [1360, 26, 260, 0], [1424, 14, 130, 0]] };
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, sh = m.ease('sh', b.share || 0, 3), g = m.in, s = land ? .54 : .262, fx = land ? 1440 / L.W : 1, warn = b.warn ? clamp(1 - b.warn.ms / 2000) : 0;
+  const drop = lerp(land ? 60 : 26, land ? 236 : 118, sh) * g, top = land ? -30 : S.top, cx = S.x1 - (land ? 262 : 88), y0 = x => { x = land ? x / fx : x; const u = clamp((x - S.x0) / (S.x1 - S.x0)), d = (x - cx) / (land ? 230 : 88); return S.top + (land ? -20 : 14) + drop * (.3 + .7 * u) + (land ? 150 : 74) * g * Math.exp(-d * d * 1.4) * (.5 + sh * .5) + sin(x * .05 / S.k) * 4 * S.k };
+  const l = SD[land ? 'l' : 'p'].map(q => land ? [q[0] * L.W / 1440, q[1], q[2]] : q).filter(q => q[0] > S.x0 + 6), gr = (.35 + .8 * sh + m.hit * .35) * g, F = floor(t * 12) / 12;
+  const p = wet(l, y0, S.x0 - (land ? 20 : 4), S.x1 + 30, land ? top : top - 4, F, gr); c.lineJoin = 'round'; c.lineWidth = 6 * S.k; c.strokeStyle = BONE; c.stroke(p); c.fillStyle = INK; c.fill(p); c.fillStyle = BONE; c.fill(beads(l, y0, F, gr));
+  // the face floats up through it and asks
+  const gw = m.hit > .2 ? 1 : warn > .3 ? .75 : sh > .3 ? .35 : 0, y = y0(cx * (land ? fx : 1)) - (land ? 420 : 196) + shiver(t, warn * 2); c.save(); if (!land) { c.beginPath(); c.rect(0, S.top - 2, L.W, L.H); c.clip() } c.translate(cx - 350 * s, y + (1 - g) * -200); c.scale(s, s); lay(c, shelf('damp.f' + gw + s, 700, 960, px(s), x => visage(x, gw, { tongue: 70 + gw * 130 }), 0, 0)); c.restore();
+}

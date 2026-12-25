@@ -1,7 +1,7 @@
 // THE CALLING-IN. Everybody you owe, in the coats they were owed in, with somebody else's coins where their eyes should be.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, rng, floor, spl, wedge, cut, key, halftone, goldGrad, NUM, LAB, commas } from '../ink.js';
 import { digit, knuckle, nail } from './hand.js';
-import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 function coin(c, x, y, r, rot = 0) { c.save(); c.translate(x, y); c.rotate(rot); c.beginPath(); c.ellipse(0, 0, r, r * .96, 0, 0, TAU); c.lineWidth = r * .42; c.strokeStyle = INK; c.stroke(); c.fillStyle = goldGrad(c, -r, -r * .8, r, r * .8); c.fill(); c.lineWidth = r * .1; c.strokeStyle = GOLD[1]; c.beginPath(); c.arc(0, 0, r * .74, 0, TAU); c.stroke(); c.fillStyle = GOLD[1]; c.fill(spl(`${-r * .3},${-r * .5}! ${r * .2},${-r * .42} ${r * .42},0 ${r * .16},${r * .46} ${-r * .3},${r * .52}! ${r * .02},${r * .16} ${r * .04},${-r * .14}`)); c.restore() }
@@ -72,4 +72,16 @@ export function poster(c, L, a) {
   // the bill drops, then the hand comes out
   const u = clamp((a - .72) / .3); if (u > 0) { const bw = land ? 170 : 92, bh = land ? 640 : 400, X = land ? W * .86 : W * .73, Y = land ? 600 : 560 + dy, im = shelf('calling.b', bw + 40, bh + 40, px(), x => bill(x, bw, bh, land ? 14 : 14), -20, -14); const v = u * u * bh; c.save(); c.beginPath(); c.rect(X - 30, Y - 20, bw + 60, v + 20); c.clip(); c.translate(X, Y); c.rotate(.02 * sin(a * 3)); lay(c, im); c.restore() }
   const w = out3((a - .8) / .16); if (w > 0) { const s = land ? .98 : .6, k = sin(a * 7) > .3 ? .5 : 0; c.save(); c.translate((land ? W * .575 : W * .66) + (1 - w) * 160, (land ? 660 : 640 + dy)); c.rotate(land ? 1.2 : 1.12); c.scale(s * (1.3 - .3 * w), s * (1.3 - .3 * w)); lay(c, hold(L, s, k)); c.restore() }
+}
+
+// ---------- on the stage: a row of coats. The count is on the hat. They leave from the back; he leaves last.
+const SQ = { p: [[218, 268, .2, 0], [262, 256, .19, 2], [306, 262, .19, 0, 1], [350, 256, .19, 2, 1], [384, 266, .2, 1], [228, 314, .26, 2, 1], [284, 304, .25, 0], [374, 312, .26, 0, 1], [240, 372, .33, 0], [386, 374, .34, 2, 1], [226, 442, .37, 2], [384, 446, .4, 0, 1], [262, 470, .4, 0]],
+  l: [[900, 176, .4, 0], [984, 164, .38, 2], [1070, 170, .38, 0, 1], [1290, 164, .38, 2, 1], [1390, 176, .4, 0], [930, 262, .52, 2, 1], [1050, 246, .5, 1], [1330, 250, .5, 0, 1], [1420, 270, .54, 2], [960, 372, .68, 0], [1396, 376, .7, 2, 1], [1090, 400, .7, 2], [1300, 410, .72, 0, 1]] };
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, n = (b.data && b.data.left) ?? 8, R = SQ[land ? 'l' : 'p'], fx = land ? L.W / 1440 : 1, oy = land ? 0 : S.py - 650 + (S.top - 156) * .5, warn = b.warn ? 1 : 0;
+  c.save(); c.beginPath(); c.rect(S.x0 - 30 * S.k, land ? 0 : S.top, L.W, S.py); c.clip();
+  const put1 = ([x, y, s, k, f], q, i) => { if (q <= .01) return; const lean = m.hit * (i % 2 ? .05 : -.05), j = floor((t * 1.3 + i * .41) % 3) === 0 ? 2 : 0; c.save(); c.translate(x * fx + (1 - q) * 320 * S.k, y + oy + j * s * 2); c.rotate(lean + (1 - q) * .1); c.scale(f ? -s : s, s); lay(c, man(L, k, s)); c.restore() };
+  R.forEach((r, i) => put1(r, m.ease('q' + i, i >= R.length - (n - 1) ? m.in : 0, 5), i));
+  const big = land ? [1190, 330, .92, 1] : [322, 398, .46, 1]; if (n > 0) { put1(big, m.in, 99); const [x, y, s] = big, q = m.in, h = 118 * s * (1 + m.hit * .25), w = min(150 * s, ratio(c, String(n)) * h); if (q > .9) { c.save(); c.translate(x * fx + 2 * s, y + oy - 332 * s); c.scale(1 + m.hit * .2, 1 + m.hit * .2); const im = shelf('calling.n' + n, w + 24, h + 24, px(1.2), z => block(z, String(n), 0, 0, w, h, PALE), -12, -12); c.translate(-w / 2, -h / 2); lay(c, im); c.restore() } }
+  c.restore();
 }

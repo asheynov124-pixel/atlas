@@ -87,3 +87,9 @@ export function good(c, i, A = PALE, B = INK) {
   else if (i % 3 === 1) { key(c, spl('-24,-30! 24,-30! 24,-20! 29,-12 30,26 24,38! -24,38! -30,26 -29,-12 -24,-20!'), A, 3.6, B); key(c, spl('-27,-43! 27,-43! 28,-28! -28,-28!'), INK, 2.6, BONE); c.fillStyle = B; c.fill(cut('-22,6 0,-8 22,4 5 .5; -20,20 2,8 22,20 6 .5; -18,31 4,22 20,32 4 .5; -14,-10 0,-16 14,-10 3 .5')) }
   else { key(c, spl('-8,-40! -16,-48 -6,-52 4,-48 14,-53 18,-44 8,-38! 26,-18 36,10 28,36 0,42 -28,36 -36,8 -24,-20'), B, 3.6, A); c.fillStyle = A; c.fill(cut('-6,-34 -22,-6 -24,24 5 .4; 2,-34 4,0 0,34 5 .4; 8,-34 24,-6 22,22 4 .4')); c.fillStyle = RED; c.fill(spl('-11,-41! 0,-37 11,-41! 10,-34! 0,-31 -10,-34!')) }
 }
+
+// ---------- where a boss lives while you trade: behind the mast, right of the glass. Nothing of it may cross x0 to the left or rise above top.
+let SL = null, SK = null;
+export function slot(L) { if (SK === L && SL) return SL; SK = L; const { W, H, land } = L, py = land ? H - 228 : H - L.bot - 172, q = land ? 1 : min(1, (py - L.top - 146) / 640 / .68); return SL = { x0: land ? W * .605 : 206, x1: W, top: land ? 84 : L.top + 116, yard: land ? py - 362 : py - 242 * q, py, k: land ? 1.9 : 1 } }
+// something that loses its temper a little: whole-pixel tremble on 3s
+export const shiver = (t, k) => kit.calm || k <= 0 ? 0 : [-1, 1, 0][floor(t * 14) % 3] * Math.ceil(k);

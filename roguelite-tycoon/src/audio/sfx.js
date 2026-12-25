@@ -166,7 +166,7 @@ export function createSfx(desk, score, seed = 5) {
     brim(p) { brim({ full: true, ...p }); }, coins(p) { coins(p.metal || metalOf(p.total || p.value || 1), p.n || p.size || 1, { vel: p.vel || 1 }); }, motif(p) { motif(p.who || p.backer); },
     phase(p) { if (p.to === 'lane') paper(now()); },
   };
-  const ALIAS = { tap: 'sale', tapSale: 'sale', coinSpend: 'coin', laneMove: 'lane', chooseStop: 'lane', won: 'runWon', lost: 'runLost', dialogue: 'say', press_ui: 'ui', click: 'ui', button: 'ui', hand: 'handSale', coinShower: 'coins', shower: 'coins', reroll: 'paper', tollPay: 'tollPaid', bossDefeat: 'bossBeaten', bossEntrance: 'bossStart', pearl: 'pearls', crowdUp: 'crowd', refused: 'deny' };
+  const ALIAS = { tap: 'sale', tapSale: 'sale', coinSpend: 'coin', laneMove: 'lane', chooseStop: 'lane', won: 'runWon', lost: 'runLost', dialogue: 'say', press_ui: 'ui', click: 'ui', button: 'ui', hand: 'handSale', coinShower: 'coins', shower: 'coins', reroll: 'paper', tear: 'paper', tollPay: 'tollPaid', bossDefeat: 'bossBeaten', bossEntrance: 'bossStart', pearl: 'pearls', crowdUp: 'crowd', refused: 'deny' };
   function cork(v) { if (!gate('cork', 0.05)) return; const w = worn('cork'); hit('dum', now(), 0.26 * v * w, { rate: 2.6 + r() * 0.3, dur: 0.07 }); hit('tick', now(), 0.2 * v * w, { rate: 0.7 + r() * 0.15 }); }
   function paper(t) { hit('brush', t, 0.26, { rate: 0.8 }); hit('brush', t + 0.09, 0.2, { rate: 1.05, pan: 0.2 }); hit('air', t, 0.12, { rate: 1.7 }); }
   function boss(b, t) {
@@ -183,7 +183,7 @@ export function createSfx(desk, score, seed = 5) {
   const T67 = () => score.tonic > 65;
 
   return { fillStart, fill, fillStop, set rings(n) { brimRing = n || 6; }, get filling() { return !!pour; }, names: () => Object.keys(E),
-    play(name, p = {}) { const f = E[name] || E[ALIAS[name]]; if (!f) return false; f(p || {}); return true; },
+    play(name, p = {}) { const f = E[name] || E[ALIAS[name]] || (name === 'tick' ? () => hit('tick', now(), 0.45, { rate: 1.1 }) : null); if (!f) return false; f(p || {}); return true; },
     tick() { if (stream && now() > stream.until + 1.6) { stream.src.stop(); stream = null; } if (pour && now() - pour.at > 1.2 && pour.at > 0) end(0.1); }, // a pour whose thumb was lost
   };
 }

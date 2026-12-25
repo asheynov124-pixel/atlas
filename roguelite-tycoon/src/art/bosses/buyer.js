@@ -1,7 +1,7 @@
 // THE BUYER. A vast calm hand lets itself down through the clouds, holding its little finger out. It has never been told no.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, ease, rng, floor, spl, wedge, cut, key, halftone, sprite, put, txt, goldGrad, NUM, LAB } from '../ink.js';
 import { digit, knuckle, nail } from './hand.js';
-import { shelf, plate, lay, block, ratio, rays, cloud, smallStall, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, cloud, smallStall, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 // local space 900 x 900. The wrist comes from the top right corner; the pinch closes about (338, 806).
@@ -110,4 +110,15 @@ export function poster(c, L, a) {
   lay(c, plate('buyer.c', L, x => clouds(x, L)));
   if (a > .3) { const j = slam(a - .3, .15, 1.5), h = land ? 300 : H * .185, y = land ? H * .845 - h : H * .755, cx = land ? W * .76 : W / 2; c.save(); c.translate(cx, y + h / 2); c.scale(j, j); c.translate(-cx, -y - h / 2);
     lay(c, plate('buyer.t', L, x => { if (land) { const X = W * .588; block(x, "THE", X + 6, y - 66, 104, 48, RED, { f: LAB }); block(x, 'BUYER', X, y, W - X - 44, h, BONE, { gold: 9 }) } else { block(x, 'THE', 16, y - 2, 62, 30, RED, { f: LAB }); block(x, 'BUYER', 14, y + 38, W - 32, h - 6, INK, { gold: 5 }) } })); c.restore() }
+}
+
+// ---------- on the stage: the sleeve. It has no need to hurry.
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, d = b.data || {}, warn = b.warn ? clamp(1 - b.warn.ms / 3000) : 0, w = m.ease('w', warn, 6), pin = clamp(max(w * 1.05, m.hit)), s = land ? .60 : .315, gone = d.done ? 1 : 0, up = m.ease('up', gone, 1.4);
+  const px0 = land ? S.x0 + 40 : S.x0 + 34, rest = land ? S.top + 262 : S.top + 128, low = land ? S.yard + 150 : S.yard + 52, py = lerp(rest, low, w * w) - m.hit * 20 - up * 700 * s, k = Math.round(pin * 4) / 4;
+  c.save(); if (!land) { c.beginPath(); c.rect(S.x0 - 34, S.top - 6, L.W, L.H); c.clip() } c.translate(px0 - 338 * s + (1 - m.in) * 500 * s, py - 806 * s - (1 - m.in) * 700 * s + (kit.calm ? 0 : sin(t * .8) * 3 * S.k)); c.scale(s, s); whole(c, L, t, k, s, m.hit > .1 ? 1 : .3, land ? 716 : 600, land ? .9 : .8);
+  c.restore();
+  // six lanterns on a string from its cuff: yours burn
+  const own = d.lanterns || 0, n = 6, X0 = land ? S.x0 + 250 : S.x0 + 58, X1 = S.x1 - (land ? 60 : 16), Y = (land ? S.yard - 100 : S.yard - 66) - up * 30, yy = u => Y + sin(u * PI) * 16 * S.k; c.lineWidth = 4.4 * S.k; c.strokeStyle = BONE; c.beginPath(); for (let i = 0; i <= 12; i++) { const u = i / 12; c[i ? 'lineTo' : 'moveTo'](lerp(X0 - 10 * S.k, X1 + 40 * S.k, u), yy(u)) } c.stroke(); c.lineWidth = 1.8 * S.k; c.strokeStyle = INK; c.stroke();
+  for (let i = 0; i < n; i++) { const u = (i + .4) / n, on = i < own, z = .62 * S.k * (on && i === own - 1 ? 1 + m.hit * .5 : 1); c.save(); c.translate(lerp(X0, X1, u), yy(u)); c.rotate(kit.calm ? 0 : sin(t * 1.9 + i * 1.3) * .09); c.scale(z, z); lay(c, shelf('buyer.l' + (on ? 1 : 0), 60, 64, px(z * 1.5), q => { key(q, spl('-5,-2! 5,-2! 14,10! 16,16! 13,19 16,35 11,48! 14,55! -14,55! -11,48! -16,35 -13,19 -16,16! -14,10!'), INK, 3, BONE); q.fillStyle = on ? GOLD[4] : '#4a4038'; q.fill(spl('-10,21! 10,21! 12,34 8,46! -8,46! -12,34')); if (on) { q.fillStyle = PALE; q.fill(spl('0,44! -5,38 0,24! 5,38')) } }, -30, -5)); c.restore() }
 }

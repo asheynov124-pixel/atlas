@@ -1,7 +1,7 @@
 // THE FOLDED HANDS. Paid help, sitting down. They have no heads and have never needed one.
 import { BONE, PALE, DUSK, DUSK2, INK, RED, RED2, GOLD, TAU, PI, sin, cos, abs, min, max, clamp, lerp, rng, floor, spl, wedge, cut, key, halftone, NUM, LAB } from '../ink.js';
 import { digit, knuckle, nail } from './hand.js';
-import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3 } from './bits.js';
+import { shelf, plate, lay, block, ratio, rays, jolt, slam, out3, slot, shiver } from './bits.js';
 import { kit, px } from '../../ui/kit.js';
 
 // one of them, seated on y = 400, facing left. local box about 400 x 640. foot: swing of the crossed leg -1..1. arms: 0 folded, 1 thrown up
@@ -49,4 +49,17 @@ export function poster(c, L, a) {
       else { x.fillStyle = INK; x.fillRect(-20, lineY - 3, W + 40, H); block(x, 'THE', 17, H * .7, 62, 30, RED, { f: LAB }); block(x, 'FOLDED', 16, H * .75, W - 32, 90, BONE, { back: RED, bx: -4, by: 4 }); block(x, 'HANDS', 16, H * .75 + 100, W - 32, H * .25 - 100 - L.bot - 10, BONE, { back: RED, bx: -4, by: 4 }) } })); c.restore() }
   if (q > 0) { const s = land ? 1 : .8, up = out3((a - .72) / .16); if (up > 0) { c.save(); c.translate(land ? W * .685 : W * .66, land ? lineY - 20 : lineY - 150); c.rotate(.13 + (1 - up) * 1.1 + sin(a * 5) * .02); c.scale(s, s); lay(c, card(L, s, 'YOU DO', 'ONE.')); c.restore() }
     one(c, L, [bx, lineY + (land ? 8 : 4), big, 0, sin(a * 5) > 0 ? 1 : 0, 0], 'big' + (sin(a * 5) > 0 ? 1 : 0), -(1 - q) * (land ? 500 : 420), 0) }
+}
+
+// ---------- on the stage: the foreman sits on your yard. Everyone who has stopped sits on the wire, like weather.
+export function stage(c, L, t, b, m) {
+  const S = slot(L), land = L.land, n = ((b.data && b.data.folded) || []).length, warn = b.warn ? clamp(1 - b.warn.ms / 3000) : 0, k = S.k;
+  // the wire
+  const X0 = S.x0 - 4, X1 = S.x1 + 10, Y0 = S.top + (land ? 118 : 62), Y1 = S.top + (land ? 24 : 26), wy = u => lerp(Y0, Y1, u) + sin(u * PI) * (land ? 46 : 20) + (kit.calm ? 0 : sin(t * 2 + u * 6) * 1.2 * k);
+  c.lineCap = 'round'; const w = new Path2D(); for (let i = 0; i <= 14; i++) { const u = i / 14, x = lerp(X0, X1, u); i ? w.lineTo(x, wy(u)) : w.moveTo(x, wy(u)) } c.lineWidth = 5.5 * k; c.strokeStyle = BONE; c.stroke(w); c.lineWidth = 2.2 * k; c.strokeStyle = INK; c.stroke(w);
+  const z = land ? .245 : .128, N = land ? 8 : 6, m1 = min(n, N); for (let i = 0; i < m1; i++) { const u = (i + .55) / N, x = lerp(X0, X1, u), q = clamp(m.ease('on' + i, 1, 7)); one(c, L, [x, wy(u) + 2, z, i % 2, floor(t * 1.4 + i * .37) % 2, 0], 's' + (floor(t * 1.4 + i * .37) % 2), -(1 - q) * 90 * k, sin(t * 1.7 + i) * .04) } for (let i = m1; i < N; i++) m.set('on' + i, 0);
+  // the one who does the talking
+  const s = land ? .60 : .335, ex = 1 - m.in, x = land ? S.x1 - 190 : S.x1 - 60, y = S.yard + 4, tap = floor(t * (warn ? 7 : 1.6)) % 2, arms = warn > .4 || m.hit > .3 ? 1 : 0;
+  const cs = land ? .60 : .36; c.save(); c.translate(land ? x - 170 : x - 74, y - (land ? 44 : 22)); c.rotate(-.12 + (1 - m.in) * -1.2 + (arms ? sin(t * 16) * .06 : 0)); c.scale(cs, cs); lay(c, card(L, cs, String(n), n === 1 ? 'IS OUT' : 'ARE OUT')); c.restore();
+  one(c, L, [x, y - m.hit * 14 * k, s, 0, tap, arms], 'f' + tap + arms, -ex * 460 * s, shiver(t, warn * 1.5) * .008);
 }
