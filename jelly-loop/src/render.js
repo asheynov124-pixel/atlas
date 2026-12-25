@@ -281,7 +281,7 @@ function stepFx(g, dt) {
     s = fx.shots[i];
     s.t += dt;
     if (s.t >= s.dur) {
-      fx.vis[s.cell] = s.to || '';
+      fx.vis[s.cell] = g.grid[s.cell];   // as it is now: shots do not land in the order they hit
       fx.pops.push({ x: s.x1, y: s.y1, key: s.key, t: 0 });
       burst(s.x1, s.y1, s.key, 5, view.cell * 5);
       fx.shots.splice(i, 1);

@@ -468,8 +468,9 @@ function drawWheel(cv, size) {
   t.fill();
 }
 
+var spinning = false;
 function openWheel() {
-  var spinning = false, turned = 0;
+  var turned = 0;
   openModal(function fill(b) {
     b.textContent = '';
     b.appendChild(el('h1', '', 'Lucky Wheel'));
@@ -491,6 +492,7 @@ function openWheel() {
       } else {
         save.spinDay = today();
       }
+      updateTop();
       spinning = true;
       go.disabled = true;
       var total = 0, i, pick = 0, x;
@@ -503,21 +505,18 @@ function openWheel() {
       cv.style.transition = 'transform 3.2s cubic-bezier(.15,.7,.2,1)';
       cv.style.transform = 'rotate(' + turned + 'deg)';
       tone(500, 0.2, 'triangle', 0.08, 1.5);
-      persist();
-      updateTop();
+      var prize = WHEEL[pick].r;
+      save.spins++;
+      track('spin', 1);
+      grant(prize);
       setTimeout(function () {
-        var prize = WHEEL[pick].r;
-        grant(prize);
-        save.spins++;
-        track('spin', 1);
-        persist();
         checkAwards();
         tone(784, 0.3, 'triangle', 0.12, 1.3);
         toast('You won ' + describe(prize) + '!');
         spinning = false;
         updateTop();
         if (homePage === 'shop') drawShop();
-        fill(b);
+        if (cv.isConnected) fill(b);
       }, 3300);
     });
     go.disabled = !free && (!left || save.coins < SPIN_COST);
@@ -734,6 +733,7 @@ function showHome(page) {
 }
 
 function updateTop() {
+  if (spinning) return;   // it would show the wheel's prize before the wheel stops
   $('coins').textContent = save.coins;
   $('hearts').textContent = unlimited() ? E(0x221E) : save.hearts;
   $('heartT').textContent = heartLabel();
@@ -757,9 +757,14 @@ function updateTop() {
   $('bPlay').textContent = 'Play - Level ' + save.unlocked;
 }
 
-function drawMap() {
-  var map = $('map'), cur = save.unlocked - 1, from = Math.max(0, cur - 12), to = cur + 3, now = null, i;
+// `start` is the first level shown when the player asks for earlier ones.
+function drawMap(start) {
+  var map = $('map'), cur = save.unlocked - 1, from = Math.max(0, start === undefined ? cur - 12 : start), to = cur + 3, now = null, i;
   map.textContent = '';
+  if (from) {
+    map.appendChild(btn('buy', 'Earlier levels', function () { drawMap(from - 12); }));
+    map.appendChild(el('div', 'road'));
+  }
   for (i = from; i <= to; i++) {
     if (i > from) map.appendChild(el('div', 'road'));
     var info = Deal.preview(i, LEVELS), stars = save.stars[i] || 0;
@@ -778,7 +783,7 @@ function drawMap() {
     map.appendChild(card);
     if (i === cur) now = card;
   }
-  if (now) setTimeout(function () { now.scrollIntoView({ block: 'center' }); }, 0);
+  if (now && start === undefined) setTimeout(function () { now.scrollIntoView({ block: 'center' }); }, 0);
 }
 
 function lifeRows(pg) {
@@ -792,11 +797,10 @@ function lifeRows(pg) {
   buy.appendChild(price(100));
   buy.disabled = save.coins < 100 || save.hearts >= MAX_HEARTS || unlimited();
   buy.onclick = function () {
-    save.coins -= 100;
+    if (save.hearts >= MAX_HEARTS || unlimited() || !pay(100)) return;
     save.hearts = MAX_HEARTS;
-    persist();
-    updateTop();
-    if (homePage === 'shop') drawShop(); else closeModal();
+    afterBuy();
+    if (!$('modal').hidden) closeModal();
   };
   row.appendChild(buy);
   pg.appendChild(row);
@@ -810,11 +814,10 @@ function lifeRows(pg) {
   buy.appendChild(price(200));
   buy.disabled = save.coins < 200;
   buy.onclick = function () {
-    save.coins -= 200;
+    if (!pay(200)) return;
     giveUnlimited(30);
-    persist();
-    updateTop();
-    if (homePage === 'shop') drawShop(); else closeModal();
+    afterBuy();
+    if (!$('modal').hidden) closeModal();
   };
   row.appendChild(buy);
   pg.appendChild(row);
@@ -828,11 +831,10 @@ function lifeRows(pg) {
   buy.appendChild(price(500));
   buy.disabled = save.coins < 500;
   buy.onclick = function () {
-    save.coins -= 500;
+    if (!pay(500)) return;
     giveUnlimited(120);
-    persist();
-    updateTop();
-    if (homePage === 'shop') drawShop(); else closeModal();
+    afterBuy();
+    if (!$('modal').hidden) closeModal();
   };
   row.appendChild(buy);
   pg.appendChild(row);
