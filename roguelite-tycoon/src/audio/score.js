@@ -43,10 +43,10 @@ export function createScore(desk, seed = 1) {
     if (m === 'draft') set({ drum: 0, boom: 0, foot: 0.12, snap: 0, bass: 0.6, gut: 0.75, conch: 0, choir: 0.5, strings: 0.8 });
     if (m === 'lane') set({ drum: 0.3, boom: 0, foot: 0, snap: 0, conch: 0, choir: 0.35, strings: 0.65 });
     if (m === 'lost') put({ drone: 0, gut: 0.5, bass: 0, drum: 0, boom: 0, foot: 0, snap: 0, strings: 0, bowed: 0, box: 0, choir: 0, conch: 0, glass: 0 });
-    if (m === 'won') put({ drone: 0.5, gut: 0.8, bass: 0.9, drum: 0.7, boom: 0.6, foot: 0, snap: 0, strings: 1, bowed: 0.9, box: 0.9, choir: 0.9, conch: 0.6, whistle: 1 });
+    if (m === 'won') put({ drone: 0.5, gut: 0.8, bass: 0.9, drum: 0.7, boom: 0.6, foot: 0, snap: 0, strings: 0.8, bowed: 0.9, box: 0.9, choir: 0.75, conch: 0.6, whistle: 1 });
     if (b) { // a boss is heard first as an absence
       put({ drum: Math.max(P.drum, 0.8), bass: Math.max(P.bass, 0.85), boom: Math.max(P.boom, 0.45), strings: Math.max(P.strings, 0.55), bowed: 0.8, drone: 0.4, gut: Math.max(P.gut, 0.8) });
-      if (b === 'glut') put({ gut: 0, box: 1, bowed: 0.35 });
+      if (b === 'glut') put({ gut: 0, box: 0.62, bowed: 0.35 });
       if (b === 'folded') put({ snap: st.hands ? clamp(bp - 1, 0, 3) / 3 : 0, drum: 0, gut: 0.35, choir: Math.max(P.choir, 0.6), bowed: 0.8, foot: 0.8 });
       if (b === 'damp') put({ strings: 0, choir: 0, drone: 0.25, gut: 0.6, glass: 1, bowed: 0.85, drum: 0.35 });
       if (b === 'calling') put({ drone: 0, bass: 0.55, bowed: 0.3, box: 0, foot: 0.7 });
@@ -61,7 +61,7 @@ export function createScore(desk, seed = 1) {
     const m = mode(), t = desk.ctx.currentTime, x = rich, tide = clamp(st.tide || 0, 0, 1), ten = st.tension || 0, slow = Math.sin(t * 0.37) * 0.5 + 0.5, gust = Math.sin(t * 0.23 + 1.3 * Math.sin(t * 0.11)) * 0.5 + 0.5, big = smooth(x, 18, 22), drowned = m === 'lost' ? 1 : 0, bare = m === 'coin' || m === 'title' ? 1 : 0;
     const to = (n, v, tau = 0.8) => n.setTargetAtTime(v, t, tau);
     to(a.wind.g.gain, (0.035 + 0.075 * gust) * (bare ? 1.35 : lerp(1, 0.55, smooth(x, 3, 10)))); to(a.wind.fl.frequency, 380 + 420 * gust);
-    to(a.sea.g.gain, 0.12 + 0.1 * slow + 0.3 * tide + 0.16 * ten + 0.24 * big + 0.55 * drowned, drowned ? 2 : 0.8); to(a.surf.g.gain, (0.012 + 0.03 * slow * slow) * (1 + 2.2 * tide + bare) + 0.1 * drowned);
+    to(a.sea.g.gain, 0.12 + 0.1 * slow + 0.3 * tide + 0.16 * ten + 0.24 * big + 0.32 * drowned, drowned ? 2 : 0.8); to(a.surf.g.gain, (0.012 + 0.03 * slow * slow) * (1 + 2.2 * tide + bare) + 0.1 * drowned);
     if (a.people) to(a.people.g.gain, m === 'trade' || m === 'boss' ? 0.17 * Math.pow(clamp(Math.log2(1 + (st.crowd || 0)) / 8, 0, 1), 1.3) * (st.boss && bossKind(st.boss) === 'calling' ? 1.7 : 1) : 0);
   }
 

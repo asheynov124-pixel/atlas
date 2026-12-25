@@ -136,10 +136,10 @@ function bell(midi, r, third) { // the deep struck bell; its inner third follows
 }
 
 /* ---------- drums, hands, feet ---------- */
-function skin(f, sec, dec, click, r) {
+function skin(f, sec, dec, click, r, drive = 0) {
   const o = modes(sec, f, [[1, 1, dec], [1.59, 0.45, dec * 0.6], [2.14, 0.3, dec * 0.42], [2.65, 0.16, dec * 0.3], [3.16, 0.1, dec * 0.2]], SR, r, { attack: 0.0015, bend: 0.32, bendT: 0.022 });
   let k = biquad(noise(Math.floor(0.07 * SR), r), 'bp', 700, 0.6, SR); for (let i = 0; i < k.length; i++) o[i] += k[i] * click * Math.exp(-i / (0.012 * SR));
-  level([o], 0.85); return { sr: SR, ch: [o] };
+  level([o], 0.85); if (drive) { for (let i = 0; i < o.length; i++) o[i] = Math.tanh(o[i] * drive); level([o], 0.85); } return { sr: SR, ch: [o] }; // drive: overtones, so a phone's speaker can hear a big drum
 }
 function burst(sec, r, { f, q = 1, type = 'bp', dec, attack = 0.001, taps = [0], sr = HI, peak = 0.7 }) {
   const n = Math.floor(sec * sr), o = new Float32Array(n);
@@ -231,7 +231,7 @@ export function jobs() {
   add('bell.m', r => bell(50, r, 1.2)); add('crack', r => shards(r, true)); add('dum', r => skin(92, 0.7, 0.2, 0.5, r)); zones('reed', [50], reed);
   zones('gut', [50, 56, 68, 80, 86], gut); zones('bass', [40, 47, 34], bassNote); for (let v = 0; v < 3; v++) { add('snap', r => snap(r, v)); add('step', r => step(r, v)); }
   for (let v = 0; v < 3; v++) add('coin.silver', r => coin('silver', v, r)); for (const m of ['copper', 'gold', 'silver']) add('shower.' + m, r => shower(m, r));
-  add('tek', r => { const a = skin(330, 0.25, 0.035, 1.2, r); return a; }); add('brush', r => burst(0.22, r, { f: 2400, q: 0.6, dec: 0.045, attack: 0.012, peak: 0.5 })); add('boom', r => skin(58, 1.6, 0.5, 0.35, r));
+  add('tek', r => { const a = skin(330, 0.25, 0.035, 1.2, r); return a; }); add('brush', r => burst(0.22, r, { f: 2400, q: 0.6, dec: 0.045, attack: 0.012, peak: 0.5 })); add('boom', r => skin(64, 1.4, 0.36, 0.45, r, 2.6));
   add('tick', r => burst(0.05, r, { f: 1900, q: 5, dec: 0.006 })); add('air', r => burst(0.5, r, { f: 900, q: 0.5, dec: 0.12, attack: 0.06, peak: 0.5 }));
   zones('box', [79, 91], box); zones('glass', [62, 86], glassHit); zones('bowed', [55, 62, 69, 76, 83], bowed); add('murmur', r => murmur(5, r));
   zones('strings', [43, 50, 57, 64, 71, 78], strings); add('wave', r => wave(5.5, r)); zones('whistle', [79, 86], whistle);

@@ -18,19 +18,22 @@ const SHUT = { ...OPEN,
 export function drawHand(c, k = 0, o = {}) { // k: how closed the pinch is
   const pose = {}; for (const n in OPEN) pose[n] = digit(mix(OPEN[n], SHUT[n], k));
   const KW = o.kw ?? 5;
-  const finger = (D, sh, nl) => { // pale skin, ink on the shadow side
-    const p = D.path(); key(c, p, PALE, KW, INK); const [a, b, cc, d] = [0, 0, 900, 900];
-    c.save(); c.clip(p); c.fillStyle = INK; const q = new Path2D();
-    D.run(q, .1, .52, sh * .86, 15); D.run(q, .5, .8, sh * .9, 12); D.run(q, .76, .99, sh * .92, 9);
-    D.run(q, .14, .46, sh * .56, 4); D.run(q, .54, .76, sh * .58, 3.4);
-    for (let i = 0; i < 9; i++) { const u = .16 + i * .036; D.cut(q, u, sh * 1.05, u + .05, sh * .36, 3.2, .0, 0, .25) }
-    for (let i = 0; i < 6; i++) { const u = .56 + i * .034; D.cut(q, u, sh * 1.05, u + .036, sh * .42, 2.8, 0, 0, .25) }
-    knuckle(D, q, .5, 4.6, 1); knuckle(D, q, .795, 3.4, 1, -.6, .6);
-    c.fill(q); c.restore(); if (nl !== null) nail(c, D, .872, nl, .5, BONE, INK, 2.2) };
-  finger(pose.pinky, 1, -.2); finger(pose.ring, 1, -.2); finger(pose.mid, 1, -.16);
+  const shade = (D, s, n1, n2) => { // ink pools on the side away from the Moon, and is dragged across in gouges
+    c.fillStyle = INK; const q = new Path2D(), h = new Path2D();
+    D.run(q, .0, .55, s * .94, n1); D.run(q, .5, .84, s * .95, n1 * .8); D.run(q, .78, 1, s * .97, n1 * .62);
+    for (let i = 0; i < n2; i++) { const u = .06 + i / n2 * .4; D.cut(h, u, s * 1.1, u + .05, s * (.3 - .16 * sin(i * 1.9)), 4.4, 0, 0, .2) }
+    for (let i = 0; i < n2 * .5; i++) { const u = .545 + i / n2 * .44; D.cut(h, u, s * 1.1, u + .03, s * (.42 - .14 * sin(i * 2.3)), 3.6, 0, 0, .2) }
+    for (let i = 0; i < 4; i++) { const u = .84 + i * .032; D.cut(h, u, s * 1.1, u + .016, s * .66, 2.6, 0, 0, .2) }
+    c.fill(q); c.fill(h) };
+  const finger = (D, nl, n = 20) => { const p = D.path(), q = new Path2D(); key(c, p, PALE, KW, INK); c.save(); c.clip(p); shade(D, -1, n, 11);
+    D.run(q, .08, .46, .62, 3.6); D.run(q, .56, .76, .62, 3); knuckle(D, q, .5, 5, 1, -.7, .62); knuckle(D, q, .795, 3.6, 1, -.66, .6); c.fill(q); c.restore(); nail(c, D, .868, nl, .5, BONE, INK, 2.4) };
+  finger(pose.pinky, .2, 15);
+  { const D = pose.pinky, a = D.at(.3, 1.06), b2 = D.at(.3, -1.06), d = D.at(.37, -1.06), e = D.at(.37, 1.06), m = D.at(.29, 0), n = D.at(.385, 0); // a ring, too tight
+    const r = spl([[...a, 1], [...m, 0], [...b2, 1], [...d, 1], [...n, 0], [...e, 1]]); key(c, r, goldGrad(c, b2[0], b2[1], a[0], a[1]), 4, INK) }
+  finger(pose.ring, .2, 18); finger(pose.mid, .16);
   // the back of the hand, over the roots of the fingers
   const back = spl('560,196! 500,214 430,252 372,300 344,338 330,372! 312,392 300,424 306,452! 300,476 312,498 334,508! 372,512 404,498 432,500 458,528 474,566! 520,560 584,528 634,470 664,404 690,330!');
-  const T = pose.thumb; finger(pose.index, 1, -.1);
+  const T = pose.thumb; finger(pose.index, .1, 24);
   key(c, back, PALE, KW, INK); c.save(); c.clip(back);
   halftone(c, back, [420, 300, 700, 570], 8, .42, INK, (x, y) => clamp((x * .62 + y * .78 - 640) / 150) * .85);
   c.fillStyle = INK; c.fill(cut(`560,214 452,262 386,344 9 .5; 590,236 486,290 412,372 7 .5; 622,262 526,322 446,404 6 .5; 640,300 566,360 474,424 5 .5;
@@ -38,9 +41,7 @@ export function drawHand(c, k = 0, o = {}) { // k: how closed the pinch is
     398,500 430,470 446,432 5 .5; 440,516 466,486 480,446 5 .5; 372,306 396,300 420,306 4 .4; 380,318 398,312 416,316 3 .4`)); c.restore();
   // thumb and the pad it grows from, nearest us
   const pad = T.path(); key(c, pad, PALE, KW, INK); c.save(); c.clip(pad); const q = new Path2D(); c.fillStyle = INK;
-  T.run(q, .02, .5, -.9, 20); T.run(q, .48, .78, -.92, 13); T.run(q, .74, .99, -.94, 9);
-  for (let i = 0; i < 12; i++) { const u = .04 + i * .036; T.cut(q, u, -1.05, u + .06, -.28 - .1 * sin(i * 2), 3.6, 0, 0, .25) }
-  for (let i = 0; i < 6; i++) { const u = .53 + i * .036; T.cut(q, u, -1.05, u + .034, -.4, 3, 0, 0, .25) }
+  shade(T, -1, 34, 14); c.fillStyle = INK;
   T.run(q, .1, .42, .72, 4); knuckle(T, q, .5, 5, 1, -.55, .6); knuckle(T, q, .53, 3, 1, -.4, .5); c.fill(q); c.restore();
   // heal the join of pad and back with paper
   c.fillStyle = PALE; c.fill(spl('536,372! 566,340 610,322 650,330! 652,372 626,404 600,432! 566,420 548,398')); c.fillStyle = INK; c.fill(cut('566,392 600,366 640,356 5 .5; 556,412 580,392 606,384 4 .5'));

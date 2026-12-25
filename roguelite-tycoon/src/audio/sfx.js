@@ -67,7 +67,7 @@ export function createSfx(desk, score, seed = 5) {
   function rain(metal, lv, hold, t = now()) {
     if (stream && stream.metal !== metal) { stream.g.gain.cancelScheduledValues(t); stream.g.gain.setTargetAtTime(0, t, 0.12); stream.src.stop(t + 1); stream = null; }
     if (!stream) { const b = desk.buffer('shower.' + metal); if (!b) return; const src = ctx.createBufferSource(), g = desk.G(0, desk.sfx); g.connect(desk.G(0.25, desk.sfxSend)); src.buffer = b; src.loop = true; src.connect(g); src.start(t, r() * 2); stream = { metal, src, g, until: 0, lv: 0 }; }
-    const s = stream; if (t + hold < s.until && lv <= s.lv) return; s.lv = lv; s.until = t + hold; const q = s.g.gain; q.cancelScheduledValues(t); q.setTargetAtTime(0.62 * lv, t, 0.03); q.setTargetAtTime(0, t + hold, 0.16 + 0.1 * lv);
+    const s = stream; if (t + hold < s.until && lv <= s.lv) return; s.lv = lv; s.until = t + hold; const q = s.g.gain; q.cancelScheduledValues(t); q.setTargetAtTime(0.8 * lv, t, 0.03); q.setTargetAtTime(0, t + hold, 0.16 + 0.1 * lv);
   }
 
   function brim(p) { // everything stops; then the deep bell; then the money
@@ -84,7 +84,7 @@ export function createSfx(desk, score, seed = 5) {
     desk.duck(0.62, len * gap, 0.4); sayUntil = t + len * gap;
     for (let i = 0; i < len; i++) { const v = w === 'pimodd' ? (Math.floor(i / 2) % 2 ? 'odd' : 'pim') : w; blip(v, t, i === len - 1 ? 0.92 : 1 + 0.05 * Math.sin(i * 1.7)); t += gap * (0.8 + r() * 0.4) * (r() < 0.14 ? 1.9 : 1); if (w === 'lees' && i === 4) t += 0.35; }
   }
-  function blip(v, t = now(), bend = 1) { if (v === 'pimodd') v = r() < 0.5 ? 'pim' : 'odd'; if (!VOICES.includes(v)) v = 'other'; hit('say.' + v, t, { brack: 0.5, tam: 0.62, lees: 0.4, moon: 0.55, crake: 0.4 }[v] || 0.36, { v: Math.floor(r() * 4), rate: bend * (0.95 + r() * 0.1), pan: { pim: -0.3, odd: 0.3, tam: 0.4 }[v] || 0, send: v === 'moon' ? 0.9 : v === 'tam' ? 0.45 : 0.14 }); if (v === 'brack' && r() < 0.3) hit('boom', t, 0.12, { rate: 0.9, dur: 0.2 }); }
+  function blip(v, t = now(), bend = 1) { if (v === 'pimodd') v = r() < 0.5 ? 'pim' : 'odd'; if (!VOICES.includes(v)) v = 'other'; hit('say.' + v, t, { brack: 0.5, tam: 0.62, lees: 0.4, moon: 0.28, crake: 0.4 }[v] || 0.36, { v: Math.floor(r() * 4), rate: bend * (0.95 + r() * 0.1), pan: { pim: -0.3, odd: 0.3, tam: 0.4 }[v] || 0, send: v === 'moon' ? 0.9 : v === 'tam' ? 0.45 : 0.14 }); if (v === 'brack' && r() < 0.3) hit('boom', t, 0.12, { rate: 0.9, dur: 0.2 }); }
   function motif(who, t = now(), v = 0.42, beat = 0.24) { const [inst, seq] = MOTIF[whoIs(who)] || MOTIF.other; for (const [d, b] of seq) { const m = D(d) + (inst === 'conch' ? -12 : hiT()); note(inst, m, t + b * beat, v * (inst === 'whistle' ? 0.8 : 1), { dur: beat * 1.1, attack: 0.04, release: 0.14, send: 0.45 }); } }
 
   /* ---- one entry for every event in the contract ---- */

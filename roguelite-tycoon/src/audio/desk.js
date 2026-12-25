@@ -16,7 +16,7 @@ export function createDesk(ctx, bank, solo = null) { // solo: hear one bus alone
   for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1, a = Math.abs(x); curve[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); }
   clip.curve = curve; clip.connect(ctx.destination);
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 5; lim.ratio.value = 14; lim.attack.value = 0.002; lim.release.value = 0.16;
-  lim.connect(G(0.62, clip)); // the browser's compressor adds its own make-up gain; this takes it back off
+  lim.connect(G(0.74, clip)); // the browser's compressor adds its own make-up gain; this takes it back off
   const rumble = F('highpass', 32, 0.7); rumble.connect(lim);
   const big = G(1, rumble), all = G(1, rumble); // "big" is the one door that stays open when everything else falls silent
 
@@ -26,7 +26,7 @@ export function createDesk(ctx, bank, solo = null) { // solo: hear one bus alone
   const mVol = G(1, all), mWet = G(1, hall), sVol = G(1, all), sWet = G(1, hall), bVol = G(1, big), bWet = G(1, hall);
   const duck = G(1, mVol), duckW = G(1, mWet), dip = F('peaking', 3100, 0.8, -1.5), sheen = F('highshelf', 5500, 0, 4), shade = F('lowpass', 16000, 0.5), warm = F('peaking', 260, 0.8, -2);
   shade.connect(warm); warm.connect(dip); dip.connect(sheen); sheen.connect(duck);
-  const sfx = G(0.62, sVol), sfxSend = G(0.5, sWet), bigIn = G(0.72, bVol), bigSend = G(1, bWet), musicIn = G(1, shade), music = G(1, musicIn), musicSend = G(1, duckW);
+  const sfx = G(0.62, sVol), sfxSend = G(0.5, sWet), bigIn = G(0.95, bVol), bigSend = G(1, bWet), musicIn = G(1, shade), music = G(1, musicIn), musicSend = G(1, duckW);
   const pan = p => { if (!ctx.createStereoPanner) return G(1); const n = ctx.createStereoPanner(); n.pan.value = p; return n; };
   const bus = {};
   for (const k in BUS) { const [p, send, lv] = BUS[k], out = pan(p), fade = G(0, out); out.connect(G(lv, music)); out.connect(G(lv * send, musicSend)); bus[k] = { in: fade, v: 0 }; }
