@@ -67,7 +67,8 @@ struct VaultControls {
     }
 
     func makeRecoveryKeyCandidate() throws -> RecoveryKey {
-        isPrimary ? try lock.makeRecoveryKeyCandidate() : RecoveryKey.generate()
+        guard isPrimary else { return RecoveryKey.generate() }
+        return try lock.makeRecoveryKeyCandidate()
     }
 
     func discardRecoveryKeyCandidate() {
