@@ -2,7 +2,7 @@
   "name": "wayfold",
   "version": "0.1.0",
   "private": true,
-  "description": "Wayfold: a multiverse chat app with a crew of Claude-powered agents.",
+  "description": "Wayfold: your own AI crew, on a map.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

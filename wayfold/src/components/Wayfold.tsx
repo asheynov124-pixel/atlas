@@ -1,128 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AGENTS, COUNCIL, CREW, MODELS, THINKING, THINK_KEYS, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
-import {
-  TANK_USD,
-  addSpent,
-  hoursToMidnight,
-  loadSpent,
-  toApiMessages,
-  uid,
-  type Chat,
-  type CouncilPart,
-  type Msg, startedAt as chatStart } from "@/lib/store";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
+import { roadsOf, snippetOf, whenShort } from "@/lib/lists";
 import { readBackup, settle } from "@/lib/merge";
+import { hashOf, parseHash, type Route } from "@/lib/route";
+import { suggestSkill, type SkillInfo } from "@/lib/skills";
+import { DEFAULT_LIMIT, addSpent, allowMore, loadLimit, loadSpent, money, roomToday, saveLimit } from "@/lib/spend";
+import { startedAt as chatStart, toApiMessages, uid, type Chat, type CouncilPart, type Msg } from "@/lib/store";
+import { streamReply } from "@/lib/stream";
 import * as vault from "@/lib/vault";
-import { AgentAv, Blip, I, Icon, Logo, Swirl } from "./Glyphs";
-import { ChatRow } from "./ChatRow";
-import { BOOKMARK, KeptView, type CheckNote, type Checking } from "./KeptView";
-import { Markdown, Sources } from "./Markdown";
-
-type SkillInfo = { id: string; name: string; blurb: string; group: string; pinned: boolean };
-const GROUP_ORDER = ["Think & plan", "Write & voice", "Build apps", "Create & media", "Litigation"];
-const BOLT = "M13 2 4 14h7l-1 8 9-12h-7z";
-const BRAIN = "M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10.5 3 3 0 0 0 5 13a3 3 0 0 0 1 4.5A3 3 0 0 0 9 20a3 3 0 0 0 3-2V6a2 2 0 0 0-3-2zM15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 3 3 3 0 0 1-1 2.5 3 3 0 0 1-1 4.5A3 3 0 0 1 15 20a3 3 0 0 1-3-2";
-const GLOBE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z";
+import { ChatList } from "./ChatList";
+import { Figure, I, Icon, Mark } from "./Figures";
+import { KeptView, type CheckNote, type Checking } from "./KeptView";
+import { MapPicker } from "./MapPicker";
+import { Reply, type ReplyAct } from "./Reply";
+import { Row } from "./Sheet";
+import { ChatMenu, PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, SpendSheet, WhoSheet, roleOf } from "./Sheets";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
+const FOLD_MS = 250; // the page folding over to a new road
+const STARTERS: AgentId[] = ["voss", "quill", "milo"];
 
-type Source = { url: string; title: string };
-type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[] };
-type Live = { text: string; thinking: string; status: string; agent?: AgentId; model?: ModelKey };
-
-async function streamReply(
-  args: { agentId: Pick; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string; thinking?: ThinkKey },
-  onUpdate: (live: Live) => void,
-  signal: AbortSignal,
-): Promise<StreamResult> {
-  let text = "";
-  let thinking = "";
-  let status = "";
-  let spent = 0; // what it has cost so far
-  // Keep what did arrive. The reason goes under it, or in its place when there is nothing to show.
-  const cutShort = (why: string): StreamResult => ({ text, cost: spent, thinking: thinking || undefined, ...(text ? { note: why } : { error: why }) });
-  let res: Response;
-  try {
-    res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(args),
-      signal,
-    });
-  } catch (e) {
-    if (e instanceof Error && e.name === "AbortError") return { text, cost: 0, note: "Stopped." };
-    return { text, cost: 0, error: "Couldn't reach Wayfold. Check your connection." };
-  }
-  if (res.status === 401) {
-    window.location.href = "/login";
-    return { text, cost: 0, error: "Locked." };
-  }
-  if (!res.ok || !res.body) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    return { text, cost: 0, error: data.error ?? `Request failed (${res.status}).` };
-  }
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  let out: StreamResult | null = null;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        const ev = JSON.parse(line) as { t?: string; th?: string; st?: string; agent?: AgentId; model?: ModelKey; done?: boolean; cost?: number; spent?: number; note?: string; error?: string; sources?: Source[] };
-        spent = ev.cost ?? ev.spent ?? spent;
-        if (ev.agent) {
-          onUpdate({ text, thinking, status, agent: ev.agent, model: ev.model });
-        } else if (ev.t) {
-          text += ev.t;
-          status = "";
-          onUpdate({ text, thinking, status });
-        } else if (ev.th) {
-          thinking += ev.th;
-          onUpdate({ text, thinking, status: status || "Thinking" });
-        } else if (typeof ev.st === "string") {
-          status = ev.st;
-          onUpdate({ text, thinking, status });
-        } else if (ev.done) {
-          out = { text, cost: spent, note: ev.note, sources: ev.sources?.length ? ev.sources : undefined };
-        } else if (ev.error) {
-          out = cutShort(ev.error);
-        }
-      }
-    }
-  } catch (e) {
-    if (e instanceof Error && e.name === "AbortError") return { ...cutShort(""), error: undefined, note: "Stopped." };
-    return cutShort("The connection dropped.");
-  }
-  return out ? { ...out, thinking: thinking || undefined } : cutShort("This reply was cut off before it finished.");
+/** Where the last message of yours is, at or before `upto`, or -1. */
+function lastQuestion(messages: Msg[], upto = messages.length - 1): number {
+  return messages.slice(0, upto + 1).map((m) => m.role).lastIndexOf("user");
 }
 
-function lastLine(t: string): string {
-  const lines = t.trim().split(/\n+/).filter((l) => l.trim());
-  const l = (lines[lines.length - 1] ?? "").replace(/[*_#`>]/g, "").trim();
-  return l.length > 140 ? "…" + l.slice(-140) : l;
-}
-
-/** Where your last message is in a chat, or -1. */
-function lastQuestion(chat: Chat): number {
-  return chat.messages.map((m) => m.role).lastIndexOf("user");
-}
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 5) return "Up late, Adelin?";
-  if (h < 12) return "Good morning, Adelin";
-  if (h < 18) return "Good afternoon, Adelin";
-  return "Good evening, Adelin";
-}
+const touch = () => window.matchMedia("(pointer: coarse)").matches;
 
 const NO_CHATS: Chat[] = [];
 const NO_KEPT: Kept[] = [];
@@ -137,32 +43,32 @@ const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
   off: "This browser isn't saving your chats right now. Back them up before you close this page.",
 };
 
+type Open =
+  | { is: "plus" | "who" | "roads" }
+  | { is: "skills"; first: string }
+  | { is: "spend"; paused: boolean }
+  | { is: "portal" | "else"; index: number }
+  | { is: "menu"; id: string };
+
 export default function Wayfold() {
   const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
   const kept = useSyncExternalStore(vault.subscribe, vault.kept.getList, () => NO_KEPT);
   const saving = useSyncExternalStore(vault.subscribe, vault.getStatus, () => "ok" as const);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>({ view: "home" });
   const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState("");
   const [newAgent, setNewAgent] = useState<Pick>("auto");
   const [newModel, setNewModel] = useState<ModelKey>(AGENTS.blip.model);
-  const [busy, setBusy] = useState(false);
-  const [portalOpen, setPortalOpen] = useState(false);
-  const [sideOpen, setSideOpen] = useState(false);
-  const [warping, setWarping] = useState(false);
-  const [spent, setSpent] = useState(0);
-  const [copied, setCopied] = useState<string | null>(null);
   const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
   const [newThink, setNewThink] = useState<ThinkKey>("auto");
-  const [thinkOpen, setThinkOpen] = useState(false);
-  const [openThoughts, setOpenThoughts] = useState<Record<string, boolean>>({});
-  const [SKILLS, setSkills] = useState<SkillInfo[]>([]);
-  const SKILL_BY_ID = useMemo(() => Object.fromEntries(SKILLS.map((k) => [k.id, k])) as Record<string, SkillInfo>, [SKILLS]);
-  const [skillsOpen, setSkillsOpen] = useState(false);
-  const [skillQuery, setSkillQuery] = useState("");
-  const [skillCursor, setSkillCursor] = useState(0);
-  const skillSearchRef = useRef<HTMLInputElement>(null);
-  const [view, setView] = useState<"chat" | "kept">("chat");
+  const [busy, setBusy] = useState(false);
+  const [folding, setFolding] = useState(false);
+  const [sheet, setSheet] = useState<Open | null>(null);
+  const [spent, setSpent] = useState(0);
+  const [limit, setLimit] = useState<number | null>(DEFAULT_LIMIT);
+  const [left, setLeft] = useState<number | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [checking, setChecking] = useState<Checking>(null);
   const [checkNotes, setCheckNotes] = useState<Record<string, CheckNote>>({});
   const [toast, setToast] = useState<Toast | null>(null);
@@ -170,7 +76,7 @@ export default function Wayfold() {
   const replyingIn = useRef<string | null>(null); // the chat a reply is arriving in
   const checkAbort = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const warpRef = useRef(false);
+  const foldRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -187,7 +93,14 @@ export default function Wayfold() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    let width = 0;
+    let tallest = 0;
     const fit = () => {
+      if (window.innerWidth !== width) [width, tallest] = [window.innerWidth, 0]; // turned sideways
+      tallest = Math.max(tallest, vv.height);
+      // The keyboard is up: hide the tabs to make room. Going by focus instead would bring them back
+      // under your finger as you tap Send, and the tap would miss.
+      document.documentElement.classList.toggle("typing", touch() && tallest - vv.height > 150);
       document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
       document.documentElement.style.setProperty("--vvtop", `${vv.offsetTop}px`);
       if (window.scrollY !== 0) window.scrollTo(0, 0);
@@ -203,7 +116,27 @@ export default function Wayfold() {
 
   useEffect(() => {
     setSpent(loadSpent());
+    setLimit(loadLimit());
     void vault.start().then(() => setLoaded(true));
+  }, []);
+
+  // The page address says where you are, so Back and reload work.
+  useEffect(() => {
+    const read = () => {
+      stick.current = true;
+      setSheet(null);
+      setRoute(parseHash(window.location.hash ?? ""));
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+
+  const go = useCallback((to: Route) => {
+    stick.current = true; // open a chat at its latest message
+    setSheet(null);
+    setRoute(to);
+    if (window.history && window.location.hash !== hashOf(to)) window.history.pushState(null, "", hashOf(to));
   }, []);
 
   useEffect(() => {
@@ -212,41 +145,42 @@ export default function Wayfold() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const active = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
+  const active = useMemo(() => (route.view === "chat" && chats.find((c) => c.id === route.id)) || null, [chats, route]);
   const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
   const model: ModelKey = active ? active.model : newModel;
   const agent = pick === "auto" ? null : AGENTS[pick];
   const skillId = active ? active.skillId : newSkill;
   const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
-  const skill: SkillInfo | undefined = skillId ? SKILL_BY_ID[skillId] : undefined;
+  const skill = skills.find((k) => k.id === skillId);
+  const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
+  const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
+  // The last three conversations, each at the road you used last.
+  const recent = useMemo(() => {
+    const seen = new Set<string>();
+    return [...chats]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter((c) => !seen.has(c.rootId) && seen.add(c.rootId))
+      .slice(0, 3);
+  }, [chats]);
 
-  const skillMatches = useMemo(() => {
-    const q = skillQuery.trim().toLowerCase();
-    const list = q
-      ? SKILLS.map((k) => {
-          const n = k.name.toLowerCase();
-          const rank = n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) || k.id.includes(q) ? 2 : (k.blurb + " " + k.group).toLowerCase().includes(q) ? 3 : 9;
-          return { k, rank };
-        })
-          .filter((x) => x.rank < 9)
-          .sort((a, b) => a.rank - b.rank)
-          .map((x) => x.k)
-      : [
-          ...SKILLS.filter((k) => k.pinned),
-          ...GROUP_ORDER.flatMap((g) => SKILLS.filter((k) => !k.pinned && k.group === g)),
-          ...SKILLS.filter((k) => !k.pinned && !GROUP_ORDER.includes(k.group)),
-        ];
-    return list;
-  }, [skillQuery, SKILLS]);
+  const readLeft = useCallback(() => {
+    fetch("/api/credits")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { left?: number | null }) => setLeft(typeof d.left === "number" ? d.left : null))
+      .catch(() => {});
+  }, []);
 
-  // A new day fills the tank, even if the app stays open overnight. Timers stop while a device
+  // A new day starts from zero, even if the app stays open overnight. Timers stop while a device
   // sleeps, so look again whenever the app comes back too.
-  const [, setMinute] = useState(0);
   useEffect(() => {
+    let asked = 0;
     const look = () => {
       setSpent(loadSpent());
-      setMinute(Date.now()); // keeps "Refills in" right
+      if (document.visibilityState !== "visible" || Date.now() - asked < 5 * 60_000) return;
+      asked = Date.now();
+      readLeft();
     };
+    look();
     const timer = setInterval(look, 60_000);
     document.addEventListener("visibilitychange", look);
     window.addEventListener("focus", look);
@@ -257,27 +191,25 @@ export default function Wayfold() {
       window.removeEventListener("focus", look);
       window.removeEventListener("pageshow", look);
     };
-  }, []);
+  }, [readLeft]);
 
-  const fluidPct = Math.max(0, Math.round((1 - spent / TANK_USD) * 100));
-
-  // Auto-scroll while the reply streams, unless the reader scrolled up.
+  // Follow the reply as it is written, unless the reader scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && view === "chat" && activeId && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chats, activeId, view]);
+    if (el && active && stick.current) el.scrollTop = el.scrollHeight;
+  }, [active]);
 
-  // The home page starts at the top, then stays where the reader puts it.
+  // Every other page opens at the top.
   useEffect(() => {
-    if (scrollRef.current && view === "chat" && !activeId) scrollRef.current.scrollTop = 0;
-  }, [activeId, view]);
+    if (scrollRef.current && route.view !== "chat") scrollRef.current.scrollTop = 0;
+  }, [route]);
 
   useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 260) + "px";
-  }, [draft]);
+    ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
+  }, [draft, route]);
 
   const patchChat = useCallback((chatId: string, fn: (c: Chat) => Chat) => {
     setChats((list) => list.map((c) => (c.id === chatId ? fn(c) : c)));
@@ -290,25 +222,31 @@ export default function Wayfold() {
     [patchChat],
   );
 
-  /** One thing at a time: a reply, or a new dimension opening. Refs, so it's right even before the next render. */
+  /** One thing at a time: a reply, or a new road opening. Refs, so it's right even before the next render. */
   function occupied() {
-    return warpRef.current || !!abortRef.current;
+    return foldRef.current || !!abortRef.current;
+  }
+
+  /** Free to start, and within today's limit. Over the limit, it asks first. */
+  function clear() {
+    if (occupied()) return false;
+    if (roomToday()) return true;
+    setSheet({ is: "spend", paused: true });
+    return false;
   }
 
   function charge(usd: number) {
-    if (usd > 0) setSpent(addSpent(usd));
+    if (usd <= 0) return;
+    setSpent(addSpent(usd));
+    setTimeout(readLeft, 2000); // the balance takes a moment to catch up
   }
 
   function setAgent(id: Pick) {
-    if (id === "auto") {
-      if (active) patchChat(active.id, (c) => ({ ...c, autoPick: true }));
-      else setNewAgent("auto");
-      return;
-    }
-    if (active) patchChat(active.id, (c) => ({ ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
+    setSheet(null);
+    if (active) patchChat(active.id, (c) => (id === "auto" ? { ...c, autoPick: true } : { ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
     else {
       setNewAgent(id);
-      setNewModel(AGENTS[id].model);
+      if (id !== "auto") setNewModel(AGENTS[id].model);
     }
   }
 
@@ -318,6 +256,7 @@ export default function Wayfold() {
   }
 
   function setSkill(id: string | undefined) {
+    setSheet(null);
     if (active) patchChat(active.id, (c) => ({ ...c, skillId: id }));
     else setNewSkill(id);
   }
@@ -325,67 +264,6 @@ export default function Wayfold() {
   function setThink(k: ThinkKey) {
     if (active) patchChat(active.id, (c) => ({ ...c, think: k }));
     else setNewThink(k);
-    setThinkOpen(false);
-    setTimeout(() => taRef.current?.focus(), 20);
-  }
-
-  function openSkills(query = "") {
-    setPortalOpen(false);
-    setThinkOpen(false);
-    setSkillQuery(query);
-    setSkillCursor(0);
-    setThinkOpen(false);
-    setSkillsOpen(true);
-  }
-
-  // Focus the search box the moment the picker renders, so typing after "/" lands in it.
-  useLayoutEffect(() => {
-    if (skillsOpen) skillSearchRef.current?.focus();
-  }, [skillsOpen]);
-
-  function chooseSkill(k: SkillInfo) {
-    setSkill(k.id);
-    setSkillsOpen(false);
-    setSkillQuery("");
-    setTimeout(() => taRef.current?.focus(), 20);
-  }
-
-  function onSkillKey(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setSkillCursor((i) => Math.min(i + 1, skillMatches.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setSkillCursor((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const k = skillMatches[skillCursor];
-      if (k) chooseSkill(k);
-    } else if (e.key === "Escape" || (e.key === "Backspace" && !skillQuery)) {
-      e.preventDefault();
-      setSkillsOpen(false);
-      taRef.current?.focus();
-    }
-  }
-
-  useEffect(() => {
-    document.getElementById(`sk-${skillCursor}`)?.scrollIntoView({ block: "nearest" });
-  }, [skillCursor]);
-
-  function openChat(id: string) {
-    if (view !== "chat" || id !== activeId) stick.current = true; // open at the latest message
-    setView("chat");
-    setActiveId(id);
-    setSideOpen(false);
-  }
-
-  function openKept() {
-    setView("kept");
-    setSideOpen(false);
-    setPortalOpen(false);
-    setSkillsOpen(false);
-    setThinkOpen(false);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }
 
   /** Save a Research answer so it can be checked again later. */
@@ -405,7 +283,10 @@ export default function Wayfold() {
   }
 
   async function checkKept(k: Kept) {
-    if (checking) return;
+    if (checking || !roomToday()) {
+      if (!checking) setSheet({ is: "spend", paused: true });
+      return;
+    }
     const ctrl = new AbortController();
     checkAbort.current = ctrl;
     const startedAt = Date.now();
@@ -432,27 +313,21 @@ export default function Wayfold() {
     if (k) setToast({ text: "Stopped following that question.", undo: () => vault.kept.restore([k]) });
   }
 
-  function newChat(withAgent?: AgentId) {
-    setView("chat");
-    setActiveId(null);
-    setNewAgent(withAgent ?? "auto");
-    if (withAgent) setNewModel(AGENTS[withAgent].model);
+  function newChat() {
+    setNewAgent("auto");
     setNewSkill(undefined);
     setNewThink("auto");
-    setThinkOpen(false);
-    setSideOpen(false);
-    setPortalOpen(false);
-    setSkillsOpen(false);
-    setTimeout(() => taRef.current?.focus(), 50);
+    go({ view: "home" });
+    if (!touch()) setTimeout(() => taRef.current?.focus(), 50); // on a phone the keyboard would cover the map
   }
 
-  /** Append the user's message (if any) and return the chat it went into. */
-  function commitUser(text: string): Chat {
+  /** Add your message to a chat, or to a new one, and return that chat. */
+  function commitUser(text: string, into: Chat | null, change?: Partial<Chat>): Chat {
     const now = Date.now();
-    const userMsg: Msg | null = text ? { id: uid(), role: "user", content: text } : null;
-    const here = active && (vault.chats.get(active.id) ?? active); // another window may have just added to it
+    const said: Msg[] = text ? [{ id: uid(), role: "user", content: text }] : [];
+    const here = into && (vault.chats.get(into.id) ?? into); // another window may have just added to it
     if (here) {
-      const next = { ...here, updatedAt: now, messages: userMsg ? [...here.messages, userMsg] : here.messages };
+      const next = { ...here, ...change, updatedAt: now, messages: [...here.messages, ...said] };
       setChats((list) => list.map((c) => (c.id === here.id ? next : c)));
       return next;
     }
@@ -469,10 +344,10 @@ export default function Wayfold() {
       dim: 1,
       createdAt: now,
       updatedAt: now,
-      messages: userMsg ? [userMsg] : [],
+      messages: said,
     };
     setChats((list) => [chat, ...list]);
-    setActiveId(id);
+    go({ view: "chat", id });
     return chat;
   }
 
@@ -516,7 +391,7 @@ export default function Wayfold() {
     replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
-    const history = toApiMessages(chat.messages.slice(0, lastQuestion(chat) + 1), NAMES);
+    const history = toApiMessages(chat.messages.slice(0, lastQuestion(chat.messages) + 1), NAMES);
     await Promise.all(
       COUNCIL.map(async (id) => {
         const setPart = (fn: (p: CouncilPart) => CouncilPart) =>
@@ -538,79 +413,74 @@ export default function Wayfold() {
 
   function send() {
     const text = draft.trim();
-    if (!text || occupied()) return;
+    if (!text || !clear()) return;
     setDraft("");
-    setPortalOpen(false);
-    const chat = commitUser(text);
-    void runReply(chat);
+    void runReply(commitUser(text, active));
   }
 
   function stop() {
     abortRef.current?.abort();
   }
 
-  function warp(then: () => void) {
-    setPortalOpen(false);
-    setWarping(true);
-    warpRef.current = true;
-    setTimeout(() => {
-      warpRef.current = false;
-      then();
-      setWarping(false);
-    }, 900);
-  }
-
-  /** Copy this conversation, up to and including message index `upto`, into a new dimension. */
-  function fork(from: Chat, upto: number, thenReroll = false) {
+  /** Copy a chat, up to and including message `upto`, onto a new road, and carry on there. */
+  function branch(from: Chat, upto: number, then?: (c: Chat) => void) {
     if (occupied()) return;
-    const family = chats.filter((c) => c.rootId === from.rootId);
-    const dim = Math.max(...family.map((c) => c.dim)) + 1;
     const now = Date.now();
     const began = chatStart(from, chats);
     const chat: Chat = {
       ...from,
       id: uid(),
-      dim,
-      forkedFrom: from.dim === 1 ? from.title : `${from.title} (dimension ${from.dim})`,
+      dim: Math.max(...chats.filter((c) => c.rootId === from.rootId).map((c) => c.dim)) + 1,
+      forkedFrom: from.title,
+      pinned: undefined,
       createdAt: now,
       updatedAt: now,
       messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
     };
-    warp(() => {
+    setSheet(null);
+    setFolding(true);
+    foldRef.current = true;
+    setTimeout(() => {
+      foldRef.current = false;
+      setFolding(false);
       setChats((list) => [chat, ...list]);
-      setActiveId(chat.id);
-      if (thenReroll) void runReply(chat, "reroll");
-    });
+      go({ view: "chat", id: chat.id });
+      then?.(chat);
+    }, FOLD_MS);
   }
 
-  function portalFork() {
-    if (active) fork(active, active.messages.length - 1);
+  /** Do something with the answer at `index`: right here if it's the latest, otherwise on a new road. */
+  function fromAnswer(index: number, act: (c: Chat) => void) {
+    if (!active || !clear()) return;
+    setSheet(null);
+    if (index === active.messages.length - 1) act(active);
+    else branch(active, index, act);
   }
 
-  function portalReroll() {
-    if (active && lastQuestion(active) >= 0) fork(active, lastQuestion(active), true);
+  function anotherAngle(index: number) {
+    const q = active ? lastQuestion(active.messages, index) : -1;
+    if (active && q >= 0 && clear()) branch(active, q, (c) => void runReply(c, "reroll"));
   }
 
-  function portalCouncil() {
-    if (occupied()) return;
+  function askElse(index: number, id: AgentId) {
+    fromAnswer(index, (c) => void runReply(commitUser(`What do you think, ${AGENTS[id].name}?`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
+  }
+
+  /** Three takes on what's in the box, or on your last question if it's empty. */
+  function threeTakes() {
     const text = draft.trim();
-    const hasUser = active?.messages.some((m) => m.role === "user");
-    if (!text && !hasUser) {
-      setPortalOpen(false);
-      taRef.current?.focus();
-      return;
-    }
+    if ((!text && !(active && lastQuestion(active.messages) >= 0)) || !clear()) return;
+    setSheet(null);
     setDraft("");
-    setPortalOpen(false);
-    const chat = commitUser(text);
-    void runCouncil(chat);
+    void runCouncil(commitUser(text, active));
   }
 
   function removeChat(id: string) {
     if (replyingIn.current === id) stop();
     const c = vault.chats.remove(id);
+    setSheet(null);
     if (!c) return;
-    if (activeId === id) setActiveId(null);
+    if (active?.id === id) go({ view: "chats" });
     setToast({ text: `Deleted “${c.title}”.`, undo: () => vault.chats.restore([settle(c)]) });
   }
 
@@ -651,102 +521,76 @@ export default function Wayfold() {
       setCopied(id);
       setTimeout(() => setCopied(null), 1400);
     } catch {
-      // clipboard blocked
+      setToast({ text: "This browser didn't allow copying." });
     }
   }
 
+  function onReply(what: ReplyAct, index: number) {
+    const m = active?.messages[index];
+    if (!active || !m) return;
+    if (what === "portal") setSheet({ is: "portal", index });
+    else if (what === "copy") void copy(m.id, m.council ? m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`).join("\n\n") : m.content);
+    else if (keptIds.has(m.id)) go({ view: "kept" });
+    else {
+      keep(active, index);
+      setToast({ text: "Kept. Check it for changes whenever you like." });
+    }
+  }
+  const replyRef = useRef(onReply);
+  replyRef.current = onReply;
+  const act = useCallback((what: ReplyAct, index: number) => replyRef.current(what, index), []);
+  const openChat = useCallback((id: string) => go({ view: "chat", id }), [go]);
+  const openMenu = useCallback((id: string) => setSheet({ is: "menu", id }), []);
+
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-    if (e.key === "Enter" && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !touch() && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
     }
   }
 
-  const sorted = useMemo(() => [...chats].sort((a, b) => b.updatedAt - a.updatedAt), [chats]);
-  const dayStart = new Date().setHours(0, 0, 0, 0);
-  const todays = sorted.filter((c) => c.updatedAt >= dayStart);
-  const older = sorted.filter((c) => c.updatedAt < dayStart);
-  const fuelColor = fluidPct < 20 ? "#F2B33D" : "#8BE04E";
+  const lost = route.view === "chat" && !active; // still loading, or it was deleted
+  const page = lost ? "home" : route.view;
+  const spending = left === null ? `${money(spent)} today` : `${money(spent)} today, ${money(left)} left`;
+  const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
+  const lastSaid = active ? (active.messages[lastQuestion(active.messages)]?.content ?? "") : "";
+  const spendButton = (
+    <button className={`pill spend${left !== null && left < 1 ? " low" : ""}`} onClick={() => setSheet({ is: "spend", paused: false })}>
+      {loaded ? spending : "…"}
+    </button>
+  );
 
   return (
-    <div className="app">
-      {sideOpen && <div className="scrim" onClick={() => setSideOpen(false)} />}
-      <aside className={`side${sideOpen ? " open" : ""}`}>
-        <div className="side-top">
-          <button className="brand" style={{ border: 0, background: "none", cursor: "pointer", padding: 0 }} onClick={() => newChat()}>
-            <Logo />
+    <div className={`app at-${page}`}>
+      <aside className="rail" aria-label="Chats">
+        <div className="bar">
+          <h1 className="phone-only">Chats</h1>
+          <button className="brand wide-only" onClick={newChat} aria-label="Wayfold home">
+            <Mark />
             Wayfold
           </button>
-        </div>
-        <button className="px-nv" onClick={() => newChat()} style={{ color: "#ECEEE9" }}>
-          <span style={{ width: 24, height: 24, borderRadius: "50%", background: "#ECEEE9", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#0B0D0C", marginLeft: -2 }}>
-            <Icon d={I.plus} size={14} />
-          </span>
-          New chat
-        </button>
-        <button className={`px-nv kept-nav${view === "kept" ? " on" : ""}`} onClick={openKept}>
-          <Icon d={BOOKMARK} size={20} />
-          <span style={{ flex: 1 }}>Kept</span>
-          {kept.length > 0 && <span className="crew-role">{kept.length}</span>}
-        </button>
-        <div className="side-scroll">
-          <div className="side-sec">
-            <span className="px-label">Crew</span>
-            {CREW.map((a) => (
-              <button key={a.id} className="crewrow" onClick={() => newChat(a.id)} title={a.does}>
-                <AgentAv agent={a} />
-                <span style={{ flex: 1, minWidth: 0 }}>{a.name}</span>
-                <span className="crew-role">{a.role}</span>
-              </button>
-            ))}
-          </div>
-          {SKILLS.length > 0 && (
-            <div className="side-sec">
-              <span className="px-label">Skills</span>
-              <button
-                className="crewrow"
-                onClick={() => {
-                  setSideOpen(false);
-                  openSkills();
-                }}
-              >
-                <span className="skill-av">
-                  <Icon d={BOLT} size={14} />
-                </span>
-                <span style={{ flex: 1, minWidth: 0 }}>All {SKILLS.length} skills</span>
-                <kbd className="kbd">/</kbd>
-              </button>
-            </div>
-          )}
-          {todays.length > 0 && (
-            <div className="side-sec">
-              <span className="px-label">Today</span>
-              {todays.map((c) => (
-                <ChatRow key={c.id} c={c} on={view === "chat" && c.id === activeId} onOpen={() => openChat(c.id)} onDelete={() => removeChat(c.id)} />
-              ))}
-            </div>
-          )}
-          {older.length > 0 && (
-            <div className="side-sec">
-              <span className="px-label">Earlier</span>
-              {older.map((c) => (
-                <ChatRow key={c.id} c={c} on={view === "chat" && c.id === activeId} onOpen={() => openChat(c.id)} onDelete={() => removeChat(c.id)} />
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="safe">
-          <button onClick={() => void backUp()} disabled={!loaded || (!chats.length && !kept.length)}>
-            Back up chats
+          <button className="btn go" onClick={newChat}>
+            New chat
           </button>
-          <button onClick={() => fileRef.current?.click()} disabled={!loaded}>
+        </div>
+        <ChatList chats={chats} activeId={active?.id} ready={loaded} onOpen={openChat} onMenu={openMenu} />
+        <div className="rail-foot">
+          <button className="btn wide-only" onClick={() => go({ view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
+            <Icon d={I.kept} size={17} />
+            Kept{kept.length > 0 && ` (${kept.length})`}
+          </button>
+          <button className="btn" onClick={() => void backUp()}>
+            <Icon d={I.save} size={17} />
+            Back up
+          </button>
+          <button className="btn" onClick={() => fileRef.current?.click()}>
+            <Icon d={I.open} size={17} />
             Restore
           </button>
           <input
             ref={fileRef}
             type="file"
-            accept=".json,application/json"
+            accept="application/json,.json"
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -755,57 +599,56 @@ export default function Wayfold() {
             }}
           />
         </div>
-        <div className="fuel">
-          <div className="fuel-head">
-            <span>Portal fluid</span>
-            <span style={{ color: fuelColor }}>{fluidPct}%</span>
-          </div>
-          <div className="px-bar">
-            <i style={{ width: `${fluidPct}%`, background: fuelColor }} />
-          </div>
-          <div className="fuel-note">
-            {fluidPct === 0 ? "Past today's mark. " : fluidPct < 20 ? "Running low. " : ""}Refills in {loaded ? hoursToMidnight() : "…"}. It&apos;s a meter, not a limit.
-          </div>
-        </div>
       </aside>
 
       <main className="main">
-        <div className="topbar">
-          <button className="px-ib menu-btn" aria-label="Open menu" onClick={() => setSideOpen(true)}>
-            <Icon d={I.menu} size={20} />
-          </button>
-          <span className="title">{view === "kept" ? "Kept" : active ? active.title : ""}</span>
-          {(active || view === "kept") && (
-            <button className="px-ib" aria-label="New chat" onClick={() => newChat()}>
-              <Icon d={I.plus} />
-            </button>
-          )}
-        </div>
-
         {saving !== "ok" && (
-          <div className={`savewarn${saving === "low" ? "" : " bad"}`} role="alert">
+          <div className="savewarn" role="alert">
             <span>{SAVE_WARNING[saving]}</span>
-            <button className="px-btn" onClick={() => void backUp()}>
-              Back up
+            <button className="btn" onClick={() => void backUp()}>
+              Back up chats
             </button>
           </div>
         )}
 
+        {page === "chat" && active ? (
+          <header className="bar">
+            <button className="ib phone-only" aria-label="Back to chats" onClick={() => go({ view: "chats" })}>
+              <Icon d={I.back} />
+            </button>
+            <h1 className="chat-title">{active.title}</h1>
+            {roads.length > 1 && (
+              <button className="pill" onClick={() => setSheet({ is: "roads" })}>
+                <Icon d={I.road} size={15} />
+                {roads.length} roads
+              </button>
+            )}
+            <button className="ib" aria-label="Rename, pin or delete" onClick={() => openMenu(active.id)}>
+              <Icon d={I.more} />
+            </button>
+          </header>
+        ) : page === "kept" ? (
+          <header className="bar">
+            <h1>Kept</h1>
+            {spendButton}
+          </header>
+        ) : (
+          <header className="bar">
+            <h1 className="phone-only">Wayfold</h1>
+            <h1 className="wide-only">Where to, Adelin?</h1>
+            {spendButton}
+          </header>
+        )}
+
         <div
-          className={`scroll${warping ? " pn-warping" : ""}`}
+          className="scroll"
           ref={scrollRef}
-          onPointerDown={() => {
-            setPortalOpen(false);
-            setSkillsOpen(false);
-            setThinkOpen(false);
-          }}
           onScroll={(e) => {
-            if (view !== "chat") return; // Kept scrolls in the same box
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           }}
         >
-          {view === "kept" ? (
+          {page === "kept" ? (
             <KeptView
               kept={kept}
               checking={checking}
@@ -817,377 +660,198 @@ export default function Wayfold() {
               onRemove={removeKept}
               onOpenChat={openChat}
             />
-          ) : !active ? (
-            <div className="empty">
-              <Blip size={58} />
-              <h1 className="px-display">{loaded ? greeting() : "Hello, Adelin"}</h1>
-              <p className="px-lead">
-                {agent ? (
-                  <>
-                    {agent.name}: “{agent.hello}”
-                  </>
-                ) : (
-                  "Ask anything and Auto hands it to the right crew member. Or pick one:"
-                )}
-              </p>
-              <div className="crewgrid">
-                {CREW.filter((a) => a.id !== "blip").map((a) => (
-                  <button
-                    key={a.id}
-                    className="px-card"
-                    onClick={() => setAgent(a.id === newAgent ? "auto" : a.id)}
-                    style={a.id === newAgent ? { borderColor: a.color } : undefined}
-                    aria-pressed={a.id === newAgent}
-                  >
-                    <AgentAv agent={a} size={36} />
-                    <span>
-                      <b>{a.role}</b>
-                      <em style={{ color: a.color }}>{a.name}</em>
-                      <span>{a.does}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {agent && (
-                <div className="crew-try">
-                  <button className="try-ex" onClick={() => setDraft(agent.example)}>
-                    Try: “{agent.example}”
-                  </button>
-                  <button className="try-auto" onClick={() => setAgent("auto")}>
-                    Back to Auto
-                  </button>
-                </div>
-              )}
-              {SKILLS.some((k) => k.pinned) && (
-                <div className="skill-strip">
-                  <span className="px-label">Or start with a skill</span>
-                  <div className="skill-chips">
-                    {SKILLS.filter((k) => k.pinned).map((k) => (
-                      <button key={k.id} className={`skill-chip${k.id === newSkill ? " on" : ""}`} onClick={() => chooseSkill(k)} title={k.blurb}>
-                        <Icon d={BOLT} size={13} />
-                        {k.name}
-                      </button>
-                    ))}
-                    <button className="skill-chip more" onClick={() => openSkills()}>
-                      All {SKILLS.length} →
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className={`thread${warping ? "" : " pn-arrived"}`} key={active.id}>
-              {active.dim > 1 && (
-                <div className="dim-banner">
-                  <Swirl size={18} />
-                  <span>
-                    Dimension {active.dim}
-                    {active.forkedFrom ? ` · forked from “${active.forkedFrom}”` : ""}. Your original is untouched.
-                  </span>
-                </div>
-              )}
+          ) : page === "chat" && active ? (
+            <div key={active.id} className={`thread${folding ? " folding" : ""}`}>
+              {active.dim > 1 && <p className="road-note">Road {active.dim}. The original is still there.</p>}
               {active.messages.map((m, i) =>
                 m.role === "user" ? (
-                  <div key={m.id} className="px-user" style={{ whiteSpace: "pre-wrap" }}>
+                  <div key={m.id} className="q">
                     {m.content}
                   </div>
-                ) : m.council ? (
-                  <div key={m.id} className="msg-a">
-                    <div className="who">
-                      <Icon d={I.crew} size={18} />
-                      <b>Three takes</b>
-                    </div>
-                    <div className="council">
-                      {m.council.map((p) => (
-                        <div key={p.agentId} className="px-card">
-                          <div className="who" style={{ marginBottom: 10 }}>
-                            <AgentAv agent={AGENTS[p.agentId]} />
-                            <b>{AGENTS[p.agentId].name}</b>
-                            <span className="role-tag">{AGENTS[p.agentId].role}</span>
-                          </div>
-                          {p.error ? (
-                            <div className="err">{p.error}</div>
-                          ) : (
-                            <div className="px-prose">
-                              <Markdown text={p.content} />
-                              {!p.done && <span className="caret" />}
-                            </div>
-                          )}
-                          {p.note && <div className="note">{p.note}</div>}
-                          {/* A finished answer always has a cost, even if it is 0. */}
-                          {!m.streaming && p.cost === undefined && <div className="note">Unfinished.</div>}
-                        </div>
-                      ))}
-                    </div>
-                    {!m.streaming && (
-                      <div className="acts">
-                        <button className="px-ib" title="Fork from here into a new dimension" onClick={() => fork(active, i)} disabled={busy}>
-                          <Icon d={I.fork} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
                 ) : (
-                  <div key={m.id} className="msg-a">
-                    {m.agentId && (
-                      <div className="who">
-                        <AgentAv agent={AGENTS[m.agentId]} />
-                        <b>{AGENTS[m.agentId].name}</b>
-                        <span className="role-tag">{AGENTS[m.agentId].role}</span>
-                        {m.picked && <span className="picked-tag">Auto picked</span>}
-                        {m.model && m.model !== AGENTS[m.agentId].model && <span>· {MODELS[m.model].label}</span>}
-                        {m.skillId && SKILL_BY_ID[m.skillId] && <span className="skill-tag">· {SKILL_BY_ID[m.skillId].name}</span>}
-                      </div>
-                    )}
-                    {m.thinking && (!m.streaming || m.content) && (
-                      <button className="thought-tog" onClick={() => setOpenThoughts((o) => ({ ...o, [m.id]: !o[m.id] }))} aria-expanded={!!openThoughts[m.id]}>
-                        <Icon d={BRAIN} size={15} />
-                        {openThoughts[m.id] ? "Hide thinking" : "Show thinking"}
-                        {m.think && m.think !== "auto" && <span>· {THINKING[m.think].label}</span>}
-                      </button>
-                    )}
-                    {m.thinking && openThoughts[m.id] && (!m.streaming || m.content) && (
-                      <div className="thought">
-                        <Markdown text={m.thinking} />
-                      </div>
-                    )}
-                    {m.streaming && !m.content && (
-                      <div className="live-status">
-                        <span className="pulse" />
-                        <span className="live-label">
-                          {m.status === "Searching the web" || m.status === "Reading sources" ? <Icon d={GLOBE} size={14} /> : null}
-                          {m.status || "Thinking"}…
-                        </span>
-                        {m.thinking && <span className="live-thought">{lastLine(m.thinking)}</span>}
-                      </div>
-                    )}
-                    {m.error ? (
-                      <div className="err">{m.error}</div>
-                    ) : (
-                      (m.content || !m.streaming) && (
-                        <div className="px-prose">
-                          <Markdown text={m.content} />
-                          {m.streaming && <span className="caret" />}
-                        </div>
-                      )
-                    )}
-                    {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
-                    {m.sources && <Sources list={m.sources} />}
-                    {m.note && <div className="note">{m.note}</div>}
-                    {m.partial && <div className="note">Unfinished. Either the app closed before this reply was done, or it&apos;s still being written in another window.</div>}
-                    {!m.streaming && !m.error && (
-                      <div className="acts">
-                        <button className="px-ib" title="Copy" onClick={() => copy(m.id, m.content)}>
-                          <Icon d={copied === m.id ? I.check : I.copy} />
-                        </button>
-                        {m.sources && m.sources.length > 0 && m.content && (
-                          <button className="keep-btn" onClick={() => (kept.some((k) => k.msgId === m.id) ? openKept() : keep(active, i))}>
-                            <Icon d={BOOKMARK} size={16} />
-                            {kept.some((k) => k.msgId === m.id) ? "Kept · View" : "Keep"}
-                          </button>
-                        )}
-                        <button className="px-ib" title="Fork from here into a new dimension" onClick={() => fork(active, i)} disabled={busy}>
-                          <Icon d={I.fork} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <Reply
+                    key={m.id}
+                    m={m}
+                    index={i}
+                    last={i === active.messages.length - 1}
+                    busy={busy || folding}
+                    kept={keptIds.has(m.id)}
+                    copied={copied === m.id}
+                    skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
+                    act={act}
+                  />
                 ),
               )}
             </div>
+          ) : (
+            loaded &&
+            !(lost && !chats.length) && (
+              <div className="home">
+                <MapPicker who={newAgent} onPick={setAgent} />
+                {newAgent !== "auto" ? (
+                  <section>
+                    <h2 className="cap">
+                      {AGENTS[newAgent].name}: “{AGENTS[newAgent].hello}”
+                    </h2>
+                    <Row icon={<Figure who={newAgent} size={34} />} title={AGENTS[newAgent].example} note="Tap to try this one" onClick={() => setDraft(AGENTS[newAgent as AgentId].example)} />
+                  </section>
+                ) : recent.length ? (
+                  <section>
+                    <h2 className="cap">Pick up where you left off</h2>
+                    {recent.map((c) => (
+                      <Row key={c.id} icon={<Figure who={c.autoPick ? "auto" : c.agentId} size={34} />} title={c.title} note={`${whenShort(c.updatedAt)}. ${snippetOf(c)}`} onClick={() => openChat(c.id)} />
+                    ))}
+                  </section>
+                ) : (
+                  <section>
+                    <h2 className="cap">Not sure where to start?</h2>
+                    {STARTERS.map((id) => (
+                      <Row
+                        key={id}
+                        icon={<Figure who={id} size={34} />}
+                        title={AGENTS[id].example}
+                        note={`${AGENTS[id].name}, ${AGENTS[id].role}`}
+                        onClick={() => {
+                          setAgent(id);
+                          setDraft(AGENTS[id].example);
+                        }}
+                      />
+                    ))}
+                  </section>
+                )}
+              </div>
+            )
           )}
         </div>
 
-        {view === "chat" && (
-        <div className="composer-wrap">
-          <div className="composer-inner">
-            {portalOpen && (
-              <div className="portal-pop pop-in">
-                <button className="px-opt" onClick={portalFork} disabled={!active || busy}>
-                  <Icon d={I.fork} size={20} />
-                  <span>
-                    Fork into a new dimension
-                    <small>{active ? "Copy this chat and take it somewhere else. The original stays put." : "Start a chat first."}</small>
-                  </span>
-                </button>
-                <button className="px-opt" onClick={portalCouncil} disabled={busy}>
-                  <Icon d={I.crew} size={20} />
-                  <span>
-                    Get three takes
-                    <small>Research (Dr. Voss), Write (Quill) and Second opinion (Milo) answer {draft.trim() ? "your message" : "your last question"} side by side.</small>
-                  </span>
-                </button>
-                <button className="px-opt" onClick={portalReroll} disabled={!active || busy || !active.messages.some((m) => m.role === "user")}>
-                  <Icon d={I.reroll} size={20} />
-                  <span>
-                    Random dimension
-                    <small>Reroll the last answer from a different angle, in a new branch.</small>
-                  </span>
+        {page !== "kept" && (
+          <div className="foot">
+            {skill && (
+              <div className="skill-on">
+                <Icon d={I.bolt} size={16} />
+                <span>
+                  Using <b>{skill.name}</b>
+                </span>
+                <button className="ib" onClick={() => setSkill(undefined)} aria-label={`Turn off ${skill.name}`}>
+                  <Icon d={I.close} size={16} />
                 </button>
               </div>
             )}
-            {thinkOpen && (
-              <div className="portal-pop think-pop pop-in" role="dialog" aria-label="Thinking">
-                <div className="think-head">How hard should {agent ? agent.name : "they"} think?</div>
-                <div className="think-sec">Depth</div>
-                <div className="think-grid">
-                  {THINK_KEYS.filter((k) => THINKING[k].kind === "depth").map((k) => (
-                    <button key={k} className={`think-opt${k === think ? " on" : ""}`} onClick={() => setThink(k)}>
-                      <b>{THINKING[k].label}</b>
-                      <span>{k === "auto" ? `${MODELS[model].label}'s default` : THINKING[k].blurb}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="think-note">
-                  {agent?.method
-                    ? `${agent.name} always works the same way: ${agent.does.charAt(0).toLowerCase()}${agent.does.slice(1)}`
-                    : "Each crew member brings their own way of working: Dr. Voss searches the web, Chassis plans and builds, Quill drafts, Milo weighs the options."}
-                </div>
-              </div>
-            )}
-            {skillsOpen && (
-              <div className="portal-pop skill-pop pop-in" role="dialog" aria-label="Skills">
-                <div className="skill-search">
-                  <Icon d={BOLT} size={16} />
-                  <input
-                    ref={skillSearchRef}
-                    autoFocus
-                    value={skillQuery}
-                    onChange={(e) => {
-                      setSkillQuery(e.target.value);
-                      setSkillCursor(0);
-                    }}
-                    onKeyDown={onSkillKey}
-                    placeholder={`Search ${SKILLS.length} skills…`}
-                    aria-label="Search skills"
-                  />
-                  <button className="skill-x" onClick={() => setSkillsOpen(false)} aria-label="Close skills">
-                    ×
-                  </button>
-                </div>
-                <div className="skill-list">
-                  {skillMatches.length === 0 && <div className="skill-none">No skill matches “{skillQuery}”.</div>}
-                  {skillMatches.map((k, i) => {
-                    const prev = skillMatches[i - 1];
-                    const label = skillQuery.trim() ? null : k.pinned ? (i === 0 ? "Power tools" : null) : !prev || prev.pinned || prev.group !== k.group ? k.group : null;
-                    return (
-                      <div key={k.id}>
-                        {label && <div className="skill-group">{label}</div>}
-                        <button
-                          id={`sk-${i}`}
-                          className={`skill-row${i === skillCursor ? " cur" : ""}${k.id === skillId ? " on" : ""}`}
-                          onMouseEnter={() => setSkillCursor(i)}
-                          onClick={() => chooseSkill(k)}
-                        >
-                          <b>{k.name}</b>
-                          <span>{k.blurb}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <div className="px-composer">
-              {skill && (
-                <div className="skill-on">
-                  <Icon d={BOLT} size={14} />
-                  <span>
-                    Using <b>{skill.name}</b>
-                  </span>
-                  <button onClick={() => setSkill(undefined)} aria-label={`Turn off ${skill.name}`}>
-                    ×
-                  </button>
-                </div>
-              )}
+            <div className="ask">
+              <button className="ib" aria-label="Add to your message" onClick={() => setSheet({ is: "plus" })}>
+                <Icon d={I.plus} size={22} />
+              </button>
               <textarea
                 ref={taRef}
                 rows={1}
                 value={draft}
                 onChange={(e) => {
                   const v = e.target.value;
-                  if (SKILLS.length && v.startsWith("/") && !draft) {
-                    setDraft("");
-                    openSkills(v.slice(1));
-                    return;
-                  }
-                  setDraft(v);
+                  if (skills.length && v.startsWith("/") && !draft) setSheet({ is: "skills", first: v.slice(1) });
+                  else setDraft(v);
                 }}
                 onKeyDown={onKey}
-                placeholder={agent ? (skill ? `What should ${agent.name} work on?` : `Ask ${agent.name}…`) : skill ? "What should it work on?" : "Ask anything…"}
+                placeholder={page === "chat" ? "Ask a follow-up" : agent ? `Ask ${agent.name}` : "Ask anything"}
                 aria-label="Message"
               />
-              <div className="composer-row">
-                <button
-                  className="px-portal"
-                  onClick={() => {
-                    setSkillsOpen(false);
-                    setThinkOpen(false);
-                    setPortalOpen((v) => !v);
-                  }}
-                  aria-expanded={portalOpen}
-                >
-                  <Swirl size={18} />
-                  Portal
+              <button className="ib" aria-label={`Who answers: ${roleOf(pick)}`} onClick={() => setSheet({ is: "who" })}>
+                <Figure who={pick} size={32} />
+              </button>
+              {busy ? (
+                <button className="ib stop-it" onClick={stop} aria-label="Stop">
+                  <Icon d={I.stop} size={22} />
                 </button>
-                {SKILLS.length > 0 && (
-                  <button className="px-skills" onClick={() => (skillsOpen ? setSkillsOpen(false) : openSkills())} aria-expanded={skillsOpen} aria-label="Skills">
-                    <Icon d={BOLT} size={16} />
-                    <span>Skills</span>
-                  </button>
-                )}
-                <button
-                  className={`px-think${think !== "auto" ? " set" : ""}`}
-                  onClick={() => {
-                    setPortalOpen(false);
-                    setSkillsOpen(false);
-                    setThinkOpen((v) => !v);
-                  }}
-                  aria-expanded={thinkOpen}
-                  aria-label={`Thinking: ${THINKING[think].label}`}
-                >
-                  <Icon d={THINKING[think].web ? GLOBE : BRAIN} size={16} />
-                  <span>{THINKING[think].label}</span>
+              ) : (
+                <button className="ib go" onClick={send} aria-label="Send" disabled={!draft.trim() || folding}>
+                  <Icon d={I.send} size={22} />
                 </button>
-                <span className="grow" />
-                <select className="sel" value={pick} onChange={(e) => setAgent(e.target.value as Pick)} aria-label="Who answers">
-                  <option value="auto">Auto</option>
-                  {CREW.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.role} · {a.name}
-                    </option>
-                  ))}
-                </select>
-                <select className="sel model" value={model} onChange={(e) => setModel(e.target.value as ModelKey)} aria-label="Model">
-                  {(Object.keys(MODELS) as ModelKey[]).map((k) => (
-                    <option key={k} value={k}>
-                      {MODELS[k].label}
-                    </option>
-                  ))}
-                </select>
-                {busy ? (
-                  <button className="px-send" onClick={stop} aria-label="Stop" style={{ background: "#ECEEE9" }}>
-                    <Icon d={I.stop} />
-                  </button>
-                ) : (
-                  <button className="px-send" onClick={send} aria-label="Send" disabled={!draft.trim() || warping} style={draft.trim() ? undefined : { opacity: 0.45 }}>
-                    <Icon d={I.send} />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
-            <div className="fine">Wayfold can make mistakes in any dimension. Powered by Claude.</div>
-          </div>
-        </div>
-        )}
-
-        {warping && (
-          <div className="warp">
-            <div className="ring pn-bloom" />
+            <p className="fine wide-only">Wayfold can make mistakes. Powered by Claude.</p>
           </div>
         )}
       </main>
-      <div className={`toast-box${sideOpen || view === "kept" ? "" : " up"}`} role="status">
+
+      <nav className="tabs" aria-label="Pages">
+        <button onClick={newChat} aria-current={page === "home" ? "page" : undefined}>
+          <Icon d={I.map} size={22} />
+          Ask
+        </button>
+        <button onClick={() => go({ view: "chats" })} aria-current={page === "chats" ? "page" : undefined}>
+          <Icon d={I.chats} size={22} />
+          Chats
+        </button>
+        <button onClick={() => go({ view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
+          <Icon d={I.kept} size={22} />
+          Kept
+        </button>
+      </nav>
+
+      {sheet?.is === "portal" && (
+        <PortalSheet
+          onClose={() => setSheet(null)}
+          onAngle={() => anotherAngle(sheet.index)}
+          onElse={() => setSheet({ is: "else", index: sheet.index })}
+          onThree={() => fromAnswer(sheet.index, (c) => void runCouncil(c))}
+          onRoad={() => active && branch(active, sheet.index)}
+        />
+      )}
+      {sheet?.is === "else" && <WhoSheet title="Ask someone else" without={active?.messages[sheet.index]?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.index, p)} onClose={() => setSheet(null)} />}
+      {sheet?.is === "who" && <WhoSheet title="Who answers?" auto pick={pick} onPick={setAgent} onClose={() => setSheet(null)} />}
+      {sheet?.is === "plus" && (
+        <PlusSheet
+          skill={skill}
+          suggested={suggestSkill(skills, draft || lastSaid)}
+          skillCount={skills.length}
+          think={think}
+          model={model}
+          auto={pick === "auto"}
+          canThree={!busy && (!!draft.trim() || !!lastSaid)}
+          onSkills={() => setSheet({ is: "skills", first: "" })}
+          onSkill={setSkill}
+          onThink={setThink}
+          onModel={setModel}
+          onThree={threeTakes}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.is === "skills" && <SkillsSheet skills={skills} chosen={skillId} first={sheet.first} onPick={setSkill} onClose={() => setSheet(null)} />}
+      {sheet?.is === "spend" && (
+        <SpendSheet
+          spent={spent}
+          left={left}
+          limit={limit}
+          paused={sheet.paused}
+          onLimit={(n) => {
+            saveLimit(n);
+            setLimit(n);
+            if (sheet.paused && roomToday()) setSheet(null);
+          }}
+          onMore={() => {
+            allowMore();
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.is === "roads" && <RoadsSheet roads={roads} activeId={active?.id} onOpen={openChat} onClose={() => setSheet(null)} />}
+      {menuChat && (
+        <ChatMenu
+          chat={menuChat}
+          onRename={(title) => {
+            patchChat(menuChat.id, (c) => ({ ...c, title }));
+            setSheet(null);
+          }}
+          onPin={() => {
+            patchChat(menuChat.id, (c) => ({ ...c, pinned: !c.pinned }));
+            setSheet(null);
+          }}
+          onDelete={() => removeChat(menuChat.id)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+
+      <div className="toast-box" role="status">
         {toast && (
           <div className="toast">
             <span>{toast.text}</span>

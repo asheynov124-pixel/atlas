@@ -4,15 +4,31 @@ import { registerHooks } from "node:module";
 import "./load.mjs";
 
 const HOOKS = `
-let cells = [], at = 0, waiting = false, effects = [];
+let cells = [], at = 0, waiting = false, effects = [], spots = new Map(), seen = new Set();
 export let view = null;
 let App;
 const cell = (make) => (cells[at] ??= make(), cells[at++]);
 const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 const redraw = () => { if (!waiting) { waiting = true; queueMicrotask(draw); } };
+// Wayfold's own parts are drawn too, each keeping its state while it stays on screen. Markdown is left as it is.
+const LEAVE = new Set(["Markdown", "Sources"]);
+function expand(node, path) {
+  if (Array.isArray(node)) return node.map((n, i) => expand(n, path + "/" + (n?.key ?? i)));
+  if (!node || typeof node !== "object") return node;
+  if (typeof node.type === "function" && !LEAVE.has(node.type.name)) {
+    const spot = path + ":" + node.type.name + (node.key ?? "");
+    seen.add(spot);
+    if (!spots.has(spot)) spots.set(spot, []);
+    [cells, at] = [spots.get(spot), 0];
+    return expand(node.type(node.props), spot);
+  }
+  const children = node.props?.children;
+  return children === undefined ? node : { ...node, props: { ...node.props, children: expand(children, path + ">") } };
+}
 export function draw() {
-  waiting = false; at = 0; effects = [];
-  view = App();
+  waiting = false; effects = []; seen = new Set();
+  view = expand({ type: App, props: {} }, "");
+  for (const [spot, gone] of spots) if (!seen.has(spot)) { spots.delete(spot); for (const c of gone) c.off?.(); }
   for (const run of effects) run();
 }
 export const mount = (app) => { App = app; draw(); };
@@ -25,11 +41,13 @@ export const useMemo = (make, deps) => { const c = cell(() => ({})); if (!same(c
 export const useCallback = (fn, deps) => useMemo(() => fn, deps);
 export const useEffect = (fn, deps) => { const c = cell(() => ({})); if (!same(c.deps, deps)) { c.deps = deps; effects.push(() => { c.off?.(); c.off = fn(); }); } };
 export const useLayoutEffect = useEffect;
+export const useDeferredValue = (v) => v;
+export const memo = (part) => part;
 export const useSyncExternalStore = (listen, get) => { const c = cell(() => ({})); useEffect(() => listen(redraw), []); return (c.v = get()); };
 `;
 const REACT = "data:text/javascript," + encodeURIComponent(HOOKS);
 registerHooks({
-  resolve: (spec, context, next) => (spec === "react" && context.parentURL?.endsWith("/src/components/Wayfold.tsx") ? { url: REACT, shortCircuit: true } : next(spec, context)),
+  resolve: (spec, context, next) => (spec === "react" && context.parentURL?.includes("/src/components/") ? { url: REACT, shortCircuit: true } : next(spec, context)),
 });
 
 const every = globalThis.setInterval;
@@ -89,11 +107,12 @@ const textOf = (node) => {
 
 export const all = (match) => [...walk(react.view)].filter(match);
 export const byClass = (name) => all((n) => typeof n.props?.className === "string" && n.props.className.split(" ").includes(name)).map(textOf);
-export const button = (name) => all((n) => n.type === "button" && (n.props["aria-label"] === name || n.props.title === name || textOf(n).startsWith(name)))[0];
+export const button = (name, which) => all((n) => n.type === "button" && (n.props["aria-label"] === name || n.props.title === name || textOf(n).startsWith(name))).at(which === "last" ? -1 : 0);
 export const box = () => all((n) => n.type === "textarea")[0];
 
-export async function press(name) {
-  const b = button(name);
+/** Presses the last button with this name when `which` is "last", such as Portal under the newest answer. */
+export async function press(name, which) {
+  const b = button(name, which);
   if (!b) throw new Error(`No “${name}” button on screen`);
   if (!b.props.disabled) b.props.onClick();
   await settle();

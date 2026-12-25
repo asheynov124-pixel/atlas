@@ -42,7 +42,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   const lines = [
     agent.prompt,
     "",
-    "You are one of seven agents in Wayfold, a chat app where conversations can fork into alternate dimensions. The user is Adelin.",
+    "You are one of seven agents in Wayfold, a chat app where a conversation can split into separate roads. The user is Adelin.",
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
@@ -52,10 +52,16 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
       "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
     );
   }
+  if (mode === "second") {
+    lines.push(
+      "",
+      "Another crew member has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
+    );
+  }
   const methodPrompt = method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
   if (mode === "reroll") {
-    lines.push("", "This is an alternate-dimension take: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
+    lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
   return lines.join("\n");
 }
@@ -88,7 +94,7 @@ export async function POST(request: Request) {
   }
   const total = messages.reduce((n, m) => n + m.content.length, 0);
   if (total > MAX_CHARS) {
-    return Response.json({ error: "This dimension is too long. Fork it or start a new chat." }, { status: 413 });
+    return Response.json({ error: "This chat is too long to go on. Start a new one." }, { status: 413 });
   }
 
   let client: Anthropic;

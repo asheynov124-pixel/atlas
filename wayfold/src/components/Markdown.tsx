@@ -47,7 +47,7 @@ export function Sources({ list, label = "Sources" }: { list: { url: string; titl
   if (!list.length) return null;
   return (
     <div className="sources">
-      <span className="px-label">{label}</span>
+      <span className="cap">{label}</span>
       {list.map((src, k) => (
         <a key={src.url} href={src.url} target="_blank" rel="noreferrer">
           <b>{k + 1}</b>

@@ -2,10 +2,7 @@
 
 import { useState } from "react";
 import { sortKept, type Kept, type KeptUpdate } from "@/lib/kept";
-import { Icon } from "./Glyphs";
 import { Markdown, Sources } from "./Markdown";
-
-export const BOOKMARK = "M7 4h10v16l-5-4-5 4z";
 
 export type Checking = { id: string; status: string } | null;
 export type CheckNote = { text: string; bad?: boolean };
@@ -22,9 +19,9 @@ function Update({ u }: { u: KeptUpdate }) {
   return (
     <div className={`kept-update ${u.verdict}`}>
       <div className="kept-when">
-        <b>{u.verdict === "changed" ? "What changed" : "Minor news"}</b> · found {when(u.at)}
+        <b>{u.verdict === "changed" ? "What changed" : "Minor news"}</b>, found {when(u.at)}
       </div>
-      <div className="px-prose">
+      <div className="prose">
         <Markdown text={u.body} />
       </div>
       <Sources list={u.sources} label={u.cited ? "Sources" : "Pages it read"} />
@@ -60,9 +57,9 @@ function Card({
   const older = k.updates.filter((u) => u !== latest);
 
   return (
-    <article className="px-card kept-card">
+    <article className="card kept-card">
       {editing === null ? (
-        <h2 className="px-h3">{k.question}</h2>
+        <h2 className="kept-q">{k.question}</h2>
       ) : (
         <form
           className="kept-edit"
@@ -74,10 +71,10 @@ function Card({
         >
           <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={3} aria-label="Question to follow" autoFocus />
           <div className="kept-row">
-            <button className="px-btn pri" type="submit" disabled={!editing.trim()}>
+            <button className="btn go" type="submit" disabled={!editing.trim()}>
               Save
             </button>
-            <button className="px-btn" type="button" onClick={() => setEditing(null)}>
+            <button className="btn" type="button" onClick={() => setEditing(null)}>
               Cancel
             </button>
           </div>
@@ -85,7 +82,7 @@ function Card({
       )}
       {k.earlier && k.earlier.length > 0 && <div className="kept-when kept-earlier">Asked after: “{k.earlier[k.earlier.length - 1]}”</div>}
       <div className="kept-when">
-        Kept {when(k.keptAt)} · {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}
+        Kept {when(k.keptAt)}, {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}
       </div>
 
       {latest && <Update u={latest} />}
@@ -96,16 +93,16 @@ function Card({
             <span className="kept-status" role="status">
               {checking.status}…
             </span>
-            <button className="px-btn" onClick={onStop}>
+            <button className="btn" onClick={onStop}>
               Stop
             </button>
           </>
         ) : (
-          <button className="px-btn pri" onClick={onCheck} disabled={!!checking || editing !== null}>
+          <button className="btn go" onClick={onCheck} disabled={!!checking || editing !== null}>
             Check for changes
           </button>
         )}
-        <button className="px-btn ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <button className="btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           {open ? "Hide details" : "Details"}
         </button>
       </div>
@@ -122,23 +119,23 @@ function Card({
           ))}
           <div>
             <div className="kept-when">
-              <b>Original answer</b> · {when(k.answeredAt)}
+              <b>Original answer</b>, {when(k.answeredAt)}
             </div>
-            <div className="px-prose">
+            <div className="prose">
               <Markdown text={k.answer} />
             </div>
             <Sources list={k.sources} />
           </div>
           <div className="kept-row">
-            <button className="px-btn" onClick={() => setEditing(k.question)} disabled={mine}>
+            <button className="btn" onClick={() => setEditing(k.question)} disabled={mine}>
               Edit question
             </button>
             {hasChat && (
-              <button className="px-btn" onClick={onOpenChat}>
+              <button className="btn" onClick={onOpenChat}>
                 Open chat
               </button>
             )}
-            <button className="px-btn" onClick={onRemove} disabled={mine}>
+            <button className="btn" onClick={onRemove} disabled={mine}>
               Stop following
             </button>
           </div>
@@ -161,16 +158,12 @@ export function KeptView(props: {
 }) {
   return (
     <div className="thread kept">
-      <div>
-        <h1 className="px-h1">Kept questions</h1>
-        <p className="px-small kept-intro">
-          Tap Check for changes to search again. Each check uses portal fluid, about like asking a Research question. For news and general topics only: no
-          client names or facts. Saved on this device.
-        </p>
-      </div>
+      <p className="kept-intro">
+        Tap Check for changes to search the web again. A check costs about the same as asking Dr. Voss. Keep news and general topics here: no client names or facts.
+      </p>
       {props.kept.length === 0 && (
-        <div className="px-card kept-card">
-          <p className="px-body">Nothing kept yet. Ask Dr. Voss (Research) a question, then tap Keep under the answer.</p>
+        <div className="card kept-card">
+          <p>Nothing kept yet. Ask Dr. Voss a question, then tap Keep under the answer.</p>
         </div>
       )}
       {sortKept(props.kept).map((k) => (

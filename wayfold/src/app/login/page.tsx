@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Blip } from "@/components/Glyphs";
+import { Mark } from "@/components/Figures";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");
@@ -30,9 +30,9 @@ export default function LoginPage() {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <Blip size={64} />
-        <h1 className="px-h1">Wayfold</h1>
-        <p className="px-lead">Enter your passcode to open the portal.</p>
+        <Mark size={76} />
+        <h1>Wayfold</h1>
+        <p>Enter your passcode to open the map.</p>
         <input
           type="password"
           autoComplete="current-password"
@@ -42,10 +42,10 @@ export default function LoginPage() {
           placeholder="Passcode"
           aria-label="Passcode"
         />
-        <button className="px-btn pri" type="submit" disabled={busy}>
+        <button className="btn go wide" type="submit" disabled={busy}>
           {busy ? "Opening…" : "Open"}
         </button>
-        {err && <p className="px-small" style={{ color: "#FF8F8F", margin: 0 }}>{err}</p>}
+        {err && <p className="err" role="alert">{err}</p>}
       </form>
     </main>
   );

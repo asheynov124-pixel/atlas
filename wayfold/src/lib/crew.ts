@@ -18,7 +18,6 @@ export type Agent = {
   name: string;
   job: string;
   color: string;
-  glyph: string;
   model: ModelKey;
   role: string; // the job, in one or two words: what people pick them for
   does: string; // one line on what they actually do
@@ -33,8 +32,7 @@ export const CREW: Agent[] = [
     id: "voss",
     name: "Dr. Voss",
     job: "Research and deep dives",
-    color: "#8BE04E",
-    glyph: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M8 15h8",
+    color: "#2F7DC0",
     model: "sonnet",
     role: "Research",
     does: "Searches the web, checks sources and cites them.",
@@ -48,8 +46,7 @@ export const CREW: Agent[] = [
     id: "chassis",
     name: "Chassis",
     job: "Builds apps",
-    color: "#3FD9C9",
-    glyph: "M5 16h14l-1.5-5.5A2 2 0 0 0 15.6 9H8.4a2 2 0 0 0-1.9 1.5zM4 16v3h3v-3M17 16v3h3v-3M8 13h.01M16 13h.01",
+    color: "#1E9A8A",
     model: "sonnet",
     role: "Build",
     does: "Plans the app, then writes complete, working code.",
@@ -63,8 +60,7 @@ export const CREW: Agent[] = [
     id: "vee",
     name: "Vee",
     job: "Social posts",
-    color: "#FF7AB6",
-    glyph: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2M19 5l1.5-1.5M20 9h2",
+    color: "#E0559A",
     model: "sonnet",
     role: "Social",
     does: "Hooks, posts, captions and short video scripts.",
@@ -77,8 +73,7 @@ export const CREW: Agent[] = [
     id: "quill",
     name: "Quill",
     job: "Writing and editing",
-    color: "#E0C14E",
-    glyph: "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3",
+    color: "#E3A81E",
     model: "opus",
     role: "Write",
     does: "Drafts and edits in plain, sharp English.",
@@ -92,8 +87,7 @@ export const CREW: Agent[] = [
     id: "milo",
     name: "Milo",
     job: "Second opinions and fact checks",
-    color: "#F2B33D",
-    glyph: "M12 3l9 16H3zM12 10v4M12 17h.01",
+    color: "#E5662C",
     model: "opus",
     role: "Second opinion",
     does: "Finds the holes in a plan and makes the call.",
@@ -107,8 +101,7 @@ export const CREW: Agent[] = [
     id: "pip",
     name: "Pip",
     job: "Inbox and calendar",
-    color: "#8FB8FF",
-    glyph: "M4 6h16v12H4zM4 7l8 6 8-6",
+    color: "#7A68D8",
     model: "sonnet",
     role: "Admin",
     does: "Emails, schedules and to-do lists.",
@@ -121,15 +114,14 @@ export const CREW: Agent[] = [
     id: "blip",
     name: "Blip",
     job: "Your guide",
-    color: "#B4F47F",
-    glyph: "M12 3s-7 8-7 12.5A7 7 0 0 0 19 15.5C19 11 12 3 12 3z",
+    color: "#49A34B",
     model: "sonnet",
     role: "Everyday",
     does: "Quick answers to everything else.",
     example: "What can I cook with chickpeas and spinach?",
     hello: "Hi! I'm Blip. Ask me anything, or ask me who on the crew to talk to.",
     prompt:
-      "You are Blip, a small, friendly droplet of portal fluid and Wayfold's everyday helper. You answer everyday questions quickly and warmly. When a request clearly needs a specialist, answer what you can and name who to switch to: Dr. Voss (research with live web search), Chassis (building apps and code), Vee (social posts), Quill (writing and editing), Milo (second opinions and decisions), Pip (email, schedules, to-dos). Wayfold features: Auto picks the right crew member for a new chat; the Portal button can fork a chat into a new dimension, get three takes side by side, or reroll the last answer. Usage is measured in portal fluid, which refills every night; it is a meter, not a spending limit.",
+      "You are Blip, a small, friendly droplet and Wayfold's everyday helper. You answer everyday questions quickly and warmly. When a request clearly needs a specialist, answer what you can and name who to switch to: Dr. Voss (research with live web search), Chassis (building apps and code), Vee (social posts), Quill (writing and editing), Milo (second opinions and decisions), Pip (email, schedules, to-dos). How Wayfold works: Auto picks the right crew member for a new chat, or the user taps a face on the map. The Portal button under any answer can answer again from another angle, ask someone else on the crew, get three takes at once, or start a new road (a copy of the chat that goes its own way). The + button beside the message box turns on a skill, sets how hard to think, or picks the Claude model. Tapping the dollar amount shows today's spending and sets a daily limit.",
   },
 ];
 

@@ -19,12 +19,10 @@ const chat = {
 };
 const saved = new Map([["wf_chats_v1", JSON.stringify([chat])]]);
 globalThis.localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => void saved.set(k, v), removeItem: (k) => void saved.delete(k) };
-const { all, byClass, settle } = await import("./helpers/screen.mjs");
+const { byClass, press, settle } = await import("./helpers/screen.mjs");
 
 test("three takes: cards that were never finished say so", async () => {
-  const row = all((n) => n.props?.c?.id === "c")[0];
-  if (row.props.onOpen) row.props.onOpen();
-  else row.type(row.props).props.onClick();
+  await press("Tea or coffee?");
   await settle();
   assert.deepEqual(byClass("note"), ["Unfinished.", "Unfinished."]);
 });

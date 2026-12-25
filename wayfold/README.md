@@ -1,6 +1,6 @@
 # Wayfold
 
-A multiverse chat app: a crew of seven Claude-powered agents, a Portal button that forks a chat into a new dimension (or asks three agents at once, or rerolls an answer), and a daily tank of portal fluid that measures spend. The tank is a meter, not a limit.
+Your own AI crew, on a map. Seven Claude-powered agents, each with a job. Tap one on the map, or let Auto choose. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or starts a new road: a copy of the chat that goes its own way.
 
 ## Run it
 
@@ -16,7 +16,7 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 | Variable | What it does |
 |---|---|
 | `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required). Make it long: 16 characters or more. Letter case doesn't matter |
-| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | Dollars of model spend that make a full tank of portal fluid per day (default 5). Only a gauge: nothing stops at 0% |
+| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | The daily limit in dollars that a new device starts with (default 5). Tap the dollar amount in the app to change it |
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
 | `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
@@ -26,7 +26,7 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 Anyone who gets in spends your money, so set these up first:
 
 1. **A long passcode.** Four or five random words are easy to type and hard to guess. If yours is short, the server log says so.
-2. **A spending limit where the bill is.** Set a budget on your AI Gateway key in Vercel, or a spend limit in the Anthropic Console if you use `ANTHROPIC_API_KEY`. Wayfold has no limit of its own: the portal fluid tank only measures, in your browser.
+2. **A spending limit where the bill is.** Set a budget on your AI Gateway key in Vercel, or a spend limit in the Anthropic Console if you use `ANTHROPIC_API_KEY`. Wayfold's own daily limit is kept in each browser: it stops you from overspending by accident, not someone else.
 3. **A firewall rate limit.** In Vercel, open the project's Firewall and add a rate limit rule for paths that start with `/api/`.
 
 Wayfold also slows down wrong passcodes: after a few, that address has to wait, longer each time. A device that is already signed in is never held up. Changing the passcode or `WAYFOLD_SKILLS_KEY` signs every device out.
@@ -41,11 +41,11 @@ Your own uploaded Claude skills ride along, encrypted, in `src/lib/skills-pack.t
 WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- ~/.claude/plugins/synced/<id>
 ```
 
-Pick one with the Skills button or by typing `/` in the message box. It stays on for that chat until you turn it off.
+Pick one from the + button or by typing `/` in the message box. It stays on for that chat until you turn it off.
 
 ## Kept questions
 
-Tap Keep under a Research answer to follow that question. In Kept (the sidebar), "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs portal fluid. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
+Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
 
 ## What's where
 
@@ -57,13 +57,16 @@ Tap Keep under a Research answer to follow that question. In Kept (the sidebar),
 - `src/components/KeptView.tsx`: the Kept list
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
-- `src/components/Wayfold.tsx`: the whole app UI (sidebar, chat, Portal, fluid meter)
+- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `MapPicker`, `ChatList`, `Reply`, `Sheets`, `Figures` (the crew, drawn as folded paper)
+- `src/app/globals.css`: colors for day and night, and all the styling
+- `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and roads, skill search, the daily limit, page addresses (tested)
+- `src/app/api/credits/route.ts`: what's left in your Vercel AI Gateway credit
 - `src/proxy.ts`, `src/app/api/login`, `src/lib/auth.ts`, `src/lib/throttle.ts`: the passcode lock
 
 ## Where chats live
 
 Chats and kept questions are stored in the browser, in IndexedDB (`src/lib/vault.ts`), one record each. Every save merges with the stored copy (`src/lib/merge.ts`), so two open windows add to each other's work instead of erasing it. If the browser can't save, the app says so and tries again on the next change. Deleting can be undone for a few seconds.
 
-"Back up chats" in the sidebar saves everything as one readable JSON file, and "Restore" adds back whatever is missing. Until sync exists, that is also how to move chats to another device.
+"Back up" in Chats saves everything as one readable JSON file, and "Restore" adds back whatever is missing. Until sync exists, that is also how to move chats to another device.
 
 Older versions kept chats in localStorage. They are moved over on first open, and the old copy is left in place as a safety net.
