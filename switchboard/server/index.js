@@ -57,7 +57,7 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
   const tasks = new TaskStore(store);
   const spend = new SpendLedger(store);
   const bots = new BotStore(store);
-  const dispatch = new Dispatch(store, { runs, ...dispatchDeps });
+  const dispatch = new Dispatch(store, { runs, spend, ...dispatchDeps });
   const engine = new Engine({ store, runs, terminal, projects, tasks, spend, bots, dispatch });
   const scheduler = new Scheduler({ store, engine, tasks, projects, spend, bots });
   projects.attach({ engine, runs });
@@ -602,7 +602,7 @@ export function createApp({ dataDir, dispatchDeps, hosted = Boolean(process.env.
     return { ok: true };
   });
 
-  mountResearch(route, { store });
+  mountResearch(route, { store, spend });
 
   // ---------------------------------------------------------------- dispatch
 

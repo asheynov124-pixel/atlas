@@ -7,7 +7,7 @@ import path from 'node:path';
 import { streamModel } from './providers.js';
 import { resolveHomeVoice } from './engine.js';
 import { ACTION_TOOLS, REPORT_TOOL, ROUTINE_TOOL, validAction } from './actions.js';
-import { SpendCeilingError, textTokens } from './spend.js';
+import { SpendCeilingError } from './spend.js';
 
 export const DAY_LAST_HOUR = 20;
 const MIN_EVERY_HOURS = 3;
@@ -336,40 +336,19 @@ export class Scheduler {
     if (!provider) throw new Error('The Claude connection this check would use is gone.');
     const messages = [{ role: 'user', content: await this.context() }];
     const tools = [REPORT_TOOL, ...ACTION_TOOLS];
-    const hold = this.spend.beginCall({
+    const request = {
+      provider,
       model: voice.id,
-      inputTokens: textTokens({ system: CHECK_SYSTEM, messages, tools }),
-      at: this.now(),
-    });
+      system: CHECK_SYSTEM,
+      messages,
+      tools,
+      nativeTools: false,
+      signal: undefined,
+      settings: this.store.settings,
+    };
     let done = null;
-    try {
-      for await (const ev of streamModel({
-        provider,
-        model: voice.id,
-        system: CHECK_SYSTEM,
-        messages,
-        tools,
-        nativeTools: false,
-        signal: undefined,
-        settings: this.store.settings,
-      })) {
-        if (ev.type === 'done') done = ev.message;
-      }
-    } catch (err) {
-      this.spend.release(hold);
-      throw err;
-    }
-    if (done?.usage) {
-      await this.spend.settle(hold, {
-        model: done.servedBy || voice.id,
-        provider: provider.name,
-        usage: done.usage,
-        at: this.now(),
-      }).catch((err) => {
-        console.error('[spend]', err.message);
-      });
-    } else {
-      this.spend.release(hold);
+    for await (const ev of this.spend.meter(streamModel, request, { now: () => this.now() })) {
+      if (ev.type === 'done') done = ev.message;
     }
     return done;
   }
@@ -387,40 +366,19 @@ export class Scheduler {
     const prompt = this.bots.contextFor(bot, routine, this.now());
     const messages = [{ role: 'user', content: prompt.user }];
     const tools = [ROUTINE_TOOL, ...ACTION_TOOLS];
-    const hold = this.spend.beginCall({
+    const request = {
+      provider,
       model: voice.id,
-      inputTokens: textTokens({ system: prompt.system, messages, tools }),
-      at: this.now(),
-    });
+      system: prompt.system,
+      messages,
+      tools,
+      nativeTools: false,
+      signal: undefined,
+      settings: this.store.settings,
+    };
     let done = null;
-    try {
-      for await (const ev of streamModel({
-        provider,
-        model: voice.id,
-        system: prompt.system,
-        messages,
-        tools,
-        nativeTools: false,
-        signal: undefined,
-        settings: this.store.settings,
-      })) {
-        if (ev.type === 'done') done = ev.message;
-      }
-    } catch (err) {
-      this.spend.release(hold);
-      throw err;
-    }
-    if (done?.usage) {
-      await this.spend.settle(hold, {
-        model: done.servedBy || voice.id,
-        provider: provider.name,
-        usage: done.usage,
-        at: this.now(),
-      }).catch((err) => {
-        console.error('[spend]', err.message);
-      });
-    } else {
-      this.spend.release(hold);
+    for await (const ev of this.spend.meter(streamModel, request, { now: () => this.now() })) {
+      if (ev.type === 'done') done = ev.message;
     }
     return done;
   }

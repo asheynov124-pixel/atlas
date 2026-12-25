@@ -57,7 +57,7 @@ async function connections(app, body) {
       h(
         'div',
         { class: 'conn' },
-        h('div', { class: 'info' }, h('b', null, p.name), h('span', null, [presets.find((x) => x.key === p.preset)?.label || p.preset, p.baseUrl, p.hasKey ? `key ending ${p.keyTail}` : p.type === 'anthropic' ? 'this computer’s Anthropic sign-in' : 'no key'].filter(Boolean).join(' · ')), group?.error ? h('span', { style: 'display:block;color:var(--danger)' }, group.error) : null),
+        h('div', { class: 'info' }, h('b', null, p.name), h('span', null, [presets.find((x) => x.key === p.preset)?.label || p.preset, p.baseUrl, p.hasKey ? `key ending ${p.keyTail}` : p.type === 'anthropic' && (!p.baseUrl || /^https:\/\/api\.anthropic\.com(\/|$)/.test(p.baseUrl)) ? 'this computer’s Anthropic sign-in' : 'no key'].filter(Boolean).join(' · ')), group?.error ? h('span', { style: 'display:block;color:var(--danger)' }, group.error) : null),
         state,
         h('button', { class: 'btn small', type: 'button', onclick: async (e) => {
           e.currentTarget.disabled = true;
@@ -205,7 +205,7 @@ async function spendCard(app) {
     'div',
     { class: 'card' },
     h('h3', null, 'Daily spend and checks'),
-    h('p', null, 'Each morning, and again every few hours, Claude reads open tasks and any account you have connected. It messages you only when something needs you. A send, a payment, or a delete waits for your yes. API calls stop for the day once the ceiling is reached. The gap between checks stays at least three hours, so this does not spend the day’s credits by polling.'),
+    h('p', null, 'Each morning, and again every few hours, Claude reads open tasks and any account you have connected. It messages you only when something needs you. A send, a payment, or a delete waits for your yes. API calls stop for the day once the ceiling is reached. What Claude Code and Codex spend is not counted here, but they do not start once it is reached. The gap between checks stays at least three hours, so this does not spend the day’s credits by polling.'),
     estimate,
     h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Daily ceiling (dollars)'), ceiling), h('label', { class: 'field' }, h('span', null, 'Morning check (hour, 5–10)'), morning)),
     h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', null, 'Hours between checks (at least 3)'), every), h('label', { class: 'field' }, h('span', null, 'Timezone'), zone, h('small', null, 'Blank uses this computer’s timezone. For example America/New_York.'))),
