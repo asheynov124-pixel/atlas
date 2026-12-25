@@ -39,11 +39,13 @@ export class Auth {
   constructor(store) {
     this.store = store;
     this.envPassword = process.env.SWITCHBOARD_PASSWORD || '';
-    this.failures = new Map();
-    // One password for the whole app. A new address does not get a fresh set of tries.
-    this.globalLock = { count: 0, lockedUntil: 0, last: 0 };
+    // Two doors, each with its own lock: the public address, and everything
+    // else (this computer and a private network). A stranger who trips the
+    // public lock does not lock the owner's private way in.
+    this.doors = { public: newDoor(), private: newDoor() };
     this.initialPasswordFile = path.join(store.dir, 'initial-password.txt');
     this.firstRunPassword = null;
+    this.#matchSessionsToEnvPassword();
 
     if (!this.envPassword && !store.config.passwordHash) {
       const password = generatePassword();
@@ -70,30 +72,24 @@ export class Auth {
   }
 
   // Returns the number of seconds the caller must wait, or 0 if it may try.
-  throttle(ip) {
+  throttle(ip, door = 'private') {
     const now = Date.now();
-    return Math.max(waitLeft(this.failures.get(ip), now), waitLeft(this.globalLock, now));
+    const { failures, lock } = this.doors[door];
+    return Math.max(waitLeft(failures.get(ip), now), waitLeft(lock, now));
   }
 
-  recordFailure(ip) {
+  recordFailure(ip, door = 'private') {
     const now = Date.now();
-    this.failures.set(ip, strike(this.failures.get(ip), now, { forgiveQuiet: true }));
-    this.globalLock = strike(this.globalLock, now, { forgiveQuiet: false });
-    if (this.failures.size > 5000) this.#evictUnlocked();
+    const at = this.doors[door];
+    at.failures.set(ip, strike(at.failures.get(ip), now, { forgiveQuiet: true }));
+    at.lock = strike(at.lock, now, { forgiveQuiet: false });
+    if (at.failures.size > 5000) evictUnlocked(at.failures);
   }
 
-  recordSuccess(ip) {
-    this.failures.delete(ip);
-    this.globalLock = { count: 0, lockedUntil: 0, last: 0 };
-  }
-
-  // Drop old addresses that are not locked. A lock that is still running stays.
-  #evictUnlocked() {
-    const now = Date.now();
-    for (const [key, rec] of this.failures) {
-      if (this.failures.size <= 4000) return;
-      if (!rec || rec.lockedUntil <= now) this.failures.delete(key);
-    }
+  // A correct password clears the door it came through, and only that one.
+  recordSuccess(ip, door = 'private') {
+    this.doors[door].failures.delete(ip);
+    this.doors[door].lock = { count: 0, lockedUntil: 0, last: 0 };
   }
 
   createSession() {
@@ -109,12 +105,19 @@ export class Auth {
     const key = sha256(token);
     const session = this.store.config.sessions[key];
     if (!session) return null;
-    if (Date.now() - session.createdAt > SESSION_DAYS * 86_400_000) {
+    if (expired(session)) {
       delete this.store.config.sessions[key];
       this.store.saveConfig();
       return null;
     }
     return { key, ...session };
+  }
+
+  // Whether a session that was good earlier still is. Anything that stays
+  // open after the sign-in check has to keep asking this.
+  sessionStands(key) {
+    const session = this.store.config.sessions[key];
+    return Boolean(session) && !expired(session);
   }
 
   destroySession(key) {
@@ -147,16 +150,47 @@ export class Auth {
     return `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
   }
 
+  // Sessions belong to the password that opened them. A password set from
+  // outside changes while this app is stopped, so a salted hash of the last
+  // one is kept and compared at the start.
+  #matchSessionsToEnvPassword() {
+    const { config } = this.store;
+    const known = config.envPasswordHash;
+    if (this.envPassword ? verifyPassword(this.envPassword, known) : !known) return;
+    config.sessions = {};
+    if (this.envPassword) config.envPasswordHash = hashPassword(this.envPassword);
+    else delete config.envPasswordHash;
+    this.store.saveConfig();
+  }
+
   #pruneSessions() {
-    const now = Date.now();
     let changed = false;
     for (const [key, s] of Object.entries(this.store.config.sessions)) {
-      if (now - s.createdAt > SESSION_DAYS * 86_400_000) {
+      if (expired(s)) {
         delete this.store.config.sessions[key];
         changed = true;
       }
     }
     if (changed) this.store.saveConfig();
+  }
+}
+
+function expired(session) {
+  return Date.now() - session.createdAt > SESSION_DAYS * 86_400_000;
+}
+
+// One password for the whole app, so each door also has one lock shared by
+// every address. A new address does not get a fresh set of tries.
+function newDoor() {
+  return { failures: new Map(), lock: { count: 0, lockedUntil: 0, last: 0 } };
+}
+
+// Drop old addresses that are not locked. A lock that is still running stays.
+function evictUnlocked(failures) {
+  const now = Date.now();
+  for (const [key, rec] of failures) {
+    if (failures.size <= 4000) return;
+    if (!rec || rec.lockedUntil <= now) failures.delete(key);
   }
 }
 
@@ -166,7 +200,7 @@ function waitLeft(rec, now) {
 }
 
 // Five free tries, then a lock that doubles each time: 30s, 60s, 2m ... capped at 15m.
-// The app-wide lock does not forgive a quiet gap. Waiting, or arriving from a
+// A door's shared lock does not forgive a quiet gap. Waiting, or arriving from a
 // new address, does not start the count over. A correct password does.
 function strike(rec, now, { forgiveQuiet }) {
   const next = rec ? { ...rec } : { count: 0, lockedUntil: 0, last: 0 };
@@ -187,14 +221,30 @@ export function parseCookies(header) {
   return out;
 }
 
+function fromThisComputer(req) {
+  const remote = req.socket.remoteAddress || '';
+  return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+}
+
+function cloudflareAddress(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  return fromThisComputer(req) && typeof cf === 'string' ? cf : '';
+}
+
+// Which door a sign-in came through. Cloudflare names the visitor on all
+// public traffic. That header counts only when the tunnel on this computer
+// passed it on, so a direct caller cannot pick a door by sending it.
+export function signInDoor(req) {
+  return cloudflareAddress(req) ? 'public' : 'private';
+}
+
 // The address to throttle on. When the socket is a local proxy (a tunnel
 // running on this machine), trust the forwarding header it sets.
 export function clientIp(req) {
   const remote = req.socket.remoteAddress || '';
-  const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
-  if (local) {
-    const cf = req.headers['cf-connecting-ip'];
-    if (typeof cf === 'string' && cf) return cf;
+  if (fromThisComputer(req)) {
+    const cf = cloudflareAddress(req);
+    if (cf) return cf;
     const xff = req.headers['x-forwarded-for'];
     if (typeof xff === 'string' && xff) return xff.split(',').pop().trim();
   }

@@ -350,6 +350,7 @@ export class Engine {
     this.spend = spend;
     this.bots = bots;
     this.dispatch = dispatch;
+    this.closing = false;
   }
 
   createConversation(kind, settings) {
@@ -646,6 +647,9 @@ export class Engine {
 
   // One model reply, streamed to the browser and then stored.
   async #streamTurn(conv, run, target, { system, source, history, tools = [], effort, nativeTools = false, extra = {} }) {
+    // The app is stopping. No new model call is paid for; the saved
+    // conversation carries on at the next start.
+    if (this.closing) return new Promise(() => {});
     const msg = {
       id: newId('m'),
       role: 'assistant',

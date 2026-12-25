@@ -50,6 +50,7 @@ export class Store {
     this.dir = dir;
     this.queues = new Map();
     this.convCache = new Map();
+    this.loading = new Map();
     this.meta = new Map();
     this.removed = new Set();
     fs.mkdirSync(path.join(dir, 'conversations'), { recursive: true, mode: 0o700 });
@@ -58,7 +59,7 @@ export class Store {
     } catch {
       // Not fatal: some filesystems (network mounts) refuse chmod.
     }
-    this.config = this.#readSync('config.json', {});
+    this.config = this.#readConfig();
     this.config.providers ||= [];
     this.config.sessions ||= {};
     this.config.settings = mergeSettings(DEFAULT_SETTINGS, this.config.settings);
@@ -71,6 +72,31 @@ export class Store {
     } catch (err) {
       if (err.code === 'ENOENT') return fallback;
       throw new Error(`Could not read ${rel}: ${err.message}`);
+    }
+  }
+
+  // The password, the saved keys and the settings are all in this one file,
+  // so a damaged copy is replaced by its backup. It is never treated as
+  // missing: that would start again with a new password and no keys.
+  #readConfig() {
+    const read = (rel, fallback) => {
+      const config = this.#readSync(rel, fallback);
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Could not read ${rel}: it does not hold settings`);
+      return config;
+    };
+    try {
+      return read('config.json', {});
+    } catch (err) {
+      let config;
+      try {
+        config = read('config.json.bak');
+      } catch {
+        throw err;
+      }
+      console.error(`[store] ${err.message}. Using the backup copy instead. Everyone has to sign in again.`);
+      config.sessions = {};
+      this.write('config.json', config);
+      return config;
     }
   }
 
@@ -89,35 +115,41 @@ export class Store {
 
   // Writes to one file are chained so a slow write can never be overtaken by
   // a later one and leave stale data on disk.
-  write(rel, data) {
-    const file = path.join(this.dir, rel);
-    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 1);
+  #inTurn(file, job) {
     const prev = this.queues.get(file) || Promise.resolve();
-    const next = prev
-      .catch(() => {})
-      .then(async () => {
-        const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-        await fsp.writeFile(tmp, text, { mode: 0o600 });
-        await fsp.rename(tmp, file);
-      });
+    const next = prev.catch(() => {}).then(job);
     this.queues.set(file, next);
     // Callers that await get the failure; callers that save in passing must
     // not bring the process down, so it is also logged here.
     next
-      .catch((err) => console.error(`[store] could not write ${rel}: ${err.message}`))
+      .catch((err) => console.error(`[store] could not write ${path.relative(this.dir, file)}: ${err.message}`))
       .finally(() => {
         if (this.queues.get(file) === next) this.queues.delete(file);
       });
     return next;
   }
 
-  // Resolves once every write already under way has reached the disk.
-  flush() {
-    return Promise.allSettled([...this.queues.values()]);
+  write(rel, data) {
+    const file = path.join(this.dir, rel);
+    const text = typeof data === 'string' ? data : JSON.stringify(data, null, 1);
+    return this.#inTurn(file, () => replaceFile(file, text));
   }
 
+  // Resolves once every write has reached the disk, including any that is
+  // queued while the earlier ones finish.
+  async flush() {
+    while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
+  }
+
+  // The backup is written straight after the file, with the same contents, so
+  // a removed key or an old password does not stay behind in it.
   saveConfig() {
-    return this.write('config.json', this.config);
+    const file = path.join(this.dir, 'config.json');
+    const text = JSON.stringify(this.config, null, 1);
+    return this.#inTurn(file, async () => {
+      await replaceFile(file, text);
+      await replaceFile(`${file}.bak`, text).catch((err) => console.error(`[store] could not write config.json.bak: ${err.message}`));
+    });
   }
 
   get settings() {
@@ -135,10 +167,28 @@ export class Store {
     return [...this.meta.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  // Everyone who asks for a conversation gets the same object. Two copies
+  // would each be saved over the other.
   async getConversation(id) {
     if (!isId(id) || !this.meta.has(id)) return null;
     if (this.convCache.has(id)) return this.convCache.get(id);
-    const conv = JSON.parse(await fsp.readFile(this.#convPath(id), 'utf8'));
+    if (!this.loading.has(id)) this.loading.set(id, this.#loadConversation(id).finally(() => this.loading.delete(id)));
+    return this.loading.get(id);
+  }
+
+  async #loadConversation(id) {
+    const file = this.#convPath(id);
+    // A save that is still on its way holds newer text than the disk does.
+    await this.queues.get(file)?.catch(() => {});
+    let conv;
+    try {
+      conv = JSON.parse(await fsp.readFile(file, 'utf8'));
+    } catch (err) {
+      if (!this.meta.has(id)) return null;
+      throw err;
+    }
+    // Deleted while it was being read.
+    if (!this.meta.has(id)) return null;
     this.convCache.set(id, conv);
     if (this.convCache.size > 200) {
       // Drop the oldest cached entry; it is re-read from disk on next use.
@@ -192,14 +242,15 @@ export class Store {
   // ---- audit log (append-only) ----
 
   appendAudit(entry) {
+    const file = path.join(this.dir, 'audit.jsonl');
     const line = JSON.stringify({ at: Date.now(), ...entry }) + '\n';
-    return fsp.appendFile(path.join(this.dir, 'audit.jsonl'), line, { mode: 0o600 }).catch((err) => {
-      console.error(`[audit] could not write: ${err.message}`);
-    });
+    // A log line that cannot be written is reported, and stops nothing else.
+    return this.#inTurn(file, () => fsp.appendFile(file, line, { mode: 0o600 })).catch(() => {});
   }
 
   async readAudit(limit = 200) {
     try {
+      await this.queues.get(path.join(this.dir, 'audit.jsonl'))?.catch(() => {});
       const text = await fsp.readFile(path.join(this.dir, 'audit.jsonl'), 'utf8');
       const lines = text.split('\n').filter(Boolean).slice(-limit);
       return lines
@@ -217,6 +268,20 @@ export class Store {
       throw err;
     }
   }
+}
+
+// Puts new contents in place in one step. The contents reach the disk before
+// the name does, so a power cut leaves the old file or the new one, whole.
+async function replaceFile(file, text) {
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  const handle = await fsp.open(tmp, 'w', 0o600);
+  try {
+    await handle.writeFile(text);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await fsp.rename(tmp, file);
 }
 
 function metaOf(conv) {
