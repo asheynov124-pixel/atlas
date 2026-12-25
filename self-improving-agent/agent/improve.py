@@ -12,7 +12,7 @@ three times in all, and five times if three settle nothing. No miss is dropped:
     least three more tries than the old policy,
   - a case is broken if the new policy is right on at least two tries fewer than
     the old policy, out of the same number.
-Every case missed on its first try under the new skill is checked like this, and
+For a skill with a fix, every case missed on its first try is checked like this, and
 so is every case of the task types that the skill fixes. A case of another type
 that is right on its first try gets no second one. This makes luck unlikely to
 decide, not impossible.

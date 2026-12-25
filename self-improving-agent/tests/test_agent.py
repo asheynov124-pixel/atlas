@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent.__main__ import main
 from agent.brain import ClaudeBrain, SpendingCapReached
@@ -234,10 +235,11 @@ class PromotionTests(unittest.TestCase):
             self.assertEqual((brain.proposed, res.stopped), (1, "all train cases pass"))
 
     def test_a_case_the_skill_breaks_on_some_tries_vetoes_it(self):
-        for tries in ({1, 2}, {2, 4}):  # missed on the first try, or only when run again
+        for tries in ({1, 2}, {2, 3}, {2, 4}):  # missed on the first try, or only when run again
             res = self.improve(self.slips_under_the_new_skill("h5", tries))
             self.assertEqual([(i.accepted, i.reason) for i in res.iterations],
                              [(False, "broke held-out cases ['h5']: looks overfit")])
+            self.assertEqual((res.iterations[0].train, res.iterations[0].heldout), ("16/16", "8/9"))
             self.assertEqual(Policy.load(self.ws.root).skills, {})
 
     def test_a_shaky_case_does_not_veto_an_unrelated_skill(self):
@@ -266,6 +268,61 @@ class PromotionTests(unittest.TestCase):
             res = improve(ws, brain, Policy.load(ws.root), load_cases(ws.evals_path), max_iterations=budget)
             self.assertEqual((brain.proposed, res.train.line()), (1, "16/16"))
             self.assertEqual(Queues(ws).q["improve"], [])
+
+    def test_a_case_missed_on_most_tries_is_worked_on(self):
+        class Shaky(ScriptedBrain):
+            tries = 0
+            def solve(self, task, policy):
+                if task.id == "t8" and not policy.skills:
+                    self.tries += 1
+                    return Answer("" if self.tries % 3 else GOLD[task.input])  # wrong, wrong, right, and so on
+                return super().solve(task, policy)
+        brain = Shaky()
+        res = self.improve(brain)
+        self.assertEqual((brain.proposed, res.train.line(), res.stopped), (1, "15/16", "no further proposals"))
+        self.assertEqual(Queues(self.ws).q["improve"], ["train cases still failing for type 'date'"])
+        res = self.improve(Shaky([("us-dates", "Slash dates are month first.")]))
+        self.assertEqual([(i.accepted, i.train) for i in res.iterations], [(True, "16/16")])
+
+    def test_a_miss_found_at_the_gate_is_not_forgotten(self):
+        class Shaky(ScriptedBrain):
+            tries = 0
+            def solve(self, task, policy):
+                if task.id == "t8" and policy.skills:  # right, wrong, wrong, and right from then on
+                    self.tries += 1
+                    return Answer("" if self.tries in (2, 3) else GOLD[task.input])
+                return super().solve(task, policy)
+        brain = Shaky([("money-parens", "Parentheses mean a negative amount.")],
+                      wrong=lambda t, p: t.id in ("t8", "t11", "h6") and not p.skills)
+        res = self.improve(brain)
+        self.assertEqual([(i.accepted, i.train) for i in res.iterations], [(True, "15/16")])
+        self.assertEqual((brain.proposed, res.train.line(), res.stopped), (2, "15/16", "no further proposals"))
+
+    def test_one_slip_on_the_fixed_case_does_not_refuse_the_skill(self):
+        dates, parens = ("us-dates", "Slash dates are month first."), ("money-parens", "Parentheses mean negative: (45.00) is -4500.")
+        for skill, ids, slips_on in ((dates, {"t8"}, "t8"), (parens, {"t11", "h6"}, "h6")):
+            for slip in (1, 2, 3):
+                class Slips(ScriptedBrain):
+                    tries = 0
+                    def solve(self, task, policy):
+                        if policy.skills and task.id == slips_on:
+                            self.tries += 1
+                            if self.tries == slip:
+                                return Answer("")
+                        return super().solve(task, policy)
+                res = self.improve(Slips([skill], wrong=lambda t, p: t.id in ids and not p.skills))
+                self.assertEqual([(i.accepted, i.train, i.heldout) for i in res.iterations], [(True, "16/16", "9/9")], (slips_on, slip))
+
+    def test_a_skill_gets_no_credit_for_a_case_the_old_policy_mostly_passes(self):
+        class TwoSlips(ScriptedBrain):
+            tries = 0
+            def solve(self, task, policy):
+                if task.id == "t8" and not policy.skills:
+                    self.tries += 1
+                    return Answer("" if self.tries in (1, 3) else GOLD[task.input])
+                return super().solve(task, policy)
+        res = self.improve(TwoSlips([("no-op", "Be careful.")]))
+        self.assertEqual([i.accepted for i in res.iterations], [False])
 
     def test_a_table_with_reworded_inputs_is_rejected(self):
         table = "1,234.50 -> 123450\n1.234,50 -> 123450\n(45.00) -> -4500\n0.99 -> 99"
@@ -352,6 +409,40 @@ class QueueTests(unittest.TestCase):
             run_goal(ws, self.StopsAfter(2, ConnectionError()), Policy.load(ws.root), "phone: 555-0142\nmoney: 45.00")
         self.assertEqual(Queues(ws).q["improve"], [self.ITEM])
 
+    def test_an_error_during_a_run_leaves_every_unfinished_item_on_file(self):
+        ws, goal = fresh_ws(), "slug: a b\nmoney: 45.00\nslug: c d"
+        with self.assertRaises(ConnectionError):
+            run_goal(ws, self.StopsAfter(1, ConnectionError("no network")), Policy.load(ws.root), goal)
+        self.assertEqual(Queues(ws).q["blocked"], ["money: '45.00' (stopped by an error)", "slug: 'c d' (stopped by an error)"])
+        report = next(ws.runs.glob("*/report.md")).read_text()
+        self.assertEqual(report.count("| blocked | stopped by an error: ConnectionError |"), 2)
+        self.assertIn("| `a-b` | done |", report)
+        run_goal(ws, OfflineBrain(), Policy.load(ws.root), goal)
+        self.assertEqual(Queues(ws).q["blocked"], [])
+
+    def cli(self, brain, *args):
+        out = io.StringIO()
+        with mock.patch("agent.__main__.make_brain", lambda *a: brain), contextlib.redirect_stdout(out):
+            code = main(["--root", str(fresh_ws().root), *args])
+        return code, out.getvalue()
+
+    def test_answers_are_printed_when_the_cap_stops_the_command(self):
+        items = "phone: 973-555-0142; slug: a b; money: 45.00"
+        goal = fresh_ws().root / "goal.txt"
+        goal.write_text(items.replace("; ", "\n"))
+        for args in (("clean", items), ("run", str(goal))):
+            code, out = self.cli(self.StopsAfter(2, SpendingCapReached("cap")), *args)
+            self.assertEqual(code, 3)
+            for text in ("+19735550142", "a-b", "spending cap exhausted", "stopped: cap"):
+                self.assertIn(text, out)
+            self.assertNotIn("runs/", out)
+
+    def test_clean_says_why_an_item_failed(self):
+        code, out = self.cli(OfflineBrain(), "clean", "phone: (555) 123-4567; slug: a b")
+        self.assertEqual(code, 4)
+        self.assertIn("FAIL phone: (555) 123-4567", out)
+        self.assertIn("(the input is not a US phone number)", out)
+
     def test_status_can_clear_the_improve_list(self):
         ws = fresh_ws()
         run_goal(ws, OfflineBrain(), Policy.load(ws.root), "phone: 555-0142", token_budget=0)
@@ -416,7 +507,8 @@ class VerifierStrictnessTests(unittest.TestCase):
     def test_phone_extension_is_not_part_of_the_number(self):
         for ext in (" ext 1234", " ext. 12", " Extension 5", " x12", "x1234", " #7", ", ext: 9", " (ext. 12)",
                     " - ext 12", " - x12", "; ext 12", ";ext=12", " ext #12", " ext-12", " extn 12", " / x12", "/ext 12",
-                    ". Ext 12", " ext. 12.", " ext no. 12", " \u2013 ext 12", " ext 12 (front desk)"):
+                    ". Ext 12", " ext. 12.", " ext no. 12", " \u2013 ext 12", " ext 12 (front desk)",
+                    " extension number 12", " ext. num 12", " ex. 12", " ext 12 or 13", " ext 12, after 5pm"):
             i = "(973) 555-0142" + ext
             self.assertTrue(verify(Task("x", "phone", i), "+19735550142").ok, i)
         self.assertFalse(verify(Task("x", "phone", "(973) 555-0142 ext 1234"), "+15501421234").ok)
@@ -425,6 +517,7 @@ class VerifierStrictnessTests(unittest.TestCase):
         for i, o in (("+44 20 7946 0958", "+12079460958"), ("+65 6123 4567", "+16561234567"),
                      ("+1 23 456 7890", "+11234567890"), ("06 12 34 56 78", "+10612345678"),
                      ("1 973 555 014", "+11973555014"), ("973-555-0142 or 201-555-0188", "+12015550188"),
+                     ("973-555-0142 ext 12 or 201-555-0188", "+19735550142"),
                      ("65 6123 4567", "+16561234567"), ("49 30 123456", "+14930123456"),
                      ("973-155-0142", "+19731550142"), ("\uff0b65 6234 5678", "+16562345678")):
             self.assertFalse(verify(Task("x", "phone", i), o).ok, (i, o))
