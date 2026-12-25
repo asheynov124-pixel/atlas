@@ -1,6 +1,6 @@
 // Connections and settings.
 import { get, post, patch, del } from './api.js';
-import { h, fail, toast, confirmBox, dialog, when, duration } from './util.js';
+import { h, fail, toast, confirmBox, dialog, when, duration, showHidden } from './util.js';
 import { loadModels, forgetModels, modelPicker } from './models.js';
 
 const TABS = [
@@ -323,11 +323,11 @@ async function activity(app, body) {
   const detail = (e) => {
     if (e.kind === 'ai_command') {
       const outcome = e.decision === 'denied' ? 'you declined' : e.timedOut ? 'timed out' : e.stopped ? 'stopped' : `exit ${e.exitCode}${e.durationMs !== undefined ? `, ${duration(e.durationMs)}` : ''}`;
-      return h('div', null, h('code', null, e.ran || e.proposed), h('div', { class: 'muted' }, `${e.model} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
+      return h('div', null, h('code', null, showHidden(e.ran || e.proposed || '')), h('div', { class: 'muted' }, `${e.model} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
     }
     if (e.kind === 'ai_action') {
       const outcome = e.decision === 'denied' ? 'you declined' : e.carriedOut ? 'done' : 'you approved';
-      return h('div', null, h('code', null, e.final || e.proposed), h('div', { class: 'muted' }, `${e.action} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
+      return h('div', null, h('code', null, showHidden(e.final || e.proposed || '')), h('div', { class: 'muted' }, `${e.action} · ${outcome}${e.edited ? ' · edited by you' : ''}`));
     }
     if (e.ip) return `from ${e.ip}`;
     if (e.name) return e.name;

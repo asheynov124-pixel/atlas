@@ -1,7 +1,7 @@
 // A project: one coordinator chat, standing instructions, shared memory, a
 // library, and threads that run beside each other and report back.
 import { get, post, patch, del } from './api.js';
-import { h, fill, fail, toast, confirmBox, dialog, promptBox, openMenu, when, icon } from './util.js';
+import { h, fill, fail, toast, confirmBox, dialog, promptBox, openMenu, when, icon, showHidden } from './util.js';
 import { loadModels, hasClaude, hasConnections } from './models.js';
 
 const COLUMNS = [
@@ -212,7 +212,7 @@ async function openProject(app, id) {
         status,
       ),
       thread.summary ? h('p', { class: 'muted' }, thread.summary) : null,
-      thread.waitingOn ? h('p', { class: 'waiting-on' }, thread.waitingOn) : null,
+      thread.waitingOn ? h('p', { class: 'waiting-on' }, showHidden(thread.waitingOn)) : null,
     );
   }
 
