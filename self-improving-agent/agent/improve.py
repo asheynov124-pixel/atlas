@@ -127,6 +127,7 @@ def _confirm(brain: Brain, old: Policy, new: Policy, prop: Proposal, cases: dict
     problem = broken(lambda t, now: t.id not in once)
     if problem:
         return False, problem
+
     def fixed(tasks, was, now, _) -> list[Task]:
         return [t for t in tasks if t.id in once - was.passed and holds(brain, new, t, now)]
 
@@ -140,7 +141,7 @@ def _confirm(brain: Brain, old: Policy, new: Policy, prop: Proposal, cases: dict
     problem = broken(lambda t, now: t.id in once and t.type in types and not always_right(brain, new, t, now))
     if problem:
         return False, problem
-    return True, f"fixed {len(fixed_t)} train case(s); no regressions" + ("" if fixed_h else "; held-out unchanged")
+    return True, f"fixed {len(fixed_t)} train case(s); no regressions seen" + ("" if fixed_h else "; held-out unchanged")
 
 
 def _quotes(markdown: str, task: Task) -> bool:
