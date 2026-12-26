@@ -1,0 +1,5 @@
+// node rival/champions/check.ts [maps=12]  plays every bot on the studio's own core against its two scripted moguls.
+import fs from 'node:fs'; import * as C from '../core/index.ts'; import { makeBot } from './bots.ts'
+const D = JSON.parse(fs.readFileSync(new URL('./bots.json', import.meta.url), 'utf8')), n = +(process.argv[2] ?? 12); let hi = 0
+for (const b of D.bots) { const bot = makeBot(b), w = [0, 0]; [C.steady, C.reader].forEach((foe, k) => { for (let m = 0; m < n; m++) { const s = C.createMatch(900001 + m * 7919), me = m & 1; s.logOn = false; while (!s.over) { const o = C.observe(s, me); for (const x of o) if (x > hi) hi = x; const a = bot.act(o); if (a.length !== 16 || a.some((x) => !(x >= -1 && x <= 1))) throw new Error('bad action'); C.step(s, me ? [foe(s, 0), a] : [a, foe(s, 1)]) } if (s.winner === me) w[k]++ } }); const far = bot.act(new Array(184).fill(1e9)); if (far.some((x) => !(x >= -1 && x <= 1))) throw new Error('long game'); console.log(`${b.name}: beats steady ${w[0]}/${n}, reader ${w[1]}/${n}`) }
+console.log('largest observation seen', hi.toFixed(3))

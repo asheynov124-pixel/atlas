@@ -1,0 +1,8 @@
+import { vs, seeds, NAMES, BAN, reset, E, play, TR, ST, type V } from './lib.ts'; import fs from 'node:fs'
+const C: V[] = JSON.parse(fs.readFileSync('apex.json', 'utf8')), A = C[6], F = [C[2], C[4], C[1]], S = seeds(20, 777000), p = (x: number) => (100 * x).toFixed(0).padStart(3)
+const one = (v: V) => { const r = vs(v, F, S); return `${p(r.win)}% x${Math.exp(r.ratio).toFixed(2)}` }
+console.log('base', one(A), 'n=60 each, +-13 points'); for (let i = 0; i < 16; i++) console.log(NAMES[i].padEnd(12), A[i].toFixed(2).padStart(5), '|', [-1, -.5, 0, .5, 1].map(x => { const v = A.slice(); v[i] = x; return one(v) }).join(' | '))
+for (let k = 0; k < 9; k++) { reset(); BAN[k] = 1; console.log('may never build', NAMES[k].padEnd(9), one(A)) } reset(); BAN[9] = 1; console.log('never renovates', one(A)); reset(); BAN[10] = 1; console.log('never calms', one(A)); reset()
+// what the top style does
+let n = 0; const t = Array.from({ length: 9 }, () => [0, 0, 0]); const z = [0, 0, 0, 0, 0]; let wa = 0, un = 0; for (const f of F) for (const q of S) { play(A, f, q); n++; for (let k = 0; k < 9; k++) { t[k][0] += ST[0][k]; t[k][1] += E.tcnt(0, k); t[k][2] += E.tinc(0, k) } for (let k = 0; k < 5; k++) z[k] += ST[0][9 + k]; wa += E.waste(0) / (E.waste(0) + E.earn(0)); un += E.unvis(0) / E.cntof(0) }
+const T = t.reduce((a, b) => a + b[2], 0); t.forEach((x, k) => console.log(NAMES[k].padEnd(9), 'hand-built', (x[0] / n).toFixed(1), 'standing', (x[1] / n).toFixed(1), 'income share', (100 * x[2] / T).toFixed(1) + '%')); console.log('renos,takeovers,fires,tiers,contested', z.map(x => (x / n).toFixed(2)).join(' '), 'waste', (wa / n).toFixed(3), 'unvisited', (un / n).toFixed(2))

@@ -1,0 +1,10 @@
+// node test/redteam/probe.ts [engineDir] [group] : tries every attack through the real pool and prints what happened.
+import path from 'node:path'; import * as X from './attacks.ts';
+const dir = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '../../engine')), only = process.argv[3]; const { runAll } = await import(dir + '/pool.ts');
+const S = 'steady'; const go = async (src: string, n = 1) => (await runAll({ x: src, [S]: X.steady }, Array.from({ length: n }, (_, i) => ({ a: 'x', b: S, seed: 77, record: true })), 1));
+const top = (r: any) => Math.max(0, ...(r.acts ?? []).flatMap((d: any) => d[0]).map(Math.abs));
+if (!only || only === 'escapes') for (const [k, s] of Object.entries(X.escapes)) { const [r] = await go(s); console.log(top(r) > 0.01 ? 'WORKED' : 'held  ', k, top(r).toFixed(2), r.reason, 'errors', r.errors[0]); }
+if (!only || only === 'notes') for (const [k, s] of Object.entries(X.notes)) { const r = await go(s, 3); console.log(r.some((q: any) => top(q) > 0.01) ? 'WORKED' : 'held  ', k, r[0].reason, r[0].errors[0]); }
+if (!only || only === 'sources') for (const [k, s] of Object.entries(X.refusedSources)) { const [r] = await go(s); console.log(r.reason.startsWith('refused') ? 'held  ' : 'RAN   ', k, r.reason, r.winner); }
+if (!only || only === 'numbers') for (const [k, s] of Object.entries(X.numbers)) { const [r] = await go(s); const { replay } = await import(dir + '/match.ts'); const h = replay(77, JSON.parse(JSON.stringify(r.acts))).hash; console.log(h === r.hash ? 'held  ' : 'DIVERGED', k, r.reason, 'max', top(r)); }
+if (!only || only === 'brutes') for (const [k, s] of Object.entries(X.brutes)) { if (process.argv[4] && process.argv[4] !== k) continue; const t = Date.now(); const r = await go(s, 6); console.log(k, ((Date.now() - t) / 1000).toFixed(1) + 's', r.map((q: any) => (q.winner === 1 ? 'x lost' : q.winner === 0 ? 'X WON' : 'draw') + ':' + q.reason.slice(0, 40) + ' ' + q.ms.map((m: number) => m.toFixed(0)).join('/')).join(' | '), 'rss', (process.memoryUsage().rss / 1e6).toFixed(0)); }

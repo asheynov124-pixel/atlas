@@ -1,0 +1,12 @@
+node_modules/
+*.log
+*.pid
+.shots/
+practice/coaches/*/*
+!practice/coaches/*/bot.js
+practice/train/
+coaches/*/lab/
+exploiters/*/lab/
+site/proto-*/node_modules/
+evolved/*.tmp
+evolved/state.json
