@@ -25,9 +25,10 @@ import { addHighlights, loadPdf, locate, readMarks, textBoxes } from "./pdfwork.
 import { indexMatter, unreadNote } from "./record.ts";
 import { chronology } from "./trial.ts";
 import type { Finding, Forum, RecordDoc } from "./types.ts";
+import { asBlocks, fromDocx, listDrafts, openDraft, saveDraftFile, savePdf, DRAFTS, type Printer } from "./write.ts";
 import { audit, tokenVerifier, type FirmUser } from "./auth.ts";
 
-export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource; /** When set, every /api call must carry a token from the firm's tenant, and is written to the matter's audit log. */ verify?: (token: string) => Promise<FirmUser> }
+export interface ServerOptions { model?: ModelProvider; source?: AuthoritySource; /** Prints HTML to PDF; the app supplies it. */ print?: Printer; /** When set, every /api call must carry a token from the firm's tenant, and is written to the matter's audit log. */ verify?: (token: string) => Promise<FirmUser> }
 
 // The packaged app keeps the pane and workspace pages elsewhere and says where.
 const ADDIN = process.env.LS_ADDIN_DIR ? join(process.env.LS_ADDIN_DIR, "/") : fileURLToPath(new URL("../addin/", import.meta.url));
@@ -97,7 +98,7 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         return send(200, agencyAppealTimeline({ served, filed }));
       }
       if (req.method === "GET" && url.pathname === "/api/capabilities")
-        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify });
+        return send(200, { ai: opts.model?.name ?? null, citator: opts.source?.name ?? null, find: !!(opts.source as Partial<LibrarySource> | undefined)?.searchable, signIn: !!opts.verify, pdf: !!opts.print });
       if (req.method === "POST" && url.pathname === "/api/authorities") {
         const body = (await readBody()) as { paragraphs: { text: string }[]; forum?: Forum; citator?: boolean };
         const forum: Forum = body.forum === "dnj" ? "dnj" : "nj-state";
@@ -204,6 +205,29 @@ export function createHandler(matterDir: string, opts: ServerOptions = {}) {
         await mkdir(join(matterDir, "marked"), { recursive: true });
         await writeFile(marked(d), await addHighlights(data, [{ page: phys, rects, note: String(body.note ?? "").slice(0, 2000) }]));
         return send(200, { saved: `marked/${basename(d.file)}`, lines: rects.length });
+      }
+      // The Write screen: drafts live in the matter's Drafts folder as ordinary Word files.
+      if (req.method === "GET" && url.pathname === "/api/drafts") return send(200, await listDrafts(matterDir));
+      if (req.method === "GET" && url.pathname === "/api/drafts/open") return send(200, await openDraft(matterDir, url.searchParams.get("name") ?? ""));
+      if (req.method === "GET" && url.pathname === "/api/drafts/pdf") {
+        const data = await readFile(join(matterDir, DRAFTS, basename(url.searchParams.get("file") ?? "").replace(/\.pdf$/i, "") + ".pdf")).catch(() => undefined);
+        if (!data) return send(404, { error: "No such PDF" });
+        res.writeHead(200, { "content-type": "application/pdf", "cache-control": "no-store" });
+        return res.end(data);
+      }
+      if (req.method === "POST" && url.pathname === "/api/drafts/import") {
+        const parts: Buffer[] = []; let size = 0;
+        for await (const c of req) { size += (c as Buffer).length; if (size > 50e6) throw new Error("That file is too large to open here."); parts.push(c as Buffer); }
+        return send(200, await fromDocx(Buffer.concat(parts)));
+      }
+      if (req.method === "POST" && url.pathname === "/api/drafts/save") {
+        const body = (await readBody()) as { name: string; was?: string; blocks: unknown };
+        return send(200, await saveDraftFile(matterDir, body.name, asBlocks(body.blocks), body.was));
+      }
+      if (req.method === "POST" && url.pathname === "/api/drafts/pdf") {
+        if (!opts.print) return send(409, { error: "Making a PDF needs the Litigation Suite app." });
+        const body = (await readBody()) as { name: string; blocks: unknown; tables?: boolean };
+        return send(200, await savePdf(matterDir, body.name, asBlocks(body.blocks), opts.print, body.tables !== false));
       }
       if (req.method === "GET") {
         const rel = normalize(url.pathname === "/" ? "/taskpane.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
