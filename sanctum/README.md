@@ -88,6 +88,20 @@ Use this if you want it to just keep working with no re-signing.
 
 Keys go into GitHub's encrypted secrets, never into the code.
 
+### Option C: the web version (no install, no Apple account)
+
+`sanctum/web` is a home-screen web app with the same idea: everything is encrypted
+on the phone (AES-256, PIN + Recovery Key, optional Face ID passkey) and nothing is uploaded.
+
+1. Open the Sanctum web address in Safari.
+2. Share → **Add to Home Screen**, then open Sanctum from the Home Screen and set it up there.
+   (The Home Screen app has its own storage, which iOS does not clean up automatically.)
+3. Create a PIN and save the Recovery Key.
+
+What it can't do compared with the native app: delete originals from Photos for you
+(it opens Photos and shows the steps instead), the share extension, Harbor and Draw Things.
+Deleting the Home Screen app erases its vault, so use **Settings → Back up vault**.
+
 ## First run
 
 1. **Begin**, then choose a PIN (4 or more digits; 6 is a good balance).
