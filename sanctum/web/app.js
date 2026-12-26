@@ -1,7 +1,7 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -60,6 +60,7 @@ const state = {
   selected: new Set(),
   hiddenAt: 0,
   suspendLock: 0,
+  showingKey: false,  // a Recovery Key is on screen: leaving to save it must not lock
 };
 
 const thumbURLs = new Map();
@@ -171,6 +172,9 @@ function clearFailures() {
   localStorage.removeItem(UNTIL);
 }
 
+const isWeakPin = (pin) => /^(\d)\1{5}$/.test(pin) || pin === '123456' || pin === '654321';
+const WEAK_PIN_MSG = 'That PIN is too easy to guess. Try another.';
+
 // ---------- PIN pad ----------
 
 function pinPad({ title, subtitle, onComplete, footer }) {
@@ -256,8 +260,8 @@ function renderCreatePin() {
     subtitle: 'Six digits. You will use it to open Sanctum.',
     onComplete: async (pin, api) => {
       if (!first) {
-        if (/^(\d)\1{5}$/.test(pin) || pin === '123456' || pin === '654321') {
-          api.shake('That PIN is too easy to guess. Try another.');
+        if (isWeakPin(pin)) {
+          api.shake(WEAK_PIN_MSG);
           return;
         }
         first = pin;
@@ -294,7 +298,8 @@ function renderRecovery(key, next) {
   typed.addEventListener('input', () => {
     go.disabled = V.normalizeRecoveryKey(typed.value) !== key.slice(0, 4);
   });
-  go.addEventListener('click', next);
+  state.showingKey = true;
+  go.addEventListener('click', () => { state.showingKey = false; next(); });
   screen(h('div', { class: 'stack' },
     h('div', { class: 'brand-mark small', html: ICON.mark }),
     h('h2', { text: 'Your Recovery Key' }),
@@ -430,6 +435,7 @@ function renderNewPinAfterRecovery() {
     subtitle: 'Your vault is open. Pick a PIN you will remember.',
     onComplete: async (pin, api) => {
       if (!first) {
+        if (isWeakPin(pin)) { api.shake(WEAK_PIN_MSG); return; }
         first = pin;
         document.querySelector('.pin-title').textContent = 'Enter it again';
         api.reset('');
@@ -475,6 +481,7 @@ function doLock() {
 
 document.addEventListener('visibilitychange', () => {
   if (!V.isUnlocked()) return;
+  if (state.showingKey) return;
   if (document.hidden) {
     state.hiddenAt = Date.now();
     if (state.settings.autoLock === 0 && state.suspendLock === 0) doLock();
@@ -631,6 +638,8 @@ async function importFlow(targetAlbum) {
   const p = progressSheet('Sealing into Sanctum');
   let ok = 0;
   const failed = [];
+  state.suspendLock++; // finish sealing even if the phone is put down mid-import
+  try {
   for (let i = 0; i < files.length; i++) {
     p.set(i / files.length, `${i + 1} of ${files.length}`);
     try {
@@ -641,8 +650,13 @@ async function importFlow(targetAlbum) {
       console.error('import failed', files[i].name, e);
     }
   }
+  } finally {
+    state.suspendLock--;
+  }
   p.set(1, 'Done');
   p.close();
+  if (!V.isUnlocked()) return;
+  if (document.hidden && state.settings.autoLock === 0) { doLock(); return; }
   renderMain();
   if (ok) deleteOriginalsSheet(ok);
   if (failed.length) toast(failed.length + ' could not be saved. Storage may be full.');
@@ -1013,12 +1027,37 @@ async function shareItems(items) {
       const blob = await V.itemBlob(m, (f) => p && p.set((i + f) / items.length));
       files.push(new File([blob], m.name || 'Sanctum', { type: m.mime }));
     }
-    if (p) p.close();
-    await shareFiles(files);
+    if (p) {
+      p.close();
+      await shareWhenReady(files, items.length === 1 ? 'Ready to share' : `${items.length} items ready to share`);
+    } else {
+      await shareFiles(files);
+    }
   } catch (e) {
     if (p) p.close();
     if (e.name !== 'AbortError') toast('Could not share: ' + e.message);
   }
+}
+
+// iOS only lets a page share right after a tap. When preparing took a while,
+// ask for one more tap so the share sheet is allowed to open.
+function shareWhenReady(files, title) {
+  return new Promise((resolve) => {
+    let done = false;
+    const close = sheet(h('div', { class: 'sheet-body center' },
+      h('div', { class: 'seal-ok' }, icon('check')),
+      h('h3', { text: title }),
+      h('button', {
+        class: 'btn primary wide', text: 'Share', onclick: async () => {
+          done = true;
+          close();
+          try { await shareFiles(files); } catch (e) { if (e.name !== 'AbortError') toast('Could not share: ' + e.message); }
+          resolve();
+        },
+      }),
+      h('button', { class: 'btn ghost', text: 'Cancel', onclick: () => close() })),
+    { onClose: () => { if (!done) resolve(); } });
+  });
 }
 
 async function shareFiles(files) {
@@ -1124,9 +1163,7 @@ function openViewer(list, startIndex) {
   // gestures: swipe left/right, swipe down to close, tap for chrome, double tap to zoom, drag to pan when zoomed
   let sx = 0, sy = 0, st = 0, dx = 0, dy = 0, moving = false, lastTap = 0, pinchStart = 0, zoomStart = 1;
   stage.addEventListener('touchstart', (e) => {
-    if (e.target.tagName === 'VIDEO' && e.touches.length === 1 && zoom === 1) {
-      // let the video controls work; still track for swipes
-    }
+    if (e.target.tagName === 'VIDEO') { moving = false; pinchStart = 0; return; } // native controls own video touches
     if (e.touches.length === 2) {
       pinchStart = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       zoomStart = zoom;
@@ -1235,9 +1272,9 @@ function infoSheet(m) {
 // ---------- studio ----------
 
 const PROVIDERS = {
-  openai: { name: 'OpenAI', model: 'gpt-image-1', keyHint: 'sk-…' },
-  xai: { name: 'Grok Imagine', model: 'grok-2-image', keyHint: 'xai-…' },
-  gemini: { name: 'Gemini', model: 'gemini-2.5-flash-image', keyHint: 'AIza…' },
+  openai: { name: 'OpenAI', model: 'gpt-image-2.6-flare', keyHint: 'sk-…' },
+  xai: { name: 'Grok Imagine', model: 'grok-imagine-image-2.0', keyHint: 'xai-…' },
+  gemini: { name: 'Gemini', model: 'gemini-3.1-flash-image', keyHint: 'AIza…' },
 };
 
 async function generateImage(provider, prompt, model) {
@@ -1420,7 +1457,10 @@ function newPinSheet() {
     const { view } = pinPad({
       title: 'New PIN', subtitle: 'Six digits.',
       onComplete: (pin, api) => {
-        if (!first) { first = pin; view.querySelector('.pin-title').textContent = 'Enter it again'; api.reset(''); return; }
+        if (!first) {
+          if (isWeakPin(pin)) { api.shake(WEAK_PIN_MSG); return; }
+          first = pin; view.querySelector('.pin-title').textContent = 'Enter it again'; api.reset(''); return;
+        }
         if (pin !== first) { first = null; view.querySelector('.pin-title').textContent = 'New PIN'; api.shake('Those did not match.'); return; }
         answered = true;
         close();
@@ -1483,7 +1523,8 @@ async function newRecoveryFlow() {
     h('p', { class: 'muted small', text: 'Your old key no longer works. Save this one somewhere safe.' }),
     h('div', { class: 'recovery', text: key }),
     h('button', { class: 'btn ghost', text: 'Copy', onclick: async () => { try { await navigator.clipboard.writeText(key); toast('Copied.'); } catch { toast('Copy failed.'); } } }),
-    h('button', { class: 'btn primary wide', text: 'I have saved it', onclick: () => close() })), { locked: true });
+    h('button', { class: 'btn primary wide', text: 'I have saved it', onclick: () => { state.showingKey = false; close(); } })), { locked: true });
+  state.showingKey = true;
 }
 
 async function backupFlow() {
@@ -1493,8 +1534,7 @@ async function backupFlow() {
     p.close();
     const stamp = new Date().toISOString().slice(0, 10);
     const file = new File([blob], `Sanctum-backup-${stamp}.sanctum`, { type: 'application/octet-stream' });
-    toast('Choose “Save to Files”. The backup stays encrypted.');
-    await shareFiles([file]);
+    await shareWhenReady([file], 'Backup ready. Choose “Save to Files”: it stays encrypted.');
   } catch (e) {
     p.close();
     if (e.name !== 'AbortError') toast('Backup failed: ' + e.message);

@@ -345,6 +345,7 @@ export async function addItem(file, meta, thumbBlob, onProgress) {
   const id = newId();
   const d = await db();
   const total = Math.max(1, Math.ceil(file.size / CHUNK));
+  try {
   for (let i = 0; i < total; i++) {
     const buf = await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer();
     const sealed = await seal(buf);
@@ -362,6 +363,17 @@ export async function addItem(file, meta, thumbBlob, onProgress) {
   if (st) tx.objectStore('thumbs').put({ id, iv: st.iv, data: st.data });
   await txDone(tx);
   return full;
+  } catch (e) {
+    // Don't leave half a file behind: it would waste space and travel into backups.
+    try {
+      const clean = d.transaction(['chunks', 'items', 'thumbs'], 'readwrite');
+      clean.objectStore('chunks').delete(IDBKeyRange.bound(id + ':', id + ':\uffff'));
+      clean.objectStore('items').delete(id);
+      clean.objectStore('thumbs').delete(id);
+      await txDone(clean);
+    } catch { /* best effort */ }
+    throw e;
+  }
 }
 
 export async function updateItem(meta) {
@@ -461,9 +473,33 @@ export async function exportBackup(onProgress) {
   return new Blob(parts, { type: 'application/octet-stream' });
 }
 
+async function checkBackup(file) {
+  const bad = () => new Error('That backup is damaged or incomplete, so nothing was changed.');
+  let pos = 6, records = 0, header = null;
+  const u32At = async (at) => {
+    if (at + 4 > file.size) throw bad();
+    return new DataView(await file.slice(at, at + 4).arrayBuffer()).getUint32(0);
+  };
+  while (pos < file.size) {
+    const jl = await u32At(pos); pos += 4;
+    if (pos + jl > file.size) throw bad();
+    let obj;
+    try { obj = JSON.parse(td.decode(await file.slice(pos, pos + jl).arrayBuffer())); } catch { throw bad(); }
+    pos += jl;
+    const bl = await u32At(pos); pos += 4;
+    if (pos + bl > file.size) throw bad();
+    pos += bl;
+    if (!obj || !['meta', 'items', 'thumbs', 'chunks'].includes(obj.s)) throw bad();
+    if (obj.s === 'meta' && obj.k === 'vault') header = obj.v;
+    records++;
+  }
+  if (!header || !header.pin || !header.recovery || records < 2) throw bad();
+}
+
 export async function importBackup(file, onProgress) {
   const head = new Uint8Array(await file.slice(0, 6).arrayBuffer());
   if (td.decode(head) !== 'SNCWB1') throw new Error('That file is not a Sanctum backup.');
+  await checkBackup(file); // read it end to end before touching the current vault
   await eraseEverything();
   const d = await db();
   let pos = 6;
