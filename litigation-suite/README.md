@@ -45,7 +45,7 @@ Without the app: double-click `Litigation Suite.command` in this folder (needs N
 
 ## What has and has not been proven
 
-Tested here (117 automated tests, plus a browser run of the workspace and pane):
+Tested here (119 automated tests, plus a browser run of the workspace and pane):
 
 - every deterministic feature, on a fictional matter;
 - every AI feature's guard rails, using a stand-in model that returns good answers, invented quotations and non-existent cites, to confirm the bad ones are rejected;

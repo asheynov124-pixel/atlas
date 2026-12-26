@@ -3,11 +3,12 @@
 // PDF workspace. Nothing here listens on anything but this computer's own address.
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, safeStorage, shell, utilityProcess, type UtilityProcess } from "electron";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import https from "node:https";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type PanelResult, registerPanel } from "../src/wordpanel.ts";
 
 const PORT = 3443, ORIGIN = `https://localhost:${PORT}`;
 const HERE = dirname(fileURLToPath(import.meta.url));           // app/build
@@ -15,7 +16,7 @@ const ROOT = join(HERE, "..", "..");                              // the package
 const settingsFile = () => join(app.getPath("userData"), "settings.json");
 const practiceMatter = () => join(app.getPath("userData"), "Practice matter - Rivera v. Eastfield");
 
-interface Settings { certTrusted?: boolean; matter?: string; claudeKey?: string; courtListener?: string; wordRegistered?: boolean }
+interface Settings { certTrusted?: boolean; matter?: string; claudeKey?: string; courtListener?: string; wordRegistered?: boolean; wordAsked?: boolean }
 let settings: Settings = {};
 let server: https.Server | undefined, win: BrowserWindow | undefined, certPem = "";
 
@@ -48,13 +49,13 @@ async function startService(): Promise<string> {
 }
 
 /** Word on a Mac loads a panel from a file in its own container folder. */
-async function registerWord(): Promise<boolean> {
-  if (process.platform !== "darwin") return false;
-  const docs = join(homedir(), "Library/Containers/com.microsoft.Word/Data/Documents");
-  if (!existsSync(docs)) return false;
-  await mkdir(join(docs, "wef"), { recursive: true });
-  await copyFile(join(ROOT, "addin", "manifest.xml"), join(docs, "wef", "litigation-suite.xml"));
-  return true;
+const registerWord = (): Promise<PanelResult> => process.platform === "darwin" ? registerPanel(process.env.LS_WORD_HOME ?? homedir(), join(ROOT, "addin", "manifest.xml")) : Promise.resolve({ state: "no-word" });
+
+/** macOS said no. Say exactly which switch to turn on, and open that page. */
+async function wordBlocked() {
+  const r = await dialog.showMessageBox(win!, { type: "info", buttons: ["Open Privacy Settings", "Not Now"], defaultId: 0, cancelId: 1, message: "Your Mac has not let Litigation Suite add its panel to Word.",
+    detail: "Everything else works without it. To add the panel:\n\n1. In System Settings, go to Privacy & Security > Files & Folders.\n2. Open Litigation Suite in the list and turn on Microsoft Word.\n3. Come back here and choose Help > Set Up the Word Panel." });
+  if (r.response === 0) await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders");
 }
 
 async function chooseMatter() {
@@ -236,9 +237,12 @@ async function appellateBrief() {
 
 function menu() {
   const word = async () => {
-    const ok = await registerWord();
-    dialog.showMessageBox(win!, ok
+    const r = await registerWord();
+    if (r.state === "blocked") return void wordBlocked();
+    if (r.state === "registered") { settings.wordRegistered = true; await save(); }
+    dialog.showMessageBox(win!, r.state === "registered"
       ? { message: "The Word panel is registered.", detail: "Quit and reopen Word. Then: Insert > Add-ins > My Add-ins > Developer Add-ins > Litigation Suite.\n\nKeep this app open while you use the panel." }
+      : r.state === "failed" ? { type: "warning", message: "The Word panel could not be added.", detail: r.why }
       : { type: "warning", message: "Word was not found on this computer.", detail: "Open Microsoft Word once, then choose this menu item again." });
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -289,7 +293,9 @@ else app.whenReady().then(async () => {
     if (!existsSync(practiceMatter())) { const { makeSample } = await import("../scripts/make-sample.ts"); await makeSample(practiceMatter()); }
     if (!settings.matter || !existsSync(settings.matter)) settings.matter = practiceMatter();
     const status = await startService();
-    if (!settings.wordRegistered && await registerWord()) { settings.wordRegistered = true; }
+    // The panel is an extra: whatever Word's folder answers, the app opens.
+    const panel = settings.wordRegistered ? undefined : await registerWord();
+    if (panel?.state === "registered") settings.wordRegistered = true;
     await save();
     menu();
     win = new BrowserWindow({ width: 1280, height: 860, title: "Litigation Suite" });
@@ -297,6 +303,9 @@ else app.whenReady().then(async () => {
     await win.loadURL(`${ORIGIN}/workspace.html`);
     title();
     console.log(`READY ${settings.matter} ${status}`);
+    if (panel) console.log(`WORD ${panel.state}`);
+    // Explained once; after that, Help > Set Up the Word Panel.
+    if (panel?.state === "blocked" && !settings.wordAsked && !process.env.LS_APP_SMOKE) { settings.wordAsked = true; await save(); void wordBlocked(); }
     if (process.env.LS_APP_SMOKE) { const r = await win.webContents.executeJavaScript("fetch('/api/record').then(r=>r.json()).then(d=>d.map(x=>x.label).join(','))"); console.log(`SMOKE record=${r} title=${win.getTitle()}`);
       // The same code the Matter menu runs, in the packaged app: build the notebook and screen a brief.
       const [{ indexMatter }, { buildNotebook }, { readParas }, { checkAppellateBrief }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts"), import("../src/toa.ts"), import("../src/appeal.ts")]);
