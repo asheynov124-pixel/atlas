@@ -198,6 +198,33 @@ button:disabled { opacity: .45; cursor: default; }
 .you b { font-weight: 600; }
 .you small { color: var(--soft); font-size: 14px; line-height: 1.4; }
 
+/* Trips */
+.trip { display: grid; gap: 14px; }
+.trip-map { height: var(--h); }
+.been { fill: none; stroke: var(--route); stroke-width: 5; stroke-linecap: round; }
+.trip-map .stop-name b { display: flex; align-items: center; gap: 4px; }
+.stop[aria-current] .stop-name { background: var(--marker); color: #14212b; }
+.stop[aria-current] .stop-name span { color: #4a4210; }
+.trip-row { color: inherit; margin-top: 8px; }
+.trip-row .row-icon { color: var(--route); }
+.trip-stops { margin: 0; padding: 0; list-style: none; }
+.trip-stops .row { padding-block: 10px; }
+.trip-stops svg:last-child { color: var(--soft); }
+.trip-cap, .trip-form, .trip-form label { display: grid; gap: 8px; }
+.trip-form { gap: 14px; padding: 8px 0; }
+.trip-cap b, .trip-form b { font-weight: 600; }
+.trip small, .trip-form small { color: var(--soft); font-size: 14px; line-height: 1.4; }
+.trip-form select, .trip-form textarea { width: 100%; min-height: 48px; border: 1px solid var(--soft); border-radius: 14px; background: var(--paper); color: var(--ink); font: inherit; padding: 11px 14px 9px; }
+.trip-form textarea { resize: vertical; }
+.trip-now { display: flex; align-items: center; gap: 12px; }
+.trip-now > div { flex: 1; display: grid; }
+.trip-ask { display: grid; gap: 6px; padding: 14px 16px; border-radius: 16px; background: var(--marker); color: #14212b; }
+.trip-ask .acts .btn, .btn.dark { max-width: none; background: #14212b; color: #fff; }
+.trip-work { display: grid; gap: 10px; }
+.trip-work .btn { justify-self: start; }
+.trip-task { color: var(--soft); font-size: 15px; line-height: 1.45; }
+.trip-sum { color: var(--soft); font-size: 14.5px; }
+
 /* The verdict on three takes */
 .verdict { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--marker); color: #14212b; }
 .verdict h2 { font-size: 21px; line-height: 1.25; font-weight: 800; }
@@ -330,6 +357,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .home, .foot > * { max-width: 760px; margin-inline: auto; }
   .foot { padding: 6px 28px 14px; }
   .app:not(.split) .map { height: 380px; }
+  .app:not(.split) .trip-map { height: var(--wh); }
   .app:not(.split) .map-phone { display: none; } .app:not(.split) .map > .map-wide { display: block; }
   .app:not(.split) .stop { left: var(--wx); top: var(--wy); }
   .app:not(.split) .acts .btn { flex: 0 0 auto; min-width: 104px; }

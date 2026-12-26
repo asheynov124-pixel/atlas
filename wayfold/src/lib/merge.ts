@@ -1,5 +1,6 @@
 import type { Chat, Msg } from "./store";
 import type { Kept } from "./kept";
+import { further } from "./trips";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -21,6 +22,9 @@ function better(saved: Msg, mine: Msg, tie: Tie): Msg {
 
 function fuller(saved: Msg, mine: Msg, tie: Tie): Msg {
   if (rank(saved) !== rank(mine)) return rank(saved) > rank(mine) ? saved : mine;
+  // A trip moves on by itself, so the copy that is further along is the newer one.
+  const ahead = saved.trip && mine.trip ? further(saved.trip, mine.trip) : 0;
+  if (ahead) return ahead > 0 ? saved : mine;
   const [s, m] = [size(saved), size(mine)];
   if (rank(mine) < 2) return s === m ? (tie === "saved" ? saved : mine) : s > m ? saved : mine;
   if (!saved.verdict !== !mine.verdict) return saved.verdict ? saved : mine; // it came later, and is never taken away

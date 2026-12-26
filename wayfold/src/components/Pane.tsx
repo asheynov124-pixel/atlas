@@ -11,6 +11,8 @@ import { suggestSkill, type SkillInfo } from "@/lib/skills";
 import { money, roomToday } from "@/lib/spend";
 import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
 import { streamReply } from "@/lib/stream";
+import { DEFAULT_CAP, again, away as isAway, type Trip } from "@/lib/trips";
+import type { Trips } from "./useTrips";
 import * as vault from "@/lib/vault";
 import { withNote, type You } from "@/lib/you";
 import { Figure, I, Icon } from "./Figures";
@@ -21,6 +23,7 @@ import { Question } from "./Question";
 import { Reply, type ReplyAct } from "./Reply";
 import { Row, Sheet } from "./Sheet";
 import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, WhoSheet, roleOf } from "./Sheets";
+import type { TripActs } from "./TripCard";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 const FOLD_MS = 250; // the page folding over to a new road
@@ -75,6 +78,7 @@ export type Shared = {
   setToast: (t: Toast) => void;
   changeYou: (y: You) => void;
   hand: (f: File) => Promise<boolean>;
+  trips: Trips;
   checkKept: (k: Kept) => Promise<void>;
   stopCheck: () => void;
   removeKept: (id: string) => void;
@@ -122,6 +126,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
   const [newThink, setNewThink] = useState<ThinkKey>("auto");
   const [three, setThree] = useState(false); // your next question goes to all three
+  const [tripping, setTripping] = useState(false); // your next message is a trip for the crew
   const [folding, setFolding] = useState(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -145,8 +150,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
 
   // Ready for the question. Not until the menu has closed: nothing behind it can take the cursor.
   useEffect(() => {
-    if (three) taRef.current?.focus();
-  }, [three]);
+    if (three || tripping) taRef.current?.focus();
+  }, [three, tripping]);
 
   // "New chat" was pressed, or this screen was just added.
   useEffect(() => {
@@ -155,6 +160,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     setNewSkill(undefined);
     setNewThink("auto");
     setThree(false);
+    setTripping(false);
     if (!touch()) setTimeout(() => taRef.current?.focus(), 50); // on a phone the keyboard would cover the map
   }, [screen.fresh]);
 
@@ -171,8 +177,10 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const skill = skills.find((k) => k.id === skillId);
   const shown = useMemo(() => (active ? current(active.messages) : []), [active]);
   // Reading every answer for apps on each streamed word would be wasteful, so wait for it to finish.
-  const lastDone = shown.findLast((m) => m.role === "assistant" && !m.streaming)?.id;
+  const finished = shown.findLast((m) => m.role === "assistant" && !m.streaming);
+  const lastDone = `${finished?.id}:${shown.filter((m) => m.trip?.state === "done").length}`; // a trip's result arrives in a message that was already there
   const apps = useMemo(() => versionsOf(shown.filter((m) => !m.streaming)), [lastDone, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const out = shown.some((m) => isAway(m.trip)); // a trip from this chat is under way
   const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
   const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
   // The last three conversations, each at the road you used last.
@@ -184,10 +192,23 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       .slice(0, 3);
   }, [chats]);
 
+  const tripAt = useRef("");
   // Follow the reply as it is written, unless the reader scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !active || !stick.current) return;
+    if (!el || !active) return;
+    // A trip is read from its top: once when the plan is ready, and once when the work is back.
+    const last = current(active.messages).at(-1);
+    if (last?.trip?.stops.length) {
+      const now = `${last.id}:${last.trip.state === "done"}`;
+      if (now !== tripAt.current) {
+        tripAt.current = now;
+        const top = [...el.querySelectorAll("article.reply")].at(-1);
+        if (top) el.scrollTop += top.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+      }
+      return;
+    }
+    if (!stick.current) return;
     // A verdict or an app is read from its top, not its end.
     const answers = el.querySelectorAll("article.reply");
     const top = answers[answers.length - 1]?.querySelector(".verdict, .app-card");
@@ -353,6 +374,61 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     sh.end(chat.id, ctrl);
   }
 
+  /** Ask for a route. Nothing sets off until you've seen it. */
+  async function planTrip(chat: Chat) {
+    const msgId = uid();
+    const goal = chat.messages[lastQuestion(chat.messages)]?.content ?? "";
+    const blank: Trip = { id: uid(), leg: 1, name: "", goal, stops: [], cap: DEFAULT_CAP, paid: 0, now: 0, state: "plan", read: 0, at: Date.now() };
+    patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, status: "Planning the route", trip: blank }] }));
+    const ctrl = sh.begin(chat.id);
+    stick.current = true;
+    let r: { name?: string; stops?: { who: AgentId; task: string }[]; cost?: number; error?: string };
+    try {
+      const res = await fetch("/api/trips/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goal, notes: you.notes }), signal: ctrl.signal });
+      if (res.status === 401) window.location.href = "/login";
+      r = (await res.json()) as typeof r;
+    } catch {
+      r = { error: ctrl.signal.aborted ? "Stopped." : "Couldn't reach Wayfold. Check your connection." };
+    }
+    const name = r.name || "Your trip";
+    const stops = r.stops?.map((s) => ({ id: uid(), ...s }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, status: undefined, cost: r.cost, at: Date.now(), ...(stops ? { trip: { ...blank, name, stops, at: Date.now() } } : { error: r.error ?? "The plan didn't come through. Try again." }) }));
+    if (stops) patchChat(chat.id, (c) => ({ ...c, title: name }));
+    sh.charge(r.cost ?? 0);
+    sh.end(chat.id, ctrl);
+  }
+
+  const tripRef = useRef<TripActs>(null as unknown as TripActs);
+  tripRef.current = {
+    change: (id, fn) => {
+      if (active) patchMsg(active.id, id, (m) => (m.trip?.state === "plan" ? { ...m, trip: { ...fn(m.trip), at: Date.now() } } : m));
+    },
+    start: (id, anew) => {
+      if (clear()) sh.trips.start(id, anew);
+    },
+    tell: (id, order) => sh.trips.tell(id, order),
+    redo: (id, i, note, all) => {
+      const here = active && (vault.chats.get(active.id) ?? active);
+      const m = here?.messages.find((x) => x.id === id);
+      if (!here || !m?.trip || !clear()) return;
+      const next: Msg = { id: uid(), role: "assistant", content: "", trip: again(m.trip, i, note, all, { trip: uid() }) };
+      stick.current = true;
+      setChats((list) => list.map((c) => (c.id === here.id ? { ...c, updatedAt: Date.now(), messages: [...replaceFrom(c.messages, id), next] } : c)));
+      sh.trips.start(next.id);
+    },
+    replan: (id) => redo(id),
+  };
+  const tripActs = useMemo<TripActs>(
+    () => ({
+      change: (...a) => tripRef.current.change(...a),
+      start: (...a) => tripRef.current.start(...a),
+      tell: (...a) => tripRef.current.tell(...a),
+      redo: (...a) => tripRef.current.redo(...a),
+      replan: (...a) => tripRef.current.replan(...a),
+    }),
+    [],
+  );
+
   async function runCouncil(chat: Chat) {
     const msgId = uid();
     const council: CouncilPart[] = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
@@ -400,12 +476,15 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   function send() {
     const text = draft.trim();
     if ((!text && !adding.length) || reading || !clear()) return;
+    if (tripping && !active && adding.length) return sh.setToast({ text: "Trips can't take photos or files yet. Remove them, or put what matters in words." });
     const files = adding;
     setDraft("");
     setAdding([]);
     setThree(false);
+    const trip = tripping && !active;
+    setTripping(false);
     const chat = commitUser(text, active, undefined, files);
-    void (three ? runCouncil(chat) : runReply(chat));
+    void (trip ? planTrip(chat) : three ? runCouncil(chat) : runReply(chat));
   }
 
   function stop() {
@@ -465,7 +544,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     };
     if (lastQuestion(current(next.messages)) < 0) return;
     setChats((list) => list.map((c) => (c.id === next.id ? next : c)));
-    void (m.council ? runCouncil(next) : runReply(next));
+    const live = current(here.messages);
+    const answer = m.role === "assistant" ? m : live[live.findIndex((x) => x.id === id) + 1];
+    void (answer?.trip ? planTrip(next) : m.council ? runCouncil(next) : runReply(next));
   }
 
   function askElse(msg: string, id: AgentId) {
@@ -477,6 +558,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const text = draft.trim();
     if (!canThree) {
       setSheet(null);
+      setTripping(false);
       setThree(true);
       return;
     }
@@ -568,7 +650,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           name={all.length > 1 ? `Earlier version ${i + 1}` : "Earlier version"}
           messages={list}
           open={openPast === at}
-          busy={busy || folding}
+          busy={busy || folding || out}
           onToggle={() => setOpenPast(openPast === at ? null : at)}
           onUse={() => {
             setOpenPast(null);
@@ -692,13 +774,16 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               {shown.map((m) => (
                 <Fragment key={m.id}>
                   {m.role === "user" ? (
-                  <Question m={m} busy={busy || folding} onEdit={onEdit} onPicture={onPicture} />
+                  <Question m={m} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />
                 ) : (
                   <Reply
                     m={m}
                     app={appOf(m.id)}
                     last={m.id === shown[shown.length - 1]?.id}
-                    busy={busy || folding}
+                    busy={busy || folding || out}
+                    trips={tripActs}
+                    live={sh.trips.live[m.id]}
+                    trouble={sh.trips.trouble[m.id]}
                     kept={keptIds.has(m.id)}
                     copied={copied === m.id}
                     skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
@@ -714,6 +799,21 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             !(lost && !chats.length) && (
               <div className="home">
                 <MapPicker who={newAgent} onPick={setAgent} />
+                {!tripping && (
+                  <button className="row trip-row" onClick={() => {
+                      setThree(false);
+                      setTripping(true);
+                    }}
+                  >
+                    <span className="row-icon">
+                      <Icon d={I.trip} size={24} />
+                    </span>
+                    <span className="row-text">
+                      <b>Send the crew on a trip</b>
+                      <small>For bigger jobs. They work while you&apos;re away.</small>
+                    </span>
+                  </button>
+                )}
                 {newAgent !== "auto" ? (
                   <section>
                     <h2 className="cap">
@@ -763,6 +863,17 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                 </button>
               </div>
             )}
+            {tripping && !active && (
+              <div className="skill-on">
+                <Icon d={I.trip} size={16} />
+                <span>
+                  <b>A trip for the crew.</b> You see the plan first.
+                </span>
+                <button className="ib" onClick={() => setTripping(false)} aria-label="Never mind the trip">
+                  <Icon d={I.close} size={16} />
+                </button>
+              </div>
+            )}
             {three && (
               <div className="skill-on">
                 <Icon d={I.three} size={16} />
@@ -806,7 +917,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                   e.preventDefault();
                   void addFiles(files);
                 }}
-                placeholder={page === "chat" ? "Ask a follow-up" : agent ? `Ask ${agent.name}` : "Ask anything"}
+                placeholder={page === "chat" ? "Ask a follow-up" : tripping ? "What do you want done?" : agent ? `Ask ${agent.name}` : "Ask anything"}
                 aria-label="Message"
               />
               <button className="ib" aria-label={`Who answers: ${roleOf(pick)}`} onClick={() => setSheet({ is: "who" })}>

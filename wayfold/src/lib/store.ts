@@ -2,6 +2,7 @@
 
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
 import type { FileRef } from "./files";
+import type { Trip } from "./trips";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -26,6 +27,7 @@ export type Msg = {
   picked?: boolean; // Auto chose this crew member
   at?: number; // when the reply finished
   files?: FileRef[]; // what you attached
+  trip?: Trip; // a bigger job the crew does in stops. No stops yet: still being planned.
   remember?: string; // something the crew offers to add to your notes
   old?: boolean; // replaced by an edit or a retry. Kept, so you can go back to it.
   oldAt?: number; // when that last changed. Messages replaced together share it.

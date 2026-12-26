@@ -10,6 +10,7 @@ import type { SkillInfo } from "@/lib/skills";
 import { DEFAULT_LIMIT, addSpent, allowMore, loadLimit, loadSpent, roomToday, saveLimit } from "@/lib/spend";
 import type { Chat } from "@/lib/store";
 import * as sync from "@/lib/sync";
+import { useTrips } from "./useTrips";
 import * as vault from "@/lib/vault";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
@@ -280,6 +281,7 @@ export default function Wayfold() {
     const c = vault.chats.remove(id);
     setSheet(null);
     if (!c) return;
+    trips.end(c);
     if (live.current.screens.some((s) => showing(s) === id)) show(live.current.screens.map((s) => (showing(s) === id ? { ...s, route: { view: "chats" } } : s)), live.current.at);
     setToast({ text: `Deleted “${c.title}”.`, undo: () => vault.chats.restore([settle(c)]) });
   }
@@ -336,6 +338,7 @@ export default function Wayfold() {
   }
 
   const name = you.name ?? owner;
+  const trips = useTrips({ chats, ready: loaded, you: { name, notes: you.notes }, charge, onBack: (trip, chatId) => !live.current.screens.some((s) => showing(s) === chatId) && setToast({ text: `The crew is back from “${trip}”.` }) });
   const using = screens.find((s) => s.key === at) ?? screens[0];
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
@@ -365,6 +368,7 @@ export default function Wayfold() {
     setToast,
     changeYou,
     hand,
+    trips,
     checkKept,
     stopCheck: () => checkAbort.current?.abort(),
     removeKept,

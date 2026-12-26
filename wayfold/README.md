@@ -74,6 +74,18 @@ After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes on
 
 Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
 
+## Trips
+
+For a bigger job, tap "Send the crew on a trip" on the home page and say what you want done. Claude plans up to six stops, each one crew member's part of the job. You can change, move, add or remove stops, and set the most the trip can spend. Then they work through it on the server, whether or not Wayfold is open.
+
+- **How it runs.** `src/workflows/trip.ts` is a [Vercel Workflow](https://vercel.com/docs/workflows): one step per stop, each handing its work to the next. A stop that needs longer than a server call allows carries on in another. `src/lib/trip-server.ts` does the work with Claude, and `src/lib/trips.ts` holds the rules both sides share.
+- **The limit.** Before each stop, Wayfold works out how much Claude can write for the money left, and never asks for more. At the limit the trip pauses until you raise it or end it. Reading web pages can take it a few cents over.
+- **When something goes wrong.** A busy Claude is tried again by itself. Anything else pauses the trip and asks. Nothing is paid for twice without you saying so.
+- **Coming back.** The result comes first, then each stop's work. Redo any stop with a note: it and the last stop run again, and the version before folds away in the chat.
+- **What the server knows.** Unlike synced chats, a trip has to be readable on the server while it runs. Vercel stores it encrypted, but Wayfold's server can open it. It is deleted as soon as one of your devices has saved the result, or 14 days after the trip ends. Keep confidential things out.
+
+Trips need no setup on Vercel and fit in its free plan. On your own computer they are kept in `.workflow-data/`.
+
 ## Syncing your devices
 
 Open Sync in Chats and turn it on. You get a code: enter it once on each other device. Chats, kept questions, notes, photos, files and what your apps have saved then stay the same everywhere. The daily spending limit stays separate on each device.
@@ -95,6 +107,7 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
+- `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: trips. `TripCard`, `TripMap` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
 - `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `MapPicker`, `ChatList`, `Reply`, `Sheets`, `Figures` (the crew, drawn as folded paper)

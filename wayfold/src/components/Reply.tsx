@@ -3,10 +3,12 @@
 import { memo, useMemo, useState } from "react";
 import { AGENTS, MODELS, THINKING } from "@/lib/crew";
 import type { Msg } from "@/lib/store";
+import type { Trip } from "@/lib/trips";
 import { findApp } from "@/lib/apps";
 import { AppCard, AppComing, type AppAct } from "./AppCard";
 import { Figure, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
+import { TripCard, type TripActs } from "./TripCard";
 
 export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
 
@@ -16,7 +18,7 @@ function lastLine(t: string): string {
   return l.length > 140 ? "…" + l.slice(-140) : l;
 }
 
-type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void };
+type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void; trips?: TripActs; live?: Trip; trouble?: string };
 
 /** The words of an answer, with any app in it running. */
 function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | "copied" | "act">) {
@@ -38,10 +40,12 @@ function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | 
   );
 }
 
+const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here's the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
+
 /** One answer, or three takes, with what you can do next. */
-export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act }: Props) {
+export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act, trips, live, trouble }: Props) {
   const [open, setOpen] = useState(false);
-  const again = last && (
+  const again = last && !m.trip?.stops.length && (
     <button className="btn" onClick={() => act("retry", m.id)} disabled={busy}>
       <Icon d={I.retry} size={17} />
       Retry
@@ -68,6 +72,34 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
       </button>
     </div>
   );
+
+  if (m.trip?.stops.length) {
+    const t = live && live.id === m.trip.id && live.leg === m.trip.leg && live.read > m.trip.read ? live : m.trip;
+    return (
+      <article className="reply">
+        <div className="who">
+          <span className="trio">
+            {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
+              <Figure key={who} who={who} size={34} />
+            ))}
+          </span>
+          <b>{TRIP_SAYS[t.state]}</b>
+        </div>
+        {t.state === "done" &&
+          (m.content ? (
+            <>
+              <Body m={m} app={app} busy={busy} copied={copied} act={act} />
+              {m.sources && <Sources list={m.sources} />}
+              {acts}
+              <h3 className="cap">How they got there</h3>
+            </>
+          ) : (
+            <div className="note">Every stop was skipped, so there&apos;s nothing to show.</div>
+          ))}
+        <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} acts={trips!} />
+      </article>
+    );
+  }
 
   if (m.council) {
     const [call, ...more] = (m.verdict?.content ?? "").split("\n");
@@ -135,7 +167,7 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
       <div className="who">
         <Figure who={m.agentId ?? "auto"} size={40} thinking={m.streaming} />
         <span>
-          <b>{a?.name ?? "Auto"}</b> <span>{a?.role}</span>
+          <b>{a?.name ?? (m.trip ? "The crew" : "Auto")}</b> <span>{a?.role}</span>
           {extra && <small>{extra}</small>}
         </span>
       </div>

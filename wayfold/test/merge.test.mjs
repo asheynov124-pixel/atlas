@@ -1,6 +1,8 @@
+import "./helpers/load.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { absorbChat, mergeChat, mergeKept, planImport, readBackup, settle } from "../src/lib/merge.ts";
+
+const { absorbChat, mergeChat, mergeKept, planImport, readBackup, settle } = await import("../src/lib/merge.ts");
 
 const msg = (id, content, x = {}) => ({ id, role: "assistant", content, ...x });
 const chat = (id, messages, x = {}) => ({ id, rootId: id, title: id, agentId: "blip", model: "sonnet", dim: 1, createdAt: 1, updatedAt: 1, messages, ...x });
