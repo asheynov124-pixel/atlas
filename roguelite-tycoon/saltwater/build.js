@@ -1,2 +1,2 @@
-const fs = require('fs'), r = f => fs.readFileSync(__dirname + '/' + f, 'utf8'); const js = ['core.js', 'art.js', 'ui.js'].map(r).join('\n').replace(/if \(typeof module[^\n]*\n/g, '');
+const fs = require('fs'), r = f => fs.readFileSync(__dirname + '/' + f, 'utf8'); const js = ['core.js', 'tales.js', 'art.js', 'ui.js'].map(r).join('\n').replace(/if \(typeof module[^\n]*\n/g, '');
 fs.writeFileSync(__dirname + '/index.html', r('page.html').replace('/*CSS*/', () => r('style.css')).replace('/*JS*/', () => js)); console.log('index.html', Math.round(fs.statSync(__dirname + '/index.html').size / 1024) + ' KB');

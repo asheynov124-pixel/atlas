@@ -75,6 +75,14 @@ dialog{border:0;border-radius:28px;padding:24px;width:min(360px,calc(100vw - 32p
 .big.fair:first-child{margin-top:0}.big.fair+h2{margin-top:26px}
 @media(min-width:900px){.band:last-of-type:nth-of-type(odd),.vent{grid-column:1/-1}}
 @media(min-width:900px){#town:has(.vent){grid-template-rows:56px}}
+/* crew stories */
+.psst{position:absolute;right:-4px;bottom:30px;display:flex;gap:3px;padding:7px 8px;border-radius:12px 12px 12px 3px;background:var(--ink);z-index:2;animation:nod 2.2s infinite}.psst i{width:5px;height:5px;border-radius:50%;background:var(--sun)}
+.big.story{background:var(--mint)}.big.story h3{margin:0 0 4px!important}.dim{filter:grayscale(1);opacity:.45}
+dialog.tale{width:min(430px,calc(100vw - 24px));padding:22px 18px 12px}.talk{display:flex;flex-direction:column;gap:12px;margin-top:16px;height:min(46vh,350px);overflow-y:auto;text-align:left;-webkit-overflow-scrolling:touch}
+.line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:end;animation:line .22s ease-out}.line.far{grid-template-columns:minmax(0,1fr) 52px}.line.far .mug{order:2}
+.mug{width:52px;height:52px;border-radius:17px;overflow:hidden}.line p{margin:0;padding:10px 14px 12px;border-radius:18px 18px 18px 5px;background:#fff;font-size:17px;line-height:1.3}.line.far p{border-radius:18px 18px 5px 18px;background:var(--mint)}.line b{display:block;font-size:14px;font-weight:800;color:#17605E;margin-bottom:1px}
+.skip{min-height:44px;width:100%;text-align:center;font-weight:700;color:#4B666B;margin-top:2px}@keyframes line{from{transform:translateY(12px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.psst,.line{animation:none!important}}
 </style></head>
 <body><div id="app">
 <header><div class="top"><button class="chip" id="world" data-act="tab" data-v="more"></button><button class="fair" id="fair" data-act="fair" hidden></button><button class="chip push" id="boost" data-act="boost"></button><button class="chip dark" id="gold" data-act="shop" aria-label="Pearls"></button></div>
@@ -146,7 +154,7 @@ const Core = (() => {
   const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
 
   const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
-  const fresh = now => ({ v: 2, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, heat: now, hot: 0, worlds: WORLDS.slice(0, FEST).map(newWorld) });
+  const fresh = now => ({ v: 2, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, heat: now, hot: 0, tales: {}, worlds: WORLDS.slice(0, FEST).map(newWorld) });
 
   const minOwn = s => Math.min(...s.own);
   /** Everything about one business right now. */
@@ -220,7 +228,7 @@ const Core = (() => {
   });
   function claim(S) { const got = GOALS.filter(g => !S.ach[g.id] && g.get(S) >= g.need); for (const g of got) { S.ach[g.id] = 1; S.gold += g.gold } return got }
   /** Mend a loaded save: fill anything missing, refuse nonsense. */
-  function load(text, now) { const q = JSON.parse(text); if (!q || !(q.v === 1 || q.v === 2) || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); if (q.v === 1) { /* the festival used to sit where the Volcano is now */ q.v = 2; if (q.worlds.length > 3) q.worlds.splice(3, 0, null); if (q.cur === 3) q.cur = 4 } const S = Object.assign(fresh(now), q), list = WORLDS.slice(0, FEST); if (q.worlds[FEST] && q.fest >= 0) list.push(WORLDS[FEST] = FESTS[q.fest % 3]); S.worlds = list.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; for (const k of ['now', 'heat']) if (!Number.isFinite(S[k])) S[k] = now; if (!Number.isFinite(S.hot)) S.hot = 0; return S }
+  function load(text, now) { const q = JSON.parse(text); if (!q || !(q.v === 1 || q.v === 2) || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); if (q.v === 1) { /* the festival used to sit where the Volcano is now */ q.v = 2; if (q.worlds.length > 3) q.worlds.splice(3, 0, null); if (q.cur === 3) q.cur = 4 } const S = Object.assign(fresh(now), q), list = WORLDS.slice(0, FEST); if (q.worlds[FEST] && q.fest >= 0) list.push(WORLDS[FEST] = FESTS[q.fest % 3]); S.worlds = list.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; for (const k of ['now', 'heat']) if (!Number.isFinite(S[k])) S[k] = now; if (!Number.isFinite(S.hot)) S.hot = 0; if (!S.tales || typeof S.tales !== 'object') S.tales = {}; return S }
 
   const U = ['', 'un', 'duo', 'tre', 'quattuor', 'quin', 'sex', 'septen', 'octo', 'novem'], TENS = ['', 'dec', 'vigint', 'trigint', 'quadragint', 'quinquagint', 'sexagint', 'septuagint', 'octogint', 'nonagint'], LOW = ['', 'thousand', 'million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion'];
   const unit = e => { if (e < LOW.length) return LOW[e]; const n = e - 1; return U[n % 10] + TENS[Math.floor(n / 10)] + 'illion' };
@@ -230,6 +238,86 @@ const Core = (() => {
   const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
   return { WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
 })();
+
+// Crew stories: what people say, and when they say it. A speaker is a number: world times ten, plus their place in it.
+const Tales = (C => {
+  // One hello each, told when they are hired. A plain string is the person hired; [n, text] is somebody else.
+  const HELLO = {
+    pops: ['First day on the job', 'Boss! I sold an ice pop! To a customer! On purpose!', [3, 'You sold it to me, Pip.'], 'And you came BACK. That’s called a regular.'],
+    cards: ['Wish you were here', 'I read every postcard before I sell it. Someone should.', 'They’re blank, of course. The suspense is terrible.'],
+    bikes: ['Brakes are extra', 'All bikes checked and ready, boss.', [0, 'Mine only turns left.'], 'It’s an island. You’ll get there.'],
+    tacos: ['The secret sauce', 'People ask what’s in the sauce. I say: love.', [2, 'It’s mostly lime.'], 'I love lime, Rusty.'],
+    bumper: ['Please do not bump', 'New safety sign on the Bumper Boats: “Please do not bump.”', [1, 'And how is that going?'], 'We’ve had some very polite collisions.'],
+    surf: ['Lesson one', 'Lesson one: the sea is your friend.', 'Lesson two: your friend is enormous and not paying attention.'],
+    arcade: ['High score', 'I’ve held the high score on every machine since the pier opened.', [4, 'Isn’t that because you have the keys?'], 'I have the keys because I’m GOOD, Buster.'],
+    hotel: ['A proper welcome', 'Welcome to the Grand Hotel. The pillows have pillows.', [3, 'And the towels?'], 'The towels have a waiting list.'],
+    ferry: ['All aboard', 'Ferry leaves at nine sharp!', [7, 'It is quarter past.'], 'Nine sharp-ISH. The sea doesn’t own a watch.'],
+    power: ['Free electricity', 'I’ve worked out how to run the whole coast on the tide.', 'It comes in, it goes out, and it has never once asked for a day off.', [0, 'Can we do that with me?'], 'You’d need to be saltier.'],
+    bubble: ['Open for bubbles', 'Welcome to the Bubble Bar! We serve bubbles.', [12, 'We’re on the sea floor. Bubbles are free.'], 'Ah, but mine come with a STRAW.'],
+    kelp: ['Slow and steady', 'Kelp grows two feet a day. I’ve named every foot.', 'That one’s Gerald. That one’s also Gerald. It’s been a long season.'],
+    sub: ['Where to?', 'Sub Taxi! Where to?', [10, 'Up.'], 'I only do along.'],
+    clam: ['Priority post', 'Every letter goes in a clam. Completely secure.', [12, 'And how do people open it?'], 'They ask nicely. Some of them wait years.'],
+    eel: ['A shocking interview', 'I shook hands with all the eels on my first day.', [11, 'Why is your hair like that?'], 'I shook hands with all the eels on my first day.'],
+    reef: ['Five starfish', 'We’re officially a five-starfish resort!', [13, 'Five stars?'], 'No. Five starfish. They checked in on Monday and they won’t leave.'],
+    whale: ['Quiet, please', 'Silence, everyone. The whales are about to sing.', [14, 'When do they finish?'], 'Thursday.'],
+    wreck: ['Mind your step', 'Welcome to the Wreck Museum. Everything here is original, including me.', [15, 'You’re a ghost?'], 'I prefer “long-serving staff”.'],
+    pearl: ['A safe deposit', 'Your savings are perfectly safe. Each one is guarded by an oyster.', [17, 'Do oysters bite?'], 'No. But they never, ever forget.'],
+    vent: ['Turn it down', 'The forge runs at four hundred degrees. I wear a cardigan.', [10, 'Doesn’t it burn?'], 'It’s a very good cardigan.'],
+    kite: ['Hold on tight', 'Kites! Kites for sale!', [21, 'Where’s the shop?'], 'It was here a second ago. We used a very big kite as the sign.'],
+    wash: ['Whiter than white', 'I wash clouds. White ones, grey ones, the occasional sheep.', [20, 'Sheep?'], 'From below, it’s an easy mistake.'],
+    gull: ['On its way', 'PARCEL.', [21, 'Lovely! Is that a bite out of it?'], 'DELIVERY FEE.'],
+    balloon: ['Up, up and away', 'My tours last one hour, dear. Or until we find the ground.', [20, 'Which is usually first?'], 'The sandwiches.'],
+    rain: ['Vintage weather', 'This bottle is a light drizzle, from a Tuesday in spring.', [23, 'It tastes like water.'], 'You’ve got a wonderful nose for it.'],
+    bolt: ['Same place twice', 'They say lightning never strikes the same place twice.', 'So I gave it a map, a schedule and a small bonus.'],
+    ship: ['Dress for dinner', 'Aboard my airship, one dresses for dinner!', [22, 'NO TROUSERS.'], '...One makes exceptions for birds.'],
+    star: ['Lights on', 'I look after the stars. Mostly dusting.', [24, 'What happens when one falls?'], 'I say “make a wish” very loudly, and fetch the ladder.'],
+    coco: ['A tough nut', 'Every coconut is opened by hand!', [31, 'What happened to your hand?'], 'Every coconut is opened by FOOT!'],
+    zip: ['Look down', 'The trick to the zipline is to never look down.', [30, 'What’s down?'], 'I couldn’t tell you.'],
+    spring: ['Just right', 'The water’s perfect. Not too hot, not too cold.', [33, 'It’s boiling.'], 'I said it’s perfect. I didn’t say it’s for swimming.'],
+    grill: ['How would you like it?', 'On my grill you may have it well done.', [32, 'Or?'], 'That is the menu.'],
+    pots: ['One careful owner', 'I make every pot from fresh volcanic ash.', [31, 'This one’s cracked.'], 'It’s called character. It costs double.'],
+    cable: ['Going up', 'Cable car’s running smoothly, boss!', [34, 'We’ve been hanging here for an hour.'], 'Smoothly!'],
+    gems: ['A real gem', 'Found a ruby the size of my head!', [35, 'That’s your lamp, Ruby.'], 'Found a LAMP the size of my head!'],
+    glass: ['Handle with care', 'One breath too many and it’s ruined. That is glass.', [34, 'Achoo!'], 'And THAT is now a modern sculpture.'],
+    dragon: ['Seat belts', 'The dragon is completely tame.', [35, 'It ate my sandwich.'], 'Tamely.'],
+    heart: ['Rumble', 'Mm. Hello. I look after the middle.', [38, 'The middle of what?'], 'Mm. All of it.', 'Do any of you know... a person who sells postcards?'],
+  };
+  const w = (S, i) => S.worlds[i] || { open: false, own: [0], crew: [], resets: 0, life: 0 }, crew = (S, i) => w(S, i).crew.filter(Boolean).length, full = (S, i) => w(S, i).crew.length && w(S, i).crew.every(Boolean), low = (S, i) => Math.min(...w(S, i).own);
+  // Bigger scenes. The postcards run through them all, in this order.
+  const BIG = [
+    ['meet', 0, 'The first staff meeting', 'Hire three people on The Shore', S => crew(S, 0) >= 3, [[0, 'I call this meeting to order! First item: snacks.'], [1, 'Second item. This came for me today, and I don’t know anyone who’d send it.'], [2, 'It’s a postcard. The edges are burnt.'], [1, 'It says: “Dear Odette. Your shop looks nice from here. Yours, R.”'], [0, 'From where?'], [1, 'That’s the thing. There’s no stamp. And it’s still warm.']]],
+    ['boost', 0, 'Double time', 'Use the free 2× boost', S => S.boost > 0, [[4, 'Why is everyone running?'], [5, 'The boss pressed the button.'], [4, 'What does the button do?'], [5, 'No idea, but I’ve taught nine lessons since breakfast and I only had two students.']]],
+    ['s25', 0, 'A lot of carts', 'Own 25 of everything on The Shore', S => low(S, 0) >= 25, [[8, 'Twenty-five ferries, boss. In one harbour.'], [7, 'And twenty-five Grand Hotels. I have to ask which one I’m in.'], [8, 'We’ve stopped needing the sea. You can walk across.']]],
+    ['sfull', 0, 'Everybody’s here', 'Hire the full crew on The Shore', S => full(S, 0), [[9, 'That’s ten of us. I’ve drawn a chart.'], [3, 'I’ve made tacos.'], [9, 'Everyone went to the tacos.'], [1, 'Another card came. “Dear Odette. So many lights now. It must be nice to have company. R.”'], [3, 'That’s a lonely sort of letter. Next time, we write back.']]],
+    ['ssell', 0, 'Back to one cart', 'Sell up on The Shore', S => w(S, 0).resets > 0, [[0, 'You sold EVERYTHING?'], [7, 'The investors were very persuasive. One of them had a tiny dog.'], [0, 'So it’s just me and one cart again.'], [7, 'And several hundred people cheering you on.'], [0, '...Hi, everyone. It’s two flavours. We’re out of one.']]],
+    ['wear', 0, 'Looking sharp', 'Wear an outfit', S => !!S.wear, [[7, 'May I say, boss, that is a remarkable outfit.'], [6, 'Does it actually help?'], [7, 'Profits are up. I’ve ordered one for the hotel.'], [6, 'For the staff?'], [7, 'For the hotel.']]],
+    ['mult', 0, 'Bigger, forever', 'Buy bigger profits in the pearl shop', S => S.mult > 0, [[1, 'The boss spent pearls on “bigger profits, forever”.'], [2, 'How long’s forever?'], [1, 'It said on the box. “Forever. Batteries not included.”']]],
+    ['fair', 0, 'Festival!', 'Earn some money at a festival', S => S.worlds[C.FEST] && S.worlds[C.FEST].life > 50 || S.prize > 0 || S.keeps > 0, [[0, 'There’s a festival on, and the boss is AT it!'], [3, 'Good. Everyone needs a weekend.'], [0, 'When’s ours?'], [3, 'You eat ice pops for a living, Pip.'], [0, 'It’s called quality control.']]],
+    ['dopen', 1, 'Special delivery', 'Hire Shelly Stamp', S => S.worlds[1] && S.worlds[1].crew[3], [[13, 'Boss, I’ve a card for an Odette, on the surface. It came up through a crack in the floor.'], [12, 'Through the FLOOR?'], [13, '“Dear Odette. Do fish write back? They never write to me. R.”'], [12, 'I’ll take it up myself. Off the meter.'], [13, 'You said you only do along.'], [12, 'Special occasion.']]],
+    ['dfull', 1, 'The whale verdict', 'Hire the full crew on The Deep', S => full(S, 1), [[16, 'I have asked the whales about these postcards. They hear everything.'], [18, 'And?'], [16, 'They hear a hum, far off, under the rock. Very low. Slightly out of tune.'], [19, 'I hear it too, at the vents. I thought it was my cardigan.']]],
+    ['dsell', 1, 'Under new management', 'Sell up on The Deep', S => w(S, 1).resets > 0, [[17, 'Sold again! That’s the fourth time I’ve come with the furniture.'], [15, 'Do you mind?'], [17, 'Not at all. This lot brought cushions.']]],
+    ['kopen', 2, 'Hot feathers', 'Hire Beaky', S => S.worlds[2] && S.worlds[2].crew[2], [[22, 'POST. ODETTE.'], [21, 'Beaky, your tail’s smoking.'], [22, 'COLLECTED FROM MOUNTAIN. MOUNTAIN IS HOT. MOUNTAIN SAID PLEASE.'], [21, 'The mountain SAID please?'], [22, 'VERY POLITE MOUNTAIN.']]],
+    ['kfull', 2, 'From up here', 'Hire the full crew on The Sky', S => full(S, 2), [[27, 'I turned the big telescope around. There’s an island out there with a light in the middle.'], [23, 'Is it a harbour, dear?'], [27, 'It’s a volcano. And there’s someone waving.'], [26, 'Then we wave back! Hard to port! All hands, WAVE!']]],
+    ['ksell', 2, 'What goes up', 'Sell up on The Sky', S => w(S, 2).resets > 0, [[24, 'We’ve sold the sky.'], [25, 'All of it?'], [24, 'They kept asking where it ended. I just said “that’s the good part”.']]],
+    ['vopen', 3, 'Nobody ever visits', 'Hire three people on The Volcano', S => crew(S, 3) >= 3, [[30, 'Funny thing about this island. There’s a mailbox.'], [32, 'So?'], [30, 'It’s at the top of the crater. It’s full of postcards nobody’s picked up, all to the same person.'], [31, 'Who lives up there?'], [30, 'Down there, I think. The cards are all signed R.']]],
+    ['boom', 3, 'Was that you?', 'Set off an eruption', S => S.hot > 0, [[33, 'Magnificent! Dinner for six hundred, cooked in one minute!'], [34, 'My pots! They’re... actually, they’re finished. That’s perfect.'], [35, 'The cable car went to the moon and back.'], [33, 'And the mountain said something after. Did you hear? It said “pardon me”.']]],
+    ['vfull', 3, 'Yours, R.', 'Hire the full crew on The Volcano', S => full(S, 3), [[39, 'Mm. So. It’s me. I’m R.'], [1, 'You’re Rumble? You wrote all of these?'], [39, 'I could see your little shop from the top. It had its light on. I thought: someone there likes letters.'], [1, 'Why didn’t you ever send your address?'], [39, 'It says “volcano”. People get funny about it.'], [1, 'Well. I brought a chair, and four hundred postcards. Shall we start on the replies?']]],
+    ['vsell', 3, 'It grows back', 'Sell up on The Volcano', S => w(S, 3).resets > 0, [[37, 'We sold the volcano, and it simply made another business.'], [36, 'It does that. You should see it with rocks.']]],
+    ['end', 0, 'Wish you were here', 'Have a full crew in all four worlds at once', S => [0, 1, 2, 3].every(i => full(S, i)), [[1, 'Today’s post. One card. No burns on it at all.'], [0, 'Read it! Read it!'], [1, '“Dear everyone. Company came. The kettle is always on. I am the kettle. Yours, Rumble.”'], [3, 'I’m not crying. It’s the lime.'], [0, 'So... same time tomorrow, boss?']]],
+  ];
+  const LIST = []; C.WORLDS.slice(0, C.FEST).forEach((q, wi) => {
+    for (const [id, a, name, how, when, lines] of BIG) if (a === wi && id !== 'end') LIST.push({ id: '+' + id, wi, name, how, when, lines, gold: 3 });
+    q.biz.forEach((b, i) => { const [name, ...L] = HELLO[b.id]; LIST.push({ id: b.id, wi, i, name, how: 'Hire ' + b.who, when: S => !!(S.worlds[wi] && S.worlds[wi].crew[i]), lines: L.map(x => typeof x === 'string' ? [wi * 10 + i, x] : x), gold: 1 }) });
+  });
+  { const [id, wi, name, how, when, lines] = BIG[BIG.length - 1]; LIST.push({ id: '+' + id, wi, name, how, when, lines, gold: 10 }) }
+  const find = id => LIST.find(t => t.id === id), who = n => C.WORLDS[Math.floor(n / 10)].biz[n % 10].who;
+  /** Unlock whatever has been earned. A story stays unlocked after selling up. S.tales: 1 is waiting, 2 is read. */
+  function unlock(S) { const out = LIST.filter(t => !S.tales[t.id] && t.when(S)); for (const t of out) S.tales[t.id] = 1; return out }
+  /** Finish a story. The first time pays its pearls. */
+  function finish(S, id) { const t = find(id); if (!t || S.tales[id] !== 1) return 0; S.tales[id] = 2; S.gold += t.gold; return t.gold }
+  const waiting = S => LIST.filter(t => S.tales[t.id] === 1);
+  return { LIST, find, who, unlock, finish, waiting };
+})(typeof Core !== 'undefined' ? Core : require('./core.js'));
 
 // Every picture in Saltwater, drawn as flat shapes in a 96 by 96 box. No outlines, no images.
 const Art = (() => {
@@ -340,13 +428,13 @@ const Art = (() => {
   // ---------- little messages
   let tq = [], tt = 0; function toast(s) { if (tq.length < 4) tq.push(s); if (!tt) pop() }
   function pop() { const s = tq.shift(); if (!s) { tt = 0; return } $('toast').textContent = s; $('toast').classList.add('on'); tt = setTimeout(() => { $('toast').classList.remove('on'); tt = setTimeout(pop, 240) }, 1900) }
-  function ask(html, onYes) { const d = $('dlg'); d.innerHTML = html; d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.close(); if (b.value === 'yes' && onYes) onYes() }; if (!d.open) d.showModal() }
+  function ask(html, onYes) { const d = $('dlg'); d.className = ''; d.innerHTML = html; d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.close(); if (b.value === 'yes' && onYes) onYes() }; if (!d.open) d.showModal() }
 
   // ---------- the coast
   function build() {
     const k = skin(), t = $('town'); shown = {}; t.scrollTop = 0;
-    t.innerHTML = (S.cur === FIRE ? '<button class="vent" data-act="erupt"></button>' : '') + W().biz.map((b, i) => `<section class="band ${i >= k.pale ? 'pale' : ''}" style="--bg:${k.bg[i]};--fill:${i >= k.pale ? k.glow || 'rgba(166,227,214,.3)' : 'rgba(255,255,255,.55)'}"><div class="tide"><svg viewBox="0 0 14 120" preserveAspectRatio="none"><path d="M1,0H5q9,15 2,30t0,30t0,30t0,30H1z" fill="currentColor"/></svg></div><button class="go" data-act="go" data-v="${i}"><span class="pic">${Art.pic(b.id)}<span class="who" hidden></span></span><span><h2>${b.name}</h2><span class="pay"></span><span class="time"></span><span class="step"></span></span></button><button class="buy" data-act="buy" data-v="${i}"></button></section>`).join('');
-    bands = [...t.querySelectorAll('.band')].map(el => ({ el, tide: el.querySelector('.tide'), go: el.querySelector('.go'), pay: el.querySelector('.pay'), time: el.querySelector('.time'), step: el.querySelector('.step'), who: el.querySelector('.who'), buy: el.querySelector('.buy') })); for (const q of bands) { q.pay.style.display = q.time.style.display = 'block' }
+    t.innerHTML = (S.cur === FIRE ? '<button class="vent" data-act="erupt"></button>' : '') + W().biz.map((b, i) => `<section class="band ${i >= k.pale ? 'pale' : ''}" style="--bg:${k.bg[i]};--fill:${i >= k.pale ? k.glow || 'rgba(166,227,214,.3)' : 'rgba(255,255,255,.55)'}"><div class="tide"><svg viewBox="0 0 14 120" preserveAspectRatio="none"><path d="M1,0H5q9,15 2,30t0,30t0,30t0,30H1z" fill="currentColor"/></svg></div><button class="go" data-act="go" data-v="${i}"><span class="pic">${Art.pic(b.id)}<span class="who" hidden></span><span class="psst" hidden><i></i><i></i><i></i></span></span><span><h2>${b.name}</h2><span class="pay"></span><span class="time"></span><span class="step"></span></span></button><button class="buy" data-act="buy" data-v="${i}"></button></section>`).join('');
+    bands = [...t.querySelectorAll('.band')].map(el => ({ el, tide: el.querySelector('.tide'), go: el.querySelector('.go'), pay: el.querySelector('.pay'), time: el.querySelector('.time'), step: el.querySelector('.step'), who: el.querySelector('.who'), psst: el.querySelector('.psst'), buy: el.querySelector('.buy') })); for (const q of bands) { q.pay.style.display = q.time.style.display = 'block' }
   }
   const faceN = (wi, i) => wi * 10 + i;
   function paint() {
@@ -359,7 +447,8 @@ const Art = (() => {
       set(el.pay, 'p' + i, own ? (r.time < 1 && s.crew[i] ? money(r.rate) + '/s' : money(r.rev)) : 'Not open yet'); set(el.time, 't' + i, !own ? 'Pays ' + money(W().biz[i].rev) : fast ? 'Always running' : s.p[i] >= 0 ? clock((1 - s.p[i]) * r.time) : 'Tap · ' + clock(r.time));
       set(el.step, 's' + i, own ? nx ? `${own}<i><b style="transform:scaleX(${((own - prev) / (nx.n - prev)).toFixed(3)})"></b></i>${nx.n}` : own + ' owned' : '');
       set(el.buy, 'b' + i, own ? `<span>Buy ${u.n.toLocaleString('en-US')}</span>${stack(u.cost, 2)}` : `<span>Open for</span>${stack(u.cost, 2)}`); cls(el.buy, 'can', u.can); if (el.who.hidden === s.crew[i]) { el.who.hidden = !s.crew[i]; if (s.crew[i]) el.who.innerHTML = Art.face(faceN(S.cur, i)) }
-      const lab = W().biz[i].name + (own ? ', ' + own + ' owned' : ', not open'); if (shown['l' + i] !== lab) { shown['l' + i] = lab; el.go.setAttribute('aria-label', lab); el.buy.setAttribute('aria-label', (own ? 'Buy ' : 'Open ') + W().biz[i].name) }
+      const wants = s.crew[i] && S.tales[W().biz[i].id] === 1; if (el.psst.hidden === wants) el.psst.hidden = !wants;
+      const lab = W().biz[i].name + (own ? ', ' + own + ' owned' : ', not open') + (wants ? ', ' + W().biz[i].who + ' has a story' : ''); if (shown['l' + i] !== lab) { shown['l' + i] = lab; el.go.setAttribute('aria-label', lab); el.buy.setAttribute('aria-label', (own ? 'Buy ' : 'Open ') + W().biz[i].name) }
     });
     let h = S.taps < 2 && S.cur === 0 && !s.crew[0] && s.p[0] < 0; const old = document.querySelector('.hint'); if (h && !old) { const e = document.createElement('div'); e.className = 'hint'; e.textContent = 'Tap the cart to sell'; bands[0].el.append(e) } else if (!h && old) old.remove();
     const g = nextGoal(), gg = $('goal'); set(gg, 'goal', `<span>${g.ready ? 'Ready: ' : 'Next: '}${g.name}</span><span>${g.right}</span><i><b style="transform:scaleX(${Math.min(1, g.f).toFixed(3)})"></b></i>`); cls(gg, 'ready', g.ready); gg.dataset.v = g.tab;
@@ -368,7 +457,7 @@ const Art = (() => {
   /** The mountain: filling, ready, or going off. */
   function vent() { const v = document.querySelector('.vent'); if (!v) return; const hot = S.hot - S.now, f = C.heat(S), on = hot > 0, up = !on && f >= 1; set(v, 'vent', `<i></i><b>${on ? 'Erupting! Everything here ×' + C.HOTX : up ? 'Tap to erupt' : 'The mountain is rumbling'}</b><span>${on ? clock(Math.ceil(hot / 1e3)) : up ? `×${C.HOTX} for a minute` : 'Ready in ' + clock(Math.ceil((1 - f) * C.HEAT / 1e3))}</span>`); v.firstChild.style.transform = `scaleX(${(on ? hot / C.HOT : f).toFixed(3)})`; cls(v, 'full', up); cls(v, 'on', on); cls($('town'), 'hot', on) }
   const crewReady = () => W().biz.filter((b, i) => !w().crew[i] && w().own[i] && w().cash >= b.crew).length, upReady = () => W().ups.filter(u => u.kind === 'cash' && !w().up[u.id] && w().cash >= u.cost).length;
-  const counts = () => { const n = C.waiting(S, S.cur), nw = S.worlds.slice(0, FEST).findIndex(q => !q.open); return { crew: crewReady(), up: upReady(), inv: n >= 25 && n > w().inv ? '!' : 0, more: nw > 0 && S.worlds[nw - 1].cash >= WORLDS[nw].open ? '!' : 0 } };
+  const counts = () => { const n = C.waiting(S, S.cur), nw = S.worlds.slice(0, FEST).findIndex(q => !q.open); return { crew: crewReady() || (Tales.waiting(S).length ? '!' : 0), up: upReady(), inv: n >= 25 && n > w().inv ? '!' : 0, more: nw > 0 && S.worlds[nw - 1].cash >= WORLDS[nw].open ? '!' : 0 } };
   /** The one thing to aim for: the cheapest of the next business, crew member and upgrade. */
   function nextGoal() {
     const s = w(), L = []; W().biz.forEach((b, i) => { if (!s.own[i]) L.push({ name: 'open ' + b.name, cost: b.cost, tab: 'town', i }); else if (!s.crew[i]) L.push({ name: 'hire ' + b.who.split(' ').slice(0, 2).join(' '), cost: b.crew, tab: 'crew' }) }); const u = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost)[0]; if (u && L.length < 9) L.push({ name: u.name, cost: u.cost, tab: 'up' });
@@ -378,8 +467,23 @@ const Art = (() => {
 
   // ---------- the panels
   const act = (a, v, can, text, x = '') => `<button class="act ${can ? 'can' : ''} ${x}" data-act="${a}" data-v="${v}" data-k="${a}${v}">${text}</button>`, bar = f => `<span class="meter"><b style="width:${Math.min(100, Math.max(0, f * 100)).toFixed(1)}%"></b></span>`;
+  /** The story book: what is waiting at the top of the crew list, everything else at the bottom. */
+  function book(top) {
+    const wait = Tales.waiting(S), T = Tales.LIST, row = (t, st) => `<div class="row"><span class="ico${st ? '' : ' dim'}">${Art.face(t.lines[0][0])}</span><span><b>${st ? t.name : 'A story to find'}</b><small>${st ? [...new Set(t.lines.map(l => Tales.who(l[0])))].slice(0, 3).join(', ') : t.how}</small></span>${st ? act('tale', t.id, st === 1, st === 1 ? 'Listen' : 'Hear again') : ''}</div>`;
+    if (top) { const big = wait.filter(t => t.id[0] === '+'), t = big[0] || wait[0]; return t ? `<div class="big story"><h3>${t.name}</h3><p>${wait.length === 1 ? 'A new crew story.' : wait.length + ' crew stories are waiting.'} The first time you hear one, it pays pearls.</p>${act('tale', t.id, 1, 'Listen', 'wide')}</div>` : '' }
+    const S0 = T.filter(t => t.id[0] === '+' && (t.wi === 0 || S.worlds[t.wi].open || S.tales[t.id])), hid = T.filter(t => t.id[0] === '+').length - S0.length; return `<h3>Crew stories</h3><p>${T.filter(t => S.tales[t.id] === 2).length} of ${T.length} heard.${hid ? ' More are waiting in other worlds.' : ''}</p>` + S0.map(t => row(t, S.tales[t.id])).join('');
+  }
+  /** Play one, a line at a time. */
+  function tell(id) {
+    const t = Tales.find(id), d = $('dlg'); if (!t || !S.tales[id]) return; const side = t.lines[0][0]; let n = 0; d.className = 'tale';
+    d.innerHTML = `<h2>${t.name}</h2><div class="talk" aria-live="polite"></div><button class="act can wide" data-n="1">Next</button><button class="skip" data-x="1">Close</button>`; const box = d.querySelector('.talk'), nx = d.querySelector('[data-n]');
+    const step = () => { const l = t.lines[n++]; if (!l) { const g = Tales.finish(S, id); d.close(); if (g) { snd.big(); toast(`+${g} ${g === 1 ? 'pearl' : 'pearls'}`) } save(); paint(); panel(true); return } const e = document.createElement('div'); e.className = 'line' + (l[0] === side ? '' : ' far'); e.innerHTML = `<span class="mug">${Art.face(l[0])}</span><p><b>${Tales.who(l[0])}</b>${l[1]}</p>`; box.append(e); box.scrollTop = 1e5; tone(190 + l[0] * 53 % 260, 0, .07, .09); tone(230 + l[0] * 53 % 260, .08, .09, .08); if (n === t.lines.length) nx.textContent = S.tales[id] === 1 ? `The end · +${t.gold} ${t.gold === 1 ? 'pearl' : 'pearls'}` : 'The end' };
+    d.onclick = e => { if (e.target.closest('[data-x]')) d.close(); else if (e.target.closest('.talk, [data-n]')) step() }; step(); if (!d.open) d.showModal(); nx.focus({ preventScroll: true });
+  }
+  /** New stories: the very first one opens by itself, the rest wait to be asked. */
+  function news() { const T = Tales.unlock(S); if (!T.length) return; const t = T[0]; if (T.length === 1 && Object.keys(S.tales).length === 1 && !$('dlg').open) return tell(t.id); toast(T.length > 1 ? T.length + ' new crew stories' : t.id[0] === '+' ? 'New story: ' + t.name : Tales.who(t.lines[0][0]) + ' wants to say hello') }
   const P = {
-    crew() { const s = w(); return `<h2>Crew</h2><p>Hire someone and their business runs by itself, even while you are away.</p>` + W().biz.map((b, i) => ({ b, i })).sort((x, y) => s.crew[x.i] - s.crew[y.i] || x.i - y.i).map(({ b, i }) => `<div class="row"><span class="ico">${Art.face(faceN(S.cur, i))}</span><span><b>${b.who}</b><small>Runs ${b.name}</small></span>${s.crew[i] ? '<span class="done">Hired</span>' : !s.own[i] ? `<small>Open ${b.name} first</small>` : act('hire', i, s.cash >= b.crew, money(b.crew))}</div>`).join('') },
+    crew() { const s = w(); return `<h2>Crew</h2><p>Hire someone and their business runs by itself, even while you are away.</p>${book(1)}` + W().biz.map((b, i) => ({ b, i })).sort((x, y) => s.crew[x.i] - s.crew[y.i] || x.i - y.i).map(({ b, i }) => `<div class="row"><span class="ico">${Art.face(faceN(S.cur, i))}</span><span><b>${b.who}</b><small>Runs ${b.name}</small></span>${s.crew[i] ? act('tale', b.id, S.tales[b.id] === 1, S.tales[b.id] === 1 ? 'Say hello' : 'Hear again') : !s.own[i] ? `<small>Open ${b.name} first</small>` : act('hire', i, s.cash >= b.crew, money(b.crew))}</div>`).join('') + book(0) },
     up() { const s = w(), U = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), n = upReady(); return `<h2>Upgrades</h2><p>Each one lasts until you sell up. ${Object.keys(s.up).length} bought so far.</p>${n ? act('upall', '', 1, n === 1 ? 'Buy the one I can afford' : `Buy all ${n} I can afford`, 'wide') : ''}` + U.slice(0, 14).map(u => `<div class="row"><span class="ico pad">${u.t >= 0 ? Art.pic(W().biz[u.t].id) : Art.pic(W().biz[W().biz.length - 1].id)}</span><span><b>${u.name}</b><small>${u.t === -2 ? `Each investor adds ${Math.round(u.x * 100)}% more` : u.t === -1 ? `Every business earns ×${u.x}` : `${W().biz[u.t].name} earns ×${u.x}`}</small></span>${act('up', u.id, s.cash >= u.cost, money(u.cost))}</div>`).join('') },
     inv() {
       const s = w(), q = C.stats(S, S.cur), n = C.waiting(S, S.cur), U = W().ups.filter(u => u.kind !== 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), e = q.eff, now = 1 + s.inv * e, then = 1 + (s.inv + n) * .02, need = Math.pow((s.got + n + 1) / 150, 2) * W().div;
@@ -411,7 +515,7 @@ const Art = (() => {
 
   // ---------- what a tap does
   const DO = {
-    go(i) { if (C.start(S, S.cur, i)) snd.tap(); else if (!w().own[i]) DO.buy(i) },
+    tale(id) { tell(id) }, go(i) { const id = W().biz[i].id; if (C.start(S, S.cur, i)) snd.tap(); else if (w().crew[i] && S.tales[id] === 1) tell(id); else if (!w().own[i]) DO.buy(i) },
     buy(i) { const was = w().own[i], r = C.buy(S, S.cur, i), b = W().biz[i]; if (!r) { snd.no(); return false } snd.buy(); if (!was || r.steps.length || r.all.length) party(i); if (!was) { snd.big(); toast(b.name + ' is open!') } for (const q of r.steps.slice(-1)) { snd.big(); toast(`${q.n} ${b.name}: ${q.k === 'speed' ? 'twice as fast' : 'earns ×' + q.x}`) } for (const n of r.all.slice(-1)) toast(`${n} of everything: all twice as fast`); return true },
     hire(i) { if (C.hire(S, S.cur, +i)) { snd.big(); toast(W().biz[i].who + ' is on the job') } else snd.no() }, up(i) { const u = W().ups[i]; if (C.upgrade(S, S.cur, +i)) { snd.big(); toast(u.name) } else snd.no() },
     upall() { let n = 0, u; while ((u = W().ups.filter(u => u.kind === 'cash' && !w().up[u.id]).sort((a, b) => a.cost - b.cost)[0]) && C.upgrade(S, S.cur, u.id)) n++; if (n) { snd.big(); toast(n + (n === 1 ? ' upgrade bought' : ' upgrades bought')) } },
@@ -441,7 +545,7 @@ const Art = (() => {
     requestAnimationFrame(frame); if (ms - lastF < 30) return; lastF = ms; const r = C.advance(S, Date.now()); if (!$('dlg').open) fairs(); if (S.cur === FEST && !S.worlds[FEST].open) return; if (r.t > 120) away(r);
     if (r.last && (wide.matches || tab === 'town')) r.last.forEach((v, i) => { if (v > 0 && !(w().crew[i] && C.stats(S, S.cur).list[i].time < 1)) { if (!w().crew[i]) snd.coin(); const e = document.createElement('span'); e.className = 'up'; e.textContent = '+' + money(v); bands[i].el.append(e); setTimeout(() => e.remove(), 900) } });
     bands.forEach((b, i) => { const p = w().p[i], t = b.el.classList.contains('fast') ? '' : p >= 0 && w().own[i] ? `translateX(${(-100 + p * 100).toFixed(2)}%)` : 'translateX(-101%)'; if (b.t !== t) b.tide.style.transform = b.t = t });
-    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } panel() } if (ms - lastS > 5000) { lastS = ms; save() }
+    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } news(); panel() } if (ms - lastS > 5000) { lastS = ms; save() }
   }
   const old = read(); S = old || C.fresh(Date.now()); if (S.cur === FEST && !(S.worlds[FEST] && S.worlds[FEST].open)) S.cur = 0; build(); if (old) away(C.advance(S, Date.now())); paint(); panel(); requestAnimationFrame(frame);
   document.addEventListener('visibilitychange', () => { hush(); if (document.hidden) save() }); addEventListener('pagehide', save); wide.addEventListener('change', () => { ph = ''; panel(true) });

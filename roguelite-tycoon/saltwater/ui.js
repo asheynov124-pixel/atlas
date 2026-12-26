@@ -30,13 +30,13 @@
   // ---------- little messages
   let tq = [], tt = 0; function toast(s) { if (tq.length < 4) tq.push(s); if (!tt) pop() }
   function pop() { const s = tq.shift(); if (!s) { tt = 0; return } $('toast').textContent = s; $('toast').classList.add('on'); tt = setTimeout(() => { $('toast').classList.remove('on'); tt = setTimeout(pop, 240) }, 1900) }
-  function ask(html, onYes) { const d = $('dlg'); d.innerHTML = html; d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.close(); if (b.value === 'yes' && onYes) onYes() }; if (!d.open) d.showModal() }
+  function ask(html, onYes) { const d = $('dlg'); d.className = ''; d.innerHTML = html; d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.close(); if (b.value === 'yes' && onYes) onYes() }; if (!d.open) d.showModal() }
 
   // ---------- the coast
   function build() {
     const k = skin(), t = $('town'); shown = {}; t.scrollTop = 0;
-    t.innerHTML = (S.cur === FIRE ? '<button class="vent" data-act="erupt"></button>' : '') + W().biz.map((b, i) => `<section class="band ${i >= k.pale ? 'pale' : ''}" style="--bg:${k.bg[i]};--fill:${i >= k.pale ? k.glow || 'rgba(166,227,214,.3)' : 'rgba(255,255,255,.55)'}"><div class="tide"><svg viewBox="0 0 14 120" preserveAspectRatio="none"><path d="M1,0H5q9,15 2,30t0,30t0,30t0,30H1z" fill="currentColor"/></svg></div><button class="go" data-act="go" data-v="${i}"><span class="pic">${Art.pic(b.id)}<span class="who" hidden></span></span><span><h2>${b.name}</h2><span class="pay"></span><span class="time"></span><span class="step"></span></span></button><button class="buy" data-act="buy" data-v="${i}"></button></section>`).join('');
-    bands = [...t.querySelectorAll('.band')].map(el => ({ el, tide: el.querySelector('.tide'), go: el.querySelector('.go'), pay: el.querySelector('.pay'), time: el.querySelector('.time'), step: el.querySelector('.step'), who: el.querySelector('.who'), buy: el.querySelector('.buy') })); for (const q of bands) { q.pay.style.display = q.time.style.display = 'block' }
+    t.innerHTML = (S.cur === FIRE ? '<button class="vent" data-act="erupt"></button>' : '') + W().biz.map((b, i) => `<section class="band ${i >= k.pale ? 'pale' : ''}" style="--bg:${k.bg[i]};--fill:${i >= k.pale ? k.glow || 'rgba(166,227,214,.3)' : 'rgba(255,255,255,.55)'}"><div class="tide"><svg viewBox="0 0 14 120" preserveAspectRatio="none"><path d="M1,0H5q9,15 2,30t0,30t0,30t0,30H1z" fill="currentColor"/></svg></div><button class="go" data-act="go" data-v="${i}"><span class="pic">${Art.pic(b.id)}<span class="who" hidden></span><span class="psst" hidden><i></i><i></i><i></i></span></span><span><h2>${b.name}</h2><span class="pay"></span><span class="time"></span><span class="step"></span></span></button><button class="buy" data-act="buy" data-v="${i}"></button></section>`).join('');
+    bands = [...t.querySelectorAll('.band')].map(el => ({ el, tide: el.querySelector('.tide'), go: el.querySelector('.go'), pay: el.querySelector('.pay'), time: el.querySelector('.time'), step: el.querySelector('.step'), who: el.querySelector('.who'), psst: el.querySelector('.psst'), buy: el.querySelector('.buy') })); for (const q of bands) { q.pay.style.display = q.time.style.display = 'block' }
   }
   const faceN = (wi, i) => wi * 10 + i;
   function paint() {
@@ -49,7 +49,8 @@
       set(el.pay, 'p' + i, own ? (r.time < 1 && s.crew[i] ? money(r.rate) + '/s' : money(r.rev)) : 'Not open yet'); set(el.time, 't' + i, !own ? 'Pays ' + money(W().biz[i].rev) : fast ? 'Always running' : s.p[i] >= 0 ? clock((1 - s.p[i]) * r.time) : 'Tap · ' + clock(r.time));
       set(el.step, 's' + i, own ? nx ? `${own}<i><b style="transform:scaleX(${((own - prev) / (nx.n - prev)).toFixed(3)})"></b></i>${nx.n}` : own + ' owned' : '');
       set(el.buy, 'b' + i, own ? `<span>Buy ${u.n.toLocaleString('en-US')}</span>${stack(u.cost, 2)}` : `<span>Open for</span>${stack(u.cost, 2)}`); cls(el.buy, 'can', u.can); if (el.who.hidden === s.crew[i]) { el.who.hidden = !s.crew[i]; if (s.crew[i]) el.who.innerHTML = Art.face(faceN(S.cur, i)) }
-      const lab = W().biz[i].name + (own ? ', ' + own + ' owned' : ', not open'); if (shown['l' + i] !== lab) { shown['l' + i] = lab; el.go.setAttribute('aria-label', lab); el.buy.setAttribute('aria-label', (own ? 'Buy ' : 'Open ') + W().biz[i].name) }
+      const wants = s.crew[i] && S.tales[W().biz[i].id] === 1; if (el.psst.hidden === wants) el.psst.hidden = !wants;
+      const lab = W().biz[i].name + (own ? ', ' + own + ' owned' : ', not open') + (wants ? ', ' + W().biz[i].who + ' has a story' : ''); if (shown['l' + i] !== lab) { shown['l' + i] = lab; el.go.setAttribute('aria-label', lab); el.buy.setAttribute('aria-label', (own ? 'Buy ' : 'Open ') + W().biz[i].name) }
     });
     let h = S.taps < 2 && S.cur === 0 && !s.crew[0] && s.p[0] < 0; const old = document.querySelector('.hint'); if (h && !old) { const e = document.createElement('div'); e.className = 'hint'; e.textContent = 'Tap the cart to sell'; bands[0].el.append(e) } else if (!h && old) old.remove();
     const g = nextGoal(), gg = $('goal'); set(gg, 'goal', `<span>${g.ready ? 'Ready: ' : 'Next: '}${g.name}</span><span>${g.right}</span><i><b style="transform:scaleX(${Math.min(1, g.f).toFixed(3)})"></b></i>`); cls(gg, 'ready', g.ready); gg.dataset.v = g.tab;
@@ -58,7 +59,7 @@
   /** The mountain: filling, ready, or going off. */
   function vent() { const v = document.querySelector('.vent'); if (!v) return; const hot = S.hot - S.now, f = C.heat(S), on = hot > 0, up = !on && f >= 1; set(v, 'vent', `<i></i><b>${on ? 'Erupting! Everything here ×' + C.HOTX : up ? 'Tap to erupt' : 'The mountain is rumbling'}</b><span>${on ? clock(Math.ceil(hot / 1e3)) : up ? `×${C.HOTX} for a minute` : 'Ready in ' + clock(Math.ceil((1 - f) * C.HEAT / 1e3))}</span>`); v.firstChild.style.transform = `scaleX(${(on ? hot / C.HOT : f).toFixed(3)})`; cls(v, 'full', up); cls(v, 'on', on); cls($('town'), 'hot', on) }
   const crewReady = () => W().biz.filter((b, i) => !w().crew[i] && w().own[i] && w().cash >= b.crew).length, upReady = () => W().ups.filter(u => u.kind === 'cash' && !w().up[u.id] && w().cash >= u.cost).length;
-  const counts = () => { const n = C.waiting(S, S.cur), nw = S.worlds.slice(0, FEST).findIndex(q => !q.open); return { crew: crewReady(), up: upReady(), inv: n >= 25 && n > w().inv ? '!' : 0, more: nw > 0 && S.worlds[nw - 1].cash >= WORLDS[nw].open ? '!' : 0 } };
+  const counts = () => { const n = C.waiting(S, S.cur), nw = S.worlds.slice(0, FEST).findIndex(q => !q.open); return { crew: crewReady() || (Tales.waiting(S).length ? '!' : 0), up: upReady(), inv: n >= 25 && n > w().inv ? '!' : 0, more: nw > 0 && S.worlds[nw - 1].cash >= WORLDS[nw].open ? '!' : 0 } };
   /** The one thing to aim for: the cheapest of the next business, crew member and upgrade. */
   function nextGoal() {
     const s = w(), L = []; W().biz.forEach((b, i) => { if (!s.own[i]) L.push({ name: 'open ' + b.name, cost: b.cost, tab: 'town', i }); else if (!s.crew[i]) L.push({ name: 'hire ' + b.who.split(' ').slice(0, 2).join(' '), cost: b.crew, tab: 'crew' }) }); const u = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost)[0]; if (u && L.length < 9) L.push({ name: u.name, cost: u.cost, tab: 'up' });
@@ -68,8 +69,23 @@
 
   // ---------- the panels
   const act = (a, v, can, text, x = '') => `<button class="act ${can ? 'can' : ''} ${x}" data-act="${a}" data-v="${v}" data-k="${a}${v}">${text}</button>`, bar = f => `<span class="meter"><b style="width:${Math.min(100, Math.max(0, f * 100)).toFixed(1)}%"></b></span>`;
+  /** The story book: what is waiting at the top of the crew list, everything else at the bottom. */
+  function book(top) {
+    const wait = Tales.waiting(S), T = Tales.LIST, row = (t, st) => `<div class="row"><span class="ico${st ? '' : ' dim'}">${Art.face(t.lines[0][0])}</span><span><b>${st ? t.name : 'A story to find'}</b><small>${st ? [...new Set(t.lines.map(l => Tales.who(l[0])))].slice(0, 3).join(', ') : t.how}</small></span>${st ? act('tale', t.id, st === 1, st === 1 ? 'Listen' : 'Hear again') : ''}</div>`;
+    if (top) { const big = wait.filter(t => t.id[0] === '+'), t = big[0] || wait[0]; return t ? `<div class="big story"><h3>${t.name}</h3><p>${wait.length === 1 ? 'A new crew story.' : wait.length + ' crew stories are waiting.'} The first time you hear one, it pays pearls.</p>${act('tale', t.id, 1, 'Listen', 'wide')}</div>` : '' }
+    const S0 = T.filter(t => t.id[0] === '+' && (t.wi === 0 || S.worlds[t.wi].open || S.tales[t.id])), hid = T.filter(t => t.id[0] === '+').length - S0.length; return `<h3>Crew stories</h3><p>${T.filter(t => S.tales[t.id] === 2).length} of ${T.length} heard.${hid ? ' More are waiting in other worlds.' : ''}</p>` + S0.map(t => row(t, S.tales[t.id])).join('');
+  }
+  /** Play one, a line at a time. */
+  function tell(id) {
+    const t = Tales.find(id), d = $('dlg'); if (!t || !S.tales[id]) return; const side = t.lines[0][0]; let n = 0; d.className = 'tale';
+    d.innerHTML = `<h2>${t.name}</h2><div class="talk" aria-live="polite"></div><button class="act can wide" data-n="1">Next</button><button class="skip" data-x="1">Close</button>`; const box = d.querySelector('.talk'), nx = d.querySelector('[data-n]');
+    const step = () => { const l = t.lines[n++]; if (!l) { const g = Tales.finish(S, id); d.close(); if (g) { snd.big(); toast(`+${g} ${g === 1 ? 'pearl' : 'pearls'}`) } save(); paint(); panel(true); return } const e = document.createElement('div'); e.className = 'line' + (l[0] === side ? '' : ' far'); e.innerHTML = `<span class="mug">${Art.face(l[0])}</span><p><b>${Tales.who(l[0])}</b>${l[1]}</p>`; box.append(e); box.scrollTop = 1e5; tone(190 + l[0] * 53 % 260, 0, .07, .09); tone(230 + l[0] * 53 % 260, .08, .09, .08); if (n === t.lines.length) nx.textContent = S.tales[id] === 1 ? `The end · +${t.gold} ${t.gold === 1 ? 'pearl' : 'pearls'}` : 'The end' };
+    d.onclick = e => { if (e.target.closest('[data-x]')) d.close(); else if (e.target.closest('.talk, [data-n]')) step() }; step(); if (!d.open) d.showModal(); nx.focus({ preventScroll: true });
+  }
+  /** New stories: the very first one opens by itself, the rest wait to be asked. */
+  function news() { const T = Tales.unlock(S); if (!T.length) return; const t = T[0]; if (T.length === 1 && Object.keys(S.tales).length === 1 && !$('dlg').open) return tell(t.id); toast(T.length > 1 ? T.length + ' new crew stories' : t.id[0] === '+' ? 'New story: ' + t.name : Tales.who(t.lines[0][0]) + ' wants to say hello') }
   const P = {
-    crew() { const s = w(); return `<h2>Crew</h2><p>Hire someone and their business runs by itself, even while you are away.</p>` + W().biz.map((b, i) => ({ b, i })).sort((x, y) => s.crew[x.i] - s.crew[y.i] || x.i - y.i).map(({ b, i }) => `<div class="row"><span class="ico">${Art.face(faceN(S.cur, i))}</span><span><b>${b.who}</b><small>Runs ${b.name}</small></span>${s.crew[i] ? '<span class="done">Hired</span>' : !s.own[i] ? `<small>Open ${b.name} first</small>` : act('hire', i, s.cash >= b.crew, money(b.crew))}</div>`).join('') },
+    crew() { const s = w(); return `<h2>Crew</h2><p>Hire someone and their business runs by itself, even while you are away.</p>${book(1)}` + W().biz.map((b, i) => ({ b, i })).sort((x, y) => s.crew[x.i] - s.crew[y.i] || x.i - y.i).map(({ b, i }) => `<div class="row"><span class="ico">${Art.face(faceN(S.cur, i))}</span><span><b>${b.who}</b><small>Runs ${b.name}</small></span>${s.crew[i] ? act('tale', b.id, S.tales[b.id] === 1, S.tales[b.id] === 1 ? 'Say hello' : 'Hear again') : !s.own[i] ? `<small>Open ${b.name} first</small>` : act('hire', i, s.cash >= b.crew, money(b.crew))}</div>`).join('') + book(0) },
     up() { const s = w(), U = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), n = upReady(); return `<h2>Upgrades</h2><p>Each one lasts until you sell up. ${Object.keys(s.up).length} bought so far.</p>${n ? act('upall', '', 1, n === 1 ? 'Buy the one I can afford' : `Buy all ${n} I can afford`, 'wide') : ''}` + U.slice(0, 14).map(u => `<div class="row"><span class="ico pad">${u.t >= 0 ? Art.pic(W().biz[u.t].id) : Art.pic(W().biz[W().biz.length - 1].id)}</span><span><b>${u.name}</b><small>${u.t === -2 ? `Each investor adds ${Math.round(u.x * 100)}% more` : u.t === -1 ? `Every business earns ×${u.x}` : `${W().biz[u.t].name} earns ×${u.x}`}</small></span>${act('up', u.id, s.cash >= u.cost, money(u.cost))}</div>`).join('') },
     inv() {
       const s = w(), q = C.stats(S, S.cur), n = C.waiting(S, S.cur), U = W().ups.filter(u => u.kind !== 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), e = q.eff, now = 1 + s.inv * e, then = 1 + (s.inv + n) * .02, need = Math.pow((s.got + n + 1) / 150, 2) * W().div;
@@ -101,7 +117,7 @@
 
   // ---------- what a tap does
   const DO = {
-    go(i) { if (C.start(S, S.cur, i)) snd.tap(); else if (!w().own[i]) DO.buy(i) },
+    tale(id) { tell(id) }, go(i) { const id = W().biz[i].id; if (C.start(S, S.cur, i)) snd.tap(); else if (w().crew[i] && S.tales[id] === 1) tell(id); else if (!w().own[i]) DO.buy(i) },
     buy(i) { const was = w().own[i], r = C.buy(S, S.cur, i), b = W().biz[i]; if (!r) { snd.no(); return false } snd.buy(); if (!was || r.steps.length || r.all.length) party(i); if (!was) { snd.big(); toast(b.name + ' is open!') } for (const q of r.steps.slice(-1)) { snd.big(); toast(`${q.n} ${b.name}: ${q.k === 'speed' ? 'twice as fast' : 'earns ×' + q.x}`) } for (const n of r.all.slice(-1)) toast(`${n} of everything: all twice as fast`); return true },
     hire(i) { if (C.hire(S, S.cur, +i)) { snd.big(); toast(W().biz[i].who + ' is on the job') } else snd.no() }, up(i) { const u = W().ups[i]; if (C.upgrade(S, S.cur, +i)) { snd.big(); toast(u.name) } else snd.no() },
     upall() { let n = 0, u; while ((u = W().ups.filter(u => u.kind === 'cash' && !w().up[u.id]).sort((a, b) => a.cost - b.cost)[0]) && C.upgrade(S, S.cur, u.id)) n++; if (n) { snd.big(); toast(n + (n === 1 ? ' upgrade bought' : ' upgrades bought')) } },
@@ -131,7 +147,7 @@
     requestAnimationFrame(frame); if (ms - lastF < 30) return; lastF = ms; const r = C.advance(S, Date.now()); if (!$('dlg').open) fairs(); if (S.cur === FEST && !S.worlds[FEST].open) return; if (r.t > 120) away(r);
     if (r.last && (wide.matches || tab === 'town')) r.last.forEach((v, i) => { if (v > 0 && !(w().crew[i] && C.stats(S, S.cur).list[i].time < 1)) { if (!w().crew[i]) snd.coin(); const e = document.createElement('span'); e.className = 'up'; e.textContent = '+' + money(v); bands[i].el.append(e); setTimeout(() => e.remove(), 900) } });
     bands.forEach((b, i) => { const p = w().p[i], t = b.el.classList.contains('fast') ? '' : p >= 0 && w().own[i] ? `translateX(${(-100 + p * 100).toFixed(2)}%)` : 'translateX(-101%)'; if (b.t !== t) b.tide.style.transform = b.t = t });
-    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } panel() } if (ms - lastS > 5000) { lastS = ms; save() }
+    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } news(); panel() } if (ms - lastS > 5000) { lastS = ms; save() }
   }
   const old = read(); S = old || C.fresh(Date.now()); if (S.cur === FEST && !(S.worlds[FEST] && S.worlds[FEST].open)) S.cur = 0; build(); if (old) away(C.advance(S, Date.now())); paint(); panel(); requestAnimationFrame(frame);
   document.addEventListener('visibilitychange', () => { hush(); if (document.hidden) save() }); addEventListener('pagehide', save); wide.addEventListener('change', () => { ph = ''; panel(true) });
