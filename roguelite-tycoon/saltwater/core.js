@@ -19,8 +19,18 @@ const Core = (() => {
       biz('gull', 'Gull Courier', 6e3, 1.16, 32, 8e3, 4e6, 'Beaky'), biz('balloon', 'Balloon Tours', 15e4, 1.15, 120, 24e4, 6e7, 'Mrs. Montgolf'),
       biz('rain', 'Rain Bottling', 4e6, 1.13, 600, 7.5e6, 9e8, 'Drew Drizzle'), biz('bolt', 'Lightning Co.', 1e8, 1.12, 2700, 2.2e8, 1.4e10, 'Volta Reyes'),
       biz('ship', 'Airship Line', 2.6e9, 1.1, 10800, 7e9, 2.5e11, 'Commodore Puff'), biz('star', 'Star Harbour', 7e10, 1.08, 57600, 2.4e11, 5e12, 'Luna Okafor')] },
+    { id: 'fire', name: 'The Volcano', div: 1e13, open: 1e24, biz: [
+      biz('coco', 'Coconut Stand', 8, 1.06, 1.5, 2, 6e3, 'Palmer Reed'), biz('zip', 'Zipline', 160, 1.16, 5, 150, 1e5, 'Zip Nakano'),
+      biz('spring', 'Hot Springs', 3e3, 1.15, 20, 3200, 1.2e6, 'Basil Steam'), biz('grill', 'Lava Grill', 5.5e4, 1.14, 60, 7e4, 1e7, 'Chef Cinder'),
+      biz('pots', 'Ash Pottery', 1e6, 1.13, 150, 1.3e6, 1e8, 'Clay Moreau'), biz('cable', 'Cable Car', 1.8e7, 1.12, 480, 2.6e7, 1e9, 'Winch Abara'),
+      biz('gems', 'Gem Mine', 3.3e8, 1.11, 1500, 5.5e8, 1.2e10, 'Ruby Pickett'), biz('glass', 'Glassworks', 6e9, 1.1, 5400, 1.2e10, 2e11, 'Vitro Blaze'),
+      biz('dragon', 'Dragon Rides', 1.1e11, 1.09, 18e3, 2.6e11, 2.5e12, 'Dame Scorch'), biz('heart', 'Mountain Heart', 2e12, 1.08, 57600, 7e12, 4e13, 'Old Rumble')] },
   ];
-  // Festivals: a small fourth world that comes round every week, noon Thursday to noon Monday in New York (winter time), then packs up.
+  /** Slots 0 to 3 are the lasting worlds. The slot after them is for the festival. */
+  const FEST = WORLDS.length, FIRE = 3;
+  // The Volcano builds pressure by the clock. Let it go and everything there earns more for a minute.
+  const HEAT = 600e3, HOT = 60e3, HOTX = 5;
+  // Festivals: a small extra world that comes round every week, noon Thursday to noon Monday in New York (winter time), then packs up.
   const WEEK = 6048e5, FEST_AT = 17 * 36e5, FEST_FOR = 4 * 864e5, fest = (id, name, rows) => ({ id, name, fest: true, div: 1e8, open: Infinity, biz: rows.map(([a, b, who], i) => biz(a, b, [5, 90, 2200, 6e4, 2e6][i], [1.07, 1.13, 1.12, 1.11, 1.1][i], [1, 5, 20, 90, 420][i], [1, 60, 1300, 36e3, 14e5][i], [400, 9e3, 2e5, 5e6, 15e7][i], who)) });
   const FESTS = [
     fest('lantern', 'Lantern Night', [['lamp', 'Paper Lanterns', 'Wick'], ['noodle', 'Noodle Cart', 'Auntie Slurp'], ['drum', 'Drum Stage', 'Boom Bakari'], ['barge', 'Firework Barge', 'Sparks Delgado'], ['parade', 'Moon Parade', 'Grand Marshal Glow']]),
@@ -53,7 +63,7 @@ const Core = (() => {
   const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
 
   const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
-  const fresh = now => ({ v: 1, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, worlds: WORLDS.slice(0, 3).map(newWorld) });
+  const fresh = now => ({ v: 2, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, heat: now, hot: 0, worlds: WORLDS.slice(0, FEST).map(newWorld) });
 
   const minOwn = s => Math.min(...s.own);
   /** Everything about one business right now. */
@@ -62,7 +72,7 @@ const Core = (() => {
     for (const u of w.ups) if (s.up[u.id]) { if (u.t === -1) all *= u.x; else if (u.t === -2) eff += u.x; else if (u.kind === 'cash') X[u.t] *= u.x }
     const m = minOwn(s); let fast = 1; for (const n of ALL) if (m >= n) fast *= 2;
     const o = OUTFITS.find(o => o.id === S.wear) || {}; if (o.speed) fast *= o.speed;
-    const glob = all * (1 + s.inv * eff) * (1 + S.mult) * (1 + .1 * (S.keeps || 0)) * (o.profit || 1) * (S.boost > S.now ? 2 : 1);
+    const glob = all * (1 + s.inv * eff) * (1 + S.mult) * (1 + .1 * (S.keeps || 0)) * (o.profit || 1) * (S.boost > S.now ? 2 : 1) * (wi === FIRE && S.hot > S.now ? HOTX : 1);
     return { eff, glob, list: w.biz.map((b, i) => { let sp = fast, x = X[i]; const own = s.own[i]; for (const q of STEPS) { if (own < q.n) break; if (q.k === 'speed') sp *= q.x; else x *= q.x } const time = b.time / sp, rev = Math.min(1e300, own * b.rev * x * glob); return { time, rev, rate: rev / time } }) };
   }
   const perSec = (S, wi) => stats(S, wi).list.reduce((a, q, i) => a + (S.worlds[wi].crew[i] ? q.rate : 0), 0);
@@ -83,7 +93,10 @@ const Core = (() => {
   const waiting = (S, wi) => Math.max(0, total(wi, S.worlds[wi].life) - S.worlds[wi].got);
   /** Sell up: keep the investors, start the world again. */
   function reset(S, wi) { const n = waiting(S, wi), s = S.worlds[wi]; if (n < 1) return 0; const f = newWorld(WORLDS[wi]); Object.assign(s, f, { open: true, life: s.life, got: s.got + n, inv: s.inv + n, resets: s.resets + 1 }); s.own[0] = 1; return n }
-  function openWorld(S, wi) { const w = WORLDS[wi], a = S.worlds[wi - 1], s = S.worlds[wi]; if (w.fest || s.open || !a || !a.open || a.cash < w.open) return false; a.cash -= w.open; s.open = true; s.own[0] = 1; return true }
+  function openWorld(S, wi) { const w = WORLDS[wi], a = S.worlds[wi - 1], s = S.worlds[wi]; if (w.fest || s.open || !a || !a.open || a.cash < w.open) return false; a.cash -= w.open; s.open = true; s.own[0] = 1; if (wi === FIRE) S.heat = S.now; return true }
+  /** 0 to 1: how full the mountain is. */
+  const heat = S => Math.min(1, Math.max(0, (S.now - S.heat) / HEAT));
+  function erupt(S) { if (!S.worlds[FIRE].open || heat(S) < 1) return false; S.hot = S.now + HOT; S.heat = S.hot; return true }
   /** Let time pass in one world. Returns what was earned per business (null where nothing finished). */
   function run(S, wi, dt) {
     const s = S.worlds[wi]; if (!s.open || dt <= 0) return null; const q = stats(S, wi).list, out = [];
@@ -92,20 +105,22 @@ const Core = (() => {
   }
   /** Put up this week's festival, or take down one that is over. The first look at it needs a crew of three on the Shore. */
   function festival(S, t) {
-    const f = festAt(t), s = S.worlds[3]; if (s && S.fest === f.k) { WORLDS[3] = f.theme; if (!f.on && s.open) s.open = false; return s.open }
+    const f = festAt(t), s = S.worlds[FEST]; if (s && S.fest === f.k) { WORLDS[FEST] = f.theme; if (!f.on && s.open) s.open = false; return s.open }
     if (s && s.open) s.open = false; if (!f.on || S.worlds[0].crew.filter(Boolean).length + S.worlds[0].resets * 3 < 3) return false;
-    WORLDS[3] = f.theme; S.fest = f.k; S.prize = 0; S.worlds[3] = newWorld(f.theme); S.worlds[3].open = true; S.worlds[3].own[0] = 1; return true;
+    WORLDS[FEST] = f.theme; S.fest = f.k; S.prize = 0; S.worlds[FEST] = newWorld(f.theme); S.worlds[FEST].open = true; S.worlds[FEST].own[0] = 1; return true;
   }
   /** Prizes for this festival. The last one is a keepsake: 10% more from everything, for good. */
-  function prizes(S) { const s = S.worlds[3], out = []; while (s && S.prize < PRIZES.length && s.life >= PRIZES[S.prize][0]) { const g = PRIZES[S.prize][1]; S.gold += g; S.prize++; const last = S.prize === PRIZES.length; if (last) S.keeps++; out.push({ gold: g, last }) } return out }
+  function prizes(S) { const s = S.worlds[FEST], out = []; while (s && S.prize < PRIZES.length && s.life >= PRIZES[S.prize][0]) { const g = PRIZES[S.prize][1]; S.gold += g; S.prize++; const last = S.prize === PRIZES.length; if (last) S.keeps++; out.push({ gold: g, last }) } return out }
   /** Advance the clock to `now` (ms). A boost that ran out while away is paid up to its last second. */
   function advance(S, now) {
-    const before = S.worlds.map(s => s.life); let last = null, t = S.now; if (now <= t) { S.now = now < t - 6e4 ? now : t; return { t: 0, got: before.map(() => 0), last } }
-    const end = festAt(t).to, cuts = [S.boost, end, now].filter(c => c > t && c <= now).sort((a, b) => a - b); const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < S.worlds.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c; festival(S, c) }
+    const before = S.worlds.map(s => s.life); let last = null, t = S.now; if (now <= t) { if (now < t - 6e4) { S.now = now; S.heat = Math.min(S.heat, now); S.hot = 0 } return { t: 0, got: before.map(() => 0), last } }
+    const end = festAt(t).to, cuts = [S.boost, S.hot, end, now].filter(c => c > t && c <= now).sort((a, b) => a - b); const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < S.worlds.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c; festival(S, c) }
     return { t: (now - t0) / 1e3, got: before.map((v, i) => Math.max(0, S.worlds[i].life - v)), last };
   }
   function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 4 * 36e5; return true }
-  function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = perSec(S, S.cur) * w.h * 3600; earn(s, v); return v || 1 }
+  function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = calm(S) * w.h * 3600; earn(s, v); return v || 1 }
+  /** Earnings a second where you are, leaving out an eruption: a skipped week is not a week of lava. */
+  const calm = S => perSec(S, S.cur) / (S.cur === FIRE && S.hot > S.now ? HOTX : 1);
   const multCost = S => 25 * (S.mult + 1);
   function buyMult(S) { const c = multCost(S); if (S.gold < c) return false; S.gold -= c; S.mult++; return true }
   function wear(S, id) { const o = OUTFITS.find(o => o.id === id); if (!S.have[id]) { if (S.gold < o.cost) return false; S.gold -= o.cost; S.have[id] = 1 } S.wear = S.wear === id ? '' : id; return true }
@@ -122,7 +137,7 @@ const Core = (() => {
   });
   function claim(S) { const got = GOALS.filter(g => !S.ach[g.id] && g.get(S) >= g.need); for (const g of got) { S.ach[g.id] = 1; S.gold += g.gold } return got }
   /** Mend a loaded save: fill anything missing, refuse nonsense. */
-  function load(text, now) { const q = JSON.parse(text); if (!q || q.v !== 1 || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); const S = Object.assign(fresh(now), q), list = WORLDS.slice(0, 3); if (q.worlds[3] && q.fest >= 0) list.push(WORLDS[3] = FESTS[q.fest % 3]); S.worlds = list.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; if (!Number.isFinite(S.now)) S.now = now; return S }
+  function load(text, now) { const q = JSON.parse(text); if (!q || !(q.v === 1 || q.v === 2) || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); if (q.v === 1) { /* the festival used to sit where the Volcano is now */ q.v = 2; if (q.worlds.length > 3) q.worlds.splice(3, 0, null); if (q.cur === 3) q.cur = 4 } const S = Object.assign(fresh(now), q), list = WORLDS.slice(0, FEST); if (q.worlds[FEST] && q.fest >= 0) list.push(WORLDS[FEST] = FESTS[q.fest % 3]); S.worlds = list.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; for (const k of ['now', 'heat']) if (!Number.isFinite(S[k])) S[k] = now; if (!Number.isFinite(S.hot)) S.hot = 0; return S }
 
   const U = ['', 'un', 'duo', 'tre', 'quattuor', 'quin', 'sex', 'septen', 'octo', 'novem'], TENS = ['', 'dec', 'vigint', 'trigint', 'quadragint', 'quinquagint', 'sexagint', 'septuagint', 'octogint', 'nonagint'], LOW = ['', 'thousand', 'million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion'];
   const unit = e => { if (e < LOW.length) return LOW[e]; const n = e - 1; return U[n % 10] + TENS[Math.floor(n / 10)] + 'illion' };
@@ -130,6 +145,6 @@ const Core = (() => {
   function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
   const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
   const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
-  return { WORLDS, FESTS, PRIZES, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+  return { WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

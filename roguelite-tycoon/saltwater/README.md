@@ -6,3 +6,5 @@ An idle tycoon: tap, buy, hire, hit milestones, sell up for investors, open new 
 - `node build.js` writes the single file `index.html`
 - `node --test test.js` rules, `node sim.js 5` pacing over five days, `node play.mjs <folder>` real taps on phone and Mac sizes
 - Festivals run noon Thursday to noon Monday (New York winter time), three themes in turn, set by the clock alone
+- Four lasting worlds sit in slots 0 to 3 of a save; the festival is in the slot after them. Saves are version 2, and version 1 is moved over on load
+- The Volcano builds pressure for ten minutes, then the player can set off a minute of five times earnings
