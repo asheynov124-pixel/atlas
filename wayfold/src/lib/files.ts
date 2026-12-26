@@ -9,7 +9,7 @@ import type { Msg } from "./store";
 export type FileKind = "image" | "pdf" | "text";
 export type FileRef = { id: string; name: string; kind: FileKind; type: string; size: number };
 export type SentFile = { kind: FileKind; name: string; type: string; data: string };
-type Stored = { data: string; at: number };
+export type Stored = { data: string; at: number };
 
 export const ACCEPT = "image/*,application/pdf,.pdf,.docx,.txt,.md,.csv,.tsv,.json,.html,.css,.js,.ts,.tsx,.jsx,.py,.rb,.go,.rs,.java,.c,.cpp,.sql,.yml,.yaml,.xml,.log,.rtf";
 export const MOST = 5; // files in one message
@@ -58,9 +58,10 @@ async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDB
 }
 
 /** False when it could only be kept until the page closes. */
-export async function saveData(id: string, data: string): Promise<boolean> {
+export async function saveData(id: string, data: string, at?: number): Promise<boolean> {
   try {
-    await run("readwrite", (s) => s.put({ data, at: Date.now() } satisfies Stored, id));
+    await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id));
+    if (at === undefined) added?.();
     return true;
   } catch {
     memory.set(id, data);
@@ -68,10 +69,36 @@ export async function saveData(id: string, data: string): Promise<boolean> {
   }
 }
 
-export async function loadData(id: string): Promise<string | null> {
+/** What this device has. */
+export async function loadHere(id: string): Promise<string | null> {
   if (memory.has(id)) return memory.get(id)!;
   const got = await run<Stored | undefined>("readonly", (s) => s.get(id)).catch(() => undefined);
   return got?.data ?? null;
+}
+
+/** A file from here or, when you sync, from the device you added it on. */
+export async function loadData(id: string): Promise<string | null> {
+  const here = await loadHere(id);
+  if (here !== null || !far) return here;
+  const data = await far(id).catch(() => null);
+  if (data !== null) await saveData(id, data, Date.now());
+  return data;
+}
+
+let far: ((id: string) => Promise<string | null>) | null = null;
+let added: (() => void) | null = null;
+/** Syncing listens here: `from` fetches a file this device doesn't have, `heard` runs when one is added. */
+export function connect(from: typeof far, heard: typeof added) {
+  far = from;
+  added = heard;
+}
+
+/** What the apps in your chats have saved, by chat. */
+export async function appData(): Promise<Record<string, Stored>> {
+  const range = IDBKeyRange.bound("app:", "app;", false, true);
+  const keys = (await run("readonly", (s) => s.getAllKeys(range))) ?? [];
+  const all = (await run<Stored[]>("readonly", (s) => s.getAll(range))) ?? [];
+  return Object.fromEntries(keys.map((k, i) => [String(k).slice(4), all[i]] as const).filter(([, v]) => !!v));
 }
 
 export const filesIn = (messages: Msg[]) => messages.flatMap((m) => m.files ?? []);

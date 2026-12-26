@@ -237,7 +237,7 @@ export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes:
           <b>What they should know</b>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} rows={7} placeholder={"I like short answers.\nI'm vegetarian.\nI'm learning to code."} />
         </label>
-        <small>These go to Claude with every message, so keep client names and facts out. They&apos;re saved on this device. You can also tell anyone on the crew to remember something.</small>
+        <small>These go to Claude with every message, so keep client names and facts out. They&apos;re saved on this device, and on your others if you sync. You can also tell anyone on the crew to remember something.</small>
         <button className="btn go wide" type="submit">
           Save
         </button>

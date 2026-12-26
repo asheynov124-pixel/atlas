@@ -9,6 +9,7 @@ import { hashOfAll, parseAll, roomFor, type Route, type Screen } from "@/lib/rou
 import type { SkillInfo } from "@/lib/skills";
 import { DEFAULT_LIMIT, addSpent, allowMore, loadLimit, loadSpent, roomToday, saveLimit } from "@/lib/spend";
 import type { Chat } from "@/lib/store";
+import * as sync from "@/lib/sync";
 import * as vault from "@/lib/vault";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
@@ -16,6 +17,7 @@ import { I, Icon, Mark } from "./Figures";
 import type { CheckNote, Checking } from "./KeptView";
 import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
 import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
+import { SyncSheet } from "./SyncSheet";
 
 const NO_CHATS: Chat[] = [];
 const NO_KEPT: Kept[] = [];
@@ -30,13 +32,14 @@ const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
   off: "This browser isn't saving your chats right now. Back them up before you close this page.",
 };
 
-type Open = { is: "you" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
+type Open = { is: "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
 
 /** The frame: your chats on the left, and one or more screens beside them. */
 export default function Wayfold() {
   const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
   const kept = useSyncExternalStore(vault.subscribe, vault.kept.getList, () => NO_KEPT);
   const saving = useSyncExternalStore(vault.subscribe, vault.getStatus, () => "ok" as const);
+  const synced = useSyncExternalStore(sync.subscribe, sync.getInfo, sync.getInfo);
   const [screens, setScreens] = useState<Screen[]>([{ key: 1, route: { view: "home" }, fresh: 0 }]);
   const [at, setAt] = useState(1); // the key of the screen you're using
   const [most, setMost] = useState(1); // how many fit side by side
@@ -105,6 +108,7 @@ export default function Wayfold() {
     setYou(loadYou());
     void vault.start().then(() => {
       setLoaded(true);
+      void sync.start(setYou);
       // Only when every chat could be read: otherwise their files would look unused.
       if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => [savedKey(c.rootId), ...filesIn(c.messages).map((f) => f.id)])));
     });
@@ -195,6 +199,10 @@ export default function Wayfold() {
     const t = setTimeout(() => setToast(null), toast.undo ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (synced.ended) setToast({ text: "Syncing was turned off from another device. Your chats are still here." });
+  }, [synced.ended]);
 
   const readLeft = useCallback(() => {
     fetch("/api/credits")
@@ -320,8 +328,10 @@ export default function Wayfold() {
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
 
-  function changeYou(next: You) {
+  function changeYou(notes: You) {
+    const next = { ...notes, at: Date.now() };
     setYou(next);
+    sync.changedYou();
     if (!saveYou(next)) setToast({ text: "This browser didn't save your notes. They'll last until you close Wayfold." });
   }
 
@@ -382,6 +392,11 @@ export default function Wayfold() {
           <button className="btn" onClick={() => setSheet({ is: "you" })}>
             <Icon d={I.you} size={17} />
             About you
+          </button>
+          <button className="btn" onClick={() => setSheet({ is: "sync" })}>
+            <Icon d={I.sync} size={17} />
+            Sync
+            {synced.trouble && <span className="dot" role="img" aria-label="needs a look" />}
           </button>
           <button className="btn" onClick={() => void backUp()}>
             <Icon d={I.save} size={17} />
@@ -478,6 +493,7 @@ export default function Wayfold() {
           onClose={() => setSheet(null)}
         />
       )}
+      {sheet?.is === "sync" && <SyncSheet info={synced} count={chats.length} onToast={(text) => setToast({ text })} onClose={() => setSheet(null)} />}
       {menuChat && (
         <ChatMenu
           chat={menuChat}

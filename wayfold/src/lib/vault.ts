@@ -2,7 +2,7 @@
 
 import { AGENTS, MODELS } from "./crew";
 import type { Kept } from "./kept";
-import { absorbChat, absorbKept, mergeChat, mergeKept, planImport, settle, type Backup } from "./merge";
+import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
 import type { Chat } from "./store";
 
 // Where chats and kept questions live: IndexedDB, one record each.
@@ -13,9 +13,10 @@ import type { Chat } from "./store";
 const DB = "wayfold";
 const OLD = { chats: "wf_chats_v1", kept: "wf_kept_v1" } as const; // localStorage, before this
 const GAP = 400; // ms between saves while a reply streams in
-const MONTH = 30 * 24 * 60 * 60 * 1000;
+const YEAR = 365 * 24 * 60 * 60 * 1000;
 
 type Name = "chats" | "kept";
+export type Marks = { gone: Record<string, number>; back: Record<string, number> };
 type News = { name: Name; put: string[]; gone: string[] };
 /** off: this browser won't store anything. full: no room, newest changes unsaved. low: nearly full. */
 export type Status = "ok" | "low" | "full" | "off";
@@ -32,7 +33,7 @@ function open(): Promise<IDBDatabase> {
     req.onupgradeneeded = () => {
       req.result.createObjectStore("chats", { keyPath: "id" });
       req.result.createObjectStore("kept", { keyPath: "id" });
-      req.result.createObjectStore("gone"); // "chats:<id>" -> when it was deleted
+      req.result.createObjectStore("gone"); // "chats:<id>" -> when it was deleted, "back:chats:<id>" -> when that was undone
       req.result.createObjectStore("meta");
     };
     req.onsuccess = () => {
@@ -128,7 +129,7 @@ async function measure() {
 /* ---------- lists ---------- */
 
 type Item = { id: string };
-type Rules<T> = { merge: (saved: T, mine: T) => T; absorb: (saved: T, mine: T | undefined, unsaved: boolean) => T };
+type Rules<T> = { merge: (saved: T, mine: T) => T; absorb: (saved: T, mine: T | undefined, unsaved: boolean) => T; stamp: (before: T, now: T) => T };
 
 class Shelf<T extends Item> {
   list: T[] = [];
@@ -149,7 +150,11 @@ class Shelf<T extends Item> {
   private unsaved = () => this.list.filter((x) => this.stored.get(x.id) !== x);
 
   set = (fn: (list: T[]) => T[]) => {
-    this.list = fn(this.list);
+    const before = new Map(this.list.map((x) => [x.id, x]));
+    this.list = fn(this.list).map((x) => {
+      const was = before.get(x.id);
+      return was && was !== x ? this.rules.stamp(was, x) : x;
+    });
     emit();
     this.schedule();
   };
@@ -186,8 +191,11 @@ class Shelf<T extends Item> {
         const bin = t.objectStore("gone");
         for (const item of work) {
           const key = `${this.name}:${item.id}`;
-          if (back.includes(item.id)) bin.delete(key);
-          else if (await ask(bin.get(key))) {
+          if (back.includes(item.id)) {
+            bin.delete(key);
+            bin.put(Date.now(), `back:${key}`); // so other devices bring it back too
+          }
+          if (await ask(bin.get(key))) {
             gone.push(item.id);
             continue;
           }
@@ -243,6 +251,7 @@ class Shelf<T extends Item> {
     dropOld(this.name, id);
     void tx("readwrite", async (t) => {
       t.objectStore(this.name).delete(id);
+      t.objectStore("gone").delete(`back:${this.name}:${id}`);
       await ask(t.objectStore("gone").put(Date.now(), `${this.name}:${id}`));
     }).finally(() => this.leaving.delete(id)).then(() => {
       tell({ name: this.name, put: [], gone: [id] });
@@ -267,8 +276,8 @@ class Shelf<T extends Item> {
   };
 }
 
-export const chats = new Shelf<Chat>("chats", { merge: mergeChat, absorb: absorbChat });
-export const kept = new Shelf<Kept>("kept", { merge: mergeKept, absorb: absorbKept });
+export const chats = new Shelf<Chat>("chats", { merge: mergeChat, absorb: absorbChat, stamp: stampChat });
+export const kept = new Shelf<Kept>("kept", { merge: mergeKept, absorb: absorbKept, stamp: stampKept });
 
 /* ---------- other windows ---------- */
 
@@ -303,6 +312,69 @@ async function refresh(): Promise<number> {
   return all.movedAt;
 }
 let deleted = new Set<string>();
+
+/* ---------- other devices (see sync.ts) ---------- */
+
+export const flush = async () => void (await Promise.all([chats.save(), kept.save()]));
+
+/** A note kept with the chats, such as how far syncing has come. */
+export const readNote = <T,>(key: string) => tx("readonly", (t) => ask(t.objectStore("meta").get(key) as IDBRequest<T | undefined>));
+export const writeNote = (key: string, value: unknown) => tx("readwrite", (t) => ask(t.objectStore("meta").put(value, key)));
+
+/** What was deleted here, and what was brought back, with when. */
+export async function marks(): Promise<Marks> {
+  const [keys, times] = await tx("readonly", (t) => Promise.all([ask(t.objectStore("gone").getAllKeys()), ask(t.objectStore("gone").getAll() as IDBRequest<number[]>)]));
+  const out: Marks = { gone: {}, back: {} };
+  keys.map(String).forEach((k, i) => (k.startsWith("back:") ? (out.back[k.slice(5)] = times[i]) : (out.gone[k] = times[i])));
+  return out;
+}
+
+/** Take in what other devices did: all of it is stored, or none. Work done here is added to, never replaced. */
+export async function takeIn(items: Record<string, Chat | Kept>, theirs: Marks): Promise<void> {
+  const put: Record<Name, (Chat | Kept)[]> = { chats: [], kept: [] };
+  const gone: Record<Name, string[]> = { chats: [], kept: [] };
+  const split = (key: string) => [key.slice(0, key.indexOf(":")) as Name, key.slice(key.indexOf(":") + 1)] as const;
+  await tx("readwrite", async (t) => {
+    const bin = t.objectStore("gone");
+    const [keys, times] = await Promise.all([ask(bin.getAllKeys()), ask(bin.getAll() as IDBRequest<number[]>)]);
+    const mark = new Map(keys.map((k, i) => [String(k), times[i]]));
+    for (const [key, at] of Object.entries(theirs.back)) {
+      if (!((mark.get(key) ?? at) < at)) continue;
+      mark.delete(key);
+      bin.delete(key);
+      bin.put(at, `back:${key}`);
+    }
+    for (const [key, at] of Object.entries(theirs.gone)) {
+      const [name, id] = split(key);
+      if (mark.has(key) || (mark.get(`back:${key}`) ?? 0) >= at) continue;
+      const saved = (await ask(t.objectStore(name).get(id))) as Chat | Kept | undefined;
+      const touched = saved ? lastTouched(saved) : 0;
+      if (touched > at) {
+        bin.put(touched, `back:${key}`); // you went on with it here after it was deleted there: it stays
+        continue;
+      }
+      t.objectStore(name).delete(id);
+      bin.put(at, key);
+      mark.set(key, at);
+      gone[name].push(id);
+    }
+    for (const [key, theirsNow] of Object.entries(items)) {
+      if (mark.has(key)) continue; // deleted here
+      const [name, id] = split(key);
+      const saved = (await ask(t.objectStore(name).get(id))) as Chat | Kept | undefined;
+      const next = saved ? join(theirsNow, saved) : theirsNow;
+      put[name].push(next);
+      await ask(t.objectStore(name).put(next));
+    }
+  });
+  const show = <T extends Item>(shelf: Shelf<T>) => {
+    if (gone[shelf.name].length) shelf.drop(gone[shelf.name]);
+    shelf.take(put[shelf.name] as unknown as T[]);
+    if (gone[shelf.name].length || put[shelf.name].length) tell({ name: shelf.name, put: put[shelf.name].map((x) => x.id), gone: gone[shelf.name] });
+  };
+  show(chats);
+  show(kept);
+}
 
 /* ---------- the old storage ---------- */
 
@@ -344,10 +416,10 @@ async function moveIn(movedAt: number) {
   if (getStatus() === "full" || getStatus() === "off") return; // not safely moved: try again next time
   await tx("readwrite", async (t) => {
     t.objectStore("meta").put(now, "movedAt");
-    // Old delete markers have done their job once no window from back then can still be open.
+    // Old delete markers have done their job once every device has had time to hear of them.
     const bin = t.objectStore("gone");
     const [keys, times] = await Promise.all([ask(bin.getAllKeys()), ask(bin.getAll() as IDBRequest<number[]>)]);
-    keys.forEach((k, i) => now - times[i] > MONTH && bin.delete(k));
+    keys.forEach((k, i) => now - times[i] > YEAR && bin.delete(k));
   });
 }
 

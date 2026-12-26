@@ -20,6 +20,8 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
 | `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
 | `WAYFOLD_NAME` | Optional; what the crew calls you on a new device. You can change it in the app under About you |
+| `BLOB_READ_WRITE_TOKEN` | Optional; a private Vercel Blob store for syncing devices. Vercel adds it when you connect the store. Without it, Sync says it isn't set up |
+| `WAYFOLD_SYNC_DIR` | Optional; keep synced data in this folder instead, to try syncing on your own computer |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
 
 ## Before you put it online
@@ -72,6 +74,17 @@ After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes on
 
 Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
 
+## Syncing your devices
+
+Open Sync in Chats and turn it on. You get a code: enter it once on each other device. Chats, kept questions, notes, photos, files and what your apps have saved then stay the same everywhere. The daily spending limit stays separate on each device.
+
+- **Private.** Everything is encrypted in the browser with a key made from the code (`src/lib/locker.ts`), and the code is never sent. The server keeps records it can't read. Lose every device and the code, and nobody can open them.
+- **Nothing gets overwritten.** Each device adds its changes to the shared copy, and saves only if nobody else saved in between; otherwise it takes theirs in and tries again. Messages from both sides are kept. The latest rename wins. A delete reaches every device, unless you went on with that chat somewhere after deleting it.
+- **When.** After about 15 quiet seconds, when you leave the app, and when you come back to it. A photo is fetched on another device when you open its chat.
+- **Within the free plan.** Vercel's free plan allows 2,000 saves a month to Blob and then locks the store for 30 days. Wayfold batches changes, counts its saves, and stops at 1,800. Chats stay on the device either way.
+
+`src/lib/sync.ts` is the engine, `src/app/api/sync` and `src/lib/cupboard.ts` the server side.
+
 ## What's where
 
 - `src/lib/crew.ts`: the seven agents, their prompts, models and prices
@@ -94,6 +107,6 @@ Tap Keep under a Research answer to follow that question. In Kept, "Check for ch
 
 Chats and kept questions are stored in the browser, in IndexedDB (`src/lib/vault.ts`), one record each. Every save merges with the stored copy (`src/lib/merge.ts`), so two open windows add to each other's work instead of erasing it. If the browser can't save, the app says so and tries again on the next change. Deleting can be undone for a few seconds.
 
-"Back up" in Chats saves everything as one readable JSON file, and "Restore" adds back whatever is missing. Until sync exists, that is also how to move chats to another device.
+"Back up" in Chats saves everything as one readable JSON file, and "Restore" adds back whatever is missing.
 
 Older versions kept chats in localStorage. They are moved over on first open, and the old copy is left in place as a safety net.

@@ -46,6 +46,7 @@ export type Chat = {
   pinned?: boolean;
   createdAt: number;
   updatedAt: number;
+  setAt?: number; // when the title or a setting last changed: the latest change wins between devices
   messages: Msg[];
 };
 

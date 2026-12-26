@@ -5,12 +5,12 @@
 const KEY = "wf_you_v1";
 export const NOTES_MAX = 2000;
 
-export type You = { name?: string; notes: string }; // no name yet: use the one the server suggests
+export type You = { name?: string; notes: string; at?: number }; // no name yet: use the one the server suggests. at: when you last changed it
 
 export function loadYou(): You {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<You> | null;
-    return { name: typeof v?.name === "string" ? v.name : undefined, notes: typeof v?.notes === "string" ? v.notes : "" };
+    return { name: typeof v?.name === "string" ? v.name : undefined, notes: typeof v?.notes === "string" ? v.notes : "", at: typeof v?.at === "number" ? v.at : undefined };
   } catch {
     return { notes: "" };
   }
@@ -24,6 +24,13 @@ export function saveYou(you: You): boolean {
   } catch {
     return false;
   }
+}
+
+/** Two devices' notes in one: every line from both, as far as there's room. For when a device starts syncing. */
+export function joinNotes(a: You, b: You): You {
+  let out: You = { ...a, name: a.name ?? b.name };
+  for (const line of b.notes.split("\n")) out = withNote(out, line) ?? out;
+  return out;
 }
 
 /** Add a line, or null when there isn't room or it's there already. */

@@ -18,6 +18,7 @@ export type Kept = {
   answeredAt: number; // checks look for news after this date until the first check
   keptAt: number;
   checkedAt?: number;
+  setAt?: number; // when you last changed the question
   updates: KeptUpdate[]; // newest first
 };
 

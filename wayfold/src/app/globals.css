@@ -180,6 +180,19 @@ button:disabled { opacity: .45; cursor: default; }
 .memo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .memo span { flex: 1 1 200px; }
 .memo small { display: block; color: var(--soft); font-size: 14px; }
+.sync, .sync section, .sync form { display: grid; gap: 12px; }
+.sync { gap: 16px; padding: 4px 0 8px; }
+.sheet .sync p { margin: 0; }
+.sync b { font-weight: 600; }
+.sync small, .sync .soft { color: var(--soft); font-size: 14px; line-height: 1.4; }
+.sync label { display: grid; gap: 2px; }
+.sync section, .sync form { padding-top: 18px; border-top: 1px solid var(--line); }
+.sync ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.sync li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.sync .code { padding: 14px 12px 11px; border-radius: 14px; background: var(--panel); font-size: 19px; font-weight: 700; line-height: 1.5; text-align: center; overflow-wrap: break-word; user-select: all; }
+.sync .wrong { padding: 10px 14px; border-radius: 14px; background: var(--marker); color: #14212b; font-size: 15px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--route); }
 .you { display: grid; gap: 14px; padding: 8px 0; }
 .you label { display: grid; gap: 6px; }
 .you b { font-weight: 600; }
@@ -225,7 +238,7 @@ button:disabled { opacity: .45; cursor: default; }
 .kept-update.changed .sources b { background: rgb(255 255 255 / .55); }
 .kept-details { display: grid; gap: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
 .kept-edit { display: grid; gap: 10px; }
-.kept-edit textarea, .rename input, .login input, .you input, .you textarea { width: 100%; min-height: 48px; border: 1px solid var(--soft); border-radius: 14px; background: var(--paper); padding: 12px 14px 9px; }
+.kept-edit textarea, .rename input, .login input, .sync input, .you input, .you textarea { width: 100%; min-height: 48px; border: 1px solid var(--soft); border-radius: 14px; background: var(--paper); padding: 12px 14px 9px; }
 
 /* Panels over the app */
 .sheet { position: fixed; inset: auto 0 calc(100dvh - var(--vvh, 100dvh) - var(--vvtop, 0px)); width: 100%; max-width: 560px; max-height: calc(var(--vvh, 100dvh) * .88); margin: 0 auto; padding: 0; border: 0; border-radius: 24px 24px 0 0; background: var(--paper); color: var(--ink); overflow: hidden; }
