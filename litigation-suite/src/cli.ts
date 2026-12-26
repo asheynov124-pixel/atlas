@@ -25,6 +25,7 @@ import { claimMapDocx, claimMapText, mapClaims } from "./claimmap.ts";
 import { firstSet, firstSetDocx, firstSetText, forumOf } from "./firstset.ts";
 import { answerDocx, answerShell, answerText } from "./answer.ts";
 import { citeFor } from "./search.ts";
+import { VOICE_NOTE } from "./voice.ts";
 import { memoText, researchMemo } from "./research.ts";
 import { draftResponse } from "./respond.ts";
 import { buildSumf, sumfDocx } from "./sumf.ts";
@@ -192,7 +193,7 @@ async function main() {
       for (const [i, x] of r.results.entries()) {
         let flag = "";
         if (v.citator && x.decision.cite) { const m = x.decision.cite.match(/^(\d+)\s+(.+?)\s+(\d+)$/); if (m) { const e = await checkAuthority({ kind: "case", key: x.decision.cite, display: x.decision.cite, name: x.decision.name, volume: +m[1], reporter: m[2], page: +m[3], refs: [], pinpoints: [] }, lib); const t = e.treatments[0]; if (t && (e.status === "negative" || e.status === "caution")) flag = `  ** ${e.status === "negative" ? "NEGATIVE: " : ""}${t.signal} — ${t.by.name} (${[t.by.court, t.by.year].filter(Boolean).join(" ")}) **`; } }
-        console.log(`${i + 1}. ${x.decision.name}${x.decision.cite ? `, ${x.decision.cite}` : ""} (${x.decision.court} ${x.date.slice(0, 4)})${x.published ? "" : "  [unpublished]"}${flag}\n     "${x.passage}"\n     ${x.decision.url}`);
+        console.log(`${i + 1}. ${x.decision.name}${x.decision.cite ? `, ${x.decision.cite}` : ""} (${x.decision.court} ${x.date.slice(0, 4)})${x.published ? "" : "  [unpublished]"}${flag}\n     "${x.passage}"${x.voice ? `\n     ${VOICE_NOTE[x.voice]}` : ""}\n     ${x.decision.url}`);
       }
       break;
     }
@@ -278,7 +279,9 @@ async function main() {
       if (v.leading && !lib?.searchable) fail("--leading reads the case-law library on this computer. Run: library build");
       const m = await mapClaims(paras, { ...await filing(a!), accrual: v.accrual, lead: lib && (async (el) => {
         // The element's own words, searched among published New Jersey decisions; the citator then checks the winner.
-        const r = (await lib.find(el.text, { limit: 12, courts: forum === "dnj" ? undefined : ["nj", "njsuperctappdiv"] }).catch(() => undefined))?.results.find((x) => x.published);
+        const found = (await lib.find(el.text, { limit: 12, courts: forum === "dnj" ? undefined : ["nj", "njsuperctappdiv"] }).catch(() => undefined))?.results.filter((x) => x.published) ?? [];
+        // A leading case is one that states the rule itself, not one that repeats what a party or another court said.
+        const r = found.find((x) => !x.voice);
         if (!r) return undefined;
         const c = r.decision.cite?.match(/^(\d+)\s+(.+?)\s+(\d+)$/);
         const e = c ? await checkAuthority({ kind: "case", key: r.decision.cite!, display: r.decision.cite!, name: r.decision.name, volume: +c[1], reporter: c[2], page: +c[3], refs: [], pinpoints: [] }, lib) : undefined;
