@@ -72,9 +72,13 @@ jobs:
           APP="release/mac-arm64/Litigation Suite.app"
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier"
-          LS_APP_SMOKE=1 "$APP/Contents/MacOS/Litigation Suite" > smoke.log 2>&1 &
+          # Word's folder refuses the app here, as macOS does until the person allows it. The app has to open anyway.
+          mkdir -p "$RUNNER_TEMP/word/Library/Containers/com.microsoft.Word/Data/Documents"
+          chmod 555 "$RUNNER_TEMP/word/Library/Containers/com.microsoft.Word/Data/Documents"
+          LS_APP_SMOKE=1 LS_WORD_HOME="$RUNNER_TEMP/word" "$APP/Contents/MacOS/Litigation Suite" > smoke.log 2>&1 &
           for i in $(seq 1 60); do grep -q "SMOKE notebook=" smoke.log && break; sleep 2; done
-          grep -E "READY|SMOKE|FATAL" smoke.log
+          grep -E "READY|WORD|SMOKE|FATAL" smoke.log
+          grep -q "WORD blocked" smoke.log
           grep -q "SMOKE record=A,B,C" smoke.log
           grep -q "SMOKE notebook=Chronology.docx|Exhibit List.docx" smoke.log
           grep -Eq "respond=true letter=true rfp=[1-9][0-9]* privlog=[1-9]" smoke.log
