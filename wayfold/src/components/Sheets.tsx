@@ -6,6 +6,7 @@ import type { Road } from "@/lib/lists";
 import { searchSkills, type SkillInfo } from "@/lib/skills";
 import { money } from "@/lib/spend";
 import type { Chat } from "@/lib/store";
+import { NOTES_MAX } from "@/lib/you";
 import { Figure, I, Icon } from "./Figures";
 import { Row, Sheet } from "./Sheet";
 
@@ -44,6 +45,7 @@ type PlusProps = {
   model: ModelKey;
   auto: boolean;
   canThree: boolean;
+  onFiles: () => void;
   onSkills: () => void;
   onSkill: (id: string) => void;
   onThink: (k: ThinkKey) => void;
@@ -57,6 +59,7 @@ export function PlusSheet(p: PlusProps) {
   const t = THINKING[p.think];
   return (
     <Sheet title="Add to your message" onClose={p.onClose}>
+      <Row icon={<Icon d={I.photo} />} title="Photo or file" note="Pictures, PDFs, Word documents, text" onClick={p.onFiles} />
       {p.suggested && !p.skill && <Row icon={<Icon d={I.bolt} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
       {p.skillCount > 0 && <Row icon={<Icon d={I.bolt} />} title={p.skill ? "Change the skill" : "Use a skill"} note={p.skill ? `Using ${p.skill.name}` : `${p.skillCount} to choose from`} onClick={p.onSkills} />}
       <Row icon={<Icon d={I.three} />} title="Get three takes" note={p.canThree ? "Dr. Voss, Quill and Milo, side by side" : "Type a question first"} disabled={!p.canThree} onClick={p.onThree} />
@@ -204,6 +207,35 @@ export function ChatMenu({ chat, onRename, onPin, onDelete, onClose }: { chat: C
       </form>
       <Row icon={<Icon d={I.pin} />} title={chat.pinned ? "Unpin" : "Pin to the top"} onClick={onPin} />
       <Row icon={<Icon d={I.trash} />} title="Delete" note="You can undo this for a few seconds" onClick={onDelete} />
+    </Sheet>
+  );
+}
+
+export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes: string }; onSave: (y: { name: string; notes: string }) => void; onClose: () => void }) {
+  const [name, setName] = useState(you.name);
+  const [notes, setNotes] = useState(you.notes);
+  return (
+    <Sheet title="Notes about you" onClose={onClose}>
+      <form
+        className="you"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({ name: name.trim(), notes: notes.trim() });
+        }}
+      >
+        <label>
+          <b>What the crew calls you</b>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="given-name" />
+        </label>
+        <label>
+          <b>What they should know</b>
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} rows={7} placeholder={"I like short answers.\nI'm vegetarian.\nI'm learning to code."} />
+        </label>
+        <small>These go to Claude with every message, so keep client names and facts out. They&apos;re saved on this device. You can also tell anyone on the crew to remember something.</small>
+        <button className="btn go wide" type="submit">
+          Save
+        </button>
+      </form>
     </Sheet>
   );
 }

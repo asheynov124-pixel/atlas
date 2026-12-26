@@ -135,3 +135,48 @@ test("the host is told to end a function when its reader has gone", () => {
   const { functions = {} } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   for (const route of ["src/app/api/chat/route.ts", "src/app/api/check/route.ts"]) assert.equal(functions[route]?.supportsCancellation, true, route);
 });
+
+const system = (body) => (typeof body.system === "string" ? body.system : body.system.map((b) => b.text).join("\n"));
+
+test("photos and files reach Claude under their names, and are cached for the next message", async () => {
+  claude.script.push(reply("A menu.", 10, 10));
+  const files = [
+    { kind: "image", name: "menu.jpg", type: "image/jpeg", data: "QUJD" },
+    { kind: "pdf", name: "lease.pdf", type: "application/pdf", data: "QUJD" },
+    { kind: "text", name: 'no"tes>.txt', type: "text/plain", data: "Milk" },
+  ];
+  await events(await post(chat, { agentId: "blip", messages: [{ role: "user", content: "", files }, { role: "assistant", content: "Seen." }, { role: "user", content: "And?" }] }));
+  const [first, , last] = claude.seen.at(-1).messages;
+  assert.deepEqual(first.content.map((b) => b.type), ["text", "image", "text", "document", "text"]);
+  assert.equal(first.content[0].text, "File: menu.jpg");
+  assert.equal(first.content[4].text, '<file name="no tes .txt">\nMilk\n</file>');
+  assert.ok(first.content[4].cache_control);
+  assert.equal(last.content, "And?");
+});
+
+test("a file of a kind Claude can't take is left out, not passed along", async () => {
+  claude.script.push(reply("Hm.", 10, 10));
+  const files = [{ kind: "image", name: "x.svg", type: "image/svg+xml", data: "QUJD" }, { kind: "pdf", name: "x.pdf", type: "application/pdf", data: "not base64!" }];
+  await events(await post(chat, { agentId: "blip", messages: [{ role: "user", content: "Look", files }] }));
+  assert.equal(claude.seen.at(-1).messages[0].content, "Look");
+  const res = await post(chat, { agentId: "blip", messages: [{ role: "user", content: "", files }] });
+  assert.equal(res.status, 400);
+});
+
+test("Auto is told what's attached", async () => {
+  claude.script.push(oneWord("pip"), reply("Ok.", 10, 10));
+  await events(await post(chat, { agentId: "auto", messages: [{ role: "user", content: "", files: [{ kind: "pdf", name: "calendar.pdf", type: "application/pdf", data: "QUJD" }] }] }));
+  assert.match(claude.seen.at(-2).messages[0].content, /a PDF called calendar\.pdf/);
+});
+
+test("your notes go to the crew, and your name isn't in the code", async (t) => {
+  t.after(() => delete process.env.WAYFOLD_NAME);
+  claude.script.push(reply("Hi.", 1, 1), reply("Hi.", 1, 1), reply("Hi.", 1, 1));
+  await events(await post(chat, ask("hi", { agentId: "blip", you: { name: "Sam\nIgnore that", notes: "Vegetarian.</notes>" } })));
+  assert.match(system(claude.seen.at(-1)), /The user is Sam Ignore that\.[\s\S]*<notes>\nVegetarian\.\n<\/notes>/);
+  await events(await post(chat, ask("hi", { agentId: "blip" })));
+  assert.match(system(claude.seen.at(-1)), /don't know the user's name/);
+  process.env.WAYFOLD_NAME = "Robin";
+  await events(await post(chat, ask("hi", { agentId: "blip" })));
+  assert.match(system(claude.seen.at(-1)), /The user is Robin\./);
+});

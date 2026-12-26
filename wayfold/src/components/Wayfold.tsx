@@ -1,23 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { ACCEPT, MOST, attach, filesIn, fits, loadData, readFile, saveData, tidy, type FileRef } from "@/lib/files";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { roadsOf, snippetOf, whenShort } from "@/lib/lists";
 import { readBackup, settle } from "@/lib/merge";
 import { hashOf, parseHash, type Route } from "@/lib/route";
 import { suggestSkill, type SkillInfo } from "@/lib/skills";
 import { DEFAULT_LIMIT, addSpent, allowMore, loadLimit, loadSpent, money, roomToday, saveLimit } from "@/lib/spend";
-import { startedAt as chatStart, toApiMessages, uid, type Chat, type CouncilPart, type Msg } from "@/lib/store";
+import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
 import { streamReply } from "@/lib/stream";
 import * as vault from "@/lib/vault";
+import { loadYou, saveYou, withNote, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
 import { Figure, I, Icon, Mark } from "./Figures";
+import { BigPicture, FileCard } from "./Files";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { MapPicker } from "./MapPicker";
+import { Question } from "./Question";
 import { Reply, type ReplyAct } from "./Reply";
-import { Row } from "./Sheet";
-import { ChatMenu, PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, SpendSheet, WhoSheet, roleOf } from "./Sheets";
+import { Row, Sheet } from "./Sheet";
+import { ChatMenu, PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, SpendSheet, WhoSheet, YouSheet, roleOf } from "./Sheets";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 const FOLD_MS = 250; // the page folding over to a new road
@@ -27,6 +31,9 @@ const STARTERS: AgentId[] = ["voss", "quill", "milo"];
 function lastQuestion(messages: Msg[], upto = messages.length - 1): number {
   return messages.slice(0, upto + 1).map((m) => m.role).lastIndexOf("user");
 }
+
+const notSent = (names: string[]) =>
+  names.length ? `This answer couldn't see ${names.map((n) => `“${n}”`).join(", ")}. ${names.length > 1 ? "They're" : "It's"} too big to send along again, or no longer on this device.` : undefined;
 
 const touch = () => window.matchMedia("(pointer: coarse)").matches;
 
@@ -44,11 +51,32 @@ const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
 };
 
 type Open =
-  | { is: "plus" | "who" | "roads" }
+  | { is: "plus" | "who" | "roads" | "you" }
+  | { is: "picture"; file: FileRef }
   | { is: "skills"; first: string }
   | { is: "spend"; paused: boolean }
-  | { is: "portal" | "else"; index: number }
+  | { is: "portal" | "else"; msg: string }
   | { is: "menu"; id: string };
+
+/** What a chat said before you edited or retried it. */
+function Earlier({ name, messages, open, busy, onToggle, onUse, onPicture, act }: { name: string; messages: Msg[]; open: boolean; busy: boolean; onToggle: () => void; onUse: () => void; onPicture: (f: FileRef) => void; act: (what: ReplyAct, id: string) => void }) {
+  return (
+    <div className="earlier">
+      <button className="thought-tog" onClick={onToggle} aria-expanded={open}>
+        <Icon d={I.past} size={16} />
+        {open ? `Hide ${name.toLowerCase()}` : name}
+      </button>
+      {open && (
+        <>
+          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy kept={false} copied={false} act={act} />))}
+          <button className="btn" onClick={onUse} disabled={busy}>
+            Go back to this version
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function Wayfold() {
   const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
@@ -72,7 +100,14 @@ export default function Wayfold() {
   const [checking, setChecking] = useState<Checking>(null);
   const [checkNotes, setCheckNotes] = useState<Record<string, CheckNote>>({});
   const [toast, setToast] = useState<Toast | null>(null);
+  const [you, setYou] = useState<You>({ notes: "" });
+  const [owner, setOwner] = useState(""); // the name set on the server
+  const [adding, setAdding] = useState<FileRef[]>([]);
+  const [reading, setReading] = useState(0);
+  const [over, setOver] = useState(false); // a file is being dragged over the page
+  const [openPast, setOpenPast] = useState<number | null>(null); // the earlier version being looked at
   const fileRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLInputElement>(null);
   const replyingIn = useRef<string | null>(null); // the chat a reply is arriving in
   const checkAbort = useRef<AbortController | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -84,7 +119,10 @@ export default function Wayfold() {
   useEffect(() => {
     fetch("/api/skills")
       .then((r) => (r.ok ? r.json() : { skills: [] }))
-      .then((d: { skills?: SkillInfo[] }) => setSkills(d.skills ?? []))
+      .then((d: { skills?: SkillInfo[]; name?: string }) => {
+        setSkills(d.skills ?? []);
+        setOwner(d.name ?? "");
+      })
       .catch(() => setSkills([]));
   }, []);
 
@@ -117,7 +155,12 @@ export default function Wayfold() {
   useEffect(() => {
     setSpent(loadSpent());
     setLimit(loadLimit());
-    void vault.start().then(() => setLoaded(true));
+    setYou(loadYou());
+    void vault.start().then(() => {
+      setLoaded(true);
+      // Only when every chat could be read: otherwise their files would look unused.
+      if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => filesIn(c.messages).map((f) => f.id))));
+    });
   }, []);
 
   // The page address says where you are, so Back and reload work.
@@ -152,6 +195,7 @@ export default function Wayfold() {
   const skillId = active ? active.skillId : newSkill;
   const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
   const skill = skills.find((k) => k.id === skillId);
+  const shown = useMemo(() => (active ? current(active.messages) : []), [active]);
   const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
   const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
   // The last three conversations, each at the road you used last.
@@ -211,6 +255,8 @@ export default function Wayfold() {
     ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
   }, [draft, route]);
 
+  useEffect(() => setOpenPast(null), [route]);
+
   const patchChat = useCallback((chatId: string, fn: (c: Chat) => Chat) => {
     setChats((list) => list.map((c) => (c.id === chatId ? fn(c) : c)));
   }, []);
@@ -267,9 +313,12 @@ export default function Wayfold() {
   }
 
   /** Save a Research answer so it can be checked again later. */
-  function keep(chat: Chat, index: number) {
-    const m = chat.messages[index];
-    const questions = chat.messages.slice(0, index).filter((x) => x.role === "user");
+  function keep(chat: Chat, id: string) {
+    const list = current(chat.messages);
+    const index = list.findIndex((x) => x.id === id);
+    const m = list[index];
+    if (!m) return;
+    const questions = list.slice(0, index).filter((x) => x.role === "user");
     const asked = questions.pop();
     if (!asked || kept.some((k) => k.msgId === m.id)) return;
     const now = Date.now();
@@ -321,10 +370,41 @@ export default function Wayfold() {
     if (!touch()) setTimeout(() => taRef.current?.focus(), 50); // on a phone the keyboard would cover the map
   }
 
+  /** Read what you picked, dropped or pasted, and hold it by the message box until you send. */
+  async function addFiles(list: File[]) {
+    if (!list.length) return;
+    setSheet(null);
+    setReading((n) => n + 1);
+    const said: string[] = [];
+    let have = adding;
+    for (const file of list) {
+      if (have.length >= MOST) {
+        said.push(`Up to ${MOST} files fit in one message.`);
+        break;
+      }
+      const got = await readFile(file);
+      if ("error" in got) {
+        said.push(got.error);
+        continue;
+      }
+      if (!fits([...have, got.ref])) {
+        said.push(`${got.ref.name} doesn't fit in this message with the rest. Send it on its own.`);
+        continue;
+      }
+      const ref = { ...got.ref, id: uid() };
+      if (!(await saveData(ref.id, got.data))) said.push(`${ref.name} is here until you close Wayfold: this device wouldn't store it.`);
+      if (got.say) said.push(got.say);
+      have = [...have, ref];
+      setAdding((now) => [...now, ref]);
+    }
+    setReading((n) => n - 1);
+    if (said.length) setToast({ text: said.join(" ") });
+  }
+
   /** Add your message to a chat, or to a new one, and return that chat. */
-  function commitUser(text: string, into: Chat | null, change?: Partial<Chat>): Chat {
+  function commitUser(text: string, into: Chat | null, change?: Partial<Chat>, files: FileRef[] = []): Chat {
     const now = Date.now();
-    const said: Msg[] = text ? [{ id: uid(), role: "user", content: text }] : [];
+    const said: Msg[] = text || files.length ? [{ id: uid(), role: "user", content: text, ...(files.length ? { files } : {}) }] : [];
     const here = into && (vault.chats.get(into.id) ?? into); // another window may have just added to it
     if (here) {
       const next = { ...here, ...change, updatedAt: now, messages: [...here.messages, ...said] };
@@ -335,7 +415,7 @@ export default function Wayfold() {
     const chat: Chat = {
       id,
       rootId: id,
-      title: text.slice(0, 60) || "New chat",
+      title: text.slice(0, 60) || files[0]?.name || "New chat",
       agentId: newAgent === "auto" ? "blip" : newAgent,
       autoPick: newAgent === "auto",
       model: newModel,
@@ -361,8 +441,9 @@ export default function Wayfold() {
     replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
+    const { messages, left } = await attach(toApiMessages(chat.messages, NAMES));
     const r = await streamReply(
-      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages: toApiMessages(chat.messages, NAMES), mode, skillId: chat.skillId, thinking: chat.think },
+      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages, mode, skillId: chat.skillId, thinking: chat.think, you: { ...you, name } },
       (live) => {
         if (live.agent) {
           const who = live.agent;
@@ -375,7 +456,7 @@ export default function Wayfold() {
       },
       ctrl.signal,
     );
-    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: r.note, error: r.error, thinking: r.thinking, sources: r.sources, at: Date.now() }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: [r.note, notSent(left)].filter(Boolean).join(" ") || undefined, error: r.error, thinking: r.thinking, sources: r.sources, remember: r.remember, at: Date.now() }));
     charge(r.cost);
     setBusy(false);
     abortRef.current = null;
@@ -391,13 +472,14 @@ export default function Wayfold() {
     replyingIn.current = chat.id;
     setBusy(true);
     stick.current = true;
-    const history = toApiMessages(chat.messages.slice(0, lastQuestion(chat.messages) + 1), NAMES);
+    const live = current(chat.messages);
+    const { messages: history, left } = await attach(toApiMessages(live.slice(0, lastQuestion(live) + 1), NAMES));
     await Promise.all(
       COUNCIL.map(async (id) => {
         const setPart = (fn: (p: CouncilPart) => CouncilPart) =>
           patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
         const r = await streamReply(
-          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think },
+          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think, you: { ...you, name } },
           (live) => setPart((p) => ({ ...p, content: live.text })),
           ctrl.signal,
         );
@@ -405,7 +487,7 @@ export default function Wayfold() {
         charge(r.cost);
       }),
     );
-    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, note: notSent(left) }));
     setBusy(false);
     abortRef.current = null;
     replyingIn.current = null;
@@ -413,16 +495,18 @@ export default function Wayfold() {
 
   function send() {
     const text = draft.trim();
-    if (!text || !clear()) return;
+    if ((!text && !adding.length) || reading || !clear()) return;
+    const files = adding;
     setDraft("");
-    void runReply(commitUser(text, active));
+    setAdding([]);
+    void runReply(commitUser(text, active, undefined, files));
   }
 
   function stop() {
     abortRef.current?.abort();
   }
 
-  /** Copy a chat, up to and including message `upto`, onto a new road, and carry on there. */
+  /** Copy a chat, up to and including its message number `upto`, onto a new road, and carry on there. */
   function branch(from: Chat, upto: number, then?: (c: Chat) => void) {
     if (occupied()) return;
     const now = Date.now();
@@ -435,7 +519,7 @@ export default function Wayfold() {
       pinned: undefined,
       createdAt: now,
       updatedAt: now,
-      messages: from.messages.slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
+      messages: current(from.messages).slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
     };
     setSheet(null);
     setFolding(true);
@@ -449,30 +533,48 @@ export default function Wayfold() {
     }, FOLD_MS);
   }
 
-  /** Do something with the answer at `index`: right here if it's the latest, otherwise on a new road. */
-  function fromAnswer(index: number, act: (c: Chat) => void) {
+  /** Do something with an answer: right here if it's the latest, otherwise on a new road. */
+  function fromAnswer(id: string, act: (c: Chat) => void) {
     if (!active || !clear()) return;
     setSheet(null);
-    if (index === active.messages.length - 1) act(active);
+    const index = shown.findIndex((m) => m.id === id);
+    if (index === shown.length - 1) act(active);
     else branch(active, index, act);
   }
 
-  function anotherAngle(index: number) {
-    const q = active ? lastQuestion(active.messages, index) : -1;
+  function anotherAngle(id: string) {
+    const q = lastQuestion(shown, shown.findIndex((m) => m.id === id));
     if (active && q >= 0 && clear()) branch(active, q, (c) => void runReply(c, "reroll"));
   }
 
-  function askElse(index: number, id: AgentId) {
-    fromAnswer(index, (c) => void runReply(commitUser(`What do you think, ${AGENTS[id].name}?`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
+  /** Set aside a message and what follows it, and answer afresh in the same place. */
+  function redo(id: string, edit?: string) {
+    const m = active?.messages.find((x) => x.id === id);
+    if (!active || !m || !clear()) return;
+    const here = vault.chats.get(active.id) ?? active;
+    const next: Chat = {
+      ...here,
+      updatedAt: Date.now(),
+      messages: [...replaceFrom(here.messages, id), ...(edit === undefined ? [] : [{ id: uid(), role: "user" as const, content: edit, ...(m.files ? { files: m.files } : {}) }])],
+    };
+    if (lastQuestion(current(next.messages)) < 0) return;
+    setChats((list) => list.map((c) => (c.id === next.id ? next : c)));
+    void (m.council ? runCouncil(next) : runReply(next));
+  }
+
+  function askElse(msg: string, id: AgentId) {
+    fromAnswer(msg, (c) => void runReply(commitUser(`What do you think, ${AGENTS[id].name}?`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
   }
 
   /** Three takes on what's in the box, or on your last question if it's empty. */
   function threeTakes() {
     const text = draft.trim();
-    if ((!text && !(active && lastQuestion(active.messages) >= 0)) || !clear()) return;
+    if ((!text && !adding.length && !(active && lastQuestion(shown) >= 0)) || reading || !clear()) return;
+    const files = adding;
     setSheet(null);
     setDraft("");
-    void runCouncil(commitUser(text, active));
+    setAdding([]);
+    void runCouncil(commitUser(text, active, undefined, files));
   }
 
   function removeChat(id: string) {
@@ -487,6 +589,9 @@ export default function Wayfold() {
   /** Hand over every chat as one file: the share sheet on phones, a download elsewhere. */
   async function backUp() {
     const b = vault.makeBackup();
+    b.you = you;
+    b.files = {};
+    for (const f of b.chats.flatMap((c) => filesIn(c.messages))) b.files[f.id] ??= (await loadData(f.id)) ?? "";
     const name = `wayfold-backup-${new Date().toLocaleDateString("en-CA")}.json`;
     const file = new File([JSON.stringify(b)], name, { type: "application/json" });
     if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
@@ -510,7 +615,11 @@ export default function Wayfold() {
   async function restoreFrom(file: File) {
     const b = readBackup(await file.text().catch(() => ""));
     if (!b) return setToast({ text: "That file isn't a Wayfold backup." });
+    let full = false;
+    for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data))) full = true;
+    if (b.you && you.name === undefined && !you.notes) changeYou(b.you);
     const n = vault.restoreBackup(b);
+    if (full) return setToast({ text: "Your chats are back, but there wasn't room for every photo and file in them." });
     const parts = [n.chats && count(n.chats, "chat"), n.kept && count(n.kept, "kept question")].filter(Boolean);
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
@@ -525,20 +634,36 @@ export default function Wayfold() {
     }
   }
 
-  function onReply(what: ReplyAct, index: number) {
-    const m = active?.messages[index];
+  function changeYou(next: You) {
+    setYou(next);
+    if (!saveYou(next)) setToast({ text: "This browser didn't save your notes. They'll last until you close Wayfold." });
+  }
+
+  function onReply(what: ReplyAct, id: string) {
+    const m = active?.messages.find((x) => x.id === id);
     if (!active || !m) return;
-    if (what === "portal") setSheet({ is: "portal", index });
+    if (what === "portal") setSheet({ is: "portal", msg: id });
+    else if (what === "retry") redo(id);
+    else if (what === "remember" || what === "forget") {
+      const next = what === "remember" && m.remember ? withNote(you, m.remember) : null;
+      if (next) changeYou(next);
+      if (what === "remember") setToast({ text: next ? "Added to your notes. You can change them in Chats." : "Your notes are full, or already say that." });
+      patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
+    }
     else if (what === "copy") void copy(m.id, m.council ? m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`).join("\n\n") : m.content);
     else if (keptIds.has(m.id)) go({ view: "kept" });
     else {
-      keep(active, index);
+      keep(active, id);
       setToast({ text: "Kept. Check it for changes whenever you like." });
     }
   }
   const replyRef = useRef(onReply);
   replyRef.current = onReply;
-  const act = useCallback((what: ReplyAct, index: number) => replyRef.current(what, index), []);
+  const act = useCallback((what: ReplyAct, id: string) => replyRef.current(what, id), []);
+  const redoRef = useRef(redo);
+  redoRef.current = redo;
+  const onEdit = useCallback((id: string, text: string) => redoRef.current(id, text), []);
+  const onPicture = useCallback((file: FileRef) => setSheet({ is: "picture", file }), []);
   const openChat = useCallback((id: string) => go({ view: "chat", id }), [go]);
   const openMenu = useCallback((id: string) => setSheet({ is: "menu", id }), []);
 
@@ -553,7 +678,31 @@ export default function Wayfold() {
   const page = lost ? "home" : route.view;
   const spending = left === null ? `${money(spent)} today` : `${money(spent)} today, ${money(left)} left`;
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
-  const lastSaid = active ? (active.messages[lastQuestion(active.messages)]?.content ?? "") : "";
+  const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
+  const name = you.name ?? owner;
+  const ready = !!draft.trim() || !!adding.length;
+  /** What was said here before an edit or a retry, folded away. */
+  const earlier = (after: string) =>
+    active &&
+    versionsAfter(active.messages, after).map((list, i, all) => {
+      const at = list[0].oldAt ?? 0;
+      return (
+        <Earlier
+          key={at}
+          name={all.length > 1 ? `Earlier version ${i + 1}` : "Earlier version"}
+          messages={list}
+          open={openPast === at}
+          busy={busy || folding}
+          onToggle={() => setOpenPast(openPast === at ? null : at)}
+          onUse={() => {
+            setOpenPast(null);
+            patchChat(active.id, (c) => ({ ...c, updatedAt: Date.now(), messages: bringBack(c.messages, at) }));
+          }}
+          onPicture={onPicture}
+          act={act}
+        />
+      );
+    });
   const spendButton = (
     <button className={`pill spend${left !== null && left < 1 ? " low" : ""}`} onClick={() => setSheet({ is: "spend", paused: false })}>
       {loaded ? spending : "…"}
@@ -579,6 +728,10 @@ export default function Wayfold() {
             <Icon d={I.kept} size={17} />
             Kept{kept.length > 0 && ` (${kept.length})`}
           </button>
+          <button className="btn" onClick={() => setSheet({ is: "you" })}>
+            <Icon d={I.you} size={17} />
+            About you
+          </button>
           <button className="btn" onClick={() => void backUp()}>
             <Icon d={I.save} size={17} />
             Back up
@@ -601,7 +754,35 @@ export default function Wayfold() {
         </div>
       </aside>
 
-      <main className="main">
+      <main
+        className="main"
+        onDragOver={(e) => {
+          if (page === "kept" || !e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          if (page === "kept" || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          void addFiles([...e.dataTransfer.files]);
+        }}
+      >
+        {over && <div className="dropping">Drop to add it to your message</div>}
+        <input
+          ref={addRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          aria-label="Photo or file"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            void addFiles(files);
+          }}
+        />
         {saving !== "ok" && (
           <div className="savewarn" role="alert">
             <span>{SAVE_WARNING[saving]}</span>
@@ -635,7 +816,7 @@ export default function Wayfold() {
         ) : (
           <header className="bar">
             <h1 className="phone-only">Wayfold</h1>
-            <h1 className="wide-only">Where to, Adelin?</h1>
+            <h1 className="wide-only">Where to{name && `, ${name}`}?</h1>
             {spendButton}
           </header>
         )}
@@ -663,25 +844,25 @@ export default function Wayfold() {
           ) : page === "chat" && active ? (
             <div key={active.id} className={`thread${folding ? " folding" : ""}`}>
               {active.dim > 1 && <p className="road-note">Road {active.dim}. The original is still there.</p>}
-              {active.messages.map((m, i) =>
-                m.role === "user" ? (
-                  <div key={m.id} className="q">
-                    {m.content}
-                  </div>
+              {earlier("")}
+              {shown.map((m) => (
+                <Fragment key={m.id}>
+                  {m.role === "user" ? (
+                  <Question m={m} busy={busy || folding} onEdit={onEdit} onPicture={onPicture} />
                 ) : (
                   <Reply
-                    key={m.id}
                     m={m}
-                    index={i}
-                    last={i === active.messages.length - 1}
+                    last={m.id === shown[shown.length - 1]?.id}
                     busy={busy || folding}
                     kept={keptIds.has(m.id)}
                     copied={copied === m.id}
                     skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
                     act={act}
                   />
-                ),
-              )}
+                )}
+                  {earlier(m.id)}
+                </Fragment>
+              ))}
             </div>
           ) : (
             loaded &&
@@ -737,6 +918,18 @@ export default function Wayfold() {
                 </button>
               </div>
             )}
+            {(adding.length > 0 || reading > 0) && (
+              <div className="adding">
+                {adding.map((f) => (
+                  <FileCard key={f.id} f={f} onRemove={() => setAdding((list) => list.filter((x) => x.id !== f.id))} />
+                ))}
+                {reading > 0 && (
+                  <span className="live-inline" role="status">
+                    Reading…
+                  </span>
+                )}
+              </div>
+            )}
             <div className="ask">
               <button className="ib" aria-label="Add to your message" onClick={() => setSheet({ is: "plus" })}>
                 <Icon d={I.plus} size={22} />
@@ -751,6 +944,12 @@ export default function Wayfold() {
                   else setDraft(v);
                 }}
                 onKeyDown={onKey}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.files];
+                  if (!files.length) return;
+                  e.preventDefault();
+                  void addFiles(files);
+                }}
                 placeholder={page === "chat" ? "Ask a follow-up" : agent ? `Ask ${agent.name}` : "Ask anything"}
                 aria-label="Message"
               />
@@ -762,7 +961,7 @@ export default function Wayfold() {
                   <Icon d={I.stop} size={22} />
                 </button>
               ) : (
-                <button className="ib go" onClick={send} aria-label="Send" disabled={!draft.trim() || folding}>
+                <button className="ib go" onClick={send} aria-label="Send" disabled={!ready || !!reading || folding}>
                   <Icon d={I.send} size={22} />
                 </button>
               )}
@@ -790,13 +989,13 @@ export default function Wayfold() {
       {sheet?.is === "portal" && (
         <PortalSheet
           onClose={() => setSheet(null)}
-          onAngle={() => anotherAngle(sheet.index)}
-          onElse={() => setSheet({ is: "else", index: sheet.index })}
-          onThree={() => fromAnswer(sheet.index, (c) => void runCouncil(c))}
-          onRoad={() => active && branch(active, sheet.index)}
+          onAngle={() => anotherAngle(sheet.msg)}
+          onElse={() => setSheet({ is: "else", msg: sheet.msg })}
+          onThree={() => fromAnswer(sheet.msg, (c) => void runCouncil(c))}
+          onRoad={() => active && branch(active, shown.findIndex((m) => m.id === sheet.msg))}
         />
       )}
-      {sheet?.is === "else" && <WhoSheet title="Ask someone else" without={active?.messages[sheet.index]?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.index, p)} onClose={() => setSheet(null)} />}
+      {sheet?.is === "else" && <WhoSheet title="Ask someone else" without={active?.messages.find((m) => m.id === sheet.msg)?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.msg, p)} onClose={() => setSheet(null)} />}
       {sheet?.is === "who" && <WhoSheet title="Who answers?" auto pick={pick} onPick={setAgent} onClose={() => setSheet(null)} />}
       {sheet?.is === "plus" && (
         <PlusSheet
@@ -806,7 +1005,11 @@ export default function Wayfold() {
           think={think}
           model={model}
           auto={pick === "auto"}
-          canThree={!busy && (!!draft.trim() || !!lastSaid)}
+          canThree={!busy && (ready || !!lastSaid)}
+          onFiles={() => {
+            setSheet(null);
+            addRef.current?.click();
+          }}
           onSkills={() => setSheet({ is: "skills", first: "" })}
           onSkill={setSkill}
           onThink={setThink}
@@ -835,6 +1038,21 @@ export default function Wayfold() {
         />
       )}
       {sheet?.is === "roads" && <RoadsSheet roads={roads} activeId={active?.id} onOpen={openChat} onClose={() => setSheet(null)} />}
+      {sheet?.is === "you" && (
+        <YouSheet
+          you={{ name, notes: you.notes }}
+          onSave={(y) => {
+            changeYou(y);
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.is === "picture" && (
+        <Sheet title={sheet.file.name} onClose={() => setSheet(null)}>
+          <BigPicture f={sheet.file} />
+        </Sheet>
+      )}
       {menuChat && (
         <ChatMenu
           chat={menuChat}

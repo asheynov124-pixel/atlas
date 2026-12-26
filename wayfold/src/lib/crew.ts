@@ -197,7 +197,7 @@ export const THINKING: Record<ThinkKey, ThinkOption> = {
     effort: "xhigh",
     blurb: "App building: a plan, then complete runnable code and how to ship it.",
     prompt: [
-      "Build mode is on: Adi is building software and wants working results, explained in plain English.",
+      "Build mode is on: the user is building software and wants working results, explained in plain English.",
       "Start with one line restating what will be built, then a short plan (stack, files, data) that picks the simplest thing that works.",
       "Write complete, runnable code: every file with its path, no placeholders, no TODOs, no '...rest unchanged'. Keep secrets out of code and use environment variables.",
       "Then give plain-English steps to run it, how to check it works, and the one or two things most likely to break and how to fix them.",
@@ -222,7 +222,7 @@ export const THINKING: Record<ThinkKey, ThinkOption> = {
     effort: "high",
     blurb: "Weighs real options and commits to a recommendation.",
     prompt: [
-      "Decide mode is on: help Adi make a decision, not just understand it.",
+      "Decide mode is on: help the user make a decision, not just understand it.",
       "Frame the decision in one sentence, including what success looks like. Lay out two to four genuinely different options, including doing nothing when that is real.",
       "Compare them on the factors that actually matter here (cost, time, risk, reversibility, upside), in a compact table when that helps.",
       "Then commit: recommend one, give your confidence, name the strongest argument against it, say what new fact would change your mind, and give the first concrete step.",

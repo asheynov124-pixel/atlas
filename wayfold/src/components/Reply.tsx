@@ -6,7 +6,7 @@ import type { Msg } from "@/lib/store";
 import { Figure, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 
-export type ReplyAct = "copy" | "keep" | "portal";
+export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget";
 
 function lastLine(t: string): string {
   const lines = t.trim().split(/\n+/).filter((l) => l.trim());
@@ -14,24 +14,33 @@ function lastLine(t: string): string {
   return l.length > 140 ? "…" + l.slice(-140) : l;
 }
 
-type Props = { m: Msg; index: number; last: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, index: number) => void };
+type Props = { m: Msg; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string) => void };
 
 /** One answer, or three takes, with what you can do next. */
-export const Reply = memo(function Reply({ m, index, last, busy, kept, copied, skillName, act }: Props) {
+export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, skillName, act }: Props) {
   const [open, setOpen] = useState(false);
-  const acts = !m.streaming && !m.error && (
+  const again = last && (
+    <button className="btn" onClick={() => act("retry", m.id)} disabled={busy}>
+      <Icon d={I.retry} size={17} />
+      Retry
+    </button>
+  );
+  const acts = past ? null : m.error ? (
+    <div className="acts">{again}</div>
+  ) : !m.streaming && (
     <div className={`acts${last ? "" : " past"}`}>
       {m.sources && m.sources.length > 0 && m.content && (
-        <button className="btn" onClick={() => act("keep", index)}>
+        <button className="btn" onClick={() => act("keep", m.id)}>
           <Icon d={I.kept} size={17} />
           {kept ? "Kept" : "Keep"}
         </button>
       )}
-      <button className="btn" onClick={() => act("copy", index)}>
+      <button className="btn" onClick={() => act("copy", m.id)}>
         <Icon d={copied ? I.check : I.copy} size={17} />
         {copied ? "Copied" : "Copy"}
       </button>
-      <button className={`btn${last ? " go" : ""}`} onClick={() => act("portal", index)} disabled={busy}>
+      {again}
+      <button className={`btn${last ? " go" : ""}`} onClick={() => act("portal", m.id)} disabled={busy}>
         <Icon d={I.road} size={17} />
         Portal
       </button>
@@ -121,6 +130,20 @@ export const Reply = memo(function Reply({ m, index, last, busy, kept, copied, s
       )}
       {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
       {m.sources && <Sources list={m.sources} />}
+      {m.remember && !past && (
+        <div className="card memo">
+          <span>
+            <small>Add this to your notes?</small>
+            {m.remember}
+          </span>
+          <button className="btn go" onClick={() => act("remember", m.id)}>
+            Add
+          </button>
+          <button className="btn" onClick={() => act("forget", m.id)}>
+            No
+          </button>
+        </div>
+      )}
       {m.note && <div className="note">{m.note}</div>}
       {m.partial && <div className="note">Unfinished. Either the app closed before this reply was done, or it&apos;s still being written in another window.</div>}
       {acts}

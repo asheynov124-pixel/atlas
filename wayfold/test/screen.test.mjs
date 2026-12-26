@@ -212,3 +212,57 @@ test("the Portal under an older answer leaves this chat as it is", async () => {
   await press("The original");
   assert.deepEqual(byClass("prose"), ["One.", "Two."]);
 });
+
+test("retry answers again in place, and the first answer can come back", async () => {
+  (await ask("Tea or coffee?")).finish({ t: "Tea." }, { done: true, cost: 0 });
+  await settle();
+  await press("Retry");
+  assert.deepEqual(requests.at(-1).body.messages, [{ role: "user", content: "Tea or coffee?" }]);
+  requests.at(-1).finish({ t: "Coffee." }, { done: true, cost: 0 });
+  await settle();
+  assert.deepEqual(byClass("prose"), ["Coffee."]);
+  await press("Earlier version");
+  assert.deepEqual(byClass("prose"), ["Tea.", "Coffee."]);
+  await press("Go back to this version");
+  assert.deepEqual(byClass("prose"), ["Tea."]);
+});
+
+test("a reply that failed can be tried again", async () => {
+  (await ask("hello")).drop();
+  await settle();
+  await press("Retry");
+  requests.at(-1).finish({ t: "Hi." }, { done: true, cost: 0 });
+  await settle();
+  assert.deepEqual(byClass("err"), []);
+  assert.deepEqual(byClass("prose"), ["Hi."]);
+});
+
+test("changing a message asks again from there", async () => {
+  (await ask("Tea or cofee?")).finish({ t: "Tea." }, { done: true, cost: 0 });
+  await settle();
+  (await ask("Why?")).finish({ t: "Because." }, { done: true, cost: 0 });
+  await settle();
+  await press("Change this message");
+  all((n) => n.props?.["aria-label"] === "Change your message")[0].props.onChange({ target: { value: "Tea or coffee?" } });
+  await settle();
+  all((n) => n.props?.className === "q-edit")[0].props.onSubmit({ preventDefault() {} });
+  await settle();
+  assert.deepEqual(requests.at(-1).body.messages, [{ role: "user", content: "Tea or coffee?" }]);
+  requests.at(-1).finish({ t: "Coffee." }, { done: true, cost: 0 });
+  await settle();
+  assert.deepEqual(byClass("prose"), ["Coffee."]);
+});
+
+test("a note is saved only when you say so", async () => {
+  (await ask("Remember I'm vegetarian")).finish({ t: "Suggested.\n<remember>Is vegetarian.</remember>" }, { done: true, cost: 0 });
+  await settle();
+  assert.deepEqual(byClass("prose"), ["Suggested."]);
+  assert.equal(localStorage.getItem("wf_you_v1"), null);
+  await press("Add", "last");
+  assert.match(localStorage.getItem("wf_you_v1"), /Is vegetarian/);
+  assert.deepEqual(byClass("memo"), []);
+  (await ask("Dinner?")).finish({ t: "Lentils." }, { done: true, cost: 0 });
+  await settle();
+  assert.equal(requests.at(-1).body.you.notes, "Is vegetarian.");
+  localStorage.removeItem("wf_you_v1");
+});

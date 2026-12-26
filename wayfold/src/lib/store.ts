@@ -1,6 +1,7 @@
 "use client";
 
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
+import type { FileRef } from "./files";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -23,6 +24,11 @@ export type Msg = {
   sources?: { url: string; title: string }[];
   picked?: boolean; // Auto chose this crew member
   at?: number; // when the reply finished
+  files?: FileRef[]; // what you attached
+  remember?: string; // something the crew offers to add to your notes
+  old?: boolean; // replaced by an edit or a retry. Kept, so you can go back to it.
+  oldAt?: number; // when that last changed. Messages replaced together share it.
+  oldAfter?: string; // the message they followed, or "" at the start of the chat
 };
 
 export type Chat = {
@@ -52,10 +58,43 @@ export function startedAt(chat: Chat, chats: Chat[]): number {
   return Math.min(chat.createdAt, ...chats.filter((c) => c.rootId === chat.rootId).map((c) => c.createdAt));
 }
 
+type ApiMsg = { role: "user" | "assistant"; content: string; files?: FileRef[] };
+
+/** The messages in use now, without the versions they replaced. */
+export const current = (messages: Msg[]) => messages.filter((m) => !m.old);
+
+/** Set aside the messages in use after message `after` ("" means all). They stay in the chat as an earlier version. */
+function setAside(messages: Msg[], after: string, now: number): Msg[] {
+  const from = after ? messages.findIndex((m) => m.id === after) + 1 : 0;
+  return messages.map((m, i) => (i < from || m.old ? m : { ...m, old: true, oldAt: now, oldAfter: after }));
+}
+
+/** Set aside message `id` and everything after it. */
+export function replaceFrom(messages: Msg[], id: string, now = Date.now()): Msg[] {
+  const live = current(messages);
+  const at = live.findIndex((m) => m.id === id);
+  return at < 0 ? messages : setAside(messages, live[at - 1]?.id ?? "", now);
+}
+
+/** Go back to the version set aside at `oldAt`, and set aside the one that took its place. */
+export function bringBack(messages: Msg[], oldAt: number, now = Date.now()): Msg[] {
+  const back = messages.filter((m) => m.old && m.oldAt === oldAt);
+  if (!back.length) return messages;
+  const ids = new Set(back.map((m) => m.id));
+  return setAside(messages, back[0].oldAfter ?? "", now).map((m) => (ids.has(m.id) ? { ...m, old: false, oldAt: now } : m));
+}
+
+/** The earlier versions that split off right after a message, oldest first. */
+export function versionsAfter(messages: Msg[], after: string): Msg[][] {
+  const by = new Map<number, Msg[]>();
+  for (const m of messages) if (m.old && (m.oldAfter ?? "") === after) by.set(m.oldAt ?? 0, [...(by.get(m.oldAt ?? 0) ?? []), m]);
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, list]) => list);
+}
+
 /** Turn a chat into the alternating user/assistant list the API expects. */
-export function toApiMessages(messages: Msg[], names: Record<string, string>): { role: "user" | "assistant"; content: string }[] {
-  const out: { role: "user" | "assistant"; content: string }[] = [];
-  for (const m of messages) {
+export function toApiMessages(messages: Msg[], names: Record<string, string>): ApiMsg[] {
+  const out: ApiMsg[] = [];
+  for (const m of current(messages)) {
     let content = m.content;
     if (m.council) {
       content = m.council
@@ -63,10 +102,12 @@ export function toApiMessages(messages: Msg[], names: Record<string, string>): {
         .map((p) => `**${names[p.agentId] ?? p.agentId}:** ${p.content}`)
         .join("\n\n");
     }
-    if (!content.trim() || m.error) continue;
+    if ((!content.trim() && !m.files?.length) || m.error) continue;
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += "\n\n" + content;
-    else out.push({ role: m.role, content });
+    if (last && last.role === m.role) {
+      last.content = [last.content, content].filter(Boolean).join("\n\n");
+      if (m.files) last.files = [...(last.files ?? []), ...m.files];
+    } else out.push({ role: m.role, content, ...(m.files ? { files: m.files } : {}) });
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
 import { DIRECT, claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
@@ -8,10 +8,54 @@ import { skillsPack } from "@/lib/skills-server";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-type InMsg = { role: "user" | "assistant"; content: string };
+type InFile = { kind: "image" | "pdf" | "text"; name: string; type: string; data: string };
+type InMsg = { role: "user" | "assistant"; content: string; files?: InFile[] };
 
 const MAX_MESSAGES = 200;
 const MAX_CHARS = 400_000;
+const MAX_FILE_TEXT = 500_000; // characters of attached text files, on top of the conversation
+const IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function isFile(f: unknown): f is InFile {
+  if (!f || typeof f !== "object") return false;
+  const { kind, name, type, data } = f as Record<string, unknown>;
+  if (typeof name !== "string" || typeof data !== "string" || !data) return false;
+  if (kind === "text") return true;
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(data) && ((kind === "image" && IMAGES.has(String(type))) || (kind === "pdf" && type === "application/pdf"));
+}
+
+const label = (name: string) => name.replace(/[\r\n<>"]/g, " ").slice(0, 120);
+
+/** A message as Claude takes it: each file under its name, then the words. */
+function toBlocks(m: InMsg, cache: boolean): BetaMessageParam {
+  if (!m.files?.length) return { role: m.role, content: m.content };
+  const blocks: BetaContentBlockParam[] = [];
+  for (const f of m.files) {
+    if (f.kind === "text") {
+      blocks.push({ type: "text", text: `<file name="${label(f.name)}">\n${f.data}\n</file>` });
+      continue;
+    }
+    blocks.push({ type: "text", text: `File: ${label(f.name)}` });
+    if (f.kind === "pdf") blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data } });
+    else blocks.push({ type: "image", source: { type: "base64", media_type: f.type as "image/jpeg", data: f.data } });
+  }
+  if (m.content.trim()) blocks.push({ type: "text", text: m.content });
+  // Files are sent again with every message in the chat. Cached, that costs a tenth as much.
+  if (cache) {
+    const last = blocks[blocks.length - 1];
+    if (last.type === "text" || last.type === "image" || last.type === "document") last.cache_control = { type: "ephemeral" };
+  }
+  return { role: m.role, content: blocks };
+}
+
+type You = { name: string; notes: string };
+
+/** What you've told the crew about yourself. A new device uses the name set on the server. */
+function readYou(x: unknown): You {
+  const v = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const name = typeof v.name === "string" ? v.name : (process.env.WAYFOLD_NAME ?? "");
+  return { name: name.replace(/\s+/g, " ").trim().slice(0, 40), notes: typeof v.notes === "string" ? v.notes.trim().slice(0, 2000) : "" };
+}
 
 function skillBlock(skillId: string): string {
   const pack = skillsPack();
@@ -20,9 +64,9 @@ function skillBlock(skillId: string): string {
   if (!info || !body) return "";
   return [
     `## Skill in use: ${info.name}`,
-    "Adi switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
-    "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here. Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what Adi should do instead (for example, run it in Claude Code), then carry on.",
-    "If the skill needs material Adi hasn't given yet (a draft, facts, a record), ask for it before you start.",
+    "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
+    "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here. Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.",
+    "If the skill needs material the user hasn't given yet (a draft, facts, a record), ask for it before you start.",
     "",
     `<skill name="${skillId}">`,
     body,
@@ -30,7 +74,7 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined): string {
+function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You): string {
   const agent = AGENTS[agentId];
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -42,10 +86,19 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   const lines = [
     agent.prompt,
     "",
-    "You are one of seven agents in Wayfold, a chat app where a conversation can split into separate roads. The user is Adelin.",
+    "You are one of seven agents in Wayfold, a chat app where a conversation can split into separate roads. " + (you.name ? `The user is ${you.name}.` : "You don't know the user's name."),
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
+  if (you.notes) {
+    lines.push("", "The user wrote these notes about themselves for the whole crew. Use them when they help, without pointing them out:", "<notes>", you.notes.replace(/<\/?notes>/g, ""), "</notes>");
+  }
+  if (mode !== "council") {
+    lines.push(
+      "",
+      "Only when the user asks you to remember something about them, say you've suggested it for their notes and put it alone on the last line as <remember>one short sentence about the user</remember>. Wayfold shows them a button to save it. Never put anything confidential there.",
+    );
+  }
   if (mode === "council") {
     lines.push(
       "",
@@ -67,7 +120,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
 }
 
 export async function POST(request: Request) {
-  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown };
+  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown; you?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -83,17 +136,17 @@ export async function POST(request: Request) {
 
   const raw = Array.isArray(body.messages) ? body.messages : [];
   const messages: InMsg[] = raw
-    .filter(
-      (m): m is InMsg =>
-        !!m && typeof m === "object" && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim() !== "",
-    )
+    .filter((m): m is InMsg => !!m && typeof m === "object" && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .map((m) => ({ role: m.role, content: m.content, files: m.role === "user" && Array.isArray(m.files) ? m.files.filter(isFile).slice(0, 20) : undefined }))
+    .filter((m) => m.content.trim() !== "" || !!m.files?.length)
     .slice(-MAX_MESSAGES);
 
   if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
     return Response.json({ error: "The last message must be from you." }, { status: 400 });
   }
   const total = messages.reduce((n, m) => n + m.content.length, 0);
-  if (total > MAX_CHARS) {
+  const fileText = messages.reduce((n, m) => n + (m.files ?? []).reduce((k, f) => k + (f.kind === "text" ? f.data.length : 0), 0), 0);
+  if (total > MAX_CHARS || fileText > MAX_FILE_TEXT) {
     return Response.json({ error: "This chat is too long to go on. Start a new one." }, { status: 413 });
   }
 
@@ -108,7 +161,9 @@ export async function POST(request: Request) {
   // Auto: a quick Haiku call picks the crew member, who then answers on their own model.
   let routeCost = 0;
   if (wantsAuto) {
-    const last = messages[messages.length - 1].content.slice(0, 4000);
+    const asked = messages[messages.length - 1];
+    const files = (asked.files ?? []).map((f) => `${f.kind === "image" ? "a photo" : f.kind === "pdf" ? "a PDF" : "a document"} called ${label(f.name)}`);
+    const last = asked.content.slice(0, 4000) + (files.length ? `\n\n(Attached: ${files.join(", ")})` : "");
     try {
       // One word needs no thinking. The cap leaves room for some anyway, because thinking counts toward it.
       const r = await client.messages.create(
@@ -148,7 +203,7 @@ export async function POST(request: Request) {
   const effort = (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
   const maxTokens = mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
   // The skill block is large and identical turn to turn, so it's cached.
-  const sys = systemPrompt(agentId, mode, method);
+  const sys = systemPrompt(agentId, mode, method, readYou(body.you));
   const system = skill
     ? [
         { type: "text" as const, text: sys },
@@ -158,10 +213,12 @@ export async function POST(request: Request) {
   // Server-side refusal fallback is a beta of the Anthropic API itself; use it when calling Anthropic directly.
   const fallback = DIRECT && modelKey !== "haiku";
 
+  const lastFiles = messages.findLastIndex((m) => m.files?.length);
+
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        const convo: BetaMessageParam[] = messages.map((m) => ({ role: m.role, content: m.content }));
+        const convo: BetaMessageParam[] = messages.map((m, i) => toBlocks(m, i === lastFiles));
         // Three-takes answers stay short and fast, so they skip web search.
         let useWeb = !!methodOpt?.web && mode !== "council";
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });

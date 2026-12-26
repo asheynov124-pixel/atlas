@@ -43,6 +43,7 @@ export const useEffect = (fn, deps) => { const c = cell(() => ({})); if (!same(c
 export const useLayoutEffect = useEffect;
 export const useDeferredValue = (v) => v;
 export const memo = (part) => part;
+export const Fragment = Symbol("Fragment");
 export const useSyncExternalStore = (listen, get) => { const c = cell(() => ({})); useEffect(() => listen(redraw), []); return (c.v = get()); };
 `;
 const REACT = "data:text/javascript," + encodeURIComponent(HOOKS);

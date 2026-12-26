@@ -1,5 +1,6 @@
 import type { Chat, Msg } from "./store";
 import type { Kept } from "./kept";
+import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
 // windows add to each other's work instead of replacing it.
@@ -9,6 +10,13 @@ const rank = (m: Msg) => (m.partial ? 0 : m.streaming ? 1 : 2);
 const size = (m: Msg) => m.content.length + (m.council ?? []).reduce((n, p) => n + p.content.length, 0);
 
 function better(saved: Msg, mine: Msg): Msg {
+  const m = fuller(saved, mine);
+  // Whether a message was replaced by an edit is its own question: the latest change wins.
+  const last = (saved.oldAt ?? 0) > (mine.oldAt ?? 0) ? saved : mine;
+  return m.old === last.old && m.oldAt === last.oldAt ? m : { ...m, old: last.old, oldAt: last.oldAt, oldAfter: last.oldAfter };
+}
+
+function fuller(saved: Msg, mine: Msg): Msg {
   if (rank(saved) !== rank(mine)) return rank(saved) > rank(mine) ? saved : mine;
   return rank(mine) < 2 && size(saved) > size(mine) ? saved : mine;
 }
@@ -66,7 +74,7 @@ export function planImport<T extends { updatedAt: number }>(old: T[], movedAt: n
   return old.filter((c) => c.updatedAt > movedAt);
 }
 
-export type Backup = { app: "wayfold"; version: 1; savedAt: number; chats: Chat[]; kept: Kept[] };
+export type Backup = { app: "wayfold"; version: 1; savedAt: number; chats: Chat[]; kept: Kept[]; files?: Record<string, string>; you?: You };
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const isChat = (x: unknown): x is Chat =>
@@ -96,5 +104,7 @@ export function readBackup(text: string): Backup | null {
     savedAt: typeof b.savedAt === "number" ? b.savedAt : 0,
     chats: b.chats.filter(isChat),
     kept: Array.isArray(b.kept) ? b.kept.filter(isKept) : [],
+    files: isObj(b.files) ? Object.fromEntries(Object.entries(b.files).filter((e): e is [string, string] => typeof e[1] === "string")) : {},
+    you: isObj(b.you) && typeof b.you.notes === "string" ? { name: typeof b.you.name === "string" ? b.you.name : undefined, notes: b.you.notes } : undefined,
   };
 }

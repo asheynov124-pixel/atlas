@@ -1,15 +1,22 @@
 "use client";
 
 import type { AgentId, ModelKey, Pick, ThinkKey } from "./crew";
+import type { Outgoing } from "./files";
 import type { Source } from "./kept";
+import { splitRemember, type You } from "./you";
 
 // Sends a message to the crew and reads the reply as it is written.
 
-export type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[] };
+export type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[]; remember?: string };
 export type Live = { text: string; thinking: string; status: string; agent?: AgentId; model?: ModelKey };
 
-export async function streamReply(
-  args: { agentId: Pick; model: ModelKey; messages: { role: "user" | "assistant"; content: string }[]; mode?: string; skillId?: string; thinking?: ThinkKey },
+export async function streamReply(...[args, onUpdate, signal]: Parameters<typeof stream>): Promise<StreamResult> {
+  const r = await stream(args, (live) => onUpdate({ ...live, text: splitRemember(live.text).text }), signal);
+  return { ...r, ...splitRemember(r.text) };
+}
+
+async function stream(
+  args: { agentId: Pick; model: ModelKey; messages: Outgoing[]; mode?: string; skillId?: string; thinking?: ThinkKey; you?: You },
   onUpdate: (live: Live) => void,
   signal: AbortSignal,
 ): Promise<StreamResult> {

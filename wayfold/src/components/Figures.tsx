@@ -170,5 +170,10 @@ export const I = {
   pencil: "M4 20l4-1 11-11-3-3L5 16zM14 7l3 3",
   trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
   save: "M12 4v11M7 11l5 5 5-5M5 20h14",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  photo: "M4 6h16v13H4zM4 16l5-5 4 4 3-3 4 4",
+  retry: "M20 11a8 8 0 1 0-2.300 6.200M20 5v6h-6",
+  you: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.500-6 8-6s8 2 8 6",
+  past: "M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5M12 8v5l3 2",
   open: "M12 16V5M7 9l5-5 5 5M5 20h14",
 } as const;

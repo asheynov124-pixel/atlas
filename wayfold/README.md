@@ -19,6 +19,7 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 | `NEXT_PUBLIC_WAYFOLD_TANK_USD` | The daily limit in dollars that a new device starts with (default 5). Tap the dollar amount in the app to change it |
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
 | `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
+| `WAYFOLD_NAME` | Optional; what the crew calls you on a new device. You can change it in the app under About you |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
 
 ## Before you put it online
@@ -43,6 +44,14 @@ WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- ~/.claude/plugins/synced/<id
 
 Pick one from the + button or by typing `/` in the message box. It stays on for that chat until you turn it off.
 
+## Photos and files
+
+Add them from the + button, or paste or drop them in: up to 5 in a message. Photos are shrunk to what Claude can use, which also removes hidden details such as where they were taken. PDFs up to about 2.9 MB go whole; from bigger ones, only the words are sent. Word documents and text files are read as text. Files are stored in the browser (`src/lib/files.ts`, a database of its own) and sent along with each message in that chat, newest first, as far as a request has room. When one doesn't go, the answer says so.
+
+## Changing your mind
+
+Retry answers again in place, and the pencil changes what you asked. What was there before folds away as an earlier version you can go back to; nothing is deleted.
+
 ## Kept questions
 
 Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
@@ -52,6 +61,8 @@ Tap Keep under a Research answer to follow that question. In Kept, "Check for ch
 - `src/lib/crew.ts`: the seven agents, their prompts, models and prices
 - `src/app/api/chat/route.ts`: streams a reply from Claude through AI Gateway and reports its cost
 - `src/app/api/check/route.ts`: checks one kept question for changes
+- `src/lib/files.ts`, `docx.ts`: reading, storing and sending what you attach (tested)
+- `src/lib/you.ts`: your notes about yourself, sent with every message
 - `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list

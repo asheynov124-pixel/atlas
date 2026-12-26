@@ -1,4 +1,4 @@
-import type { Chat, Msg } from "./store";
+import { current, type Chat, type Msg } from "./store";
 
 // Finding and arranging chats.
 
@@ -13,14 +13,14 @@ const plain = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const textOf = (m: Msg) => (m.council ? m.council.map((p) => p.content).join("\n") : m.content);
+const textOf = (m: Msg) => [m.council ? m.council.map((p) => p.content).join("\n") : m.content, ...(m.files ?? []).map((f) => f.name)].filter(Boolean).join("\n");
 // Same length in and out, so a match in the folded text points at the same place in the original.
 const fold = (t: string) => Array.from(t, (c) => c.normalize("NFD")[0].toLowerCase()[0] ?? c).join("");
 
 /** One line about a chat: the latest thing said in it. */
 export function snippetOf(c: Chat): string {
-  for (let i = c.messages.length - 1; i >= 0; i--) {
-    const t = plain(textOf(c.messages[i]).slice(0, 600));
+  for (const m of current(c.messages).reverse()) {
+    const t = plain(textOf(m).slice(0, 600));
     if (t) return t.slice(0, 120);
   }
   return "";
@@ -34,7 +34,7 @@ export function findChats(chats: Chat[], query: string): Hit[] {
   if (!words.length) return chats.map((chat) => ({ chat, snippet: snippetOf(chat) }));
   const hits: Hit[] = [];
   for (const chat of chats) {
-    const texts = chat.messages.map(textOf);
+    const texts = current(chat.messages).map(textOf);
     const all = fold([chat.title, ...texts].join("\n"));
     if (!words.every((w) => all.includes(w))) continue;
     let snippet = "";
@@ -69,7 +69,7 @@ export function roadsOf(chat: Chat, chats: Chat[]): Road[] {
   return chats
     .filter((c) => c.rootId === chat.rootId)
     .sort((a, b) => a.dim - b.dim)
-    .map((c) => ({ chat: c, asked: plain(c.messages.findLast((m) => m.role === "user")?.content.slice(0, 300) ?? "") }));
+    .map((c) => ({ chat: c, asked: plain(current(c.messages).findLast((m) => m.role === "user")?.content.slice(0, 300) ?? "") }));
 }
 
 export function whenShort(ms: number, now = Date.now()): string {
