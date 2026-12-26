@@ -32,6 +32,7 @@ export async function proxy(request: NextRequest) {
   return res;
 }
 
+// Trips run on Vercel's own calls to this one address, which it checks itself.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|icon-192.png|icon-512.png|apple-touch-icon.png|manifest.webmanifest|.well-known/workflow/v1/flow).*)"],
 };

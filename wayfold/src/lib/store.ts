@@ -1,6 +1,8 @@
 "use client";
 
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
+import type { FileRef } from "./files";
+import type { Trip } from "./trips";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -14,7 +16,9 @@ export type Msg = {
   note?: string;
   error?: string;
   streaming?: boolean;
+  partial?: boolean; // the app closed before this reply finished
   council?: CouncilPart[];
+  verdict?: Omit<CouncilPart, "agentId">; // one call, made from the three takes
   skillId?: string;
   thinking?: string; // summary of Claude's reasoning
   think?: ThinkKey; // depth or mode used
@@ -22,6 +26,12 @@ export type Msg = {
   sources?: { url: string; title: string }[];
   picked?: boolean; // Auto chose this crew member
   at?: number; // when the reply finished
+  files?: FileRef[]; // what you attached
+  trip?: Trip; // a bigger job the crew does in stops. No stops yet: still being planned.
+  remember?: string; // something the crew offers to add to your notes
+  old?: boolean; // replaced by an edit or a retry. Kept, so you can go back to it.
+  oldAt?: number; // when that last changed. Messages replaced together share it.
+  oldAfter?: string; // the message they followed, or "" at the start of the chat
 };
 
 export type Chat = {
@@ -29,49 +39,22 @@ export type Chat = {
   title: string;
   agentId: AgentId;
   model: ModelKey;
-  dim: number; // 1 = original dimension
-  rootId: string; // all dimensions of one conversation share a root
-  forkedFrom?: string; // title of the dimension this came from
+  dim: number; // which road this is: 1 is the original
+  rootId: string; // all roads of one conversation share a root
+  forkedFrom?: string; // title of the road this split from
   skillId?: string; // a skill switched on for this conversation
   autoPick?: boolean; // Auto picks the crew member on the next message
   think?: ThinkKey; // thinking depth or mode for this conversation
+  pinned?: boolean;
   createdAt: number;
   updatedAt: number;
+  setAt?: number; // when the title or a setting last changed: the latest change wins between devices
   messages: Msg[];
 };
 
-const CHATS_KEY = "wf_chats_v1";
-const FLUID_KEY = "wf_fluid_v1";
-
-export const TANK_USD = Number(process.env.NEXT_PUBLIC_WAYFOLD_TANK_USD || "5");
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-}
-
-export function loadChats(): Chat[] {
-  try {
-    const raw = localStorage.getItem(CHATS_KEY);
-    if (!raw) return [];
-    const list = JSON.parse(raw) as Chat[];
-    // A reload mid-stream leaves half-written messages: mark them finished.
-    return list.map((c) => ({
-      ...c,
-      messages: c.messages.map((m) =>
-        m.streaming ? { ...m, streaming: false, council: m.council?.map((p) => ({ ...p, done: true })) } : m,
-      ),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-export function saveChats(chats: Chat[]) {
-  try {
-    localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
-  } catch {
-    // storage full: keep running in memory
-  }
 }
 
 /** When a conversation began. A fork has its own date, so look across its whole family. */
@@ -79,57 +62,57 @@ export function startedAt(chat: Chat, chats: Chat[]): number {
   return Math.min(chat.createdAt, ...chats.filter((c) => c.rootId === chat.rootId).map((c) => c.createdAt));
 }
 
-function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+type ApiMsg = { role: "user" | "assistant"; content: string; files?: FileRef[] };
+
+/** The messages in use now, without the versions they replaced. */
+export const current = (messages: Msg[]) => messages.filter((m) => !m.old);
+
+/** Set aside the messages in use after message `after` ("" means all). They stay in the chat as an earlier version. */
+function setAside(messages: Msg[], after: string, now: number): Msg[] {
+  const from = after ? messages.findIndex((m) => m.id === after) + 1 : 0;
+  return messages.map((m, i) => (i < from || m.old ? m : { ...m, old: true, oldAt: now, oldAfter: after }));
 }
 
-export function loadSpent(): number {
-  try {
-    const raw = localStorage.getItem(FLUID_KEY);
-    if (!raw) return 0;
-    const v = JSON.parse(raw) as { day: string; spent: number };
-    return v.day === today() ? v.spent : 0;
-  } catch {
-    return 0;
-  }
+/** Set aside message `id` and everything after it. */
+export function replaceFrom(messages: Msg[], id: string, now = Date.now()): Msg[] {
+  const live = current(messages);
+  const at = live.findIndex((m) => m.id === id);
+  return at < 0 ? messages : setAside(messages, live[at - 1]?.id ?? "", now);
 }
 
-export function addSpent(usd: number): number {
-  const next = loadSpent() + usd;
-  try {
-    localStorage.setItem(FLUID_KEY, JSON.stringify({ day: today(), spent: next }));
-  } catch {
-    // ignore
-  }
-  return next;
+/** Go back to the version set aside at `oldAt`, and set aside the one that took its place. */
+export function bringBack(messages: Msg[], oldAt: number, now = Date.now()): Msg[] {
+  const back = messages.filter((m) => m.old && m.oldAt === oldAt);
+  if (!back.length) return messages;
+  const ids = new Set(back.map((m) => m.id));
+  return setAside(messages, back[0].oldAfter ?? "", now).map((m) => (ids.has(m.id) ? { ...m, old: false, oldAt: now } : m));
 }
 
-export function hoursToMidnight(): string {
-  const now = new Date();
-  const mid = new Date(now);
-  mid.setHours(24, 0, 0, 0);
-  const mins = Math.max(1, Math.round((mid.getTime() - now.getTime()) / 60000));
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+/** The earlier versions that split off right after a message, oldest first. */
+export function versionsAfter(messages: Msg[], after: string): Msg[][] {
+  const by = new Map<number, Msg[]>();
+  for (const m of messages) if (m.old && (m.oldAfter ?? "") === after) by.set(m.oldAt ?? 0, [...(by.get(m.oldAt ?? 0) ?? []), m]);
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, list]) => list);
 }
 
 /** Turn a chat into the alternating user/assistant list the API expects. */
-export function toApiMessages(messages: Msg[], names: Record<string, string>): { role: "user" | "assistant"; content: string }[] {
-  const out: { role: "user" | "assistant"; content: string }[] = [];
-  for (const m of messages) {
+export function toApiMessages(messages: Msg[], names: Record<string, string>): ApiMsg[] {
+  const out: ApiMsg[] = [];
+  for (const m of current(messages)) {
     let content = m.content;
     if (m.council) {
       content = m.council
         .filter((p) => p.content.trim())
         .map((p) => `**${names[p.agentId] ?? p.agentId}:** ${p.content}`)
+        .concat(m.verdict?.content ? `**Verdict:** ${m.verdict.content}` : [])
         .join("\n\n");
     }
-    if (!content.trim() || m.error) continue;
+    if ((!content.trim() && !m.files?.length) || m.error) continue;
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += "\n\n" + content;
-    else out.push({ role: m.role, content });
+    if (last && last.role === m.role) {
+      last.content = [last.content, content].filter(Boolean).join("\n\n");
+      if (m.files) last.files = [...(last.files ?? []), ...m.files];
+    } else out.push({ role: m.role, content, ...(m.files ? { files: m.files } : {}) });
   }
   return out;
 }
