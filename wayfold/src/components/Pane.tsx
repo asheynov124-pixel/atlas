@@ -48,7 +48,7 @@ function patchMsg(chatId: string, msgId: string, fn: (m: Msg) => Msg) {
 
 export type Toast = { text: string; undo?: () => void };
 
-type Open = { is: "plus" | "who" | "roads" } | { is: "picture"; file: FileRef } | { is: "skills"; first: string } | { is: "portal" | "else"; msg: string };
+type Open = { is: "plus" | "who" | "roads" } | { is: "picture"; file: FileRef } | { is: "skills"; typed?: string } | { is: "portal" | "else"; msg: string };
 
 /** What every screen shares. */
 export type Shared = {
@@ -796,7 +796,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                 value={draft}
                 onChange={(e) => {
                   const v = e.target.value;
-                  if (skills.length && v.startsWith("/") && !draft) setSheet({ is: "skills", first: v.slice(1) });
+                  if (skills.length && v.startsWith("/") && !draft) setSheet({ is: "skills", typed: v.slice(1) });
                   else setDraft(v);
                 }}
                 onKeyDown={onKey}
@@ -850,7 +850,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             setSheet(null);
             addRef.current?.click();
           }}
-          onSkills={() => setSheet({ is: "skills", first: "" })}
+          onSkills={() => setSheet({ is: "skills" })}
           onSkill={setSkill}
           onThink={setThink}
           onModel={setModel}
@@ -858,7 +858,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           onClose={() => setSheet(null)}
         />
       )}
-      {sheet?.is === "skills" && <SkillsSheet skills={skills} chosen={skillId} first={sheet.first} onPick={setSkill} onClose={() => setSheet(null)} />}
+      {sheet?.is === "skills" && <SkillsSheet skills={skills} chosen={skillId} typed={sheet.typed} onPick={setSkill} onClose={() => setSheet(null)} />}
       {sheet?.is === "roads" && <RoadsSheet roads={roads} activeId={active?.id} onOpen={openChat} onClose={() => setSheet(null)} />}
       {sheet?.is === "picture" && (
         <Sheet title={sheet.file.name} onClose={() => setSheet(null)}>

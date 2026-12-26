@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, CREW, MODELS, THINKING, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import type { Road } from "@/lib/lists";
 import { searchSkills, type SkillInfo } from "@/lib/skills";
@@ -92,15 +92,20 @@ export function PlusSheet(p: PlusProps) {
   );
 }
 
-export function SkillsSheet({ skills, chosen, first, onPick, onClose }: { skills: SkillInfo[]; chosen?: string; first: string; onPick: (id: string | undefined) => void; onClose: () => void }) {
-  const [query, setQuery] = useState(first);
+export function SkillsSheet({ skills, chosen, typed, onPick, onClose }: { skills: SkillInfo[]; chosen?: string; typed?: string; onPick: (id: string | undefined) => void; onClose: () => void }) {
+  const [query, setQuery] = useState(typed ?? "");
   const [at, setAt] = useState(0);
   const found = useMemo(() => searchSkills(skills, query), [skills, query]);
+  // On a phone, taking the cursor straight away brings up the keyboard while the sheet is still opening, and
+  // everything jumps. Wait for a tap, unless you got here by typing "/".
+  const [typing] = useState(() => typed !== undefined || !window.matchMedia("(pointer: coarse)").matches);
+  const moved = useRef(false);
   useEffect(() => {
-    document.getElementById(`sk-${at}`)?.scrollIntoView({ block: "nearest" });
+    if (moved.current) document.getElementById(`sk-${at}`)?.scrollIntoView({ block: "nearest" });
   }, [at]);
 
   function onKey(e: React.KeyboardEvent) {
+    moved.current = true;
     if (e.key === "ArrowDown") setAt((i) => Math.min(i + 1, found.length - 1));
     else if (e.key === "ArrowUp") setAt((i) => Math.max(i - 1, 0));
     else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -110,11 +115,11 @@ export function SkillsSheet({ skills, chosen, first, onPick, onClose }: { skills
   }
 
   return (
-    <Sheet title="Use a skill" onClose={onClose}>
+    <Sheet title="Use a skill" tall onClose={onClose}>
       <label className="find stay">
         <Icon d={I.search} size={18} />
         <input
-          data-first
+          data-first={typing || undefined}
           type="search"
           value={query}
           onChange={(e) => {

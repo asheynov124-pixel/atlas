@@ -18,6 +18,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper)
 body { color: var(--ink); font: 16px/1.5 var(--font), "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 button, input, textarea { font: inherit; color: inherit; }
+input, textarea { font-size: max(16px, 1em); } /* iPhones zoom in on anything smaller */
 button { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid var(--route); outline-offset: 2px; }
@@ -231,6 +232,7 @@ button:disabled { opacity: .45; cursor: default; }
 .sheet::backdrop { background: var(--fade); }
 .sheet-in { display: flex; flex-direction: column; max-height: inherit; }
 .sheet header { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 10px 4px 18px; }
+.sheet.tall, .sheet.tall .sheet-in { height: calc(var(--vvh, 100dvh) * .88); } /* the same size however many match */
 .sheet h2 { flex: 1; font-size: 20px; line-height: 1.25; font-weight: 800; }
 .sheet h2.cap { font-size: 15px; font-weight: 700; }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 18px max(18px, env(safe-area-inset-bottom)); }
@@ -279,8 +281,10 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   @keyframes along { to { stroke-dashoffset: -10; } }
   .caret { animation: pulse 1s infinite; }
   @keyframes pulse { 50% { opacity: .2; } }
-  .sheet[open] { animation: up .22s cubic-bezier(.2, .8, .2, 1); }
-  @keyframes up { from { transform: translateY(40%); } }
+  .sheet[open]:not(.swap) { animation: up .28s cubic-bezier(.2, .8, .2, 1); }
+  .typing .sheet[open] { animation: none; }
+  @keyframes up { from { transform: translateY(100%); } }
+  @media (min-width: 860px) { @keyframes up { from { opacity: 0; transform: translateY(14px); } } }
   .thread { transform-origin: left center; animation: unfold .22s ease-out; }
   .thread.folding { animation: fold .25s ease-in forwards; }
   @keyframes fold { to { transform: perspective(1200px) rotateY(-70deg); opacity: 0; } }
@@ -317,6 +321,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .app:not(.split) .stop { left: var(--wx); top: var(--wy); }
   .app:not(.split) .acts .btn { flex: 0 0 auto; min-width: 104px; }
   .sheet { inset: 0; margin: auto; height: fit-content; border-radius: 24px; }
+  .sheet.tall, .sheet.tall .sheet-in { height: min(calc(var(--vvh, 100dvh) * .88), 720px); }
   .toast-box { left: 320px; bottom: 116px; }
 }
 @media (min-width: 1100px) {

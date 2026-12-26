@@ -79,12 +79,15 @@ export default function Wayfold() {
     let tallest = 0;
     const fit = () => {
       if (window.innerWidth !== width) [width, tallest] = [window.innerWidth, 0]; // turned sideways
-      tallest = Math.max(tallest, vv.height);
+      // Pinching to zoom shrinks what is visible too. That mustn't squeeze the app.
+      const zoomed = vv.scale > 1.02;
+      const height = zoomed ? vv.height * vv.scale : vv.height;
+      tallest = Math.max(tallest, height);
       // The keyboard is up: hide the tabs to make room. Going by focus instead would bring them back
       // under your finger as you tap Send, and the tap would miss.
-      document.documentElement.classList.toggle("typing", touch() && tallest - vv.height > 150);
-      document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
-      document.documentElement.style.setProperty("--vvtop", `${vv.offsetTop}px`);
+      document.documentElement.classList.toggle("typing", touch() && tallest - height > 150);
+      document.documentElement.style.setProperty("--vvh", `${height}px`);
+      document.documentElement.style.setProperty("--vvtop", `${zoomed ? 0 : vv.offsetTop}px`);
       if (window.scrollY !== 0) window.scrollTo(0, 0);
     };
     fit();
