@@ -7,7 +7,7 @@
     "test": "tsx --test test/*.test.ts",
     "sample": "tsx scripts/make-sample.ts",
     "typecheck": "tsc -p .",
-    "build:addin": "esbuild addin/taskpane.ts addin/workspace.ts --bundle --outdir=addin/dist --format=iife",
+    "build:addin": "esbuild addin/taskpane.ts addin/workspace.ts addin/write.ts --bundle --outdir=addin/dist --format=iife",
     "serve": "tsx src/server.ts",
     "benchmark": "tsx scripts/citator-benchmark.ts",
     "build:app": "esbuild app/main.ts app/library-job.ts --bundle --platform=node --format=esm --packages=external --outdir=app/build --out-extension:.js=.mjs",
@@ -54,6 +54,7 @@
       "app/settings.html",
       "addin/dist/**",
       "addin/*.html",
+      "addin/*.css",
       "addin/manifest.xml",
       "package.json"
     ],
