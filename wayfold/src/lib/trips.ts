@@ -87,7 +87,8 @@ export function step(t: Trip, e: TripEvent): Trip {
     case "end": {
       const had = t.stops[e.i]?.sources ?? [];
       const sources = [...had, ...(e.sources ?? []).filter((s) => !had.some((h) => h.url === s.url))];
-      const next = put({ ...t, now: e.cost }, e.i, { status: undefined, ...(sources.length ? { sources } : {}) });
+      // A stop the server lost can't say what it cost, but it had been telling us.
+      const next = put({ ...t, now: Math.max(t.now, e.cost) }, e.i, { status: undefined, ...(sources.length ? { sources } : {}) });
       if (e.end === "done") return put(next, e.i, { state: "done", redo: undefined });
       if (e.end === "stopped") return put(next, e.i, { state: "cut" });
       if (e.end === "more") return next;

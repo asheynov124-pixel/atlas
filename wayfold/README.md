@@ -84,7 +84,7 @@ For a bigger job, tap "Send the crew on a trip" on the home page and say what yo
 - **Coming back.** The result comes first, then each stop's work. Redo any stop with a note: it and the last stop run again, and the version before folds away in the chat.
 - **What the server knows.** Unlike synced chats, a trip has to be readable on the server while it runs. Vercel stores it encrypted, but Wayfold's server can open it. It is deleted as soon as one of your devices has saved the result, or 14 days after the trip ends. Keep confidential things out.
 
-Trips need no setup on Vercel and fit in its free plan. On your own computer they are kept in `.workflow-data/`.
+Trips need no setup on Vercel and fit in its free plan. On your own computer they are kept in a local database, which a new build may clear.
 
 ## Syncing your devices
 

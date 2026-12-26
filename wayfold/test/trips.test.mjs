@@ -60,6 +60,8 @@ test("a pause says why, and going on clears it", () => {
   assert.deepEqual([at(10).state, at(10).why, T.whereIs(at(10))], ["paused", "limit", "Paused at your limit"]);
   assert.deepEqual([at(11).state, at(11).why, at(11).cap], ["going", undefined, 2]);
   assert.deepEqual([at(15).why, at(15).said], ["trouble", "Declined."]);
+  const lost = run(at(9), [{ k: "end", i: 1, end: "trouble", cost: 0, said: "Lost." }]);
+  assert.ok(Math.abs(T.spentOf(lost) - 0.06) < 1e-9, "what a lost stop had spent stays on the bill");
   const stopped = run(at(9), [{ k: "end", i: 1, end: "stopped", cost: 0.01 }, { k: "over", how: "stopped" }]);
   assert.deepEqual([stopped.state, stopped.stops[1].state, stopped.held], ["stopped", "cut", true]);
 });
