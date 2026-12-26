@@ -1,2 +1,4 @@
-/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorSafety.swift:88:92: error: anonymous closure arguments cannot be used inside a closure that has explicit arguments; did you mean 'variant'?
-/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorSafety.swift:88:92: error: Anonymous closure arguments cannot be used inside a closure that has explicit arguments; did you mean 'variant'?
+/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorEngine.swift:38:8: error: invalid redeclaration of 'MirrorPlan'
+/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorEngine.swift:44:78: error: 'MirrorPlan' is ambiguous for type lookup in this context
+/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorSafety.swift:208:78: error: 'MirrorPlan' is ambiguous for type lookup in this context
+/Users/runner/work/atlas/atlas/sanctum/Sanctum/Core/Harbor/MirrorSafety.swift:240:46: error: 'MirrorPlan' is ambiguous for type lookup in this context
