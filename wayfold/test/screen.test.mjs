@@ -308,3 +308,75 @@ test("with only one take there's nothing to weigh, so no verdict is bought", asy
   await settle();
   assert.equal(requests.length, 3);
 });
+
+test("three takes can be chosen before you've typed anything", async () => {
+  await press(MORE);
+  assert.ok(!button("Get three takes").props.disabled);
+  await press("Get three takes");
+  assert.equal(requests.length, 0);
+  await ask("Rent or buy?");
+  assert.deepEqual(requests.map((r) => r.body.mode), ["council", "council", "council"]);
+  for (const r of requests.slice(0, 3)) r.drop();
+  await settle();
+  // Only that one question: the next goes to one of them again.
+  requests.length = 0;
+  (await ask("And parking?")).finish({ t: "Street." }, { done: true, cost: 0 });
+  await settle();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.mode, undefined);
+});
+
+test("two screens each hold a chat and answer at the same time", async (t) => {
+  t.after(async () => {
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event("resize"));
+    while (button("Close this screen")) await press("Close this screen", "last");
+  });
+  window.innerWidth = 1180;
+  window.dispatchEvent(new Event("resize"));
+  await settle();
+  const boxes = () => all((n) => n.type === "textarea");
+  const say = async (n, text) => {
+    boxes()[n].props.onChange({ target: { value: text } });
+    await settle();
+    boxes()[n].props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+    await settle();
+    return requests.at(-1);
+  };
+  await press("Add a screen");
+  assert.equal(boxes().length, 2);
+  assert.equal(button("Add a screen"), undefined, "an iPad has room for two");
+  const one = await say(0, "Left?");
+  const two = await say(1, "Right?");
+  assert.equal(requests.length, 2, "the second didn't wait for the first");
+  assert.equal(all((n) => n.props?.["aria-label"] === "Stop").length, 2);
+  two.finish({ t: "To the right." }, { done: true, cost: 0 });
+  await settle();
+  one.finish({ t: "To the left." }, { done: true, cost: 0 });
+  await settle();
+  assert.deepEqual(byClass("prose"), ["To the left.", "To the right."]);
+});
+
+test("closing a screen keeps its reply coming, and gives back what you hadn't sent", async (t) => {
+  t.after(async () => {
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event("resize"));
+    while (button("Close this screen")) await press("Close this screen", "last");
+  });
+  window.innerWidth = 1180;
+  window.dispatchEvent(new Event("resize"));
+  await settle();
+  const r = await ask("Long one?");
+  await press("Add a screen");
+  all((n) => n.type === "textarea")[1].props.onChange({ target: { value: "half a thought" } });
+  await settle();
+  await press("Close this screen", "last");
+  assert.equal(all((n) => n.type === "textarea").length, 1);
+  await press("Undo");
+  assert.equal(all((n) => n.type === "textarea")[1].props.value, "half a thought");
+  await press("Close this screen");
+  assert.ok(!r.stopped);
+  r.finish({ t: "Done at last." }, { done: true, cost: 0 });
+  await settle();
+  assert.match(JSON.stringify(all((n) => n.props?.className?.startsWith?.("chatrow")).map((n) => n.props.children)), /Done at last/);
+});

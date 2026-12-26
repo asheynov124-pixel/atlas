@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "./helpers/load.mjs";
 
 const { findChats, groupChats, roadsOf, snippetOf } = await import("../src/lib/lists.ts");
-const { hashOf, parseHash } = await import("../src/lib/route.ts");
+const { hashOf, hashOfAll, parseAll, parseHash, roomFor } = await import("../src/lib/route.ts");
 
 const NOW = new Date(2026, 11, 25, 12).getTime();
 const DAY = 24 * 3600_000;
@@ -56,4 +56,17 @@ test("roads of one chat come in order, each with what it asked last", () => {
 test("page addresses go both ways, and nonsense goes home", () => {
   for (const r of [{ view: "home" }, { view: "chats" }, { view: "kept" }, { view: "chat", id: "ab12cd34" }]) assert.deepEqual(parseHash(hashOf(r)), r);
   for (const h of ["", "#", "#/nope", "#/c/", "#/c/a%20b", "javascript:1"]) assert.deepEqual(parseHash(h), { view: "home" });
+});
+
+test("screens side by side survive a reload, and old links still work", () => {
+  const three = [{ view: "chat", id: "ab12" }, { view: "home" }, { view: "kept" }];
+  assert.deepEqual(parseAll(hashOfAll(three)), three);
+  assert.equal(hashOfAll([{ view: "chat", id: "ab12" }]), "#/c/ab12");
+  assert.deepEqual(parseAll("#/c/ab12"), [{ view: "chat", id: "ab12" }]);
+  assert.deepEqual(parseAll(""), [{ view: "home" }]);
+  assert.equal(parseAll("#/~/~/~/~/").length, 3);
+});
+
+test("how many screens fit: phones 1, iPads 2, MacBooks 3", () => {
+  for (const [width, n] of [[390, 1], [744, 2], [820, 2], [834, 2], [1024, 2], [1180, 2], [1280, 2], [1440, 3], [1728, 3]]) assert.equal(roomFor(width), n, String(width));
 });

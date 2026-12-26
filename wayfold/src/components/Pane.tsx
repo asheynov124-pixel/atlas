@@ -1,0 +1,870 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { findApp, savedKey, versionsOf } from "@/lib/apps";
+import { ACCEPT, MOST, attach, fits, readFile, saveData, type FileRef } from "@/lib/files";
+import type { Kept } from "@/lib/kept";
+import { roadsOf, snippetOf, whenShort } from "@/lib/lists";
+import type { Route, Screen } from "@/lib/route";
+import { suggestSkill, type SkillInfo } from "@/lib/skills";
+import { money, roomToday } from "@/lib/spend";
+import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
+import { streamReply } from "@/lib/stream";
+import * as vault from "@/lib/vault";
+import { withNote, type You } from "@/lib/you";
+import { Figure, I, Icon } from "./Figures";
+import { BigPicture, FileCard } from "./Files";
+import { KeptView, type CheckNote, type Checking } from "./KeptView";
+import { MapPicker } from "./MapPicker";
+import { Question } from "./Question";
+import { Reply, type ReplyAct } from "./Reply";
+import { Row, Sheet } from "./Sheet";
+import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, WhoSheet, roleOf } from "./Sheets";
+
+const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
+const FOLD_MS = 250; // the page folding over to a new road
+const STARTERS: AgentId[] = ["voss", "quill", "milo"];
+
+/** Where the last message of yours is, at or before `upto`, or -1. */
+function lastQuestion(messages: Msg[], upto = messages.length - 1): number {
+  return messages.slice(0, upto + 1).map((m) => m.role).lastIndexOf("user");
+}
+
+const notSent = (names: string[]) =>
+  names.length ? `This answer couldn't see ${names.map((n) => `“${n}”`).join(", ")}. ${names.length > 1 ? "They're" : "It's"} too big to send along again, or no longer on this device.` : undefined;
+
+export const touch = () => window.matchMedia("(pointer: coarse)").matches;
+
+const setChats = vault.chats.set;
+const setKept = vault.kept.set;
+
+export function patchChat(chatId: string, fn: (c: Chat) => Chat) {
+  setChats((list) => list.map((c) => (c.id === chatId ? fn(c) : c)));
+}
+function patchMsg(chatId: string, msgId: string, fn: (m: Msg) => Msg) {
+  patchChat(chatId, (c) => ({ ...c, updatedAt: Date.now(), messages: c.messages.map((m) => (m.id === msgId ? fn(m) : m)) }));
+}
+
+export type Toast = { text: string; undo?: () => void };
+
+type Open = { is: "plus" | "who" | "roads" } | { is: "picture"; file: FileRef } | { is: "skills"; first: string } | { is: "portal" | "else"; msg: string };
+
+/** What every screen shares. */
+export type Shared = {
+  chats: Chat[];
+  kept: Kept[];
+  loaded: boolean;
+  skills: SkillInfo[];
+  you: You;
+  name: string;
+  spent: number;
+  left: number | null;
+  checking: Checking;
+  checkNotes: Record<string, CheckNote>;
+  running: ReadonlySet<string>; // chats with a reply on its way
+  isRunning: (chatId: string) => boolean; // the same, right even before the next render
+  begin: (chatId: string) => AbortController;
+  end: (chatId: string, ctrl: AbortController) => void;
+  stop: (chatId: string) => void;
+  go: (key: number, to: Route) => void;
+  openChat: (id: string, key?: number) => void;
+  openMenu: (id: string) => void;
+  openSpend: (paused: boolean) => void;
+  charge: (usd: number) => void;
+  setToast: (t: Toast) => void;
+  changeYou: (y: You) => void;
+  hand: (f: File) => Promise<boolean>;
+  checkKept: (k: Kept) => Promise<void>;
+  stopCheck: () => void;
+  removeKept: (id: string) => void;
+};
+
+type Props = {
+  screen: Screen;
+  sh: Shared;
+  place: number; // counting from 1
+  focused: boolean;
+  many: boolean;
+  onFocus: () => void;
+  onSplit?: () => void; // when there's room for another
+  onClose: (unsent: { draft: string; files: FileRef[] }) => void;
+};
+
+/** What a chat said before you edited or retried it. */
+function Earlier({ name, messages, open, busy, onToggle, onUse, onPicture, act }: { name: string; messages: Msg[]; open: boolean; busy: boolean; onToggle: () => void; onUse: () => void; onPicture: (f: FileRef) => void; act: (what: ReplyAct, id: string) => void }) {
+  return (
+    <div className="earlier">
+      <button className="thought-tog" onClick={onToggle} aria-expanded={open}>
+        <Icon d={I.past} size={16} />
+        {open ? `Hide ${name.toLowerCase()}` : name}
+      </button>
+      {open && (
+        <>
+          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy kept={false} copied={false} act={act} />))}
+          <button className="btn" onClick={onUse} disabled={busy}>
+            Go back to this version
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One screen: the map, a chat or your kept questions, with its own message box. */
+export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClose }: Props) {
+  const chats = sh.chats;
+  const { kept, skills, you, name, left, spent } = sh;
+  const [draft, setDraft] = useState(screen.draft ?? "");
+  const [adding, setAdding] = useState<FileRef[]>(screen.files ?? []);
+  const [newAgent, setNewAgent] = useState<Pick>("auto");
+  const [newModel, setNewModel] = useState<ModelKey>(AGENTS.blip.model);
+  const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
+  const [newThink, setNewThink] = useState<ThinkKey>("auto");
+  const [three, setThree] = useState(false); // your next question goes to all three
+  const [folding, setFolding] = useState(false);
+  const [sheet, setSheet] = useState<Open | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [reading, setReading] = useState(0);
+  const [over, setOver] = useState(false); // a file is being dragged over this screen
+  const [openPast, setOpenPast] = useState<number | null>(null); // the earlier version being looked at
+  const addRef = useRef<HTMLInputElement>(null);
+  const foldRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
+  const route = screen.route;
+  const go = (to: Route) => sh.go(screen.key, to);
+
+  // Somewhere new: close what was open here, and start at the latest message.
+  useEffect(() => {
+    stick.current = true;
+    setSheet(null);
+    setOpenPast(null);
+  }, [route]);
+
+  // Ready for the question. Not until the menu has closed: nothing behind it can take the cursor.
+  useEffect(() => {
+    if (three) taRef.current?.focus();
+  }, [three]);
+
+  // "New chat" was pressed, or this screen was just added.
+  useEffect(() => {
+    if (!screen.fresh) return;
+    setNewAgent("auto");
+    setNewSkill(undefined);
+    setNewThink("auto");
+    setThree(false);
+    if (!touch()) setTimeout(() => taRef.current?.focus(), 50); // on a phone the keyboard would cover the map
+  }, [screen.fresh]);
+
+  const active = useMemo(() => (route.view === "chat" && chats.find((c) => c.id === route.id)) || null, [chats, route]);
+  const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
+  const model: ModelKey = active ? active.model : newModel;
+  const agent = pick === "auto" ? null : AGENTS[pick];
+  const skillId = active ? active.skillId : newSkill;
+  const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
+  const busy = !!active && sh.running.has(active.id);
+  // The chat this screen is on, right even before the next render.
+  const chatNow = useRef<string | undefined>(undefined);
+  chatNow.current = active?.id;
+  const skill = skills.find((k) => k.id === skillId);
+  const shown = useMemo(() => (active ? current(active.messages) : []), [active]);
+  // Reading every answer for apps on each streamed word would be wasteful, so wait for it to finish.
+  const lastDone = shown.findLast((m) => m.role === "assistant" && !m.streaming)?.id;
+  const apps = useMemo(() => versionsOf(shown.filter((m) => !m.streaming)), [lastDone, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
+  const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
+  // The last three conversations, each at the road you used last.
+  const recent = useMemo(() => {
+    const seen = new Set<string>();
+    return [...chats]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter((c) => !seen.has(c.rootId) && seen.add(c.rootId))
+      .slice(0, 3);
+  }, [chats]);
+
+  // Follow the reply as it is written, unless the reader scrolled up.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !active || !stick.current) return;
+    // A verdict or an app is read from its top, not its end.
+    const answers = el.querySelectorAll("article.reply");
+    const top = answers[answers.length - 1]?.querySelector(".verdict, .app-card");
+    const inChat = top && getComputedStyle(top).position !== "fixed";
+    el.scrollTop = inChat ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
+  }, [active]);
+
+  // Every other page opens at the top.
+  useEffect(() => {
+    if (scrollRef.current && route.view !== "chat") scrollRef.current.scrollTop = 0;
+  }, [route]);
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
+  }, [draft, route]);
+
+  /** One thing at a time in a chat: a reply, or a new road opening. Refs, so it's right even before the next render. */
+  function occupied() {
+    return foldRef.current || (!!chatNow.current && sh.isRunning(chatNow.current));
+  }
+
+  /** Free to start, and within today's limit. Over the limit, it asks first. */
+  function clear() {
+    if (occupied()) return false;
+    if (roomToday()) return true;
+    sh.openSpend(true);
+    return false;
+  }
+
+  function setAgent(id: Pick) {
+    setSheet(null);
+    if (active) patchChat(active.id, (c) => (id === "auto" ? { ...c, autoPick: true } : { ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
+    else {
+      setNewAgent(id);
+      if (id !== "auto") setNewModel(AGENTS[id].model);
+    }
+  }
+
+  function setModel(m: ModelKey) {
+    if (active) patchChat(active.id, (c) => ({ ...c, model: m }));
+    else setNewModel(m);
+  }
+
+  function setSkill(id: string | undefined) {
+    setSheet(null);
+    if (active) patchChat(active.id, (c) => ({ ...c, skillId: id }));
+    else setNewSkill(id);
+  }
+
+  function setThink(k: ThinkKey) {
+    if (active) patchChat(active.id, (c) => ({ ...c, think: k }));
+    else setNewThink(k);
+  }
+
+  /** Save a Research answer so it can be checked again later. */
+  function keep(chat: Chat, id: string) {
+    const list = current(chat.messages);
+    const index = list.findIndex((x) => x.id === id);
+    const m = list[index];
+    if (!m) return;
+    const questions = list.slice(0, index).filter((x) => x.role === "user");
+    const asked = questions.pop();
+    if (!asked || kept.some((k) => k.msgId === m.id)) return;
+    const now = Date.now();
+    // Answers from before this feature have no time of their own, so look back to the start of the chat.
+    const answeredAt = m.at ?? chatStart(chat, chats);
+    const earlier = questions.slice(-5).map((x) => x.content.slice(0, 1_000));
+    setKept((list) => [
+      { id: uid(), msgId: m.id, chatId: chat.id, question: asked.content, earlier, answer: m.content, sources: m.sources ?? [], answeredAt, keptAt: now, updates: [] },
+      ...list,
+    ]);
+  }
+
+  /** Read what you picked, dropped or pasted, and hold it by the message box until you send. */
+  async function addFiles(list: File[]) {
+    if (!list.length) return;
+    setSheet(null);
+    setReading((n) => n + 1);
+    const said: string[] = [];
+    let have = adding;
+    for (const file of list) {
+      if (have.length >= MOST) {
+        said.push(`Up to ${MOST} files fit in one message.`);
+        break;
+      }
+      const got = await readFile(file);
+      if ("error" in got) {
+        said.push(got.error);
+        continue;
+      }
+      if (!fits([...have, got.ref])) {
+        said.push(`${got.ref.name} doesn't fit in this message with the rest. Send it on its own.`);
+        continue;
+      }
+      const ref = { ...got.ref, id: uid() };
+      if (!(await saveData(ref.id, got.data))) said.push(`${ref.name} is here until you close Wayfold: this device wouldn't store it.`);
+      if (got.say) said.push(got.say);
+      have = [...have, ref];
+      setAdding((now) => [...now, ref]);
+    }
+    setReading((n) => n - 1);
+    if (said.length) sh.setToast({ text: said.join(" ") });
+  }
+
+  /** Add your message to a chat, or to a new one, and return that chat. */
+  function commitUser(text: string, into: Chat | null, change?: Partial<Chat>, files: FileRef[] = []): Chat {
+    const now = Date.now();
+    const said: Msg[] = text || files.length ? [{ id: uid(), role: "user", content: text, ...(files.length ? { files } : {}) }] : [];
+    const here = into && (vault.chats.get(into.id) ?? into); // another window may have just added to it
+    if (here) {
+      const next = { ...here, ...change, updatedAt: now, messages: [...here.messages, ...said] };
+      setChats((list) => list.map((c) => (c.id === here.id ? next : c)));
+      return next;
+    }
+    const id = uid();
+    const chat: Chat = {
+      id,
+      rootId: id,
+      title: text.slice(0, 60) || files[0]?.name || "New chat",
+      agentId: newAgent === "auto" ? "blip" : newAgent,
+      autoPick: newAgent === "auto",
+      model: newModel,
+      skillId: newSkill,
+      think: newThink,
+      dim: 1,
+      createdAt: now,
+      updatedAt: now,
+      messages: said,
+    };
+    setChats((list) => [chat, ...list]);
+    chatNow.current = id;
+    go({ view: "chat", id });
+    return chat;
+  }
+
+  async function runReply(chat: Chat, mode?: string) {
+    const msgId = uid();
+    const auto = !!chat.autoPick;
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, status: auto ? "Picking who answers" : "Thinking" };
+    patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
+    const ctrl = sh.begin(chat.id);
+    stick.current = true;
+    const { messages, left } = await attach(toApiMessages(chat.messages, NAMES));
+    const r = await streamReply(
+      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages, mode, skillId: chat.skillId, thinking: chat.think, you: { ...you, name } },
+      (live) => {
+        if (live.agent) {
+          const who = live.agent;
+          const m2 = live.model ?? AGENTS[who].model;
+          patchChat(chat.id, (c) => ({ ...c, agentId: who, model: m2, autoPick: false }));
+          patchMsg(chat.id, msgId, (m) => ({ ...m, agentId: who, model: m2, picked: true, status: "Thinking" }));
+          return;
+        }
+        patchMsg(chat.id, msgId, (m) => ({ ...m, content: live.text, thinking: live.thinking, status: live.status }));
+      },
+      ctrl.signal,
+    );
+    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: [r.note, notSent(left)].filter(Boolean).join(" ") || undefined, error: r.error, thinking: r.thinking, sources: r.sources, remember: r.remember, at: Date.now() }));
+    sh.charge(r.cost);
+    sh.end(chat.id, ctrl);
+  }
+
+  async function runCouncil(chat: Chat) {
+    const msgId = uid();
+    const council: CouncilPart[] = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
+    patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, council }] }));
+    const ctrl = sh.begin(chat.id);
+    stick.current = true;
+    const live = current(chat.messages);
+    const { messages: history, left } = await attach(toApiMessages(live.slice(0, lastQuestion(live) + 1), NAMES));
+    await Promise.all(
+      COUNCIL.map(async (id) => {
+        const setPart = (fn: (p: CouncilPart) => CouncilPart) =>
+          patchMsg(chat.id, msgId, (m) => ({ ...m, council: m.council?.map((p) => (p.agentId === id ? fn(p) : p)) }));
+        const r = await streamReply(
+          { agentId: id, model: AGENTS[id].model, messages: history, mode: "council", skillId: chat.skillId, thinking: chat.think, you: { ...you, name } },
+          (live) => setPart((p) => ({ ...p, content: live.text })),
+          ctrl.signal,
+        );
+        setPart((p) => ({ ...p, content: r.text, done: true, error: r.error, note: r.note, cost: r.cost }));
+        sh.charge(r.cost);
+      }),
+    );
+    // Then one call from the three, unless you stopped it or fewer than two of them answered.
+    const takes = vault.chats.get(chat.id)?.messages.find((m) => m.id === msgId)?.council?.filter((p) => p.content.trim() && !p.error) ?? [];
+    if (takes.length > 1 && !ctrl.signal.aborted) {
+      const setVerdict = (verdict: Msg["verdict"]) => patchMsg(chat.id, msgId, (m) => ({ ...m, verdict }));
+      setVerdict({ content: "", done: false });
+      const r = await streamReply(
+        {
+          agentId: "blip",
+          model: "sonnet",
+          messages: [...history, { role: "assistant", content: takes.map((p) => `**${NAMES[p.agentId]}:** ${p.content}`).join("\n\n") }, { role: "user", content: "Read the three takes and give me the verdict." }],
+          mode: "verdict",
+          you: { ...you, name },
+        },
+        (live) => setVerdict({ content: live.text, done: false }),
+        ctrl.signal,
+      );
+      setVerdict({ content: r.text, done: true, error: r.text ? undefined : (r.error ?? r.note), cost: r.cost });
+      sh.charge(r.cost);
+    }
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, note: notSent(left) }));
+    sh.end(chat.id, ctrl);
+  }
+
+  function send() {
+    const text = draft.trim();
+    if ((!text && !adding.length) || reading || !clear()) return;
+    const files = adding;
+    setDraft("");
+    setAdding([]);
+    setThree(false);
+    const chat = commitUser(text, active, undefined, files);
+    void (three ? runCouncil(chat) : runReply(chat));
+  }
+
+  function stop() {
+    if (active) sh.stop(active.id);
+  }
+
+  /** Copy a chat, up to and including its message number `upto`, onto a new road, and carry on there. */
+  function branch(from: Chat, upto: number, then?: (c: Chat) => void) {
+    if (occupied()) return;
+    const now = Date.now();
+    const began = chatStart(from, chats);
+    const chat: Chat = {
+      ...from,
+      id: uid(),
+      dim: Math.max(...chats.filter((c) => c.rootId === from.rootId).map((c) => c.dim)) + 1,
+      forkedFrom: from.title,
+      pinned: undefined,
+      createdAt: now,
+      updatedAt: now,
+      messages: current(from.messages).slice(0, upto + 1).map((m) => ({ ...m, streaming: false, ...(m.role === "assistant" ? { at: m.at ?? began } : {}) })),
+    };
+    setSheet(null);
+    setFolding(true);
+    foldRef.current = true;
+    setTimeout(() => {
+      foldRef.current = false;
+      setFolding(false);
+      setChats((list) => [chat, ...list]);
+      go({ view: "chat", id: chat.id });
+      then?.(chat);
+    }, FOLD_MS);
+  }
+
+  /** Do something with an answer: right here if it's the latest, otherwise on a new road. */
+  function fromAnswer(id: string, act: (c: Chat) => void) {
+    if (!active || !clear()) return;
+    setSheet(null);
+    const index = shown.findIndex((m) => m.id === id);
+    if (index === shown.length - 1) act(active);
+    else branch(active, index, act);
+  }
+
+  function anotherAngle(id: string) {
+    const q = lastQuestion(shown, shown.findIndex((m) => m.id === id));
+    if (active && q >= 0 && clear()) branch(active, q, (c) => void runReply(c, "reroll"));
+  }
+
+  /** Set aside a message and what follows it, and answer afresh in the same place. */
+  function redo(id: string, edit?: string) {
+    const m = active?.messages.find((x) => x.id === id);
+    if (!active || !m || !clear()) return;
+    const here = vault.chats.get(active.id) ?? active;
+    const next: Chat = {
+      ...here,
+      updatedAt: Date.now(),
+      messages: [...replaceFrom(here.messages, id), ...(edit === undefined ? [] : [{ id: uid(), role: "user" as const, content: edit, ...(m.files ? { files: m.files } : {}) }])],
+    };
+    if (lastQuestion(current(next.messages)) < 0) return;
+    setChats((list) => list.map((c) => (c.id === next.id ? next : c)));
+    void (m.council ? runCouncil(next) : runReply(next));
+  }
+
+  function askElse(msg: string, id: AgentId) {
+    fromAnswer(msg, (c) => void runReply(commitUser(`What do you think, ${AGENTS[id].name}?`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
+  }
+
+  /** Three takes on what's in the box, or on your last question if it's empty. With nothing to ask yet, they wait for it. */
+  function threeTakes() {
+    const text = draft.trim();
+    if (!canThree) {
+      setSheet(null);
+      setThree(true);
+      return;
+    }
+    if (reading || !clear()) return;
+    setThree(false);
+    const files = adding;
+    setSheet(null);
+    setDraft("");
+    setAdding([]);
+    void runCouncil(commitUser(text, active, undefined, files));
+  }
+
+  async function copy(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      setTimeout(() => setCopied(null), 1400);
+    } catch {
+      sh.setToast({ text: "This browser didn't allow copying." });
+    }
+  }
+
+  function onReply(what: ReplyAct, id: string, extra = "") {
+    const m = active?.messages.find((x) => x.id === id);
+    if (!active || !m) return;
+    if (what === "portal") setSheet({ is: "portal", msg: id });
+    else if (what === "retry") redo(id);
+    else if (what === "remember" || what === "forget") {
+      const next = what === "remember" && m.remember ? withNote(you, m.remember) : null;
+      if (next) sh.changeYou(next);
+      if (what === "remember") sh.setToast({ text: next ? "Added to your notes. You can change them in Chats." : "Your notes are full, or already say that." });
+      patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
+    }
+    else if (what === "copy") void copy(m.id, m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content);
+    else if (what === "copy-app") void copy(m.id, findApp(m.content)?.code ?? "");
+    else if (what === "save-app") {
+      const app = findApp(m.content);
+      if (app) void sh.hand(new File([app.code], `${app.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "app"}.html`, { type: "text/html" }));
+    } else if (what === "fix-app") {
+      if (clear()) void runReply(commitUser(`The app shows this error: ${extra}\n\nPlease fix it.`, active, { agentId: "chassis", autoPick: false, model: AGENTS.chassis.model }));
+    }
+    else if (keptIds.has(m.id)) go({ view: "kept" });
+    else {
+      keep(active, id);
+      sh.setToast({ text: "Kept. Check it for changes whenever you like." });
+    }
+  }
+  const replyRef = useRef(onReply);
+  replyRef.current = onReply;
+  const act = useCallback((what: ReplyAct, id: string, extra?: string) => replyRef.current(what, id, extra), []);
+  const redoRef = useRef(redo);
+  redoRef.current = redo;
+  const onEdit = useCallback((id: string, text: string) => redoRef.current(id, text), []);
+  const onPicture = useCallback((file: FileRef) => setSheet({ is: "picture", file }), []);
+  const openChat = (id: string) => sh.openChat(id, screen.key);
+
+  function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !touch() && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  }
+
+  const lost = route.view === "chat" && !active; // still loading, or it was deleted
+  const page = lost ? "home" : route.view;
+  const spending = left === null || many ? `${money(spent)} today` : `${money(spent)} today, ${money(left)} left`;
+  const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
+  const ready = !!draft.trim() || !!adding.length;
+  const canThree = !busy && (ready || !!lastSaid);
+  const appProps = useRef(new Map<string, { n: number; newest: boolean; store: string }>());
+  /** How an answer's app should run. The same object each time, so a running app isn't redrawn for nothing. */
+  const appOf = (id: string) => {
+    const n = apps.get(id);
+    if (!n || !active) return undefined;
+    const now = { n, newest: n === apps.size, store: savedKey(active.rootId) };
+    const was = appProps.current.get(id);
+    if (was && was.n === now.n && was.newest === now.newest && was.store === now.store) return was;
+    appProps.current.set(id, now);
+    return now;
+  };
+  /** What was said here before an edit or a retry, folded away. */
+  const earlier = (after: string) =>
+    active &&
+    versionsAfter(active.messages, after).map((list, i, all) => {
+      const at = list[0].oldAt ?? 0;
+      return (
+        <Earlier
+          key={at}
+          name={all.length > 1 ? `Earlier version ${i + 1}` : "Earlier version"}
+          messages={list}
+          open={openPast === at}
+          busy={busy || folding}
+          onToggle={() => setOpenPast(openPast === at ? null : at)}
+          onUse={() => {
+            setOpenPast(null);
+            patchChat(active.id, (c) => ({ ...c, updatedAt: Date.now(), messages: bringBack(c.messages, at) }));
+          }}
+          onPicture={onPicture}
+          act={act}
+        />
+      );
+    });
+  const spendButton = (
+    <button className={`pill spend${left !== null && left < 1 ? " low" : ""}`} onClick={() => sh.openSpend(false)}>
+      {sh.loaded ? spending : "…"}
+    </button>
+  );
+
+  const screenButtons = (
+    <>
+      {onSplit && (
+        <button className="ib" onClick={onSplit} aria-label="Add a screen" title="Add a screen">
+          <Icon d={I.split} />
+        </button>
+      )}
+      {many && (
+        <button className="ib" onClick={() => onClose({ draft, files: adding })} aria-label="Close this screen" title="Close this screen">
+          <Icon d={I.close} />
+        </button>
+      )}
+    </>
+  );
+
+  return (
+      <section
+        className={`main${page === "chat" ? " on-chat" : ""}${focused ? " on" : ""}`}
+        aria-label={many ? `Screen ${place}` : undefined}
+        onPointerDownCapture={onFocus}
+        onFocusCapture={onFocus}
+        onDragOver={(e) => {
+          if (page === "kept" || !e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+        onDrop={(e) => {
+          setOver(false);
+          if (page === "kept" || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          void addFiles([...e.dataTransfer.files]);
+        }}
+      >
+        {over && <div className="dropping">Drop to add it to your message</div>}
+        <input
+          ref={addRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          aria-label="Photo or file"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            void addFiles(files);
+          }}
+        />
+        {page === "chat" && active ? (
+          <header className="bar">
+            <button className="ib phone-only" aria-label="Back to chats" onClick={() => go({ view: "chats" })}>
+              <Icon d={I.back} />
+            </button>
+            <h1 className="chat-title">{active.title}</h1>
+            {roads.length > 1 && (
+              <button className="pill" onClick={() => setSheet({ is: "roads" })}>
+                <Icon d={I.road} size={15} />
+                {roads.length} roads
+              </button>
+            )}
+            <button className="ib" aria-label="Rename, pin or delete" onClick={() => sh.openMenu(active.id)}>
+              <Icon d={I.more} />
+            </button>
+            {screenButtons}
+          </header>
+        ) : page === "kept" ? (
+          <header className="bar">
+            <h1>Kept</h1>
+            {spendButton}
+            {screenButtons}
+          </header>
+        ) : (
+          <header className="bar">
+            <h1 className="phone-only">Wayfold</h1>
+            <h1 className="wide-only">Where to{name && `, ${name}`}?</h1>
+            {spendButton}
+            {screenButtons}
+          </header>
+        )}
+
+        <div
+          className="scroll"
+          ref={scrollRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
+        >
+          {page === "kept" ? (
+            <KeptView
+              kept={kept}
+              checking={sh.checking}
+              notes={sh.checkNotes}
+              chatIds={new Set(chats.map((c) => c.id))}
+              onCheck={(k) => void sh.checkKept(k)}
+              onStop={() => sh.stopCheck()}
+              onEdit={(id, question) => setKept((list) => list.map((k) => (k.id === id ? { ...k, question } : k)))}
+              onRemove={sh.removeKept}
+              onOpenChat={openChat}
+            />
+          ) : page === "chat" && active ? (
+            <div key={active.id} className={`thread${folding ? " folding" : ""}`}>
+              {active.dim > 1 && <p className="road-note">Road {active.dim}. The original is still there.</p>}
+              {earlier("")}
+              {shown.map((m) => (
+                <Fragment key={m.id}>
+                  {m.role === "user" ? (
+                  <Question m={m} busy={busy || folding} onEdit={onEdit} onPicture={onPicture} />
+                ) : (
+                  <Reply
+                    m={m}
+                    app={appOf(m.id)}
+                    last={m.id === shown[shown.length - 1]?.id}
+                    busy={busy || folding}
+                    kept={keptIds.has(m.id)}
+                    copied={copied === m.id}
+                    skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
+                    act={act}
+                  />
+                )}
+                  {earlier(m.id)}
+                </Fragment>
+              ))}
+            </div>
+          ) : (
+            sh.loaded &&
+            !(lost && !chats.length) && (
+              <div className="home">
+                <MapPicker who={newAgent} onPick={setAgent} />
+                {newAgent !== "auto" ? (
+                  <section>
+                    <h2 className="cap">
+                      {AGENTS[newAgent].name}: “{AGENTS[newAgent].hello}”
+                    </h2>
+                    <Row icon={<Figure who={newAgent} size={34} />} title={AGENTS[newAgent].example} note="Tap to try this one" onClick={() => setDraft(AGENTS[newAgent as AgentId].example)} />
+                  </section>
+                ) : recent.length ? (
+                  <section>
+                    <h2 className="cap">Pick up where you left off</h2>
+                    {recent.map((c) => (
+                      <Row key={c.id} icon={<Figure who={c.autoPick ? "auto" : c.agentId} size={34} />} title={c.title} note={`${whenShort(c.updatedAt)}. ${snippetOf(c)}`} onClick={() => openChat(c.id)} />
+                    ))}
+                  </section>
+                ) : (
+                  <section>
+                    <h2 className="cap">Not sure where to start?</h2>
+                    {STARTERS.map((id) => (
+                      <Row
+                        key={id}
+                        icon={<Figure who={id} size={34} />}
+                        title={AGENTS[id].example}
+                        note={`${AGENTS[id].name}, ${AGENTS[id].role}`}
+                        onClick={() => {
+                          setAgent(id);
+                          setDraft(AGENTS[id].example);
+                        }}
+                      />
+                    ))}
+                  </section>
+                )}
+              </div>
+            )
+          )}
+        </div>
+
+        {page !== "kept" && (
+          <div className="foot">
+            {skill && (
+              <div className="skill-on">
+                <Icon d={I.bolt} size={16} />
+                <span>
+                  Using <b>{skill.name}</b>
+                </span>
+                <button className="ib" onClick={() => setSkill(undefined)} aria-label={`Turn off ${skill.name}`}>
+                  <Icon d={I.close} size={16} />
+                </button>
+              </div>
+            )}
+            {three && (
+              <div className="skill-on">
+                <Icon d={I.three} size={16} />
+                <span>
+                  <b>Three takes</b> on your next question
+                </span>
+                <button className="ib" onClick={() => setThree(false)} aria-label="Turn off three takes">
+                  <Icon d={I.close} size={16} />
+                </button>
+              </div>
+            )}
+            {(adding.length > 0 || reading > 0) && (
+              <div className="adding">
+                {adding.map((f) => (
+                  <FileCard key={f.id} f={f} onRemove={() => setAdding((list) => list.filter((x) => x.id !== f.id))} />
+                ))}
+                {reading > 0 && (
+                  <span className="live-inline" role="status">
+                    Reading…
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="ask">
+              <button className="ib" aria-label="Add to your message" onClick={() => setSheet({ is: "plus" })}>
+                <Icon d={I.plus} size={22} />
+              </button>
+              <textarea
+                ref={taRef}
+                rows={1}
+                value={draft}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (skills.length && v.startsWith("/") && !draft) setSheet({ is: "skills", first: v.slice(1) });
+                  else setDraft(v);
+                }}
+                onKeyDown={onKey}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.files];
+                  if (!files.length) return;
+                  e.preventDefault();
+                  void addFiles(files);
+                }}
+                placeholder={page === "chat" ? "Ask a follow-up" : agent ? `Ask ${agent.name}` : "Ask anything"}
+                aria-label="Message"
+              />
+              <button className="ib" aria-label={`Who answers: ${roleOf(pick)}`} onClick={() => setSheet({ is: "who" })}>
+                <Figure who={pick} size={32} />
+              </button>
+              {busy ? (
+                <button className="ib stop-it" onClick={stop} aria-label="Stop">
+                  <Icon d={I.stop} size={22} />
+                </button>
+              ) : (
+                <button className="ib go" onClick={send} aria-label="Send" disabled={!ready || !!reading || folding}>
+                  <Icon d={I.send} size={22} />
+                </button>
+              )}
+            </div>
+            <p className="fine wide-only">Wayfold can make mistakes. Powered by Claude.</p>
+          </div>
+        )}
+
+      {sheet?.is === "portal" && (
+        <PortalSheet
+          onClose={() => setSheet(null)}
+          onAngle={() => anotherAngle(sheet.msg)}
+          onElse={() => setSheet({ is: "else", msg: sheet.msg })}
+          onThree={() => fromAnswer(sheet.msg, (c) => void runCouncil(c))}
+          onRoad={() => active && branch(active, shown.findIndex((m) => m.id === sheet.msg))}
+        />
+      )}
+      {sheet?.is === "else" && <WhoSheet title="Ask someone else" without={active?.messages.find((m) => m.id === sheet.msg)?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.msg, p)} onClose={() => setSheet(null)} />}
+      {sheet?.is === "who" && <WhoSheet title="Who answers?" auto pick={pick} onPick={setAgent} onClose={() => setSheet(null)} />}
+      {sheet?.is === "plus" && (
+        <PlusSheet
+          skill={skill}
+          suggested={suggestSkill(skills, draft || lastSaid)}
+          skillCount={skills.length}
+          think={think}
+          model={model}
+          auto={pick === "auto"}
+          canThree={canThree}
+          onFiles={() => {
+            setSheet(null);
+            addRef.current?.click();
+          }}
+          onSkills={() => setSheet({ is: "skills", first: "" })}
+          onSkill={setSkill}
+          onThink={setThink}
+          onModel={setModel}
+          onThree={threeTakes}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.is === "skills" && <SkillsSheet skills={skills} chosen={skillId} first={sheet.first} onPick={setSkill} onClose={() => setSheet(null)} />}
+      {sheet?.is === "roads" && <RoadsSheet roads={roads} activeId={active?.id} onOpen={openChat} onClose={() => setSheet(null)} />}
+      {sheet?.is === "picture" && (
+        <Sheet title={sheet.file.name} onClose={() => setSheet(null)}>
+          <BigPicture f={sheet.file} />
+        </Sheet>
+      )}
+      </section>
+  );
+}

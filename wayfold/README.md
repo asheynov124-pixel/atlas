@@ -60,9 +60,13 @@ Ask Chassis for a small web app and it runs right there: beside the chat on a wi
 
 Apps run in a locked frame (`src/lib/apps.ts`): no internet, no other sites, and no way to read Wayfold or your chats.
 
+## Screens side by side
+
+On a tablet or computer, the button at the top right adds a screen: two on an iPad, up to three on a wide window. Each has its own chat, message box and reply, so two can answer at once. A chat's menu can also open it on another screen. The page address holds all of them, so Back and reload work. `Wayfold.tsx` is the frame and `Pane.tsx` is one screen.
+
 ## Three takes and a verdict
 
-After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown first, with the takes folded underneath.
+After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown first, with the takes folded underneath. Choose it before typing and it waits for your next question.
 
 ## Kept questions
 

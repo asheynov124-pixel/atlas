@@ -26,13 +26,14 @@ button:disabled { opacity: .45; cursor: default; }
 
 /* Frame. The app is pinned to the visible screen, so the keyboard can't push it out of reach. */
 .app { position: fixed; top: var(--vvtop, 0); left: 0; right: 0; height: var(--vvh, 100dvh); display: flex; flex-direction: column; overflow: hidden; padding-top: env(safe-area-inset-top); }
-.main, .rail { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.rail, .at-chats .main { display: none; }
+.body, .main, .rail { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.screens { flex: 1; display: flex; min-height: 0; }
+.rail, .at-chats .body { display: none; }
 .at-chats .rail { display: flex; }
 .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 8px 16px; }
 .bar h1 { flex: 1; font-size: 24px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
 .bar .chat-title { font-size: 17px; font-weight: 700; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.at-chat .main > .bar { padding-inline: 6px; }
+.on-chat > .bar { padding-inline: 6px; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; }
 .foot { flex: none; padding: 6px 12px 10px; }
 .tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); padding: 4px 8px max(6px, env(safe-area-inset-bottom)); }
@@ -299,7 +300,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .app { flex-direction: row; padding-top: 0; }
   .tabs { display: none; }
   .rail, .at-chats .rail { display: flex; flex: 0 0 320px; background: var(--water); }
-  .at-chats .main { display: flex; }
+  .at-chats .body { display: flex; }
   .rail .bar { justify-content: space-between; padding-top: 14px; }
   .brand { align-items: center; gap: 10px; min-height: 44px; font-size: 21px; font-weight: 800; }
   .rail .find, .rail-foot .btn { background: var(--paper); }
@@ -307,18 +308,36 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .rail .chatrow.on { background: var(--paper); border-radius: 12px; border-color: transparent; margin: 0 0 0 -8px; padding-left: 8px; }
   .rail .ib:hover { background: var(--shore); }
   .rail-foot .btn { flex-basis: 40%; font-size: 14px; }
-  .main > .bar, .at-chat .main > .bar { padding: 14px 28px 8px; }
+  .main > .bar { padding: 14px 28px 8px; }
   .scroll { padding: 0 28px 20px; }
   .home, .foot > * { max-width: 760px; margin-inline: auto; }
   .foot { padding: 6px 28px 14px; }
-  .map { height: 380px; }
-  .map-phone { display: none; } .map > .map-wide { display: block; }
-  .stop { left: var(--wx); top: var(--wy); }
-  .acts .btn { flex: 0 0 auto; min-width: 104px; }
+  .app:not(.split) .map { height: 380px; }
+  .app:not(.split) .map-phone { display: none; } .app:not(.split) .map > .map-wide { display: block; }
+  .app:not(.split) .stop { left: var(--wx); top: var(--wy); }
+  .app:not(.split) .acts .btn { flex: 0 0 auto; min-width: 104px; }
   .sheet { inset: 0; margin: auto; height: fit-content; border-radius: 24px; }
   .toast-box { left: 320px; bottom: 116px; }
 }
+@media (min-width: 1100px) {
+  .app:not(.split) .app-card.at-side { position: fixed; top: 0; right: 0; bottom: 0; width: 38vw; max-width: 620px; border-width: 0 0 0 1px; border-radius: 0; }
+  .app:not(.split) .at-side .app-stage { flex: 1; height: auto; min-height: 0; }
+  .app:not(.split) .main:has(.app-card.at-side) { padding-right: min(38vw, 620px); }
+}
 @media (min-width: 1240px) {
-  .app-card.at-side { position: fixed; top: 0; right: 0; bottom: 0; width: 38vw; max-width: 620px; border-width: 0 0 0 1px; border-radius: 0; }
-  .at-side .app-stage { flex: 1; height: auto; min-height: 0; }
-  .main:has(.app-card.at-side) { padding-right: min(38vw, 620px); } .council { grid-template-columns: repeat(3, minmax(0, 1fr)); } .thread:has(.council) { max-width: 1000px; } }
+  .app:not(.split) .council { grid-template-columns: repeat(3, minmax(0, 1fr)); } .app:not(.split) .thread:has(.council) { max-width: 1000px; }
+}
+
+/* Side by side: 2 screens on a tablet, up to 3 on a computer. The widths match roomFor() in route.ts. */
+.split .main + .main { border-left: 1px solid var(--line); }
+.split .main > .bar { padding: 8px 6px 8px 16px; gap: 2px; border-top: 3px solid transparent; }
+.split .main.on > .bar { border-top-color: var(--route); }
+.split .bar h1 { min-width: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.split .bar .chat-title { font-size: 17px; }
+.split .scroll { padding-inline: 16px; }
+.split .foot { padding-inline: 12px; }
+.split .acts .btn:not(.go) svg { display: none; }
+@media (min-width: 860px) { .split .rail { flex-basis: 280px; } .split .toast-box { left: 280px; } }
+/* Not enough room for them all: keep the one in use. */
+@media (max-width: 743px), (min-width: 860px) and (max-width: 979px) { .split .main:not(.on) { display: none; } }
+@media (max-width: 1359px) { .has-3 > .main:nth-child(3):not(.on), .has-3:has(> .main:nth-child(3).on) > .main:nth-child(2) { display: none; } }
