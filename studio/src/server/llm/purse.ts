@@ -15,11 +15,21 @@ export interface Purse {
   limitUsd: number;
   spentUsd: number;
   reservedUsd: number;
+  /**
+   * Two pieces of work share this purse at once. A call that can't get all it asked for then waits for money the other
+   * one has only set aside, instead of stopping or being cut short over money that is about to come back.
+   */
+  shared?: boolean;
+  /** Told when such a wait begins and ends, in the context of the work that waits. */
+  onWait?: (waiting: boolean) => void;
   /** Called after each paid call so the job can save its running total. */
   onSpend?: (spentUsd: number) => void;
 }
 
 const store = new AsyncLocalStorage<Purse>();
+
+/** Long enough for a whole file and the thinking before it. With money for one full-length reply but not two, both sides get this instead of taking turns. */
+const ROOMY_OUTPUT_TOKENS = 32_000;
 
 /** Shorter replies than this aren't worth paying for, so the job pauses instead. */
 const MIN_OUTPUT_TOKENS = 1000;
@@ -43,6 +53,57 @@ export interface Hold {
 
 /** Set aside for the month by every call under way. */
 let monthReserved = 0;
+
+/** Calls waiting for money to come back to their purse. */
+const waiting = new Map<Purse, Set<() => void>>();
+
+function moneyBack(purse: Purse, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const queue = waiting.get(purse) ?? new Set();
+    waiting.set(purse, queue);
+    const go = () => {
+      queue.delete(go);
+      if (!queue.size) waiting.delete(purse);
+      signal?.removeEventListener('abort', go);
+      resolve();
+    };
+    queue.add(go);
+    signal?.addEventListener('abort', go, { once: true });
+  });
+}
+
+function wake(purse: Purse) {
+  for (const go of [...(waiting.get(purse) ?? [])]) go();
+}
+
+/** From now on only one piece of work uses this purse, so nothing in it is kept back for another. */
+export function stopSharing(purse: Purse) {
+  purse.shared = false;
+  wake(purse);
+}
+
+/** `reserve`, except that in a shared purse it waits while the other piece of work holds money this call needs. */
+export async function reserveInTurn(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0, signal?: AbortSignal): Promise<Hold> {
+  let waited = false;
+  let tokens = maxTokens;
+  try {
+    while (purse?.shared) {
+      signal?.throwIfAborted();
+      const cost = (n: number) => ((inputTokens * price[0] + (thinkingTokens + n) * price[1]) / 1e6) * (1 - 1e-9);
+      const left = Math.min(purse.limitUsd - purse.spentUsd - purse.reservedUsd, (budgetRemaining() ?? Infinity) - monthReserved);
+      tokens = 2 * cost(maxTokens) <= left ? maxTokens : Math.min(maxTokens, ROOMY_OUTPUT_TOKENS);
+      if (cost(tokens) <= left || !(purse.reservedUsd > 0)) break;
+      if (!waited) purse.onWait?.(true);
+      waited = true;
+      await moneyBack(purse, signal);
+    }
+  } finally {
+    if (waited) purse?.onWait?.(false);
+  }
+  signal?.throwIfAborted();
+  // The other one may have finished meanwhile, and then there is nobody to leave anything for.
+  return reserve(purse, price, inputTokens, purse?.shared ? tokens : maxTokens, thinkingTokens);
+}
 
 /** Set money aside for one call, or throw when the job's or the month's limit is reached. `price` is USD per 1M tokens in/out. `thinkingTokens` is for companies that bill thinking on top of the reply length. */
 export function reserve(purse: Purse | undefined, price: [number, number], inputTokens: number, maxTokens: number, thinkingTokens = 0): Hold {
@@ -73,10 +134,12 @@ export function reserve(purse: Purse | undefined, price: [number, number], input
       monthReserved = Math.max(0, monthReserved - held);
       if (!purse) return;
       purse.reservedUsd = Math.max(0, purse.reservedUsd - held);
-      if (costUsd > 0) {
-        purse.spentUsd += costUsd;
-        purse.onSpend?.(purse.spentUsd);
-      }
+      // Float sums can leave a crumb behind, which nobody would ever hand back.
+      if (purse.reservedUsd < 1e-9) purse.reservedUsd = 0;
+      if (costUsd > 0) purse.spentUsd += costUsd;
+      // Before anything that could fail, or the other one would wait for ever.
+      wake(purse);
+      if (costUsd > 0) purse.onSpend?.(purse.spentUsd);
     },
   };
 }

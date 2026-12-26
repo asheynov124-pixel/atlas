@@ -69,6 +69,8 @@ export interface ChatRequest {
    * the same company (rivals, forecasts, key tests). 'model': nothing at all (side-by-side comparisons).
    */
   exact?: 'company' | 'model';
+  /** Somebody is watching, so ask for the thinking to be shown by companies that leave it out otherwise. */
+  showThinking?: boolean;
 }
 
 export interface Usage {

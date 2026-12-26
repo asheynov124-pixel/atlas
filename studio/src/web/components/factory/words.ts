@@ -46,8 +46,14 @@ export function isBusy(job: FactoryJob, side: Side): boolean {
   const { status } = job.sides[side];
   if (job.status !== 'working') return false;
   if (isFinishing(job)) return job.finish!.side === side;
-  return status === 'building' || status === 'fixing' || (status === 'testing' && (job.step === `test:${side}` || job.step === `fix:${side}`));
+  // While one version waits for the other to finish the same step, nobody is working on it.
+  const steps = stepsNow(job);
+  if (steps.some((s) => s.includes(':')) && !steps.some((s) => s.endsWith(`:${side}`))) return false;
+  return status === 'building' || status === 'fixing' || (status === 'testing' && (steps.includes(`test:${side}`) || steps.includes(`fix:${side}`)));
 }
+
+/** The steps under way, or the ones it stopped in. */
+const stepsNow = (job: FactoryJob): Step[] => (job.doing?.length ? job.doing : job.step ? [job.step] : []);
 
 /** What this version is doing, in words. */
 export function versionStatus(job: FactoryJob, side: Side): string {
@@ -74,7 +80,7 @@ export function storyOf(job: FactoryJob): StoryLine[] {
   const over = isOver(job);
   return ORDER.filter((s) => s !== 'study' || job.kind === 'clone').map((step) => {
     const side = step.includes(':') ? (step.slice(-1) as Side) : null;
-    const state = job.done.includes(step) ? 'done' : side && (job.sides[side].status === 'failed' || over) ? 'skipped' : job.step === step ? 'now' : 'next';
+    const state = job.done.includes(step) ? 'done' : side && (job.sides[side].status === 'failed' || over) ? 'skipped' : stepsNow(job).includes(step) ? 'now' : 'next';
     return { step, state, text: say(job, step, side, state) };
   });
 }

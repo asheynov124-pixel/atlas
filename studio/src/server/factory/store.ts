@@ -117,8 +117,12 @@ export function saveJob(job: Job) {
 
 export function deleteJob(jobId: string) {
   run('DELETE FROM factory_jobs WHERE id = ?', jobId);
+  run("DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE kind = 'factory' AND ref_id = ?)", jobId);
   jobs.delete(jobId);
 }
+
+/** For a run that was still winding down when its job was deleted. */
+export const deleteEvents = (runId: string) => void run('DELETE FROM run_events WHERE run_id = ?', runId);
 
 export function listJobs(): Job[] {
   ensureTable();

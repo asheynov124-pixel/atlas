@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
-import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, testProvider, troubleOf, withPurse } from '../llm/index.js';
+import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, stopSharing, testProvider, troubleOf, withPurse, type Purse } from '../llm/index.js';
 import { assertBudget, budgetRemaining } from '../llm/budget.js';
 import { canUse } from '../llm/health.js';
 import { getSettings } from '../settings.js';
@@ -15,8 +16,9 @@ import { applyCheck, applyPhone, carryOver, checkStory, costFor, countTries, dec
 import { lookupApp, mainName, readReviews, searchApps } from './apple.js';
 import { findComplaints, material, readable, webReviews, writeBrief } from './plan.js';
 import { phoneBugs, readReport } from './probe.js';
+import { showWork } from './watch.js';
 import { line as oneLine, printOf, reviewVersion } from './review.js';
-import { createJob, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
+import { createJob, deleteEvents, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
 import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type Finish, type FinishEnd, type JobKind, type JobSummary, type Question, type Side, type Step, type Version } from './types.js';
 
 /**
@@ -24,8 +26,8 @@ import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INT
  * rivals build it → a third company tests → bugs go back to be fixed → he picks. "Finish it" then
  * takes the winner further: fix, check, and round again (see finish.ts).
  *
- * It runs detached from any page, saved after every step. Only one job works at a time, and one
- * version at a time within it, because the machine it lives on is small.
+ * It runs detached from any page, saved after every step. The two versions are built, tested and
+ * fixed side by side. Only one job works at a time, because the machine it lives on is small.
  */
 
 /** Waiting times, so tests don't have to sit through them. */
@@ -43,7 +45,13 @@ interface Work {
   signal: AbortSignal;
   /** Whose version is being worked on, so its cost is counted against it. */
   payer: Side | null;
+  /** While both versions are worked on: what is going on with each, so neither hides the other. */
+  says?: Partial<Record<Side, string>>;
+  purse?: Purse;
 }
+
+/** The side whose AI is being paid, when both are at work. */
+const paying = new AsyncLocalStorage<Side>();
 
 /** Stops the work until he answers. */
 class Ask extends Error {
@@ -56,8 +64,19 @@ const working = new Map<string, { run: RunHandle; finished: Promise<void> }>();
 const phoneTests = new EventEmitter();
 phoneTests.setMaxListeners(50);
 
+/** What is being said about this piece of work, without the other version's part. */
+const saying = (w: Work) => (w.says && w.payer && w.says[w.payer]) || w.job.message;
+
+function under(job: Job, steps: Step[]) {
+  job.step = steps[0] ?? null;
+  job.doing = steps;
+}
+
 function tell(w: Work, message?: string) {
-  if (message) w.job.message = message;
+  if (w.says && w.payer) {
+    if (message) w.says[w.payer] = message;
+    w.job.message = [w.says.a, w.says.b].filter(Boolean).join(' ') || w.job.message;
+  } else if (message) w.job.message = message;
   saveJob(w.job);
   w.run.emit({ type: 'job', step: w.job.step, message: w.job.message } satisfies FactoryEvent);
 }
@@ -162,32 +181,94 @@ async function work(w: Work) {
   const purse = newPurse(till.limitUsd, till.spentUsd, (spent) => {
     const cost = spent - till.spentUsd;
     till.spentUsd = spent;
-    if (w.payer) job.sides[w.payer].spentUsd += cost;
+    const payer = paying.getStore() ?? w.payer;
+    if (payer) job.sides[payer].spentUsd += cost;
     if (till !== job) job.hidden.finishUsd = (job.hidden.finishUsd ?? 0) + cost;
     w.run.addCost(cost);
     saveJob(job);
     w.run.emit({ type: 'spend', spentUsd: spent } satisfies FactoryEvent);
   });
+  w.purse = purse;
   await withPurse(purse, async () => {
     if (job.hidden.change) return makeChange(w);
     if (isFinishing(job)) return runFinish(w);
     if (!job.sides.a.builder) await chooseRivals(w);
     for (;;) {
       w.signal.throwIfAborted();
-      const step = STEPS.find((s) => !job.done.includes(s) && !(s === 'study' && job.kind !== 'clone') && !(sideOf(s) && job.sides[sideOf(s)!].status === 'failed'))!;
-      job.step = step;
-      w.payer = sideOf(step);
+      const left = STEPS.filter((s) => !job.done.includes(s) && !(s === 'study' && job.kind !== 'clone') && !(sideOf(s) && job.sides[sideOf(s)!].status === 'failed'));
+      const step = left[0];
+      const kind = kindOf(step);
+      if (sideOf(step)) {
+        await sideBySide(w, left.filter((s) => kindOf(s) === kind));
+        continue;
+      }
+      under(job, [step]);
       if (step === 'ready') return finish(w);
-      await RUN[step.split(':')[0]](w, sideOf(step)!);
+      await (step === 'study' ? study(w) : plan(w));
       w.signal.throwIfAborted();
-      job.done.push(step);
-      job.interruptions = 0;
-      tell(w);
+      stepDone(w, step);
     }
   });
 }
 
-const RUN: Record<string, (w: Work, side: Side) => Promise<void>> = { study, brief: plan, build, test, fix };
+const kindOf = (s: Step) => s.split(':')[0];
+const RUN: Record<string, (w: Work, side: Side) => Promise<void>> = { build, test, fix };
+
+function stepDone(w: Work, step: Step) {
+  const { job } = w;
+  // Always in the same order, whichever version got there first.
+  job.done = STEPS.filter((s) => s === step || job.done.includes(s));
+  under(job, (job.doing ?? []).filter((s) => s !== step));
+  job.interruptions = 0;
+  tell(w);
+}
+
+/**
+ * The same step for both versions at once. If one has to stop, the other still finishes its step, so nothing it was
+ * paid for is lost and no AI is left working on a job that says it has stopped.
+ */
+async function sideBySide(w: Work, steps: Step[]) {
+  const { job } = w;
+  under(job, steps);
+  const says: Work['says'] = {};
+  const purse = w.purse!;
+  const before: Work['says'] = {};
+  const told = new Set<Side>();
+  purse.shared = steps.length > 1;
+  purse.onWait = (waits) => {
+    const side = paying.getStore();
+    if (!side) return;
+    if (waits) before[side] = says[side];
+    if (waits && !told.has(side)) w.run.emit({ type: 'notice', channel: side, message: 'What is left of the spending limit only covers one AI at a time, so they are taking turns.' });
+    told.add(side);
+    tell({ ...w, payer: side, says }, waits ? `Version ${side.toUpperCase()} is waiting for its turn, because what is left of the limit only covers one AI at a time.` : before[side]);
+  };
+  const ends = await Promise.allSettled(
+    steps.map((step) => {
+      const side = sideOf(step)!;
+      const mine: Work = { ...w, payer: side, says };
+      return paying.run(side, async () => {
+        try {
+          await RUN[kindOf(step)](mine, side);
+          w.signal.throwIfAborted();
+        } catch (e) {
+          delete says[side];
+          under(job, (job.doing ?? []).filter((s) => s !== step));
+          tell(mine);
+          throw e;
+        }
+        if (job.sides[side].status !== 'failed') delete says[side];
+        stepDone(mine, step);
+      }).finally(() => stopSharing(purse));
+    }),
+  );
+  const troubles = ends.flatMap((e) => (e.status === 'rejected' ? [e.reason] : []));
+  if (!troubles.length) return;
+  under(job, steps.filter((s) => !job.done.includes(s)));
+  w.signal.throwIfAborted();
+  // A limit only pauses the job, so anything worse is said first.
+  throw troubles.find((e) => !isLimit(e)) ?? troubles[0];
+}
 
 /** Puts the job to rest after anything that cut the work short. */
 async function stopWith(w: Work, e: unknown) {
@@ -386,7 +467,7 @@ class Busy extends SideFailed {}
  */
 async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: string, label: string, by: { model: string; instructions: string; before?: string } = { model: w.job.sides[side].builder, instructions: rules(w.job.brief!, side) }): Promise<SafeBuildResult> {
   const v = w.job.sides[side];
-  const message = w.job.message;
+  const message = saying(w);
   await untilFree(w, side);
   // Only a version that works is worth going back to. The copy is made here, with nothing in between, so it holds whatever the Builder just did.
   if (status === 'fixing' && v.opens) w.job.hidden.undo[side] ??= remember(w.job, side, by.before);
@@ -398,6 +479,7 @@ async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: 
   v.opens = null;
   tell(w, message);
   const files = new Set<string>();
+  const show = showWork(w.run, side);
   for (let i = 1; ; i++) {
     const r = await safeBuild({
       projectId: v.projectId!,
@@ -407,7 +489,9 @@ async function edit(w: Work, side: Side, status: 'building' | 'fixing', prompt: 
       label,
       signal: w.signal,
       source: 'factory',
+      onDraft: show.draft,
       onEvent: (ev) => {
+        show.event(ev);
         if (ev.type !== 'tool_result' || ev.isError) return;
         const said = (message: string) => w.run.emit({ type: 'detail', side, message } satisfies FactoryEvent);
         if (ev.name === 'check_preview') said('It opens without errors so far.');
@@ -497,10 +581,11 @@ async function review(w: Work, side: Side) {
     v.testerName = aiName(tester);
     v.independentTester = companyOf(tester) !== companyOf(job.sides[other(side)].builder);
     tell(w, `${v.testerName} is checking ${v.builderName}’s version.`);
+    w.run.emit({ type: 'notice', channel: side, message: `${v.testerName} is checking this version.` });
     try {
       const r = await steady(signal, 'The tester’s answer couldn’t be read.', () => {
         (job.hidden.code ??= {})[side] = printOf(v.projectId!);
-        return reviewVersion(v, job.brief!, tester, signal);
+        return reviewVersion(v, job.brief!, tester, signal, (delta) => w.run.reasoning(delta, side));
       });
       v.checks = r.checks;
       v.verdict = r.verdict;
@@ -671,7 +756,7 @@ function finish(w: Work) {
   if (!good.length) throw new HttpError(500, `Neither version worked out. ${bad.map((v) => `${v.builderName}: ${v.error}`).join(' ')}`);
   job.done.push('ready');
   keepRaceStory(job);
-  job.step = null;
+  under(job, []);
   job.interruptions = 0;
   job.status = 'ready';
   const unchecked = good.filter((v) => !wasChecked(v));
@@ -685,7 +770,7 @@ async function makeChange(w: Work) {
   const { side, ask, back } = job.hidden.change!;
   const v = job.sides[side];
   w.payer = side;
-  job.step = null;
+  under(job, []);
   if (isGone(v)) throw new SideFailed(DELETED);
   tell(w, `${v.builderName} is making your change.`);
   const r = await edit(w, side, 'fixing', `The owner asks for this change to the app you built. Change only what it needs, and keep everything else working:\n\n${ask}`, ask);
@@ -711,7 +796,7 @@ async function dropChange(job: Job, message: string) {
   const v = job.sides[side];
   const undone = !job.hidden.undo[side] || (await goBack(job, side));
   v.status = 'finished';
-  Object.assign(job, { status: back, step: null, interruptions: 0, pausedBy: null, message: isGone(v) ? 'That app was deleted from Build, so there is nothing to change.' : undone ? message : 'That change went wrong and the app may not open. Open it in Build and go back to an earlier version there.' });
+  Object.assign(job, { status: back, step: null, doing: [], interruptions: 0, pausedBy: null, message: isGone(v) ? 'That app was deleted from Build, so there is nothing to change.' : undone ? message : 'That change went wrong and the app may not open. Open it in Build and go back to an earlier version there.' });
   saveJob(job);
 }
 
@@ -781,7 +866,7 @@ async function runFinish(work: Work) {
   const f = job.finish!;
   const w: Finishing = { ...work, f, h: job.hidden.finish!, v: job.sides[f.side] };
   work.payer = f.side;
-  job.step = null;
+  under(job, []);
   if (!f.round && !w.h.round) await awaitPhoneTest(w, f.side);
   for (;;) {
     w.signal.throwIfAborted();
@@ -1245,7 +1330,7 @@ async function correctApp(job: Job, appId: unknown, limit: number | null): Promi
   assertMonth();
   await stopJob(job.id);
   if (working.has(job.id)) throw new HttpError(409, 'It is still stopping. Try again in a moment.');
-  Object.assign(job, { brief: null, done: [], sides: newSides(), interruptions: 0, limitUsd: Math.max(limit ?? 0, job.limitUsd), hidden: { app, recheck: [], undo: {} } });
+  Object.assign(job, { brief: null, done: [], doing: [], sides: newSides(), interruptions: 0, limitUsd: Math.max(limit ?? 0, job.limitUsd), hidden: { app, recheck: [], undo: {} } });
   launch(job, `Starting again with ${app.name}.`);
   return view(job);
 }
@@ -1278,7 +1363,7 @@ export async function pickWinner(id: string, body: any): Promise<FactoryJob> {
     job.hidden.finish = run.notes;
   }
   Object.assign(job, { status: 'picked', picked: side, message: `You picked ${v.builderName}’s version${early ? ' as it is, before all the checks and fixes were done' : ''}. The other one is kept in Build.` });
-  if (early) Object.assign(job, { done: [...job.done, 'ready'], step: null, question: null, interruptions: 0, pausedBy: null });
+  if (early) Object.assign(job, { done: [...job.done, 'ready'], step: null, doing: [], question: null, interruptions: 0, pausedBy: null });
   if (early) keepRaceStory(job);
   saveJob(job);
   return view(job);
@@ -1379,8 +1464,11 @@ export async function savePhoneTest(id: string, body: any): Promise<FactoryJob> 
 export async function removeJob(id: string) {
   await stopJob(id);
   const job = getJob(id);
-  if (!working.has(id)) for (const s of ['a', 'b'] as const) await dropFixes(job, s);
+  const live = working.get(id);
+  if (!live) for (const s of ['a', 'b'] as const) await dropFixes(job, s);
   deleteJob(id);
+  // An AI that was slow to let go still writes down how its run ended.
+  void live?.finished.then(() => deleteEvents(live.run.id));
 }
 
 /** Called once when the server starts: carry on with jobs a restart cut off, from their last finished step. */

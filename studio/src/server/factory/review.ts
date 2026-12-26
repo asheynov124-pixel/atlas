@@ -56,7 +56,7 @@ export function readReview(raw: any, brief: Brief): Review {
 }
 
 /** Another company's AI reads the code against the checklist. It has no tools and never opens the app. */
-export async function reviewVersion(v: Version, brief: Brief, tester: string, signal: AbortSignal): Promise<Review> {
+export async function reviewVersion(v: Version, brief: Brief, tester: string, signal: AbortSignal, onThought?: (delta: string) => void): Promise<Review> {
   const { code, left } = codeOf(v.projectId!);
   const measured = v.probe?.build === v.build ? v.probe.report : null;
   const { data } = await completeJson({
@@ -87,6 +87,6 @@ Reply with JSON: {"checks":[{"id":"c1","result":"passed|failed|not_checked","not
     effort: 'high',
     signal,
     source: 'factory',
-  });
+  }, (ev) => void (ev.type === 'reasoning' && onThought?.(ev.delta)));
   return readReview(data, brief);
 }

@@ -34,8 +34,10 @@ export interface FactoryJob {
   /** His sentence, or the name of the app to beat. */
   ask: string;
   status: JobStatus;
-  /** The step under way or next, and the ones already finished. */
+  /** The step under way or next (the first, when both versions are worked on), and the ones already finished. */
   step: Step | null;
+  /** Every step under way, or the ones it stopped in: both versions are worked on side by side. Older saved jobs have none. */
+  doing?: Step[];
   done: Step[];
   /** One plain sentence about what is happening or what happened. */
   message: string;
@@ -293,7 +295,13 @@ export type FactoryEvent =
   /** A small sign of life while a version is being worked on, e.g. "4 files written so far". */
   | { type: 'detail'; side: Side; message: string }
   /** Estimate. While "Finish it" is on, this is what that run has spent, not the race. */
-  | { type: 'spend'; spentUsd: number };
+  | { type: 'spend'; spentUsd: number }
+  /**
+   * What an AI is writing this moment. Never saved: the tool_call that follows says it in full.
+   * Its thinking, words and tool calls come as the usual 'reasoning', 'text', 'tool_call' and 'tool_result'
+   * events, with the side as their `channel`.
+   */
+  | { type: 'writing'; channel: Side; id: string; name: string; path: string; tail: string; lines: number };
 
 // ——— endpoints, all under /api/factory ———
 
