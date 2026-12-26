@@ -29,7 +29,7 @@ const GROUPS = {
     "point-made", "point-made-pass", "evidence-standard-chapter", "textualist-interpreter", "canon-sweep"],
   "Build apps": ["plain-english-builder", "one-shot-build-package", "relay-build", "app-taste-quiz", "app-parts-assembler", "expo-app-from-spec",
     "game-idea-to-build-kit", "new-app", "ship", "phone-test", "live-map", "project-handoff", "foundry-agent-studio", "hermes-pocket-dev",
-    "base44-portfolio-audit", "shelf-gallery-patch", "sidebar-template-designer", "savee-fetch"],
+    "base44-portfolio-audit", "app-audit-to-launch-plan", "app-store-launch-kit", "shelf-gallery-patch", "sidebar-template-designer", "savee-fetch"],
   "Create & media": ["dark-story-episode-prompt", "true-crime-case-scout", "gameplay-capture-to-upload", "sim-battle-to-blender",
     "room-remodel-3d-renders", "photo-opening-mockup", "bannehr-twin-update"],
 };
@@ -142,6 +142,6 @@ fs.writeFileSync(outFile,
 const kb = Math.round(Object.values(bodies).reduce((n, b) => n + b.length, 0) / 1024);
 console.log(`Bundled ${index.length} skills (${kb} KB of instructions, ${Math.round(enc.length / 1024)} KB encrypted).`);
 const had = Object.keys(old.bodies ?? {});
-const count = (list) => list.length;
-console.log(`Compared with before: ${count(index.filter((k) => !had.includes(k.id)))} added, ${count(had.filter((id) => !bodies[id]))} removed, ${count(had.filter((id) => bodies[id] && bodies[id] !== old.bodies[id]))} with changed instructions.`);
-console.log(`Plain-English descriptions: ${count(index.filter((k) => plain[k.id]))} of ${index.length}.`);
+const names = (list) => `${list.length}${list.length ? ` (${list.join(", ")})` : ""}`;
+console.log(`Added: ${names(index.map((k) => k.id).filter((id) => !had.includes(id)))}. Removed: ${names(had.filter((id) => !bodies[id]))}. Changed instructions: ${names(had.filter((id) => bodies[id] && bodies[id] !== old.bodies[id]))}.`);
+console.log(`Plain-English descriptions: ${index.filter((k) => plain[k.id]).length} of ${index.length}.`);
