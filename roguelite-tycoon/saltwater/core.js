@@ -1,0 +1,117 @@
+// Saltwater: the rules and the money. No drawing in here, so it can be tested and simulated on its own.
+const Core = (() => {
+  const biz = (id, name, cost, coef, time, rev, crew, who) => ({ id, name, cost, coef, time, rev, crew, who });
+  const WORLDS = [
+    { id: 'shore', name: 'The Shore', div: 2e13, open: 0, biz: [
+      biz('pops', 'Ice Pops', 4, 1.07, .6, 1, 1e3, 'Pip Marlow'), biz('cards', 'Postcards', 60, 1.15, 3, 60, 15e3, 'Odette Quill'),
+      biz('bikes', 'Bike Hire', 720, 1.14, 6, 540, 1e5, 'Rusty Oyelaran'), biz('tacos', 'Fish Tacos', 8640, 1.13, 12, 4320, 5e5, 'Mama Sol'),
+      biz('bumper', 'Bumper Boats', 103680, 1.12, 24, 51840, 12e5, 'Buster Finch'), biz('surf', 'Surf School', 1244160, 1.11, 96, 622080, 1e7, 'Kai Tamm'),
+      biz('arcade', 'Pier Arcade', 14929920, 1.1, 384, 7464960, 111e6, 'Dot Vega'), biz('hotel', 'Grand Hotel', 179159040, 1.09, 1536, 89579520, 555e6, 'Sir Percival Ng'),
+      biz('ferry', 'Ferry Line', 2149908480, 1.08, 6144, 1074954240, 1e10, 'Captain Bo'), biz('power', 'Tidal Power', 25798901760, 1.07, 36864, 29668737024, 1e11, 'Dr. Ada Swell')] },
+    { id: 'deep', name: 'The Deep', div: 1e13, open: 1e18, biz: [
+      biz('bubble', 'Bubble Bar', 5, 1.05, 2, 1, 4e3, 'Fizz'), biz('kelp', 'Kelp Farm', 90, 1.17, 7, 95, 6e4, 'Old Frond'),
+      biz('sub', 'Sub Taxi', 1400, 1.15, 28, 1650, 7e5, 'Periscope Pat'), biz('clam', 'Clam Post', 21e3, 1.14, 45, 26e3, 4e6, 'Shelly Stamp'),
+      biz('eel', 'Eel Electric', 33e4, 1.13, 90, 4e5, 3e7, 'Watt Eelman'), biz('reef', 'Reef Resort', 5.2e6, 1.12, 240, 7e6, 2e8, 'Coralie Bloom'),
+      biz('whale', 'Whale Choir', 8.4e7, 1.11, 720, 1.2e8, 1.5e9, 'Maestro Hum'), biz('wreck', 'Wreck Museum', 1.35e9, 1.1, 2400, 2.1e9, 2e10, 'Ghost Gordon'),
+      biz('pearl', 'Pearl Bank', 2.2e10, 1.09, 9000, 3.8e10, 3e11, 'Nacre Jones'), biz('vent', 'Vent Forge', 3.6e11, 1.08, 43200, 8e11, 4e12, 'Ember Trench')] },
+    { id: 'sky', name: 'The Sky', div: 1e12, open: 1e18, biz: [
+      biz('kite', 'Kite Stand', 10, 1.04, 1, 1, 8e3, 'Gale'), biz('wash', 'Cloud Wash', 250, 1.18, 8, 280, 2e5, 'Nimbus Lee'),
+      biz('gull', 'Gull Courier', 6e3, 1.16, 32, 8e3, 4e6, 'Beaky'), biz('balloon', 'Balloon Tours', 15e4, 1.15, 120, 24e4, 6e7, 'Mrs. Montgolf'),
+      biz('rain', 'Rain Bottling', 4e6, 1.13, 600, 7.5e6, 9e8, 'Drew Drizzle'), biz('bolt', 'Lightning Co.', 1e8, 1.12, 2700, 2.2e8, 1.4e10, 'Volta Reyes'),
+      biz('ship', 'Airship Line', 2.6e9, 1.1, 10800, 7e9, 2.5e11, 'Commodore Puff'), biz('star', 'Star Harbour', 7e10, 1.08, 57600, 2.4e11, 5e12, 'Luna Okafor')] },
+  ];
+  // Milestones. One business: faster, then richer. Every business together: faster still.
+  const FAST = [25, 50, 100, 200, 300, 400], RICH = [[500, 4], [600, 4], [700, 4], [800, 4], [900, 4], [1000, 5]]; for (let n = 1250; n <= 6000; n += 250) RICH.push([n, 3]);
+  const ALL = [25, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000];
+  const STEPS = [...FAST.map(n => ({ n, k: 'speed', x: 2 })), ...RICH.map(([n, x]) => ({ n, k: 'profit', x }))];
+  const nextStep = own => STEPS.find(s => s.n > own) || null;
+  const nextAll = min => ALL.find(n => n > min) || null;
+
+  // Upgrades are laid out once per world: a run through every business, then one for all of them, again and again.
+  const TIER = [0, 5e5, 5e6, 5e7, 5e8, 5e9, 5e10, 5e11, 5e12, 5e13], T1 = [25e4, 5e5, 1e6, 5e6, 1e7, 25e6, 5e8, 1e10, 5e10, 25e10], WORDS = ['Better', 'Brighter', 'Famous', 'Golden', 'Royal', 'Legendary', 'Impossible', 'Mythic', 'Cosmic', 'Eternal'];
+  for (const w of WORLDS) {
+    const n = w.biz.length, U = w.ups = [], add = (kind, t, x, cost, name) => U.push({ id: U.length, kind, t, x, cost, name });
+    const top = w.biz[n - 1].cost; let base = 0;
+    for (let k = 0; k < 10; k++) {
+      for (let i = 0; i < n; i++) add('cash', i, 3, k === 0 ? (w.id === 'shore' ? T1[i] : w.biz[i].cost * 6e4 * Math.pow(10 / 6e4, i / (n - 1))) : base * [20, 50, 100, 500, 1e3, 2e3, 5e3, 7e3, 1e4, 2e4][i], WORDS[k] + ' ' + w.biz[i].name);
+      base = k === 0 ? top * 40 : base * TIER[k]; add('cash', -1, 3, base, WORDS[k] + ' ' + w.name.replace('The ', '')); if (k < 4) add('cash', -2, [.01, .01, .02, .02][k], base * 4, 'Louder word of mouth');
+    }
+    [[1e4, 3], [1e6, 3], [1e9, 3], [1e13, 5], [1e18, 5], [1e24, 7], [1e31, 7], [1e39, 9]].forEach(([c, x], i) => add('inv', -1, x, c, ['Investors’ lunch', 'Investors’ yacht', 'Investors’ island', 'Investors’ parade', 'Investors’ palace', 'Investors’ statue', 'Investors’ moon', 'Investors’ everything'][i]));
+    [[2.5e4, 10], [25e4, 10], [5e6, 50], [5e8, 50]].forEach(([c, x], i) => w.biz.forEach((b, j) => { if (j % 2 === i % 2) add('gift', j, x, c * (1 + j), x + ' free ' + b.name) }));
+  }
+  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 40, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 120, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 160, speed: 2 }];
+  const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
+
+  const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
+  const fresh = now => ({ v: 1, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, worlds: WORLDS.map(newWorld) });
+
+  const minOwn = s => Math.min(...s.own);
+  /** Everything about one business right now. */
+  function stats(S, wi) {
+    const w = WORLDS[wi], s = S.worlds[wi], X = w.biz.map(() => 1); let all = 1, eff = .02;
+    for (const u of w.ups) if (s.up[u.id]) { if (u.t === -1) all *= u.x; else if (u.t === -2) eff += u.x; else if (u.kind === 'cash') X[u.t] *= u.x }
+    const m = minOwn(s); let fast = 1; for (const n of ALL) if (m >= n) fast *= 2;
+    const o = OUTFITS.find(o => o.id === S.wear) || {}; if (o.speed) fast *= o.speed;
+    const glob = all * (1 + s.inv * eff) * (1 + S.mult) * (o.profit || 1) * (S.boost > S.now ? 2 : 1);
+    return { eff, glob, list: w.biz.map((b, i) => { let sp = fast, x = X[i]; const own = s.own[i]; for (const q of STEPS) { if (own < q.n) break; if (q.k === 'speed') sp *= q.x; else x *= q.x } const time = b.time / sp, rev = Math.min(1e300, own * b.rev * x * glob); return { time, rev, rate: rev / time } }) };
+  }
+  const perSec = (S, wi) => stats(S, wi).list.reduce((a, q, i) => a + (S.worlds[wi].crew[i] ? q.rate : 0), 0);
+  const costOf = (b, own, n) => b.cost * Math.pow(b.coef, own) * (Math.pow(b.coef, n) - 1) / (b.coef - 1);
+  const maxBuy = (b, own, cash) => Math.max(0, Math.floor(Math.log(cash * (b.coef - 1) / (b.cost * Math.pow(b.coef, own)) + 1) / Math.log(b.coef) + 1e-9));
+  /** How many the buy button would buy, and the price. */
+  function quote(S, wi, i) {
+    const b = WORLDS[wi].biz[i], s = S.worlds[wi], own = s.own[i]; let n = +S.buy || 1;
+    if (own === 0 && S.buy !== 'max') n = 1; else if (S.buy === 'next') { const q = nextStep(own); n = q ? q.n - own : 1 } else if (S.buy === 'max') n = Math.max(1, maxBuy(b, own, s.cash));
+    const cost = costOf(b, own, n); return { n, cost, can: s.cash >= cost && cost < 1e300 };
+  }
+  function earn(s, v) { s.cash = Math.min(1e300, s.cash + v); s.life = Math.min(1e300, s.life + v); s.run = Math.min(1e300, s.run + v) }
+  function buy(S, wi, i) { const q = quote(S, wi, i), s = S.worlds[wi]; if (!q.can) return null; const a = s.own[i], m0 = minOwn(s); s.cash -= q.cost; s.own[i] += q.n; return { n: q.n, steps: STEPS.filter(x => x.n > a && x.n <= s.own[i]), all: ALL.filter(n => n > m0 && n <= minOwn(s)) } }
+  function start(S, wi, i) { const s = S.worlds[wi]; if (!s.own[i] || s.p[i] >= 0 || s.crew[i]) return false; s.p[i] = 0; S.taps++; return true }
+  function hire(S, wi, i) { const s = S.worlds[wi], c = WORLDS[wi].biz[i].crew; if (s.crew[i] || !s.own[i] || s.cash < c) return false; s.cash -= c; s.crew[i] = true; if (s.p[i] < 0) s.p[i] = 0; return true }
+  function upgrade(S, wi, id) { const s = S.worlds[wi], u = WORLDS[wi].ups[id]; if (!u || s.up[id]) return false; if (u.kind === 'cash') { if (s.cash < u.cost) return false; s.cash -= u.cost } else { if (s.inv < u.cost) return false; s.inv -= u.cost } s.up[id] = 1; if (u.kind === 'gift') s.own[u.t] += u.x; return true }
+  const total = (wi, life) => Math.floor(150 * Math.sqrt(life / WORLDS[wi].div));
+  const waiting = (S, wi) => Math.max(0, total(wi, S.worlds[wi].life) - S.worlds[wi].got);
+  /** Sell up: keep the investors, start the world again. */
+  function reset(S, wi) { const n = waiting(S, wi), s = S.worlds[wi]; if (n < 1) return 0; const f = newWorld(WORLDS[wi]); Object.assign(s, f, { open: true, life: s.life, got: s.got + n, inv: s.inv + n, resets: s.resets + 1 }); s.own[0] = 1; return n }
+  function openWorld(S, wi) { const w = WORLDS[wi], a = S.worlds[wi - 1], s = S.worlds[wi]; if (s.open || !a || !a.open || a.cash < w.open) return false; a.cash -= w.open; s.open = true; s.own[0] = 1; return true }
+  /** Let time pass in one world. Returns what was earned per business (null where nothing finished). */
+  function run(S, wi, dt) {
+    const s = S.worlds[wi]; if (!s.open || dt <= 0) return null; const q = stats(S, wi).list, out = [];
+    for (let i = 0; i < q.length; i++) { out[i] = 0; if (!s.own[i] || s.p[i] < 0) continue; let p = s.p[i] + dt / q[i].time; if (p >= 1) { const n = s.crew[i] ? Math.floor(p) : 1; out[i] = n * q[i].rev; earn(s, out[i]); p = s.crew[i] ? p - n : -1 } s.p[i] = p }
+    return out;
+  }
+  /** Advance the clock to `now` (ms). A boost that ran out while away is paid up to its last second. */
+  function advance(S, now) {
+    const before = S.worlds.map(s => s.life); let last = null, t = S.now; if (now <= t) { S.now = now < t - 6e4 ? now : t; return { t: 0, got: before.map(() => 0), last } }
+    const cuts = S.boost > t && S.boost < now ? [S.boost, now] : [now]; const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < WORLDS.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c }
+    return { t: (now - t0) / 1e3, got: S.worlds.map((s, i) => s.life - before[i]), last };
+  }
+  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 4 * 36e5; return true }
+  function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = perSec(S, S.cur) * w.h * 3600; earn(s, v); return v || 1 }
+  const multCost = S => 25 * (S.mult + 1);
+  function buyMult(S) { const c = multCost(S); if (S.gold < c) return false; S.gold -= c; S.mult++; return true }
+  function wear(S, id) { const o = OUTFITS.find(o => o.id === id); if (!S.have[id]) { if (S.gold < o.cost) return false; S.gold -= o.cost; S.have[id] = 1 } S.wear = S.wear === id ? '' : id; return true }
+
+  // Goals: each pays pearls once.
+  const GOALS = []; const goal = (id, name, gold, get, need) => GOALS.push({ id, name, gold, get, need });
+  WORLDS.forEach((w, wi) => {
+    if (wi) goal('open' + wi, 'Open ' + w.name, 25, S => S.worlds[wi].open ? 1 : 0, 1);
+    goal('crew' + wi, 'Hire someone on ' + w.name, 3, S => S.worlds[wi].crew.filter(Boolean).length, 1); goal('crewall' + wi, 'A full crew on ' + w.name, 15, S => S.worlds[wi].crew.filter(Boolean).length, w.biz.length);
+    goal('biz' + wi, 'Open every business on ' + w.name, 10, S => S.worlds[wi].own.filter(Boolean).length, w.biz.length);
+    [25, 100, 200, 300, 400, 500, 1000].forEach((n, i) => goal('all' + wi + '_' + n, n + ' of everything on ' + w.name, 5 + i * 3, S => minOwn(S.worlds[wi]), n));
+    [1e6, 1e9, 1e12, 1e15, 1e21, 1e30, 1e45, 1e60, 1e100].forEach((n, i) => goal('life' + wi + '_' + i, 'Earn $' + ['1 million', '1 billion', '1 trillion', '1 quadrillion', '1 sextillion', '1 nonillion', '1 quattuordecillion', '1 novemdecillion', '1 googol'][i] + ' on ' + w.name, 2 + i * 2, S => S.worlds[wi].life, n));
+    [1, 5, 20].forEach((n, i) => goal('reset' + wi + '_' + n, n === 1 ? 'Sell up once on ' + w.name : 'Sell up ' + n + ' times on ' + w.name, 5 + i * 10, S => S.worlds[wi].resets, n));
+  });
+  function claim(S) { const got = GOALS.filter(g => !S.ach[g.id] && g.get(S) >= g.need); for (const g of got) { S.ach[g.id] = 1; S.gold += g.gold } return got }
+  /** Mend a loaded save: fill anything missing, refuse nonsense. */
+  function load(text, now) { const q = JSON.parse(text); if (!q || q.v !== 1 || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); const S = Object.assign(fresh(now), q); S.worlds = WORLDS.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; if (!Number.isFinite(S.now)) S.now = now; return S }
+
+  const U = ['', 'un', 'duo', 'tre', 'quattuor', 'quin', 'sex', 'septen', 'octo', 'novem'], TENS = ['', 'dec', 'vigint', 'trigint', 'quadragint', 'quinquagint', 'sexagint', 'septuagint', 'octogint', 'nonagint'], LOW = ['', 'thousand', 'million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion'];
+  const unit = e => { if (e < LOW.length) return LOW[e]; const n = e - 1; return U[n % 10] + TENS[Math.floor(n / 10)] + 'illion' };
+  /** [digits, word]: 1,234 | 1.234 million */
+  function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
+  const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
+  const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
+  return { WORLDS, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+})();
+if (typeof module !== 'undefined') module.exports = Core;

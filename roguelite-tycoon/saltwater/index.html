@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saltwater</title>
+<meta name="claude:search" content="Saltwater is an idle tycoon and incremental clicker game set on a sunny coast, in flat coral, sand and sea-green pictures. Tap an ice pop cart to earn, buy more businesses, hire a crew to run them, hit milestones, sell up for investors and open new worlds under the sea and in the sky. It earns while you are away and saves itself.">
+<meta name="theme-color" content="#FF9C82">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700;800&display=swap">
+<style>:root{color-scheme:light;--ink:#0F3A40;--coral:#EF5B3F;--red:#B83219;--cream:#FFF7EA;--teal:#1E8C8A;--mint:#A6E3D6;--sand:#FFD2A1;--sun:#FFC24B}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#0F3A40;color:var(--ink);font:600 16px/1.3 Gabarito,"Avenir Next","Trebuchet MS",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;text-align:inherit}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+svg{display:block;width:100%;height:100%}h1,h2,h3,p{margin:0}
+#app{height:100%;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);max-width:1240px;margin:auto;background:#FFC4A8}
+header{grid-area:1/1;background:linear-gradient(#FF9C82,#FFC4A8);padding:10px 16px 10px;position:relative;z-index:2}
+.top{display:flex;align-items:center;gap:8px;min-height:44px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:22px;background:var(--cream);font-weight:700}
+.chip.dark{background:var(--ink);color:var(--cream)}.chip.on{background:var(--sun)}.push{margin-left:auto}
+.pearl{width:18px;height:18px;display:inline-block;vertical-align:-3px}
+h1{font-size:44px;font-weight:800;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin-top:6px;white-space:nowrap}
+h1 small{font-size:22px;letter-spacing:0;margin-left:7px;font-weight:700}
+.rate{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:2px}
+#goal{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;margin-top:8px;padding:8px 14px 10px;border-radius:14px;background:var(--cream);min-height:50px}
+#goal i{grid-column:1/-1;height:7px;border-radius:4px;background:#F1DCC2;overflow:hidden}#goal i b{display:block;height:100%;width:100%;border-radius:4px;background:var(--coral);transform-origin:0 0}
+#goal.ready{background:var(--ink);color:var(--cream)}#goal.ready i{background:#2A575B}#goal.ready i b{background:var(--sun)}
+#town,#panel{grid-area:2/1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#panel{background:var(--cream);padding:18px 16px 28px}
+[hidden]{display:none!important}
+.band{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 112px;min-height:118px;overflow:hidden;background:var(--bg)}
+.band.pale{color:var(--cream)}
+.tide{position:absolute;inset:0 -14px 0 0;transform:translateX(-101%);pointer-events:none;background:linear-gradient(var(--fill),var(--fill)) 0 0/calc(100% - 12px) 100% no-repeat}
+.tide svg{position:absolute;right:0;top:0;width:13px;height:100%;color:var(--fill)}
+.band.fast .tide{transform:none;background:repeating-linear-gradient(100deg,var(--fill) 0 34px,transparent 34px 68px);inset:0 -68px 0 0;animation:flow .7s linear infinite}.band.fast .tide svg{display:none}
+@keyframes flow{from{transform:translateX(-68px)}to{transform:translateX(0)}}
+.go{position:relative;display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:center;padding:11px 8px 11px 12px;width:100%}
+.pic{position:relative;width:92px;height:92px;border-radius:24px;background:rgba(255,247,234,.62);padding:7px;transition:transform .12s}
+.pale .pic{background:#D7EFE8}.go:active .pic{transform:scale(.93)}.idle .pic{box-shadow:0 0 0 4px var(--sun);animation:call 1.4s infinite}
+@keyframes call{50%{box-shadow:0 0 0 8px rgba(255,194,75,.35)}}
+.who{position:absolute;right:-7px;bottom:-5px;width:36px;height:36px;border-radius:50%;overflow:hidden;border:3px solid var(--cream)}
+.band h2{font-size:19px;font-weight:800;line-height:1.1}.pay{font-size:16px;font-weight:700;line-height:1.15;margin-top:3px;font-variant-numeric:tabular-nums}.time{font-size:14px;font-variant-numeric:tabular-nums}
+.step{display:flex;align-items:center;gap:7px;font-size:14px;margin-top:5px;font-variant-numeric:tabular-nums;white-space:nowrap}.step i{flex:1;height:7px;border-radius:4px;background:rgba(15,58,64,.2);overflow:hidden}.step i b{display:block;width:100%;height:100%;background:currentColor;transform-origin:0 0;border-radius:4px}.pale .step i{background:rgba(255,247,234,.28)}
+.buy{position:relative;align-self:center;margin-right:12px;min-height:92px;border-radius:18px;background:var(--cream);color:#5B7276;text-align:center;font-variant-numeric:tabular-nums;padding:6px 4px;transition:transform .08s}
+.buy b{display:block;font-size:18px;font-weight:800;line-height:1.1}.buy span{display:block;font-size:14px;line-height:1.15}.buy.can{background:var(--coral);color:#2B0A03;box-shadow:0 5px 0 #A5301A}.buy.can:active{transform:translateY(4px);box-shadow:0 1px 0 #A5301A}
+.shut .pic svg{filter:grayscale(1);opacity:.5}.shut .go{opacity:.85}
+.hint{position:absolute;left:112px;top:9px;z-index:3;background:var(--ink);color:var(--cream);padding:11px 14px;border-radius:14px;font-size:17px;font-weight:700;pointer-events:none}.hint:before{content:"";position:absolute;left:-7px;top:16px;width:16px;height:16px;background:var(--ink);transform:rotate(45deg);border-radius:3px}
+.up{position:absolute;left:58px;top:34px;font-weight:800;font-size:20px;pointer-events:none;color:var(--ink);background:var(--sun);border-radius:12px;padding:3px 10px;transform:translateX(-50%);animation:rise .9s ease-out forwards;white-space:nowrap;z-index:4}
+@keyframes rise{to{transform:translate(-50%,-46px);opacity:0}}
+nav{grid-area:3/1;display:grid;grid-template-columns:repeat(5,1fr);background:var(--ink);color:#BFD8D4}
+nav button{position:relative;display:grid;justify-items:center;gap:2px;padding:8px 2px 9px;font-size:13px;text-align:center;min-height:58px}nav svg{width:24px;height:24px}nav .on{color:var(--sun)}
+nav em{position:absolute;top:4px;left:calc(50% + 8px);min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--coral);color:#2B0A03;font:800 13px/20px Gabarito,sans-serif}
+#panel h2{font-size:30px;font-weight:800;line-height:1.05}#panel h3{font-size:21px;font-weight:800;margin:28px 0 8px}#panel p{font-weight:500;max-width:60ch}#panel>p{margin-top:6px}
+.row{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:2px solid #F1DCC2}.row.two{grid-template-columns:minmax(0,1fr) auto}
+.ico{width:60px;height:60px;border-radius:17px;overflow:hidden;background:var(--sand)}.ico.pad{padding:4px}.row b{display:block;font-size:17px;font-weight:800;line-height:1.15}.row small{font-size:15px;font-weight:500;line-height:1.2;display:block}
+.act{min-height:48px;min-width:104px;max-width:142px;padding:7px 12px;border-radius:15px;background:#F1DCC2;color:#5A4A35;text-align:center;font-weight:800;line-height:1.1;font-size:15px}.act.can{background:var(--coral);color:#2B0A03}.act.wide{width:100%;max-width:none;font-size:18px;min-height:56px;margin-top:12px}.act.ink{background:var(--ink);color:var(--cream)}
+.done{color:#17706E;font-weight:800;text-align:right}
+.big{background:var(--mint);border-radius:24px;padding:18px;margin-top:14px}.big strong{display:block;font-size:42px;font-weight:800;line-height:1;letter-spacing:-1px;overflow-wrap:anywhere}.big p+strong{margin-top:12px}
+.map{list-style:none;margin:14px 0 0;padding:0}.map li{position:relative;padding:0 0 16px 42px}.map li:before{content:"";position:absolute;left:4px;top:1px;width:22px;height:22px;border-radius:50%;background:#F1DCC2}.map li:not(:last-child):after{content:"";position:absolute;left:13px;top:23px;bottom:-1px;width:4px;background:#F1DCC2}.map .ok:before{background:var(--teal)}.map .ok:after{background:var(--teal)!important}.map .now:before{background:var(--coral);box-shadow:0 0 0 5px #FAD0C4}.map b{font-size:17px;font-weight:800;display:block;line-height:1.35}.map i,.meter{display:block;height:8px;border-radius:4px;background:#F1DCC2;margin-top:6px;overflow:hidden}.map i b,.meter b{display:block;height:100%;background:var(--coral);border-radius:4px}.map small{font-weight:500;font-size:15px}
+.worlds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.worlds button{border-radius:20px;padding:10px 6px 12px;text-align:center;background:var(--sand);font-weight:800;line-height:1.15}.worlds button:nth-child(2){background:#7FD0C6}.worlds button:nth-child(3){background:#BFE3EC}.worlds svg{height:74px}.worlds small{display:block;font-weight:600;font-size:14px;margin-top:2px}.worlds .on{box-shadow:0 0 0 4px var(--ink)}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tools .act{max-width:none;margin:0}textarea{width:100%;height:84px;margin-top:8px;font:500 16px/1.3 ui-monospace,monospace;border:2px solid #E3C9A6;border-radius:14px;padding:10px;background:#fff;color:var(--ink)}
+dialog{border:0;border-radius:28px;padding:24px;width:min(360px,calc(100vw - 32px));background:var(--cream);color:var(--ink);text-align:center}dialog::backdrop{background:rgba(15,58,64,.7)}dialog h2{font-size:29px;font-weight:800;line-height:1.05}dialog .pix{width:112px;height:112px;margin:0 auto 10px}dialog p{font-weight:500;margin-top:8px}dialog strong{display:block;font-size:33px;font-weight:800;line-height:1.05;margin:12px 0 0;overflow-wrap:anywhere}
+#toast{position:fixed;left:50%;bottom:84px;transform:translate(-50%,30px);opacity:0;background:var(--ink);color:var(--cream);border-radius:18px;padding:11px 18px;font-weight:700;transition:.22s;pointer-events:none;z-index:9;width:max-content;max-width:min(340px,92vw);text-align:center;box-shadow:0 0 0 3px var(--cream)}#toast.on{opacity:1;transform:translate(-50%,0)}
+@media(min-width:900px){#app{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 400px}header{grid-area:1/1/2/3;padding:12px 24px}h1{font-size:60px}nav{grid-area:2/2}#town{grid-area:2/1/4/2;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;grid-auto-rows:minmax(132px,auto)}#panel{grid-area:3/2;display:block!important}nav button:first-child{display:none}nav{grid-template-columns:repeat(4,1fr)}#toast{bottom:28px}.hd{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:30px;align-items:end}}
+@media(max-width:360px){h1{font-size:36px}.band{grid-template-columns:minmax(0,1fr) 100px}.go{grid-template-columns:76px minmax(0,1fr);gap:8px}.pic{width:76px;height:76px}.hint{left:94px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.band.fast .tide{background:var(--fill)}}
+</style></head>
+<body><div id="app">
+<header><div class="top"><button class="chip" id="world" data-act="tab" data-v="more"></button><button class="chip push" id="boost" data-act="boost"></button><button class="chip dark" id="gold" data-act="shop" aria-label="Pearls"></button></div>
+<div class="hd"><div><h1 id="cash"></h1><div class="rate"><span id="rate"></span><button class="chip dark" id="mode" data-act="mode"></button></div></div><button id="goal" data-act="goal"></button></div></header>
+<main id="town" aria-label="Your businesses"></main><section id="panel" hidden></section><nav id="nav" aria-label="Sections"></nav></div>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script>// Saltwater: the rules and the money. No drawing in here, so it can be tested and simulated on its own.
+const Core = (() => {
+  const biz = (id, name, cost, coef, time, rev, crew, who) => ({ id, name, cost, coef, time, rev, crew, who });
+  const WORLDS = [
+    { id: 'shore', name: 'The Shore', div: 2e13, open: 0, biz: [
+      biz('pops', 'Ice Pops', 4, 1.07, .6, 1, 1e3, 'Pip Marlow'), biz('cards', 'Postcards', 60, 1.15, 3, 60, 15e3, 'Odette Quill'),
+      biz('bikes', 'Bike Hire', 720, 1.14, 6, 540, 1e5, 'Rusty Oyelaran'), biz('tacos', 'Fish Tacos', 8640, 1.13, 12, 4320, 5e5, 'Mama Sol'),
+      biz('bumper', 'Bumper Boats', 103680, 1.12, 24, 51840, 12e5, 'Buster Finch'), biz('surf', 'Surf School', 1244160, 1.11, 96, 622080, 1e7, 'Kai Tamm'),
+      biz('arcade', 'Pier Arcade', 14929920, 1.1, 384, 7464960, 111e6, 'Dot Vega'), biz('hotel', 'Grand Hotel', 179159040, 1.09, 1536, 89579520, 555e6, 'Sir Percival Ng'),
+      biz('ferry', 'Ferry Line', 2149908480, 1.08, 6144, 1074954240, 1e10, 'Captain Bo'), biz('power', 'Tidal Power', 25798901760, 1.07, 36864, 29668737024, 1e11, 'Dr. Ada Swell')] },
+    { id: 'deep', name: 'The Deep', div: 1e13, open: 1e18, biz: [
+      biz('bubble', 'Bubble Bar', 5, 1.05, 2, 1, 4e3, 'Fizz'), biz('kelp', 'Kelp Farm', 90, 1.17, 7, 95, 6e4, 'Old Frond'),
+      biz('sub', 'Sub Taxi', 1400, 1.15, 28, 1650, 7e5, 'Periscope Pat'), biz('clam', 'Clam Post', 21e3, 1.14, 45, 26e3, 4e6, 'Shelly Stamp'),
+      biz('eel', 'Eel Electric', 33e4, 1.13, 90, 4e5, 3e7, 'Watt Eelman'), biz('reef', 'Reef Resort', 5.2e6, 1.12, 240, 7e6, 2e8, 'Coralie Bloom'),
+      biz('whale', 'Whale Choir', 8.4e7, 1.11, 720, 1.2e8, 1.5e9, 'Maestro Hum'), biz('wreck', 'Wreck Museum', 1.35e9, 1.1, 2400, 2.1e9, 2e10, 'Ghost Gordon'),
+      biz('pearl', 'Pearl Bank', 2.2e10, 1.09, 9000, 3.8e10, 3e11, 'Nacre Jones'), biz('vent', 'Vent Forge', 3.6e11, 1.08, 43200, 8e11, 4e12, 'Ember Trench')] },
+    { id: 'sky', name: 'The Sky', div: 1e12, open: 1e18, biz: [
+      biz('kite', 'Kite Stand', 10, 1.04, 1, 1, 8e3, 'Gale'), biz('wash', 'Cloud Wash', 250, 1.18, 8, 280, 2e5, 'Nimbus Lee'),
+      biz('gull', 'Gull Courier', 6e3, 1.16, 32, 8e3, 4e6, 'Beaky'), biz('balloon', 'Balloon Tours', 15e4, 1.15, 120, 24e4, 6e7, 'Mrs. Montgolf'),
+      biz('rain', 'Rain Bottling', 4e6, 1.13, 600, 7.5e6, 9e8, 'Drew Drizzle'), biz('bolt', 'Lightning Co.', 1e8, 1.12, 2700, 2.2e8, 1.4e10, 'Volta Reyes'),
+      biz('ship', 'Airship Line', 2.6e9, 1.1, 10800, 7e9, 2.5e11, 'Commodore Puff'), biz('star', 'Star Harbour', 7e10, 1.08, 57600, 2.4e11, 5e12, 'Luna Okafor')] },
+  ];
+  // Milestones. One business: faster, then richer. Every business together: faster still.
+  const FAST = [25, 50, 100, 200, 300, 400], RICH = [[500, 4], [600, 4], [700, 4], [800, 4], [900, 4], [1000, 5]]; for (let n = 1250; n <= 6000; n += 250) RICH.push([n, 3]);
+  const ALL = [25, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000];
+  const STEPS = [...FAST.map(n => ({ n, k: 'speed', x: 2 })), ...RICH.map(([n, x]) => ({ n, k: 'profit', x }))];
+  const nextStep = own => STEPS.find(s => s.n > own) || null;
+  const nextAll = min => ALL.find(n => n > min) || null;
+
+  // Upgrades are laid out once per world: a run through every business, then one for all of them, again and again.
+  const TIER = [0, 5e5, 5e6, 5e7, 5e8, 5e9, 5e10, 5e11, 5e12, 5e13], T1 = [25e4, 5e5, 1e6, 5e6, 1e7, 25e6, 5e8, 1e10, 5e10, 25e10], WORDS = ['Better', 'Brighter', 'Famous', 'Golden', 'Royal', 'Legendary', 'Impossible', 'Mythic', 'Cosmic', 'Eternal'];
+  for (const w of WORLDS) {
+    const n = w.biz.length, U = w.ups = [], add = (kind, t, x, cost, name) => U.push({ id: U.length, kind, t, x, cost, name });
+    const top = w.biz[n - 1].cost; let base = 0;
+    for (let k = 0; k < 10; k++) {
+      for (let i = 0; i < n; i++) add('cash', i, 3, k === 0 ? (w.id === 'shore' ? T1[i] : w.biz[i].cost * 6e4 * Math.pow(10 / 6e4, i / (n - 1))) : base * [20, 50, 100, 500, 1e3, 2e3, 5e3, 7e3, 1e4, 2e4][i], WORDS[k] + ' ' + w.biz[i].name);
+      base = k === 0 ? top * 40 : base * TIER[k]; add('cash', -1, 3, base, WORDS[k] + ' ' + w.name.replace('The ', '')); if (k < 4) add('cash', -2, [.01, .01, .02, .02][k], base * 4, 'Louder word of mouth');
+    }
+    [[1e4, 3], [1e6, 3], [1e9, 3], [1e13, 5], [1e18, 5], [1e24, 7], [1e31, 7], [1e39, 9]].forEach(([c, x], i) => add('inv', -1, x, c, ['Investors’ lunch', 'Investors’ yacht', 'Investors’ island', 'Investors’ parade', 'Investors’ palace', 'Investors’ statue', 'Investors’ moon', 'Investors’ everything'][i]));
+    [[2.5e4, 10], [25e4, 10], [5e6, 50], [5e8, 50]].forEach(([c, x], i) => w.biz.forEach((b, j) => { if (j % 2 === i % 2) add('gift', j, x, c * (1 + j), x + ' free ' + b.name) }));
+  }
+  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 40, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 120, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 160, speed: 2 }];
+  const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
+
+  const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
+  const fresh = now => ({ v: 1, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, worlds: WORLDS.map(newWorld) });
+
+  const minOwn = s => Math.min(...s.own);
+  /** Everything about one business right now. */
+  function stats(S, wi) {
+    const w = WORLDS[wi], s = S.worlds[wi], X = w.biz.map(() => 1); let all = 1, eff = .02;
+    for (const u of w.ups) if (s.up[u.id]) { if (u.t === -1) all *= u.x; else if (u.t === -2) eff += u.x; else if (u.kind === 'cash') X[u.t] *= u.x }
+    const m = minOwn(s); let fast = 1; for (const n of ALL) if (m >= n) fast *= 2;
+    const o = OUTFITS.find(o => o.id === S.wear) || {}; if (o.speed) fast *= o.speed;
+    const glob = all * (1 + s.inv * eff) * (1 + S.mult) * (o.profit || 1) * (S.boost > S.now ? 2 : 1);
+    return { eff, glob, list: w.biz.map((b, i) => { let sp = fast, x = X[i]; const own = s.own[i]; for (const q of STEPS) { if (own < q.n) break; if (q.k === 'speed') sp *= q.x; else x *= q.x } const time = b.time / sp, rev = Math.min(1e300, own * b.rev * x * glob); return { time, rev, rate: rev / time } }) };
+  }
+  const perSec = (S, wi) => stats(S, wi).list.reduce((a, q, i) => a + (S.worlds[wi].crew[i] ? q.rate : 0), 0);
+  const costOf = (b, own, n) => b.cost * Math.pow(b.coef, own) * (Math.pow(b.coef, n) - 1) / (b.coef - 1);
+  const maxBuy = (b, own, cash) => Math.max(0, Math.floor(Math.log(cash * (b.coef - 1) / (b.cost * Math.pow(b.coef, own)) + 1) / Math.log(b.coef) + 1e-9));
+  /** How many the buy button would buy, and the price. */
+  function quote(S, wi, i) {
+    const b = WORLDS[wi].biz[i], s = S.worlds[wi], own = s.own[i]; let n = +S.buy || 1;
+    if (own === 0 && S.buy !== 'max') n = 1; else if (S.buy === 'next') { const q = nextStep(own); n = q ? q.n - own : 1 } else if (S.buy === 'max') n = Math.max(1, maxBuy(b, own, s.cash));
+    const cost = costOf(b, own, n); return { n, cost, can: s.cash >= cost && cost < 1e300 };
+  }
+  function earn(s, v) { s.cash = Math.min(1e300, s.cash + v); s.life = Math.min(1e300, s.life + v); s.run = Math.min(1e300, s.run + v) }
+  function buy(S, wi, i) { const q = quote(S, wi, i), s = S.worlds[wi]; if (!q.can) return null; const a = s.own[i], m0 = minOwn(s); s.cash -= q.cost; s.own[i] += q.n; return { n: q.n, steps: STEPS.filter(x => x.n > a && x.n <= s.own[i]), all: ALL.filter(n => n > m0 && n <= minOwn(s)) } }
+  function start(S, wi, i) { const s = S.worlds[wi]; if (!s.own[i] || s.p[i] >= 0 || s.crew[i]) return false; s.p[i] = 0; S.taps++; return true }
+  function hire(S, wi, i) { const s = S.worlds[wi], c = WORLDS[wi].biz[i].crew; if (s.crew[i] || !s.own[i] || s.cash < c) return false; s.cash -= c; s.crew[i] = true; if (s.p[i] < 0) s.p[i] = 0; return true }
+  function upgrade(S, wi, id) { const s = S.worlds[wi], u = WORLDS[wi].ups[id]; if (!u || s.up[id]) return false; if (u.kind === 'cash') { if (s.cash < u.cost) return false; s.cash -= u.cost } else { if (s.inv < u.cost) return false; s.inv -= u.cost } s.up[id] = 1; if (u.kind === 'gift') s.own[u.t] += u.x; return true }
+  const total = (wi, life) => Math.floor(150 * Math.sqrt(life / WORLDS[wi].div));
+  const waiting = (S, wi) => Math.max(0, total(wi, S.worlds[wi].life) - S.worlds[wi].got);
+  /** Sell up: keep the investors, start the world again. */
+  function reset(S, wi) { const n = waiting(S, wi), s = S.worlds[wi]; if (n < 1) return 0; const f = newWorld(WORLDS[wi]); Object.assign(s, f, { open: true, life: s.life, got: s.got + n, inv: s.inv + n, resets: s.resets + 1 }); s.own[0] = 1; return n }
+  function openWorld(S, wi) { const w = WORLDS[wi], a = S.worlds[wi - 1], s = S.worlds[wi]; if (s.open || !a || !a.open || a.cash < w.open) return false; a.cash -= w.open; s.open = true; s.own[0] = 1; return true }
+  /** Let time pass in one world. Returns what was earned per business (null where nothing finished). */
+  function run(S, wi, dt) {
+    const s = S.worlds[wi]; if (!s.open || dt <= 0) return null; const q = stats(S, wi).list, out = [];
+    for (let i = 0; i < q.length; i++) { out[i] = 0; if (!s.own[i] || s.p[i] < 0) continue; let p = s.p[i] + dt / q[i].time; if (p >= 1) { const n = s.crew[i] ? Math.floor(p) : 1; out[i] = n * q[i].rev; earn(s, out[i]); p = s.crew[i] ? p - n : -1 } s.p[i] = p }
+    return out;
+  }
+  /** Advance the clock to `now` (ms). A boost that ran out while away is paid up to its last second. */
+  function advance(S, now) {
+    const before = S.worlds.map(s => s.life); let last = null, t = S.now; if (now <= t) { S.now = now < t - 6e4 ? now : t; return { t: 0, got: before.map(() => 0), last } }
+    const cuts = S.boost > t && S.boost < now ? [S.boost, now] : [now]; const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < WORLDS.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c }
+    return { t: (now - t0) / 1e3, got: S.worlds.map((s, i) => s.life - before[i]), last };
+  }
+  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 4 * 36e5; return true }
+  function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = perSec(S, S.cur) * w.h * 3600; earn(s, v); return v || 1 }
+  const multCost = S => 25 * (S.mult + 1);
+  function buyMult(S) { const c = multCost(S); if (S.gold < c) return false; S.gold -= c; S.mult++; return true }
+  function wear(S, id) { const o = OUTFITS.find(o => o.id === id); if (!S.have[id]) { if (S.gold < o.cost) return false; S.gold -= o.cost; S.have[id] = 1 } S.wear = S.wear === id ? '' : id; return true }
+
+  // Goals: each pays pearls once.
+  const GOALS = []; const goal = (id, name, gold, get, need) => GOALS.push({ id, name, gold, get, need });
+  WORLDS.forEach((w, wi) => {
+    if (wi) goal('open' + wi, 'Open ' + w.name, 25, S => S.worlds[wi].open ? 1 : 0, 1);
+    goal('crew' + wi, 'Hire someone on ' + w.name, 3, S => S.worlds[wi].crew.filter(Boolean).length, 1); goal('crewall' + wi, 'A full crew on ' + w.name, 15, S => S.worlds[wi].crew.filter(Boolean).length, w.biz.length);
+    goal('biz' + wi, 'Open every business on ' + w.name, 10, S => S.worlds[wi].own.filter(Boolean).length, w.biz.length);
+    [25, 100, 200, 300, 400, 500, 1000].forEach((n, i) => goal('all' + wi + '_' + n, n + ' of everything on ' + w.name, 5 + i * 3, S => minOwn(S.worlds[wi]), n));
+    [1e6, 1e9, 1e12, 1e15, 1e21, 1e30, 1e45, 1e60, 1e100].forEach((n, i) => goal('life' + wi + '_' + i, 'Earn $' + ['1 million', '1 billion', '1 trillion', '1 quadrillion', '1 sextillion', '1 nonillion', '1 quattuordecillion', '1 novemdecillion', '1 googol'][i] + ' on ' + w.name, 2 + i * 2, S => S.worlds[wi].life, n));
+    [1, 5, 20].forEach((n, i) => goal('reset' + wi + '_' + n, n === 1 ? 'Sell up once on ' + w.name : 'Sell up ' + n + ' times on ' + w.name, 5 + i * 10, S => S.worlds[wi].resets, n));
+  });
+  function claim(S) { const got = GOALS.filter(g => !S.ach[g.id] && g.get(S) >= g.need); for (const g of got) { S.ach[g.id] = 1; S.gold += g.gold } return got }
+  /** Mend a loaded save: fill anything missing, refuse nonsense. */
+  function load(text, now) { const q = JSON.parse(text); if (!q || q.v !== 1 || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); const S = Object.assign(fresh(now), q); S.worlds = WORLDS.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; if (!Number.isFinite(S.now)) S.now = now; return S }
+
+  const U = ['', 'un', 'duo', 'tre', 'quattuor', 'quin', 'sex', 'septen', 'octo', 'novem'], TENS = ['', 'dec', 'vigint', 'trigint', 'quadragint', 'quinquagint', 'sexagint', 'septuagint', 'octogint', 'nonagint'], LOW = ['', 'thousand', 'million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion'];
+  const unit = e => { if (e < LOW.length) return LOW[e]; const n = e - 1; return U[n % 10] + TENS[Math.floor(n / 10)] + 'illion' };
+  /** [digits, word]: 1,234 | 1.234 million */
+  function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
+  const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
+  const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
+  return { WORLDS, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+})();
+
+// Every picture in Saltwater, drawn as flat shapes in a 96 by 96 box. No outlines, no images.
+const Art = (() => {
+  const K = '#0F3A40', C = '#EF5B3F', D = '#C93F28', W = '#FFF7EA', T = '#1E8C8A', M = '#A6E3D6', S = '#FFD2A1', Y = '#FFC24B', B = '#B96A45', G = '#6CC4B8';
+  const p = (d, f, x = '') => `<path d="${d}" fill="${f}" ${x}/>`, r = (x, y, w, h, f, q = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}"/>`, c = (x, y, q, f) => `<circle cx="${x}" cy="${y}" r="${q}" fill="${f}"/>`, l = (d, s, w = 3) => `<path d="${d}" fill="none" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const sh = (x = 48, w = 34) => `<ellipse cx="${x}" cy="88" rx="${w}" ry="5" fill="#0F3A40" opacity=".16"/>`;
+  const awn = (x, y, w, n, a = C, b = W) => { let o = ''; const q = w / n; for (let i = 0; i < n; i++) o += p(`M${x + i * q},${y}h${q}v11a${q / 2},${q / 2} 0 0 1 ${-q},0z`, i % 2 ? b : a); return o };
+  const gear = (x, y, q, f) => { let o = ''; for (let a = 0; a < 360; a += 45) o += `<rect x="${x - q * .22}" y="${y - q * 1.3}" width="${q * .44}" height="${q * .6}" rx="1.500" fill="${f}" transform="rotate(${a} ${x} ${y})"/>`; return o + c(x, y, q, f) };
+  const cloud = (x, y, s, f) => p(`M${x},${y}h${40 * s}a${9 * s},${9 * s} 0 0 0 ${-2 * s},${-17 * s}a${13 * s},${13 * s} 0 0 0 ${-24 * s},${-5 * s}a${11 * s},${11 * s} 0 0 0 ${-14 * s},${22 * s}z`, f);
+  const star = (x, y, q, f) => p(`M${x},${y - q}L${x + q * .3},${y - q * .3}L${x + q},${y}L${x + q * .3},${y + q * .3}L${x},${y + q}L${x - q * .3},${y + q * .3}L${x - q},${y}L${x - q * .3},${y - q * .3}Z`, f);
+  const A = {
+    pops: () => sh() + r(22, 44, 52, 34, W, 5) + r(22, 44, 14, 34, '#FFE3C2', 5) + r(22, 58, 52, 7, C) + c(34, 80, 8, K) + c(62, 80, 8, K) + c(34, 80, 3, W) + c(62, 80, 3, W) + r(46, 14, 3.500, 32, B) + p('M16,26Q48,-8 80,26z', C) + p('M36,26Q40,8 48,8Q56,8 60,26z', W) + r(66, 26, 11, 17, Y, 5) + r(70, 42, 3, 8, B),
+    cards: () => sh() + r(45, 18, 6, 68, K, 3) + r(30, 84, 36, 5, K, 2) + [[14, 20, C, -7], [52, 16, T, 5], [18, 50, Y, 4], [54, 48, W, -5]].map(([x, y, f, a]) => `<g transform="rotate(${a} ${x + 14} ${y + 12})">${r(x, y, 29, 25, W, 3)}${r(x + 3, y + 3, 23, 14, f === W ? S : f, 1.500)}${p(`M${x + 3},${y + 17}l7,-7l6,5l5,-6l5,8z`, K)}${c(x + 21, y + 7, 2.500, W)}</g>`).join(''),
+    bikes: () => sh(48, 40) + l('M24,68L40,42H62L74,68M40,42L50,68L62,42M24,68H50', C, 5) + [24, 74].map(x => `<circle cx="${x}" cy="68" r="16" fill="none" stroke="${K}" stroke-width="5"/>` + c(x, 68, 3, K)).join('') + l('M62,42L59,31H69', K, 4) + r(32, 36, 16, 5, K, 2.500) + r(61, 40, 20, 14, B, 3) + p('M63,40q8,-13 16,0z', Y) + c(50, 68, 4, W),
+    tacos: () => sh(48, 40) + r(10, 32, 74, 44, T, 8) + r(10, 32, 74, 12, '#156E6E', 8) + awn(18, 38, 42, 6) + r(20, 50, 38, 15, K, 2) + r(16, 64, 46, 5, W, 2) + r(66, 46, 14, 16, M, 3) + c(27, 78, 9, K) + c(70, 78, 9, K) + c(27, 78, 3.500, W) + c(70, 78, 3.500, W) + p('M26,30a20,18 0 0 1 40,0z', Y) + p('M30,29a16,13 0 0 1 32,0z', '#E79A2B') + p('M32,18q4,-6 8,0q4,-7 9,-1q5,-5 9,2z', '#5DAE6B'),
+    bumper: () => p('M6,72q10,-7 21,0t21,0t21,0t21,0v16H6z', G) + r(66, 12, 3, 38, K) + p('M69,13l16,6l-16,7z', Y) + p('M12,54H84Q82,80 60,80H36Q14,80 12,54z', C) + r(8, 50, 80, 11, K, 5.500) + c(24, 55.500, 2.500, W) + c(40, 55.500, 2.500, W) + c(56, 55.500, 2.500, W) + c(72, 55.500, 2.500, W) + c(40, 34, 10, '#D98B5F') + p('M29,32a11,11 0 0 1 22,0z', T) + r(26, 30, 28, 4, T, 2) + p('M28,50q12,-13 24,0z', W) + p('M6,80q10,-6 21,0t21,0t21,0t21,0v9H6z', T),
+    surf: () => sh(48, 30) + [[24, C, W, -8], [44, Y, C, 0], [64, T, M, 8]].map(([x, a, b, t]) => `<g transform="rotate(${t} ${x + 5} 86)">${p(`M${x + 5},8C${x + 20},30 ${x + 18},70 ${x + 5},88C${x - 8},70 ${x - 10},30 ${x + 5},8z`, a)}${p(`M${x + 5},8C${x + 9},30 ${x + 9},70 ${x + 5},88C${x + 1},70 ${x + 1},30 ${x + 5},8z`, b)}</g>`).join('') + r(10, 56, 78, 6, B, 3) + r(14, 56, 5, 32, B) + r(79, 56, 5, 32, B),
+    arcade: () => p('M4,82q11,-7 22,0t22,0t22,0t22,0v8H4z', G) + r(18, 66, 5, 22, B) + r(45, 66, 5, 22, B) + r(73, 66, 5, 22, B) + r(8, 62, 80, 6, B, 2) + r(16, 34, 64, 28, W) + p('M12,35Q48,2 84,35z', C) + p('M36,35Q40,14 48,14Q56,14 60,35z', W) + r(46, 4, 3, 14, K) + p('M49,4l12,4l-12,5z', Y) + r(22, 42, 14, 20, K, 7) + r(60, 42, 14, 20, K, 7) + r(41, 40, 14, 22, T, 2) + r(44, 43, 8, 8, M, 1) + [20, 32, 44, 56, 68, 76].map(x => c(x, 37, 2, Y)).join(''),
+    hotel: () => sh(48, 40) + r(14, 34, 68, 53, W, 2) + r(14, 34, 14, 53, '#FFE3C2') + r(34, 18, 28, 69, '#FFFDF6') + p('M30,20L48,4L66,20z', T) + r(11, 31, 22, 5, T, 2) + r(63, 31, 22, 5, T, 2) + [40, 53, 66].map(y => [18, 68].map(x => r(x, y, 4.500, 8, K, 2) + r(x + 7, y, 4.500, 8, K, 2)).join('')).join('') + [26, 38, 50].map(y => r(39, y, 6, 8, Y, 3) + r(51, y, 6, 8, Y, 3)).join('') + awn(38, 63, 20, 4) + r(42, 73, 12, 14, K, 2),
+    ferry: () => p('M4,70q11,-7 22,0t22,0t22,0t22,0v18H4z', G) + r(26, 32, 44, 14, W, 3) + r(18, 44, 60, 14, W, 2) + p('M6,56H92L82,78H18z', C) + p('M6,56H92L90,61H8z', K) + r(38, 14, 12, 20, K, 1) + r(38, 19, 12, 6, Y) + r(56, 18, 10, 16, K, 1) + r(56, 22, 10, 5, Y) + cloud(6, 18, .55, W) + [24, 35, 46, 57, 68].map(x => c(x + 1, 51, 3, T)).join('') + r(32, 36, 32, 5, T, 1) + p('M4,79q11,-6 22,0t22,0t22,0t22,0v10H4z', T),
+    power: () => p('M4,72q11,-7 22,0t22,0t22,0t22,0v17H4z', G) + r(45, 34, 7, 54, W) + r(45, 34, 3, 54, '#FFE3C2') + [0, 120, 240].map(a => `<path d="M48.500,34C44,24 45,8 48.500,-2C54,8 54,24 48.500,34z" fill="${W}" transform="rotate(${a + 15} 48.500 32) translate(0 4) scale(1 .9)" class="spin"/>`).join('') + c(48.500, 32, 5, C) + p('M22,44l-10,17h8l-4,13l14,-19h-8z', Y) + p('M80,40l-10,17h8l-4,13l14,-19h-8z', Y) + p('M4,80q11,-6 22,0t22,0t22,0t22,0v9H4z', T),
+    bubble: () => sh() + p('M28,30H68L62,86H34z', M) + p('M30,46H66L62,86H34z', C) + [[41, 76], [50, 79], [57, 74], [46, 68], [54, 65]].map(([x, y]) => c(x, y, 4, K)).join('') + r(24, 25, 48, 7, W, 3.500) + `<rect x="50" y="4" width="6" height="44" rx="3" fill="${Y}" transform="rotate(12 53 26)"/>` + [[18, 50, 5], [80, 40, 7], [76, 62, 4], [14, 30, 3]].map(([x, y, q]) => c(x, y, q, W)).join(''),
+    kelp: () => sh(48, 40) + [22, 42, 62, 80].map((x, i) => l(`M${x},86q-9,-14 0,-28t0,-28t2,${-14 + i * 3}`, i % 2 ? '#5DAE6B' : '#3E8E5B', 6) + [70, 52, 34].map((y, j) => p(`M${x},${y}q${j % 2 ? -15 : 15},-3 ${j % 2 ? -17 : 17},-14q${j % 2 ? 14 : -14},0 ${j % 2 ? 17 : -17},14z`, i % 2 ? '#7CC98A' : '#5DAE6B')).join('')).join('') + r(6, 80, 84, 7, B, 3),
+    sub: () => p('M16,54a32,21 0 0 1 32,-21h14a26,21 0 0 1 0,42H48A32,21 0 0 1 16,54z', Y) + p('M16,56a32,19 0 0 0 32,19h14a26,20 0 0 0 26,-19z', '#E79A2B') + r(42, 20, 22, 15, Y, 4) + l('M56,20V9H67', K, 5) + [38, 55, 72].map(x => c(x, 53, 7, K) + c(x, 53, 4.500, M)).join('') + p('M16,54L5,41V67z', C) + [[8, 30, 3], [14, 20, 4], [6, 12, 2.500]].map(([x, y, q]) => c(x, y, q, W)).join(''),
+    clam: () => sh(48, 38) + p('M10,58C10,20 86,20 86,58Q48,70 10,58z', C) + [24, 36, 48, 60, 72].map(x => l(`M48,60L${x + (x - 48) * .5},36`, D, 3)).join('') + r(29, 44, 38, 25, W, 2) + p('M29,45L48,60L67,45z', '#FFE3C2') + c(48, 58, 4.500, C) + p('M10,62Q48,76 86,62Q82,86 48,86Q14,86 10,62z', D),
+    eel: () => l('M12,74C30,92 38,44 54,56S70,92 80,58S66,20 74,16', T, 13) + l('M12,74C30,92 38,44 54,56S70,92 80,58S66,20 74,16', M, 3) + c(75, 17, 11, T) + c(78, 14, 3.500, W) + c(79, 14, 1.800, K) + p('M34,14L20,38H30L24,58L44,32H33L42,14z', Y),
+    reef: () => sh(48, 40) + r(28, 34, 40, 52, S, 4) + r(28, 34, 12, 52, '#EDB27C', 4) + p('M22,36Q48,8 74,36z', C) + [44, 58].map(y => [36, 53].map(x => r(x, y, 8, 9, K, 4)).join('')).join('') + r(42, 72, 12, 14, T, 6) + l('M14,86V60M14,72L6,62M14,66L21,56', C, 6) + l('M82,86V56M82,74L90,64M82,66L75,56', Y, 6),
+    whale: () => p('M8,54C8,28 36,24 56,34C68,40 74,46 82,40Q76,28 84,22Q90,30 94,28Q94,42 88,48C84,72 62,82 42,82C22,82 8,72 8,54z', T) + p('M10,60C20,72 48,74 66,66C58,78 50,82 42,82C24,82 12,74 10,60z', M) + c(24, 50, 3, K) + l('M14,60q8,6 16,2', K, 2.500) + l('M36,22V10L48,7V18', W, 3.500) + c(33, 22, 4, W) + c(45, 18, 4, W) + l('M62,20V9', Y, 3.500) + c(59, 20, 4, Y),
+    wreck: () => sh(48, 42) + p('M8,54L84,44L74,82H22z', B) + p('M8,54L84,44L83,51L10,62z', '#8A4A2E') + l('M44,50L36,8', K, 4) + p('M36,12L66,18L62,38L41,40z', W) + p('M50,38l3,-9l6,2l3,7z', M) + c(34, 70, 5, K) + c(50, 68, 5, K) + c(66, 65, 5, K) + r(64, 26, 27, 13, C, 2) + r(68, 31, 19, 3, W, 1.500),
+    pearl: () => sh(48, 40) + p('M12,34L48,10L84,34z', W) + c(48, 25, 5, C) + r(14, 34, 68, 6, '#FFE3C2') + [18, 34, 54, 70].map(x => r(x, 41, 8, 34, W, 2) + r(x, 41, 3, 34, '#FFE3C2')).join('') + r(10, 75, 76, 6, W) + r(6, 81, 84, 6, '#FFE3C2') + c(48, 60, 11, M) + c(48, 60, 9, W) + c(45, 57, 2.500, '#fff'),
+    vent: () => p('M14,88L34,40H62L82,88z', K) + p('M14,88L34,40H42L30,88z', '#1D565C') + `<ellipse cx="48" cy="40" rx="14" ry="4" fill="${Y}"/>` + p('M36,40Q30,22 44,8Q42,20 52,22Q50,14 58,14Q66,28 60,40z', C) + p('M42,40Q40,28 49,24Q56,32 54,40z', Y) + l('M44,44L40,62L47,70L43,88', C, 4) + gear(76, 34, 9, W) + c(76, 34, 3.500, T),
+    kite: () => p('M50,6L78,34L44,66L24,28z', C) + p('M50,6L78,34L51,47z', Y) + p('M24,28L51,47L44,66z', T) + l('M44,66Q30,74 40,82T24,92', K, 2.500) + p('M34,72l-9,-3l3,9zM34,72l8,5l-9,3z', Y) + cloud(58, 78, .8, W),
+    wash: () => cloud(20, 50, 1.350, W) + p('M22,44q26,10 52,-2q-3,9 -8,10H28z', '#D7EBEA') + [[24, 64], [38, 72], [52, 64], [66, 72], [32, 82], [58, 84]].map(([x, y]) => p(`M${x},${y - 6}q6,8 0,11q-6,-3 0,-11z`, T)).join('') + [[14, 40, 5], [82, 34, 6], [74, 14, 4]].map(([x, y, q]) => c(x, y, q, M)).join('') + r(38, 34, 24, 9, Y, 3) + r(42, 27, 16, 8, C, 4),
+    gull: () => p('M6,34Q26,18 44,44Q40,54 32,52Q24,38 6,34z', W) + p('M90,26Q66,20 52,46Q58,54 64,50Q70,36 90,26z', '#FFE3C2') + p('M30,48Q50,34 68,50Q60,66 44,64Q32,62 30,48z', W) + c(68, 44, 9, W) + c(71, 42, 2, K) + p('M76,43l13,4l-13,4z', Y) + p('M62,36q6,-9 15,-2l-1,4z', C) + r(34, 66, 28, 20, B, 3) + p('M34,67l14,10l14,-10z', '#D98B5F') + l('M40,62V68M56,62V68', K, 2.500),
+    balloon: () => p('M48,4C74,4 82,30 70,46L56,62H40L26,46C14,30 22,4 48,4z', C) + p('M48,4C62,4 64,34 54,62H42C32,34 34,4 48,4z', W) + p('M48,4C54,14 53,44 50,62H46C43,44 42,14 48,4z', Y) + l('M41,62L43,74M55,62L53,74', K, 2) + r(39, 73, 18, 14, B, 3) + r(38, 72, 20, 4, '#8A4A2E', 2) + cloud(4, 82, .55, W),
+    rain: () => cloud(8, 34, 1, W) + [[18, 44], [30, 50], [42, 43]].map(([x, y]) => p(`M${x},${y - 6}q5,7 0,10q-5,-3 0,-10z`, T)).join('') + r(56, 26, 14, 9, C, 2) + p('M57,35H69V46Q80,52 80,62V82Q80,88 74,88H52Q46,88 46,82V62Q46,52 57,46z', M) + p('M46,64q8,-5 17,0t17,0V82Q80,88 74,88H52Q46,88 46,82z', T) + r(51, 66, 4, 16, W, 2),
+    bolt: () => cloud(18, 36, 1.500, K) + p('M52,34L30,64H46L36,92L70,54H53L62,34z', Y) + p('M52,34L30,64H40L58,34z', '#FFE08F'),
+    ship: () => p('M4,36C10,12 70,8 90,36C72,62 14,60 4,36z', C) + p('M4,36C12,28 72,26 90,36C72,46 12,46 4,36z', W) + p('M10,24L-1,14L0,34zM10,48L0,56L-1,38z', T, 'transform="translate(4 0)"') + r(32, 58, 34, 14, K, 6) + [39, 49, 59].map(x => c(x, 65, 3, Y)).join('') + l('M36,54V60M62,54V60', K, 2.500) + cloud(56, 88, .7, W),
+    star: () => c(66, 24, 15, W) + c(60, 20, 13, 'transparent') + star(18, 22, 9, Y) + star(38, 10, 5, W) + p('M4,72q11,-7 22,0t22,0t22,0t22,0v16H4z', K) + p('M44,20L72,60H44z', Y) + p('M40,28L18,60H40z', C) + r(41, 14, 3, 48, W) + p('M12,62H78L68,78H22z', W) + star(45, 70, 5, C),
+  };
+  const SKIN = ['#F7B58D', '#A9623F', '#D98B5F', '#7C452D', '#F9C9A2', '#C27A4E'], HAIR = ['#0F3A40', '#8A4A2E', '#EF5B3F', '#FFC24B', '#FFF7EA', '#2A1B18'], COAT = [C, T, Y, K, G, D];
+  /** A person for the crew. The same number always draws the same face. */
+  function face(n) {
+    const s = SKIN[n * 5 % 6], h = HAIR[(n * 7 + 1) % 6], a = COAT[n % 6], b = COAT[(n + 3) % 6], hat = n % 7, ex = n % 5;
+    const hair = [p('M20,40C18,12 62,12 60,40Q52,28 40,29Q28,28 20,40z', h), p('M18,54C12,14 68,14 62,54L56,54Q58,34 40,30Q22,34 24,54z', h), p('M22,34C26,14 54,14 58,34Q46,24 22,34z', h)][n % 3];
+    const hats = ['', p('M20,28Q40,20 60,28L56,12Q40,6 24,12z', b) + r(14, 26, 52, 5, b, 2.500), p('M22,28A18,17 0 0 1 58,28z', b) + p('M52,24h18q0,6 -6,6H50z', b), r(26, 4, 28, 22, K, 2) + r(26, 19, 28, 5, C) + r(17, 25, 46, 5, K, 2.500), p('M22,29Q40,2 58,29z', W) + r(21, 26, 38, 5, b, 2.500) + c(40, 12, 4, b), '', p('M20,30a20,18 0 0 1 40,0z', W) + r(20, 25, 40, 6, K, 2) + c(40, 20, 4, Y)][hat];
+    return `<svg viewBox="0 0 80 80" aria-hidden="true">${r(0, 0, 80, 80, ['#FFE3C2', M, '#FFC4A8', '#CFEDE4'][n % 4])}${p('M8,82C8,62 24,58 40,58S72,62 72,82z', a)}${p('M30,57Q40,70 50,57L48,50H32z', s)}${p('M28,60Q40,74 52,60L56,65Q40,82 24,65z', b)}${p('M23,34C23,20 57,20 57,34V42C57,54 48,60 40,60S23,54 23,42z', s)}${hair}${hats}${c(33, 41, 2.600, K)}${c(47, 41, 2.600, K)}${ex === 1 ? `<g fill="none" stroke="${K}" stroke-width="2.500"><circle cx="33" cy="41" r="6"/><circle cx="47" cy="41" r="6"/><path d="M39,41h2"/></g>` : ''}${ex === 2 ? p('M29,52Q35,46 40,50Q45,46 51,52Q45,56 40,53Q35,56 29,52z', h === s ? K : h) : l('M35,51q5,4 10,0', K, 2.500)}${ex === 3 ? c(28, 48, 3.500, '#EF8A6C') + c(52, 48, 3.500, '#EF8A6C') : ''}</svg>`;
+  }
+  const nav = { town: 'M4,20V10l8,-6l8,6v10h-5v-6H9v6z', crew: 'M12,12a4.500,4.500 0 1 0 0,-9a4.500,4.500 0 0 0 0,9zM3.500,21c0,-5 4,-7.500 8.500,-7.500s8.500,2.500 8.500,7.500z', up: 'M12,3l8,9h-5v9H9v-9H4z', inv: 'M12,2l3,6.500l7,.8l-5.200,4.800l1.400,7L12,17.600L5.800,21.100l1.400,-7L2,9.300l7,-.8z', more: 'M4,4h7v7H4zM13,4h7v7h-7zM4,13h7v7H4zM13,13h7v7h-7z' };
+  return { pic: id => `<svg viewBox="0 0 96 96" aria-hidden="true">${A[id]()}</svg>`, face, ids: Object.keys(A), nav: k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${nav[k]}" fill="currentColor"/></svg>`, pearl: `<svg class="pearl" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#A6E3D6"/><circle cx="10" cy="10" r="7" fill="#fff"/><circle cx="7.500" cy="7.500" r="2" fill="#A6E3D6"/></svg>` };
+})();
+
+// Saltwater: the screens. Reads the state, draws it, passes taps on to Core.
+{
+  const $ = id => document.getElementById(id), C = Core, { WORLDS, say, num, clock } = C, MODES = ['1', '10', '100', 'next', 'max'], MODE = { next: 'Next step', max: 'Max' };
+  const SKINS = [
+    { bg: ['#FFE3C2', '#FFD2A1', '#FFC08A', '#FFAE86', '#FF9C82', '#A6E3D6', '#7FD0C6', '#55B8B3', '#17736F', '#115A5B'], pale: 8 },
+    { bg: ['#C9EEE4', '#A6E3D6', '#7FD0C6', '#55B8B3', '#1B7278', '#17616A', '#13525D', '#10424E', '#0D3441', '#0A2733'], pale: 4 },
+    { bg: ['#FFF1DC', '#FFE0C7', '#FFCDB8', '#FFB8A8', '#D3EDF2', '#AEDCE8', '#86C6DA', '#1C5E79'], pale: 7 }];
+  const KEY = 'saltwater.'; let S, saveN = 0, tab = 'town', bands = [], shown = {}, down = false, canSave = true, wide = matchMedia('(min-width:900px)');
+  const set = (el, k, html) => { if (shown[k] !== html) { shown[k] = html; el.innerHTML = html } }, cls = (el, c, on) => { if (el.classList.contains(c) !== !!on) el.classList.toggle(c, !!on) }, W = () => WORLDS[S.cur], w = () => S.worlds[S.cur];
+  const stack = (v, d) => { const [a, b] = num(v, d); return `<b>$${a}</b>${b ? `<span>${b}</span>` : ''}` }, money = v => '$' + say(v, 2);
+
+  // ---------- saving: two copies, the newest good one wins
+  function save() { try { localStorage.setItem(KEY + (saveN++ % 2 ? 'a' : 'b'), JSON.stringify(S)); canSave = true } catch { if (canSave) toast('This browser is not letting the game save.'); canSave = false } }
+  function read() { let best = null; for (const k of 'ab') try { const q = localStorage.getItem(KEY + k); if (q) { const s = C.load(q, Date.now()); if (!best || s.now > best.now) best = s } } catch { /* try the other copy */ } return best }
+
+  // ---------- sound, made here
+  let ac = null; const tone = (f, t = 0, d = .12, v = .1, type = 'triangle', to) => { if (!ac || S.mute || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(), a = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, a); if (to) o.frequency.exponentialRampToValueAtTime(to, a + d); g.gain.setValueAtTime(v, a); g.gain.exponentialRampToValueAtTime(.0008, a + d); o.connect(g).connect(ac.destination); o.start(a); o.stop(a + d) };
+  const snd = { tap: () => tone(320, 0, .09, .1, 'sine', 520), coin: () => { tone(988, 0, .07, .05); tone(1319, .06, .16, .05) }, buy: () => tone(220, 0, .1, .13, 'triangle', 330), no: () => tone(150, 0, .1, .07), big: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .08, .3, .08)) };
+  addEventListener('pointerup', () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}) } catch { /* silent */ } }, true);
+
+  // ---------- little messages
+  let tq = [], tt = 0; function toast(s) { if (tq.length < 4) tq.push(s); if (!tt) pop() }
+  function pop() { const s = tq.shift(); if (!s) { tt = 0; return } $('toast').textContent = s; $('toast').classList.add('on'); tt = setTimeout(() => { $('toast').classList.remove('on'); tt = setTimeout(pop, 240) }, 1900) }
+  function ask(html, onYes) { const d = $('dlg'); d.innerHTML = html; d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.close(); if (b.value === 'yes' && onYes) onYes() }; if (!d.open) d.showModal() }
+
+  // ---------- the coast
+  function build() {
+    const k = SKINS[S.cur], t = $('town'); shown = {}; t.scrollTop = 0;
+    t.innerHTML = W().biz.map((b, i) => `<section class="band ${i >= k.pale ? 'pale' : ''}" style="--bg:${k.bg[i]};--fill:${i >= k.pale ? 'rgba(166,227,214,.3)' : 'rgba(255,255,255,.55)'}"><div class="tide"><svg viewBox="0 0 14 120" preserveAspectRatio="none"><path d="M1,0H5q9,15 2,30t0,30t0,30t0,30H1z" fill="currentColor"/></svg></div><button class="go" data-act="go" data-v="${i}"><span class="pic">${Art.pic(b.id)}<span class="who" hidden></span></span><span><h2>${b.name}</h2><span class="pay"></span><span class="time"></span><span class="step"></span></span></button><button class="buy" data-act="buy" data-v="${i}"></button></section>`).join('');
+    bands = [...t.children].map(el => ({ el, tide: el.querySelector('.tide'), go: el.querySelector('.go'), pay: el.querySelector('.pay'), time: el.querySelector('.time'), step: el.querySelector('.step'), who: el.querySelector('.who'), buy: el.querySelector('.buy') })); for (const q of bands) { q.pay.style.display = q.time.style.display = 'block' }
+  }
+  const faceN = (wi, i) => wi * 10 + i;
+  function paint() {
+    const s = w(), q = C.stats(S, S.cur), [a, b] = num(s.cash); set($('cash'), 'cash', `$${a}${b ? `<small>${b}</small>` : ''}`); set($('rate'), 'rate', C.perSec(S, S.cur) ? money(C.perSec(S, S.cur)) + ' a second' : 'Tap to earn');
+    set($('mode'), 'mode', 'Buy ' + (MODE[S.buy] || '×' + S.buy)); set($('gold'), 'gold', Art.pearl + S.gold); set($('world'), 'world', W().name); const left = S.boost - S.now; set($('boost'), 'boost', left > 0 ? '2× for ' + clock(Math.ceil(left / 6e4) * 60) : 'Free 2×'); cls($('boost'), 'on', left > 0);
+    bands.forEach((el, i) => {
+      const own = s.own[i], r = q.list[i], u = C.quote(S, S.cur, i), nx = C.nextStep(own), prev = nx ? (C.STEPS[C.STEPS.indexOf(nx) - 1] || { n: 0 }).n : 0, fast = s.crew[i] && r.time < .3;
+      cls(el.el, 'shut', !own); cls(el.el, 'fast', fast); cls(el.el, 'idle', own && !s.crew[i] && s.p[i] < 0 && S.taps < 12);
+      set(el.pay, 'p' + i, own ? (r.time < 1 && s.crew[i] ? money(r.rate) + '/s' : money(r.rev)) : 'Not open yet'); set(el.time, 't' + i, !own ? 'Pays ' + money(W().biz[i].rev) : fast ? 'Always running' : s.p[i] >= 0 ? clock((1 - s.p[i]) * r.time) : 'Tap · ' + clock(r.time));
+      set(el.step, 's' + i, own ? nx ? `${own}<i><b style="transform:scaleX(${((own - prev) / (nx.n - prev)).toFixed(3)})"></b></i>${nx.n}` : own + ' owned' : '');
+      set(el.buy, 'b' + i, own ? `<span>Buy ${u.n.toLocaleString('en-US')}</span>${stack(u.cost, 2)}` : `<span>Open for</span>${stack(u.cost, 2)}`); cls(el.buy, 'can', u.can); if (el.who.hidden === s.crew[i]) { el.who.hidden = !s.crew[i]; if (s.crew[i]) el.who.innerHTML = Art.face(faceN(S.cur, i)) }
+      const lab = W().biz[i].name + (own ? ', ' + own + ' owned' : ', not open'); if (shown['l' + i] !== lab) { shown['l' + i] = lab; el.go.setAttribute('aria-label', lab); el.buy.setAttribute('aria-label', (own ? 'Buy ' : 'Open ') + W().biz[i].name) }
+    });
+    let h = S.taps < 2 && S.cur === 0 && !s.crew[0] && s.p[0] < 0; const old = document.querySelector('.hint'); if (h && !old) { const e = document.createElement('div'); e.className = 'hint'; e.textContent = 'Tap the cart to sell'; bands[0].el.append(e) } else if (!h && old) old.remove();
+    const g = nextGoal(), gg = $('goal'); set(gg, 'goal', `<span>${g.ready ? 'Ready: ' : 'Next: '}${g.name}</span><span>${g.right}</span><i><b style="transform:scaleX(${Math.min(1, g.f).toFixed(3)})"></b></i>`); cls(gg, 'ready', g.ready); gg.dataset.v = g.tab;
+    const n = counts(); set($('nav'), 'nav' + '', [['town', W().name.replace('The ', '')], ['crew', 'Crew'], ['up', 'Upgrades'], ['inv', 'Investors'], ['more', 'Journey']].map(([k, t]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}"${tab === k ? ' aria-current="page"' : ''}>${Art.nav(k)}${t}${n[k] ? `<em>${n[k]}</em>` : ''}</button>`).join(''));
+  }
+  const crewReady = () => W().biz.filter((b, i) => !w().crew[i] && w().own[i] && w().cash >= b.crew).length, upReady = () => W().ups.filter(u => u.kind === 'cash' && !w().up[u.id] && w().cash >= u.cost).length;
+  const counts = () => { const n = C.waiting(S, S.cur), nw = S.worlds.findIndex(q => !q.open); return { crew: crewReady(), up: upReady(), inv: n >= 25 && n > w().inv ? '!' : 0, more: nw > 0 && S.worlds[nw - 1].cash >= WORLDS[nw].open ? '!' : 0 } };
+  /** The one thing to aim for: the cheapest of the next business, crew member and upgrade. */
+  function nextGoal() {
+    const s = w(), L = []; W().biz.forEach((b, i) => { if (!s.own[i]) L.push({ name: 'open ' + b.name, cost: b.cost, tab: 'town', i }); else if (!s.crew[i]) L.push({ name: 'hire ' + b.who.split(' ').slice(0, 2).join(' '), cost: b.crew, tab: 'crew' }) }); const u = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost)[0]; if (u && L.length < 9) L.push({ name: u.name, cost: u.cost, tab: 'up' });
+    const n = C.waiting(S, S.cur); if (n >= 25 && n >= s.inv * 2) return { name: 'sell up', right: '+' + say(n, 1) + ' investors', f: 1, ready: true, tab: 'inv' };
+    L.sort((a, b) => a.cost - b.cost); const g = L[0]; if (!g) return { name: 'more investors', right: say(n, 1), f: n / Math.max(25, s.inv * 2), tab: 'inv' }; return { ...g, right: money(g.cost), f: s.cash / g.cost, ready: s.cash >= g.cost };
+  }
+
+  // ---------- the panels
+  const act = (a, v, can, text, x = '') => `<button class="act ${can ? 'can' : ''} ${x}" data-act="${a}" data-v="${v}" data-k="${a}${v}">${text}</button>`, bar = f => `<span class="meter"><b style="width:${Math.min(100, Math.max(0, f * 100)).toFixed(1)}%"></b></span>`;
+  const P = {
+    crew() { const s = w(); return `<h2>Crew</h2><p>Hire someone and their business runs by itself, even while you are away.</p>` + W().biz.map((b, i) => ({ b, i })).sort((x, y) => s.crew[x.i] - s.crew[y.i] || x.i - y.i).map(({ b, i }) => `<div class="row"><span class="ico">${Art.face(faceN(S.cur, i))}</span><span><b>${b.who}</b><small>Runs ${b.name}</small></span>${s.crew[i] ? '<span class="done">Hired</span>' : !s.own[i] ? `<small>Open ${b.name} first</small>` : act('hire', i, s.cash >= b.crew, money(b.crew))}</div>`).join('') },
+    up() { const s = w(), U = W().ups.filter(u => u.kind === 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), n = upReady(); return `<h2>Upgrades</h2><p>Each one lasts until you sell up. ${Object.keys(s.up).length} bought so far.</p>${n ? act('upall', '', 1, n === 1 ? 'Buy the one I can afford' : `Buy all ${n} I can afford`, 'wide') : ''}` + U.slice(0, 14).map(u => `<div class="row"><span class="ico pad">${u.t >= 0 ? Art.pic(W().biz[u.t].id) : Art.pic(W().biz[W().biz.length - 1].id)}</span><span><b>${u.name}</b><small>${u.t === -2 ? `Each investor adds ${Math.round(u.x * 100)}% more` : u.t === -1 ? `Every business earns ×${u.x}` : `${W().biz[u.t].name} earns ×${u.x}`}</small></span>${act('up', u.id, s.cash >= u.cost, money(u.cost))}</div>`).join('') },
+    inv() {
+      const s = w(), q = C.stats(S, S.cur), n = C.waiting(S, S.cur), U = W().ups.filter(u => u.kind !== 'cash' && !s.up[u.id]).sort((a, b) => a.cost - b.cost), e = q.eff, now = 1 + s.inv * e, then = 1 + (s.inv + n) * .02, need = Math.pow((s.got + n + 1) / 150, 2) * W().div;
+      return `<h2>Investors</h2><p>Sell up and you start ${W().name} again from one ${W().biz[0].name === 'Ice Pops' ? 'ice pop cart' : W().biz[0].name.toLowerCase()}. Your investors come with you, and each one makes everything earn more, for good.</p>
+      <div class="big"><p>Working for you now</p><strong>${say(s.inv, 2)}</strong><p>Each adds ${Math.round(e * 100)}%, so everything earns ×${say(now, 2)}.</p><p>Waiting to join</p><strong>${say(n, 2)}</strong><p>${n ? `Sell up and you restart at ×${say(then, 2)}.` : `The next one arrives after you earn ${money(Math.max(0, need - s.life))} more.`}</p>${n ? '' : bar(s.life / need)}${act('sell', '', n > 0, n ? 'Sell up' : 'Nobody waiting yet', 'wide')}</div>
+      ${s.resets || s.inv ? `<h3>Spend investors</h3><p>Strong, but the investors you spend leave for good.</p>` + U.slice(0, 8).map(u => `<div class="row two"><span><b>${u.name}</b><small>${u.kind === 'gift' ? 'Added right away' : `Every business earns ×${u.x}`}</small></span>${act('up', u.id, s.inv >= u.cost, say(u.cost, 0) + ' investors')}</div>`).join('') : ''}`;
+    },
+    more() {
+      const G = C.GOALS, find = id => G.find(g => g.id === id), path = ['crew0', 'biz0', 'crewall0', 'all0_25', 'reset0_1', 'all0_100', 'open1', 'crewall1', 'reset1_1', 'open2', 'crewall2', 'reset2_1', 'all0_500', 'all1_500', 'all2_500'].map(find); let now = 0; const S_ = S, s = w(), mn = C.minOwn(s), na = C.nextAll(mn);
+      const left = G.filter(g => !S.ach[g.id] && (g.get(S) / g.need > 0 || g.id.includes('0'))).sort((a, b) => b.get(S) / b.need - a.get(S) / a.need).slice(0, 8);
+      return `<h2>Your journey</h2><ol class="map">${path.map(g => { const ok = S_.ach[g.id], v = g.get(S), cur = !ok && !now++; return `<li class="${ok ? 'ok' : cur ? 'now' : ''}"><b>${g.name}</b>${cur ? `<small>${Math.min(v, g.need)} of ${g.need}. Pays ${g.gold} pearls.</small><i><b style="width:${Math.min(100, v / g.need * 100)}%"></b></i>` : ok ? '<small>Done</small>' : ''}</li>` }).join('')}</ol>
+      <h3>Worlds</h3><p>Each has its own money, crew and investors. They all keep running at once.</p><div class="worlds">${WORLDS.map((q, i) => { const o = S.worlds[i].open, can = !o && S.worlds[i - 1].open && S.worlds[i - 1].cash >= q.open; return `<button data-act="world" data-v="${i}" data-k="w${i}" class="${i === S.cur ? 'on' : ''}">${Art.pic(['pops', 'sub', 'balloon'][i])}${q.name}<small>${o ? i === S.cur ? 'You are here' : 'Visit' : can ? 'Open now' : money(q.open) + ' from ' + WORLDS[i - 1].name}</small></button>` }).join('')}</div>
+      <h3>Milestones on ${W().name}</h3><p>${na ? `Own ${na} of every business and they all run twice as fast. Your lowest is ${mn}.` : 'Every shared milestone is yours.'}</p>${na ? bar(mn / na) : ''}${W().biz.map((b, i) => { const nx = C.nextStep(s.own[i]); return s.own[i] && nx ? `<div class="row two"><span><b>${b.name}</b><small>At ${nx.n}: ${nx.k === 'speed' ? 'runs twice as fast' : 'earns ×' + nx.x}</small></span><span class="done">${s.own[i]} / ${nx.n}</span></div>` : '' }).join('')}
+      <h3 id="shop">Pearl shop</h3><p>You have ${S.gold} pearls. They come from goals, never from real money.</p>
+      ${C.WARPS.map((q, i) => `<div class="row two"><span><b>Skip ${q.h === 4 ? '4 hours' : q.h === 24 ? 'a day' : 'a week'}</b><small>${money(C.perSec(S, S.cur) * q.h * 3600)} for ${W().name} now</small></span>${act('warp', i, S.gold >= q.cost && C.perSec(S, S.cur) > 0, q.cost + ' pearls')}</div>`).join('')}
+      <div class="row two"><span><b>Bigger profits, forever</b><small>Everywhere earns ×${S.mult + 2}. Now ×${S.mult + 1}.</small></span>${act('mult', '', S.gold >= C.multCost(S), C.multCost(S) + ' pearls')}</div>
+      ${C.OUTFITS.map(o => `<div class="row two"><span><b>${o.name}</b><small>${o.text}. One outfit at a time.</small></span>${S.have[o.id] ? act('wear', o.id, S.wear !== o.id, S.wear === o.id ? 'Wearing' : 'Wear') : act('wear', o.id, S.gold >= o.cost, o.cost + ' pearls')}</div>`).join('')}
+      <h3>Closest goals</h3><p>${Object.keys(S.ach).length} of ${G.length} done.</p>${left.map(g => `<div class="row two"><span><b>${g.name}</b>${bar(g.get(S) / g.need)}</span><span class="done">${g.gold} ${Art.pearl}</span></div>`).join('')}
+      <h3>Settings</h3><div class="tools">${act('mute', '', 0, S.mute ? 'Sound is off' : 'Sound is on')}${act('export', '', 0, 'Copy my save')}${act('import', '', 0, 'Load a save')}${act('wipe', '', 0, 'Erase and restart')}</div><textarea id="code" aria-label="Save text" placeholder="Paste a copied save here, then press Load a save" spellcheck="false"></textarea>`;
+    },
+  };
+  let ph = '', pk = ''; function panel(force) {
+    const el = $('panel'), k = tab === 'town' ? 'crew' : tab, vis = wide.matches || tab !== 'town'; el.hidden = !vis; $('town').hidden = !wide.matches && tab !== 'town'; if (!vis) { ph = ''; return } if (down && !force) return;
+    const box = $('code'), typed = box && box.value, foc = document.activeElement; if (box && foc === box && !force) return; const h = P[k](); if (h === ph) return; const f = foc && el.contains(foc) && foc.dataset.k, y = el.scrollTop; ph = h; el.innerHTML = h; el.scrollTop = pk === k ? y : 0; pk = k; if (typed && $('code')) $('code').value = typed; if (f) { const b = el.querySelector(`[data-k="${f}"]`); b && b.focus({ preventScroll: true }) }
+  }
+  const go = t => { tab = t; paint(); panel(true) };
+
+  // ---------- what a tap does
+  const DO = {
+    go(i) { if (C.start(S, S.cur, i)) snd.tap(); else if (!w().own[i]) DO.buy(i) },
+    buy(i) { const was = w().own[i], r = C.buy(S, S.cur, i), b = W().biz[i]; if (!r) { snd.no(); return false } snd.buy(); if (!was) { snd.big(); toast(b.name + ' is open!') } for (const q of r.steps.slice(-1)) { snd.big(); toast(`${q.n} ${b.name}: ${q.k === 'speed' ? 'twice as fast' : 'earns ×' + q.x}`) } for (const n of r.all.slice(-1)) toast(`${n} of everything: all twice as fast`); return true },
+    hire(i) { if (C.hire(S, S.cur, +i)) { snd.big(); toast(W().biz[i].who + ' is on the job') } else snd.no() }, up(i) { const u = W().ups[i]; if (C.upgrade(S, S.cur, +i)) { snd.big(); toast(u.name) } else snd.no() },
+    upall() { let n = 0, u; while ((u = W().ups.filter(u => u.kind === 'cash' && !w().up[u.id]).sort((a, b) => a.cost - b.cost)[0]) && C.upgrade(S, S.cur, u.id)) n++; if (n) { snd.big(); toast(n + (n === 1 ? ' upgrade bought' : ' upgrades bought')) } },
+    sell() { const n = C.waiting(S, S.cur); if (n < 1) return snd.no(); ask(`<div class="pix">${Art.pic(W().biz[0].id)}</div><h2>Sell up ${W().name}?</h2><strong>+${say(n, 2)} investors</strong><p>Your money, businesses, crew and upgrades here go. Investors, pearls, goals and your other worlds stay.</p><button class="act can wide" value="yes">Sell up</button><button class="act wide" value="no">Not yet</button>`, () => { const k = C.reset(S, S.cur); snd.big(); toast(say(k, 1) + ' investors joined you'); save(); go('town'); $('town').scrollTop = 0 }) },
+    tab(v) { go(v) }, goal(v) { go(v); if (v === 'town') { const i = w().own.findIndex(n => !n); if (i >= 0) bands[i].el.scrollIntoView({ block: 'center' }) } }, mode() { S.buy = MODES[(MODES.indexOf(S.buy) + 1) % MODES.length]; snd.tap() },
+    boost() { if (C.boost(S)) { snd.big(); toast('Everything earns 2× for 4 more hours') } else toast('Topped up. Come back later for more.') }, shop() { go('more'); $('shop').scrollIntoView() },
+    world(i) { i = +i; if (S.worlds[i].open) { S.cur = i; build(); go(wide.matches ? tab : 'town') } else if (C.openWorld(S, i)) { S.cur = i; build(); go('town'); snd.big(); ask(`<div class="pix">${Art.pic(['pops', 'sub', 'balloon'][i])}</div><h2>${WORLDS[i].name} is open</h2><p>New businesses, a new crew and its own investors. Your other worlds keep earning.</p><button class="act can wide" value="no">Go in</button>`) } else { snd.no(); toast(money(WORLDS[i].open) + ' opens ' + WORLDS[i].name) } },
+    warp(i) { const v = C.warp(S, +i); if (v) { snd.big(); toast('+' + money(v)) } else snd.no() }, mult() { if (C.buyMult(S)) { snd.big(); toast('Everything earns ×' + (S.mult + 1) + ' forever') } else snd.no() }, wear(v) { if (C.wear(S, v)) snd.big(); else snd.no() }, mute() { S.mute = !S.mute },
+    export() { const t = JSON.stringify(S), b = $('code'); b.value = t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Save copied'), () => { b.select(); toast('Select the text below and copy it') }) },
+    import() { try { S = C.load($('code').value, Date.now()); $('code').value = ''; save(); build(); toast('Save loaded') } catch { toast('That is not a Saltwater save') } },
+    wipe() { ask(`<h2>Erase everything?</h2><p>All worlds, investors and pearls go. This cannot be undone.</p><button class="act can wide" value="yes">Erase and restart</button><button class="act wide" value="no">Keep playing</button>`, () => { S = C.fresh(Date.now()); save(); save(); build(); go('town') }) },
+  };
+  let rep = 0, held = false; const stop = () => { clearTimeout(rep); rep = 0; down = false };
+  document.addEventListener('pointerdown', e => { down = true; held = false; const b = e.target.closest('.buy'); if (!b) return; clearTimeout(rep); const again = () => { held = true; if (DO.buy(+b.dataset.v)) { paint(); rep = setTimeout(again, 110) } }; rep = setTimeout(again, 450) }); for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, stop); $('town').addEventListener('scroll', () => clearTimeout(rep), { passive: true });
+  $('app').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (held && b.classList.contains('buy')) { held = false; return } const v = b.dataset.v; DO[b.dataset.act](/^(go|buy)$/.test(b.dataset.act) ? +v : v); paint(); panel(true) });
+
+  // ---------- time
+  let lastF = 0, lastP = 0, lastQ = 0, lastS = 0;
+  function away(r) { const g = r.got.map((v, i) => ({ v, i })).filter(x => x.v > 0); if (r.t < 120 || !g.length) return; ask(`<div class="pix">${Art.pic('ferry')}</div><h2>Welcome back</h2><p>You were gone ${clock(r.t)}. Your crew earned:</p>${g.map(x => `<strong>${money(x.v)}</strong><p>on ${WORLDS[x.i].name}</p>`).join('')}<button class="act can wide" value="no">Lovely</button>`) }
+  function frame(ms) {
+    requestAnimationFrame(frame); if (ms - lastF < 30) return; lastF = ms; const r = C.advance(S, Date.now()); if (r.t > 120) away(r);
+    if (r.last && (wide.matches || tab === 'town')) r.last.forEach((v, i) => { if (v > 0 && !(w().crew[i] && C.stats(S, S.cur).list[i].time < 1)) { if (!w().crew[i]) snd.coin(); const e = document.createElement('span'); e.className = 'up'; e.textContent = '+' + money(v); bands[i].el.append(e); setTimeout(() => e.remove(), 900) } });
+    bands.forEach((b, i) => { const p = w().p[i], t = b.el.classList.contains('fast') ? '' : p >= 0 && w().own[i] ? `translateX(${(-100 + p * 100).toFixed(2)}%)` : 'translateX(-101%)'; if (b.t !== t) b.tide.style.transform = b.t = t });
+    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } panel() } if (ms - lastS > 5000) { lastS = ms; save() }
+  }
+  const old = read(); S = old || C.fresh(Date.now()); build(); if (old) away(C.advance(S, Date.now())); paint(); panel(); requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save() }); addEventListener('pagehide', save); wide.addEventListener('change', () => { ph = ''; panel(true) });
+  window.__salt = { get S() { return S }, set S(v) { S = v; build(); ph = ''; paint(); panel(true) }, save };
+}
+</script></body></html>
