@@ -59,7 +59,7 @@ export const DEFAULT_CAP = 1;
 export const HELD_DAYS = 14;
 
 // What one stop costs, low to high, from trips actually taken.
-const USUAL: Record<AgentId, [number, number]> = { voss: [0.1, 0.3], chassis: [0.08, 0.2], vee: [0.02, 0.06], quill: [0.04, 0.12], milo: [0.04, 0.12], pip: [0.02, 0.08], blip: [0.02, 0.06] };
+const USUAL: Record<AgentId, [number, number]> = { voss: [0.15, 0.35], chassis: [0.08, 0.2], vee: [0.02, 0.06], quill: [0.05, 0.15], milo: [0.06, 0.15], pip: [0.02, 0.08], blip: [0.01, 0.05] };
 export function usualCost(stops: Pick<TripStop, "who">[]): [number, number] {
   return [0, 1].map((k) => Math.max(0.05, Math.round(stops.reduce((n, s) => n + USUAL[s.who][k], 0) * 20) / 20)) as [number, number];
 }

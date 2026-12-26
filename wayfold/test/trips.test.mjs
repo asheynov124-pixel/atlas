@@ -215,6 +215,23 @@ test("research searches the web, within the money, and falls back when a search 
   assert.equal(claude.seen.at(-1).tools[0].max_uses, 1);
 });
 
+test("what's said between searches doesn't run together", async () => {
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(1000);
+    s.text("Looking.");
+    s.search();
+    s.found("https://a.example/x");
+    s.search();
+    s.found("https://a.example/y");
+    s.text("Found it.");
+    s.end("end_turn", { input_tokens: 1000, output_tokens: 500 });
+  });
+  const r = await go(job(0));
+  assert.equal(r.text, "Looking.\n\nFound it.");
+  assert.equal(r.last.sources.length, 2, "with nothing cited, the pages it read are listed");
+});
+
 test("a redo shows the earlier version and your note", async () => {
   claude.script.push(writes("Better"));
   const j = job(1);
