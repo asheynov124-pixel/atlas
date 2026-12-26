@@ -183,6 +183,31 @@ button:disabled { opacity: .45; cursor: default; }
 .you b { font-weight: 600; }
 .you small { color: var(--soft); font-size: 14px; line-height: 1.4; }
 
+/* The verdict on three takes */
+.verdict { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--marker); color: #14212b; }
+.verdict h2 { font-size: 21px; line-height: 1.25; font-weight: 800; }
+.take summary { min-height: 44px; cursor: pointer; list-style: none; }
+.take summary::-webkit-details-marker { display: none; }
+.take summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.take[open] summary::after { transform: rotate(-135deg); }
+
+/* Apps that run in the chat */
+.app-past { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.app-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); overflow: hidden; }
+.app-card header, .app-card footer, .app-problem { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.app-card header .row-text { flex: 1; }
+.app-card footer { flex-wrap: wrap; padding-left: 8px; }
+.app-card footer .btn { padding-inline: 13px; font-size: 14px; }
+.app-stage { height: min(480px, 62dvh); border-block: 1px solid var(--line); background: var(--paper); }
+.app-stage iframe { display: block; width: 100%; height: 100%; border: 0; color-scheme: light dark; }
+.app-stage iframe[hidden] { display: none; }
+.app-stage pre { height: 100%; margin: 0; padding: 14px; overflow: auto; background: var(--panel); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: normal; }
+.app-problem { flex-wrap: wrap; background: var(--marker); color: #14212b; font-size: 15px; line-height: 1.35; }
+.app-problem span { flex: 1 1 200px; }
+.app-problem .btn { background: #14212b; color: #fff; }
+.app-card.at-full { position: fixed; inset: 0; z-index: 10; border: 0; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.at-full .app-stage { flex: 1; height: auto; min-height: 0; }
+
 /* Kept */
 .kept { gap: 14px; }
 .kept-intro, .kept-when { color: var(--soft); font-size: 15px; line-height: 1.45; }
@@ -292,4 +317,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .sheet { inset: 0; margin: auto; height: fit-content; border-radius: 24px; }
   .toast-box { left: 320px; bottom: 116px; }
 }
-@media (min-width: 1240px) { .council { grid-template-columns: repeat(3, minmax(0, 1fr)); } .thread:has(.council) { max-width: 1000px; } }
+@media (min-width: 1240px) {
+  .app-card.at-side { position: fixed; top: 0; right: 0; bottom: 0; width: 38vw; max-width: 620px; border-width: 0 0 0 1px; border-radius: 0; }
+  .at-side .app-stage { flex: 1; height: auto; min-height: 0; }
+  .main:has(.app-card.at-side) { padding-right: min(38vw, 620px); } .council { grid-template-columns: repeat(3, minmax(0, 1fr)); } .thread:has(.council) { max-width: 1000px; } }

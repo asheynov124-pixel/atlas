@@ -17,6 +17,7 @@ export type Msg = {
   streaming?: boolean;
   partial?: boolean; // the app closed before this reply finished
   council?: CouncilPart[];
+  verdict?: Omit<CouncilPart, "agentId">; // one call, made from the three takes
   skillId?: string;
   thinking?: string; // summary of Claude's reasoning
   think?: ThinkKey; // depth or mode used
@@ -100,6 +101,7 @@ export function toApiMessages(messages: Msg[], names: Record<string, string>): A
       content = m.council
         .filter((p) => p.content.trim())
         .map((p) => `**${names[p.agentId] ?? p.agentId}:** ${p.content}`)
+        .concat(m.verdict?.content ? `**Verdict:** ${m.verdict.content}` : [])
         .join("\n\n");
     }
     if ((!content.trim() && !m.files?.length) || m.error) continue;

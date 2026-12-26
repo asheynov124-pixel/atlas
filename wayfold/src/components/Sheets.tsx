@@ -17,7 +17,7 @@ export function PortalSheet({ onClose, onAngle, onElse, onThree, onRoad }: { onC
     <Sheet title="Take this somewhere else" onClose={onClose}>
       <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer on its own road" onClick={onAngle} />
       <Row icon={<Figure who="milo" size={30} />} title="Ask someone else" note="A second crew member answers too" onClick={onElse} />
-      <Row icon={<Icon d={I.three} />} title="Get three takes" note="Dr. Voss, Quill and Milo, side by side" onClick={onThree} />
+      <Row icon={<Icon d={I.three} />} title="Get three takes" note="Dr. Voss, Quill and Milo, then one verdict" onClick={onThree} />
       <Row icon={<Icon d={I.road} />} title="Start a new road from here" note="A copy that goes its own way. The original stays as it is." onClick={onRoad} />
     </Sheet>
   );
@@ -62,7 +62,7 @@ export function PlusSheet(p: PlusProps) {
       <Row icon={<Icon d={I.photo} />} title="Photo or file" note="Pictures, PDFs, Word documents, text" onClick={p.onFiles} />
       {p.suggested && !p.skill && <Row icon={<Icon d={I.bolt} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
       {p.skillCount > 0 && <Row icon={<Icon d={I.bolt} />} title={p.skill ? "Change the skill" : "Use a skill"} note={p.skill ? `Using ${p.skill.name}` : `${p.skillCount} to choose from`} onClick={p.onSkills} />}
-      <Row icon={<Icon d={I.three} />} title="Get three takes" note={p.canThree ? "Dr. Voss, Quill and Milo, side by side" : "Type a question first"} disabled={!p.canThree} onClick={p.onThree} />
+      <Row icon={<Icon d={I.three} />} title="Get three takes" note={p.canThree ? "Dr. Voss, Quill and Milo, then one verdict" : "Type a question first"} disabled={!p.canThree} onClick={p.onThree} />
       <div className="field">
         <label htmlFor="think">
           <b>How hard to think</b>

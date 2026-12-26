@@ -6,14 +6,14 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const plain = (t: string) =>
   t
-    .replace(/```[\s\S]*?(```|$)/g, " code ")
+    .replace(/```[\s\S]*?(```|$)/g, " (code) ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
     .replace(/[*_`|]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 
-const textOf = (m: Msg) => [m.council ? m.council.map((p) => p.content).join("\n") : m.content, ...(m.files ?? []).map((f) => f.name)].filter(Boolean).join("\n");
+const textOf = (m: Msg) => [m.council ? [m.verdict?.content ?? "", ...m.council.map((p) => p.content)].join("\n") : m.content, ...(m.files ?? []).map((f) => f.name)].filter(Boolean).join("\n");
 // Same length in and out, so a match in the folded text points at the same place in the original.
 const fold = (t: string) => Array.from(t, (c) => c.normalize("NFD")[0].toLowerCase()[0] ?? c).join("");
 

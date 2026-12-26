@@ -1,12 +1,14 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { AGENTS, MODELS, THINKING } from "@/lib/crew";
 import type { Msg } from "@/lib/store";
+import { findApp } from "@/lib/apps";
+import { AppCard, AppComing, type AppAct } from "./AppCard";
 import { Figure, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 
-export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget";
+export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
 
 function lastLine(t: string): string {
   const lines = t.trim().split(/\n+/).filter((l) => l.trim());
@@ -14,10 +16,30 @@ function lastLine(t: string): string {
   return l.length > 140 ? "…" + l.slice(-140) : l;
 }
 
-type Props = { m: Msg; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string) => void };
+type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void };
+
+/** The words of an answer, with any app in it running. */
+function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | "copied" | "act">) {
+  const found = useMemo(() => findApp(m.content), [m.content]);
+  const text = (t: string, more = false) =>
+    (t || more) && (
+      <div className="prose">
+        <Markdown text={t} />
+        {more && <span className="caret" />}
+      </div>
+    );
+  if (!found || (!found.done && !m.streaming) || (found.done && !m.streaming && !app)) return text(m.content, m.streaming);
+  return (
+    <>
+      {text(found.before)}
+      {m.streaming || !app ? <AppComing app={found} /> : <AppCard app={found} {...app} busy={busy} copied={copied} act={(what, extra) => act(what, m.id, extra)} />}
+      {text(found.after)}
+    </>
+  );
+}
 
 /** One answer, or three takes, with what you can do next. */
-export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, skillName, act }: Props) {
+export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act }: Props) {
   const [open, setOpen] = useState(false);
   const again = last && (
     <button className="btn" onClick={() => act("retry", m.id)} disabled={busy}>
@@ -48,6 +70,8 @@ export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, sk
   );
 
   if (m.council) {
+    const [call, ...more] = (m.verdict?.content ?? "").split("\n");
+    const why = more.join("\n").trim();
     return (
       <article className="reply">
         <div className="who">
@@ -58,14 +82,32 @@ export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, sk
           </span>
           <b>Three takes</b>
         </div>
+        {m.verdict && (
+          <section className="verdict">
+            {m.verdict.content ? (
+              <>
+                <h2>{call}</h2>
+                {why && (
+                  <div className="prose">
+                    <Markdown text={why} />
+                  </div>
+                )}
+              </>
+            ) : m.verdict.error ? (
+              <p>The verdict didn&apos;t come through: {m.verdict.error}</p>
+            ) : (
+              <p role="status">Weighing the three…</p>
+            )}
+          </section>
+        )}
         <div className="council">
           {m.council.map((p) => (
-            <section key={p.agentId} className="card take">
-              <div className="who">
+            <details key={p.agentId} className="card take" open={!m.verdict?.content}>
+              <summary className="who">
                 <Figure who={p.agentId} size={34} thinking={!p.done} />
                 <b>{AGENTS[p.agentId].name}</b>
                 <span>{AGENTS[p.agentId].role}</span>
-              </div>
+              </summary>
               {p.error ? (
                 <div className="err">{p.error}</div>
               ) : (
@@ -77,7 +119,7 @@ export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, sk
               {p.note && <div className="note">{p.note}</div>}
               {/* A finished answer always has a cost, even if it is 0. */}
               {!m.streaming && p.cost === undefined && <div className="note">Unfinished.</div>}
-            </section>
+            </details>
           ))}
         </div>
         {acts}
@@ -122,10 +164,7 @@ export const Reply = memo(function Reply({ m, last, past, busy, kept, copied, sk
         <div className="err">{m.error}</div>
       ) : (
         (m.content || !m.streaming) && (
-          <div className="prose">
-            <Markdown text={m.content} />
-            {m.streaming && <span className="caret" />}
-          </div>
+          <Body m={m} app={app} busy={busy} copied={copied} act={act} />
         )
       )}
       {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}

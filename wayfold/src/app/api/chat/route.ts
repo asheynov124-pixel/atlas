@@ -83,6 +83,15 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
     day: "numeric",
     timeZone: "America/New_York",
   });
+  if (mode === "verdict") {
+    return [
+      "Three members of an assistant crew each answered the same question. You read their takes and make one call for the user.",
+      `Today is ${today}.`,
+      "Weigh the reasons, not the votes. Be decisive, and never invent facts the takes don't contain.",
+      "Write in plain English, in exactly this shape. First line: the call itself in under 12 words, with no label, no Markdown and no quotation marks. Then a blank line, then one or two sentences on the reason that settles it. Then, only if they truly disagree about something that matters, a new paragraph that starts with **Where they split:** and says who thinks what, in one or two sentences.",
+      ...(you.notes ? ["The user wrote these notes about themselves:", you.notes] : []),
+    ].join("\n");
+  }
   const lines = [
     agent.prompt,
     "",
@@ -200,8 +209,8 @@ export async function POST(request: Request) {
   const opt = THINKING[think];
   const method: ThinkKey | undefined = opt.kind === "mode" ? think : agent.method;
   const methodOpt = method ? THINKING[method] : undefined;
-  const effort = (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
-  const maxTokens = mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
+  const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
+  const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
   // The skill block is large and identical turn to turn, so it's cached.
   const sys = systemPrompt(agentId, mode, method, readYou(body.you));
   const system = skill
@@ -220,7 +229,7 @@ export async function POST(request: Request) {
       try {
         const convo: BetaMessageParam[] = messages.map((m, i) => toBlocks(m, i === lastFiles));
         // Three-takes answers stay short and fast, so they skip web search.
-        let useWeb = !!methodOpt?.web && mode !== "council";
+        let useWeb = !!methodOpt?.web && mode !== "council" && mode !== "verdict";
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
         let inTok = 0;
         let outTok = 0;

@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { findApp, savedKey, versionsOf } from "@/lib/apps";
 import { ACCEPT, MOST, attach, filesIn, fits, loadData, readFile, saveData, tidy, type FileRef } from "@/lib/files";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { roadsOf, snippetOf, whenShort } from "@/lib/lists";
@@ -159,7 +160,7 @@ export default function Wayfold() {
     void vault.start().then(() => {
       setLoaded(true);
       // Only when every chat could be read: otherwise their files would look unused.
-      if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => filesIn(c.messages).map((f) => f.id))));
+      if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => [savedKey(c.rootId), ...filesIn(c.messages).map((f) => f.id)])));
     });
   }, []);
 
@@ -196,6 +197,9 @@ export default function Wayfold() {
   const think: ThinkKey = (active ? active.think : newThink) ?? "auto";
   const skill = skills.find((k) => k.id === skillId);
   const shown = useMemo(() => (active ? current(active.messages) : []), [active]);
+  // Reading every answer for apps on each streamed word would be wasteful, so wait for it to finish.
+  const lastDone = shown.findLast((m) => m.role === "assistant" && !m.streaming)?.id;
+  const apps = useMemo(() => versionsOf(shown.filter((m) => !m.streaming)), [lastDone, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
   const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
   // The last three conversations, each at the road you used last.
@@ -487,6 +491,25 @@ export default function Wayfold() {
         charge(r.cost);
       }),
     );
+    // Then one call from the three, unless you stopped it or fewer than two of them answered.
+    const takes = vault.chats.get(chat.id)?.messages.find((m) => m.id === msgId)?.council?.filter((p) => p.content.trim() && !p.error) ?? [];
+    if (takes.length > 1 && !ctrl.signal.aborted) {
+      const setVerdict = (verdict: Msg["verdict"]) => patchMsg(chat.id, msgId, (m) => ({ ...m, verdict }));
+      setVerdict({ content: "", done: false });
+      const r = await streamReply(
+        {
+          agentId: "blip",
+          model: "sonnet",
+          messages: [...history, { role: "assistant", content: takes.map((p) => `**${NAMES[p.agentId]}:** ${p.content}`).join("\n\n") }, { role: "user", content: "Read the three takes and give me the verdict." }],
+          mode: "verdict",
+          you: { ...you, name },
+        },
+        (live) => setVerdict({ content: live.text, done: false }),
+        ctrl.signal,
+      );
+      setVerdict({ content: r.text, done: true, error: r.text ? undefined : (r.error ?? r.note), cost: r.cost });
+      charge(r.cost);
+    }
     patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, note: notSent(left) }));
     setBusy(false);
     abortRef.current = null;
@@ -586,30 +609,36 @@ export default function Wayfold() {
     setToast({ text: `Deleted “${c.title}”.`, undo: () => vault.chats.restore([settle(c)]) });
   }
 
-  /** Hand over every chat as one file: the share sheet on phones, a download elsewhere. */
-  async function backUp() {
-    const b = vault.makeBackup();
-    b.you = you;
-    b.files = {};
-    for (const f of b.chats.flatMap((c) => filesIn(c.messages))) b.files[f.id] ??= (await loadData(f.id)) ?? "";
-    const name = `wayfold-backup-${new Date().toLocaleDateString("en-CA")}.json`;
-    const file = new File([JSON.stringify(b)], name, { type: "application/json" });
-    if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+  /** Hand over a file: the share sheet on phones, a download elsewhere. False if you closed the share sheet. */
+  async function hand(file: File): Promise<boolean> {
+    if (touch() && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
-        setToast({ text: `Backed up ${count(b.chats.length, "chat")}.` });
-        return;
+        return true;
       } catch (e) {
-        if ((e as Error).name === "AbortError") return; // closed the share sheet
+        if ((e as Error).name === "AbortError") return false;
       }
     }
     const url = URL.createObjectURL(file);
     const a = document.createElement("a");
     a.href = url;
-    a.download = name;
+    a.download = file.name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    setToast({ text: `Backing up ${count(b.chats.length, "chat")} to your downloads.` });
+    return true;
+  }
+
+  /** Every chat, with its photos, files and what its apps saved, as one file. */
+  async function backUp() {
+    const b = vault.makeBackup();
+    b.you = you;
+    b.files = {};
+    for (const id of b.chats.flatMap((c) => [savedKey(c.rootId), ...filesIn(c.messages).map((f) => f.id)])) {
+      const data = id in b.files ? null : await loadData(id);
+      if (data) b.files[id] = data;
+    }
+    const file = `wayfold-backup-${new Date().toLocaleDateString("en-CA")}.json`;
+    if (await hand(new File([JSON.stringify(b)], file, { type: "application/json" }))) setToast({ text: `Backed up ${count(b.chats.length, "chat")}.` });
   }
 
   async function restoreFrom(file: File) {
@@ -639,7 +668,7 @@ export default function Wayfold() {
     if (!saveYou(next)) setToast({ text: "This browser didn't save your notes. They'll last until you close Wayfold." });
   }
 
-  function onReply(what: ReplyAct, id: string) {
+  function onReply(what: ReplyAct, id: string, extra = "") {
     const m = active?.messages.find((x) => x.id === id);
     if (!active || !m) return;
     if (what === "portal") setSheet({ is: "portal", msg: id });
@@ -650,7 +679,14 @@ export default function Wayfold() {
       if (what === "remember") setToast({ text: next ? "Added to your notes. You can change them in Chats." : "Your notes are full, or already say that." });
       patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
     }
-    else if (what === "copy") void copy(m.id, m.council ? m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`).join("\n\n") : m.content);
+    else if (what === "copy") void copy(m.id, m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content);
+    else if (what === "copy-app") void copy(m.id, findApp(m.content)?.code ?? "");
+    else if (what === "save-app") {
+      const app = findApp(m.content);
+      if (app) void hand(new File([app.code], `${app.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "app"}.html`, { type: "text/html" }));
+    } else if (what === "fix-app") {
+      if (clear()) void runReply(commitUser(`The app shows this error: ${extra}\n\nPlease fix it.`, active, { agentId: "chassis", autoPick: false, model: AGENTS.chassis.model }));
+    }
     else if (keptIds.has(m.id)) go({ view: "kept" });
     else {
       keep(active, id);
@@ -659,7 +695,7 @@ export default function Wayfold() {
   }
   const replyRef = useRef(onReply);
   replyRef.current = onReply;
-  const act = useCallback((what: ReplyAct, id: string) => replyRef.current(what, id), []);
+  const act = useCallback((what: ReplyAct, id: string, extra?: string) => replyRef.current(what, id, extra), []);
   const redoRef = useRef(redo);
   redoRef.current = redo;
   const onEdit = useCallback((id: string, text: string) => redoRef.current(id, text), []);
@@ -681,6 +717,17 @@ export default function Wayfold() {
   const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
   const name = you.name ?? owner;
   const ready = !!draft.trim() || !!adding.length;
+  const appProps = useRef(new Map<string, { n: number; newest: boolean; store: string }>());
+  /** How an answer's app should run. The same object each time, so a running app isn't redrawn for nothing. */
+  const appOf = (id: string) => {
+    const n = apps.get(id);
+    if (!n || !active) return undefined;
+    const now = { n, newest: n === apps.size, store: savedKey(active.rootId) };
+    const was = appProps.current.get(id);
+    if (was && was.n === now.n && was.newest === now.newest && was.store === now.store) return was;
+    appProps.current.set(id, now);
+    return now;
+  };
   /** What was said here before an edit or a retry, folded away. */
   const earlier = (after: string) =>
     active &&
@@ -852,6 +899,7 @@ export default function Wayfold() {
                 ) : (
                   <Reply
                     m={m}
+                    app={appOf(m.id)}
                     last={m.id === shown[shown.length - 1]?.id}
                     busy={busy || folding}
                     kept={keptIds.has(m.id)}

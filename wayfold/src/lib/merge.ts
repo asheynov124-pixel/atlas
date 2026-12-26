@@ -7,7 +7,7 @@ import type { You } from "./you";
 
 /** Finished beats still arriving, which beats a copy that was cut off when the app closed. */
 const rank = (m: Msg) => (m.partial ? 0 : m.streaming ? 1 : 2);
-const size = (m: Msg) => m.content.length + (m.council ?? []).reduce((n, p) => n + p.content.length, 0);
+const size = (m: Msg) => m.content.length + (m.council ?? []).reduce((n, p) => n + p.content.length, m.verdict?.content.length ?? 0);
 
 function better(saved: Msg, mine: Msg): Msg {
   const m = fuller(saved, mine);
@@ -49,7 +49,7 @@ export function settle(c: Chat): Chat {
   return {
     ...c,
     messages: c.messages.map((m) =>
-      m.streaming ? { ...m, streaming: false, partial: true, status: undefined, council: m.council?.map((p) => ({ ...p, done: true })) } : m,
+      m.streaming ? { ...m, streaming: false, partial: true, status: undefined, council: m.council?.map((p) => ({ ...p, done: true })), ...(m.verdict ? { verdict: { ...m.verdict, done: true } } : {}) } : m,
     ),
   };
 }
