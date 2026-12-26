@@ -78,6 +78,9 @@ test("three takes: a card that ends early says so, and counts", async () => {
   await settle();
   assert.deepEqual(byClass("note"), ["This reply was cut off before it finished.", "The reply hit its length limit. Ask to continue."]);
   assert.ok(Math.abs(spent() - 0.3) < 1e-9);
+  requests[3].finish({ t: "This one." }, { done: true, cost: 0.05 }); // the verdict counts too
+  await settle();
+  assert.ok(Math.abs(spent() - 0.35) < 1e-9);
 });
 
 test("three takes under an answer asks your last question again, as often as you like", async () => {
@@ -93,9 +96,12 @@ test("three takes under an answer asks your last question again, as often as you
       r.finish({ t: "Mine." }, { done: true, cost: 0 });
     }
     await settle();
+    assert.equal(requests.length, 4);
+    requests[3].finish({ t: "Drink tea.\n\nIt settles it." }, { done: true, cost: 0 });
+    await settle();
   }
-  // The earlier answers are all still there.
-  assert.equal(byClass("prose").length, 7);
+  // The earlier answers are all still there: one, then twice three takes and a verdict.
+  assert.equal(byClass("prose").length, 9);
 });
 
 test("nothing else starts while a new road is opening", async () => {
@@ -207,6 +213,8 @@ test("the Portal under an older answer leaves this chat as it is", async () => {
     r.finish({ t: "Mine." }, { done: true, cost: 0 });
   }
   await settle();
+  requests[3].finish({ t: "Mine wins." }, { done: true, cost: 0 });
+  await settle();
   assert.deepEqual(byClass("prose"), ["One.", "Mine.", "Mine.", "Mine."]);
   await press("2 roads");
   await press("The original");
@@ -265,4 +273,38 @@ test("a note is saved only when you say so", async () => {
   await settle();
   assert.equal(requests.at(-1).body.you.notes, "Is vegetarian.");
   localStorage.removeItem("wf_you_v1");
+});
+
+const threeTakes = async (question) => {
+  (await ask(question)).finish({ t: "Hm." }, { done: true, cost: 0 });
+  await settle();
+  requests.length = 0;
+  await press("Portal", "last");
+  await press("Get three takes");
+};
+
+test("a verdict is asked for once, from the takes that came through, and goes along with a follow-up", async () => {
+  await threeTakes("Rent or buy?");
+  requests[0].finish({ t: "Rent." }, { done: true, cost: 0 });
+  requests[1].finish({ t: "Buy." }, { done: true, cost: 0 });
+  requests[2].drop();
+  await settle();
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].body.mode, "verdict");
+  assert.match(requests[3].body.messages.at(-2).content, /Rent\.[\s\S]*Buy\./);
+  requests[3].finish({ t: "Rent for now.\n\nIt keeps you free." }, { done: true, cost: 0 });
+  await settle();
+  assert.equal(all((n) => n.type === "h2" && n.props.children === "Rent for now.").length, 1);
+  (await ask("Why?")).finish({ t: "Because." }, { done: true, cost: 0 });
+  await settle();
+  assert.match(requests.at(-1).body.messages.at(-2).content, /\*\*Verdict:\*\* Rent for now\./);
+});
+
+test("with only one take there's nothing to weigh, so no verdict is bought", async () => {
+  await threeTakes("Rent or buy?");
+  requests[0].finish({ t: "Rent." }, { done: true, cost: 0 });
+  requests[1].drop();
+  requests[2].drop();
+  await settle();
+  assert.equal(requests.length, 3);
 });

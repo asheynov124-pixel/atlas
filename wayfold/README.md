@@ -40,6 +40,8 @@ Your own uploaded Claude skills ride along, encrypted, in `src/lib/skills-pack.t
 
 ```bash
 WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- ~/.claude/plugins/synced/<id>
+# only change the one-line descriptions:
+WAYFOLD_SKILLS_KEY=<the key> npm run sync-skills -- --descriptions <file.json>
 ```
 
 Pick one from the + button or by typing `/` in the message box. It stays on for that chat until you turn it off.
@@ -51,6 +53,16 @@ Add them from the + button, or paste or drop them in: up to 5 in a message. Phot
 ## Changing your mind
 
 Retry answers again in place, and the pencil changes what you asked. What was there before folds away as an earlier version you can go back to; nothing is deleted.
+
+## Apps in the chat
+
+Ask Chassis for a small web app and it runs right there: beside the chat on a wide screen, in it on a phone, or full screen. Each change is a new version, and versions share what the app has saved. If the app hits an error, one button sends it to Chassis to fix. Save gives you the app as a single HTML file.
+
+Apps run in a locked frame (`src/lib/apps.ts`): no internet, no other sites, and no way to read Wayfold or your chats.
+
+## Three takes and a verdict
+
+After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown first, with the takes folded underneath.
 
 ## Kept questions
 

@@ -180,3 +180,12 @@ test("your notes go to the crew, and your name isn't in the code", async (t) => 
   await events(await post(chat, ask("hi", { agentId: "blip" })));
   assert.match(system(claude.seen.at(-1)), /The user is Robin\./);
 });
+
+test("the verdict is written by nobody on the crew, in a set shape", async () => {
+  claude.script.push(reply("Rent for now.", 10, 10));
+  await events(await post(chat, ask("Read the three takes and give me the verdict.", { agentId: "blip", model: "sonnet", mode: "verdict" })));
+  const body = claude.seen.at(-1);
+  assert.match(system(body), /make one call for the user/);
+  assert.doesNotMatch(system(body), /You are Blip/);
+  assert.ok(!body.tools?.length);
+});

@@ -186,6 +186,7 @@ button:disabled { opacity: .45; cursor: default; }
 /* The verdict on three takes */
 .verdict { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--marker); color: #14212b; }
 .verdict h2 { font-size: 21px; line-height: 1.25; font-weight: 800; }
+.take:not([open]) { gap: 0; padding-block: 8px; }
 .take summary { min-height: 44px; cursor: pointer; list-style: none; }
 .take summary::-webkit-details-marker { display: none; }
 .take summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); }

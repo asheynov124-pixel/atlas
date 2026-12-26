@@ -1,5 +1,8 @@
 // Bundles your own uploaded Claude skills into Wayfold so the crew can run them.
-// Usage: node scripts/sync-skills.mjs <synced-plugins-dir>
+// Usage: node scripts/sync-skills.mjs <synced-plugins-dir> [descriptions.json]
+// The optional file holds plain-English descriptions, { "<skill id>": "What you get." }. They travel inside
+// the encrypted pack, so later syncs keep them. Keep the file itself out of git.
+//    or: node scripts/sync-skills.mjs --descriptions <descriptions.json>   (leaves the skills themselves alone)
 // Writes src/lib/skills-pack.ts: the skills, encrypted, safe to commit to a public repo.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -7,7 +10,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 
 const src = process.argv[2];
-if (!src || !fs.existsSync(src)) {
+const only = src === "--descriptions";
+if (only ? !process.argv[3] : !src || !fs.existsSync(src)) {
   console.error("Pass the synced plugins folder, e.g. ~/.claude/plugins/synced/<id>");
   process.exit(1);
 }
@@ -63,9 +67,35 @@ function titleCase(id) {
   return id.split("-").map((w, i) => caps[w] ?? (i && small.has(w) ? w : w[0].toUpperCase() + w.slice(1))).join(" ");
 }
 
-const index = [];
-const bodies = {};
-for (const metaFile of fs.readdirSync(src).filter((f) => f.endsWith(".meta.json"))) {
+// The key stays out of git:
+// it lives in WAYFOLD_SKILLS_KEY (Vercel, sensitive) and in a local key file.
+const keyFile = process.env.WAYFOLD_SKILLS_KEY_FILE || path.join(process.env.HOME || ".", ".wayfold-skills.key");
+let keyHex = process.env.WAYFOLD_SKILLS_KEY || (fs.existsSync(keyFile) ? fs.readFileSync(keyFile, "utf8").trim() : "");
+if (!/^[0-9a-f]{64}$/.test(keyHex)) {
+  keyHex = crypto.randomBytes(32).toString("hex");
+  fs.writeFileSync(keyFile, keyHex + "\n", { mode: 0o600 });
+  console.log(`New key written to ${keyFile}. Set it as WAYFOLD_SKILLS_KEY in Vercel.`);
+}
+const outFile = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "src", "lib", "skills-pack.ts");
+
+/** What's in the pack now. A key that can't open it stops here: packing with a different key signs every device out. */
+function openPack() {
+  if (!fs.existsSync(outFile)) return {};
+  const raw = Buffer.from(fs.readFileSync(outFile, "utf8").match(/"([A-Za-z0-9+/=]+)"/)[1], "base64");
+  const d = crypto.createDecipheriv("aes-256-gcm", Buffer.from(keyHex, "hex"), raw.subarray(0, 12));
+  d.setAuthTag(raw.subarray(-16));
+  try {
+    return JSON.parse(zlib.gunzipSync(Buffer.concat([d.update(raw.subarray(12, -16)), d.final()])));
+  } catch {
+    console.error("This key doesn't open the current pack. Nothing was changed.");
+    process.exit(1);
+  }
+}
+const old = openPack();
+
+const index = only ? old.index : [];
+const bodies = only ? { ...old.bodies } : {};
+for (const metaFile of (only ? [] : fs.readdirSync(src)).filter((f) => f.endsWith(".meta.json"))) {
   const kind = JSON.parse(fs.readFileSync(path.join(src, metaFile), "utf8")).marketplace_kind;
   if (kind !== "account_uploads") continue;
   const skillsDir = path.join(src, metaFile.replace(/\.meta\.json$/, ""), "skills");
@@ -97,23 +127,21 @@ for (const metaFile of fs.readdirSync(src).filter((f) => f.endsWith(".meta.json"
 }
 index.sort((a, b) => a.name.localeCompare(b.name));
 
-// Encrypt the whole pack so it can sit in a public repo. The key stays out of git:
-// it lives in WAYFOLD_SKILLS_KEY (Vercel, sensitive) and in a local key file.
-const keyFile = process.env.WAYFOLD_SKILLS_KEY_FILE || path.join(process.env.HOME || ".", ".wayfold-skills.key");
-let keyHex = process.env.WAYFOLD_SKILLS_KEY || (fs.existsSync(keyFile) ? fs.readFileSync(keyFile, "utf8").trim() : "");
-if (!/^[0-9a-f]{64}$/.test(keyHex)) {
-  keyHex = crypto.randomBytes(32).toString("hex");
-  fs.writeFileSync(keyFile, keyHex + "\n", { mode: 0o600 });
-  console.log(`New key written to ${keyFile}. Set it as WAYFOLD_SKILLS_KEY in Vercel.`);
-}
+const plain = { ...(old.plain ?? {}), ...(process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], "utf8")) : {}) };
+for (const s of index) s.blurb = plain[s.id] ?? s.blurb;
+
+// Encrypt the whole pack so it can sit in a public repo.
 const iv = crypto.randomBytes(12);
 const cipher = crypto.createCipheriv("aes-256-gcm", Buffer.from(keyHex, "hex"), iv);
-const packed = zlib.gzipSync(JSON.stringify({ index, bodies }), { level: 9 });
+const packed = zlib.gzipSync(JSON.stringify({ index, bodies, plain }), { level: 9 });
 const enc = Buffer.concat([iv, cipher.update(packed), cipher.final(), cipher.getAuthTag()]).toString("base64");
-const outFile = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "src", "lib", "skills-pack.ts");
 fs.writeFileSync(outFile,
   "// Your skills, encrypted (AES-256-GCM). Regenerate with: npm run sync-skills -- <synced-plugins-dir>\n" +
   "// Unreadable without WAYFOLD_SKILLS_KEY, which is never committed.\n" +
   `export const SKILLS_PACK = "${enc}";\n`);
 const kb = Math.round(Object.values(bodies).reduce((n, b) => n + b.length, 0) / 1024);
 console.log(`Bundled ${index.length} skills (${kb} KB of instructions, ${Math.round(enc.length / 1024)} KB encrypted).`);
+const had = Object.keys(old.bodies ?? {});
+const count = (list) => list.length;
+console.log(`Compared with before: ${count(index.filter((k) => !had.includes(k.id)))} added, ${count(had.filter((id) => !bodies[id]))} removed, ${count(had.filter((id) => bodies[id] && bodies[id] !== old.bodies[id]))} with changed instructions.`);
+console.log(`Plain-English descriptions: ${count(index.filter((k) => plain[k.id]))} of ${index.length}.`);

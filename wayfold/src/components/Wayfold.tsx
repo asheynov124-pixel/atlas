@@ -244,7 +244,12 @@ export default function Wayfold() {
   // Follow the reply as it is written, unless the reader scrolled up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && active && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !active || !stick.current) return;
+    // A verdict or an app is read from its top, not its end.
+    const answers = el.querySelectorAll("article.reply");
+    const top = answers[answers.length - 1]?.querySelector(".verdict, .app-card");
+    const inChat = top && getComputedStyle(top).position !== "fixed";
+    el.scrollTop = inChat ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
   }, [active]);
 
   // Every other page opens at the top.
