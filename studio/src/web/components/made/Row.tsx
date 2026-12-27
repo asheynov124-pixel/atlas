@@ -23,7 +23,7 @@ export function MadeRow({ made: m, usd, detail, action }: { made: Made; usd?: nu
           {m.state && <span className={m.state === 'working' ? 'text-accent' : 'text-warn'}>, {STATES[m.state]}</span>}
         </span>
       </span>
-      {usd !== undefined && <span className={cx('shrink-0 text-sm tabular-nums', usd < 0.005 && 'text-mute')}>{usd < 0.005 ? 'Free' : money(usd)}</span>}
+      {usd !== undefined && <span className={cx('shrink-0 text-sm tabular-nums', usd < 0.005 && 'text-mute')}>{usd >= 0.005 ? money(usd) : m.inRace ? 'In the race' : 'Free'}</span>}
     </>
   );
   const box = 'flex min-h-14 min-w-0 flex-1 items-center gap-3.5 rounded-lg py-2 text-[15px] md:-mx-3 md:px-3';

@@ -25,7 +25,7 @@ export function Recent({ library, limit }: { library: LibraryResponse | null | u
         <p className="mt-1 text-sm text-mute">Your list couldn’t be loaded. Reload the page to try again.</p>
       ) : items.length ? (
         <ul className="mt-1">
-          {items.slice(0, SHOWN).map((m) => (
+          {items.filter((m) => !m.inRace).slice(0, SHOWN).map((m) => (
             <MadeRow key={m.key} made={m} usd={m.spentUsd} />
           ))}
         </ul>

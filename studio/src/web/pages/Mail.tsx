@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarSearch, Mail as Envelope, Paperclip, Reply as ReplyIcon, Search } from 'lucide-react';
 import { MAIL, type AgendaItem, type DatesResponse, type MailList, type MailMessage, type MailStatus } from '../../server/mail/types';
@@ -22,6 +22,16 @@ export default function Mail() {
     api.get<MailStatus>('/mail').then(setStatus, (e) => setFailed((e as Error).message));
   };
   useEffect(load, []);
+  // An email opens at its top, and going back returns to the same place in the list. The page's own area scrolls, not the window.
+  const place = useRef(0);
+  const area = () => document.querySelector('main');
+  useLayoutEffect(() => {
+    area()?.scrollTo(0, open ? 0 : place.current);
+  }, [open]);
+  const show = (id: string) => {
+    place.current = area()?.scrollTop ?? 0;
+    setParams({ open: id });
+  };
   const leave = async () => {
     if (!confirm('Disconnect this account? Atlas forgets the password. Your emails aren’t touched.')) return;
     try {
@@ -43,7 +53,7 @@ export default function Mail() {
           {/* Kept in place behind an open email, so going back finds the same list. */}
           <div hidden={!!open}>
             {status.calendar && <Tabs value={tab} onChange={(t) => setParams(t === 'calendar' ? { tab: t } : {})} tabs={[{ id: 'inbox', label: 'Inbox' }, { id: 'calendar', label: 'Next two weeks' }]} className="mb-4" />}
-            {tab === 'calendar' && status.calendar ? <Calendar status={status} onStatus={setStatus} /> : <Inbox status={status} onOpen={(id) => setParams({ open: id })} />}
+            {tab === 'calendar' && status.calendar ? <Calendar status={status} onStatus={setStatus} /> : <Inbox status={status} onOpen={show} />}
             <button type="button" onClick={leave} className="mt-8 min-h-11 text-sm text-mute hover:text-ink">
               Disconnect {status.account.email}
             </button>
@@ -163,14 +173,6 @@ function Message({ id, status, onBack }: { id: string; status: MailStatus; onBac
   const [replying, setReplying] = useState(false);
   const [found, setFound] = useState<DatesResponse | null>(null);
   const [finding, setFinding] = useState(false);
-  const top = useRef<HTMLElement>(null);
-  useEffect(() => {
-    // The page's own area scrolls, not the window. Going back returns to the same place in the list.
-    const area = top.current?.closest('main');
-    const was = area?.scrollTop ?? 0;
-    if (area) area.scrollTop = 0;
-    return () => void (area && setTimeout(() => (area.scrollTop = was)));
-  }, []);
   useEffect(() => {
     api.get<MailMessage>(`/mail/messages/${id}`).then(setM, (e) => setFailed((e as Error).message));
   }, [id]);
@@ -186,7 +188,7 @@ function Message({ id, status, onBack }: { id: string; status: MailStatus; onBac
     }
   };
   return (
-    <article ref={top}>
+    <article>
       <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-2 text-[15px] font-medium text-accent">
         <ArrowLeft className="size-4" /> Inbox
       </button>

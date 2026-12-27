@@ -55,7 +55,7 @@ test('every dollar is on something: apps, races, tests and things since deleted'
   assert.deepEqual([by('gone').spentUsd, by('gone').to, by('gone').detail, by('gone').name], [3, null, 'An app you deleted.', 'Make a calendar']);
   const fromRace = items.find((m) => m.projectId === raced.id)!;
   assert.match(fromRace.detail!, /^From your Some app race/);
-  assert.equal(fromRace.spentUsd, 0);
+  assert.deepEqual([fromRace.spentUsd, fromRace.inRace, by('app').inRace], [0, true, false]);
   assert.equal(items.reduce((t, m) => t + m.spentUsd, 0), 25.5);
   assert.equal(new Set(items.map((m) => m.key)).size, items.length);
 });
