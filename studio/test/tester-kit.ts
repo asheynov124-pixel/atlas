@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-tester-test-'));
+export const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-testkit-'));
+// Its own temporary folder, so what is left behind can be checked while other tests run. The browser's own user must be able to get in.
+fs.chmodSync(dir, 0o755);
+process.env.TMPDIR = dir;
 process.env.ATLAS_DATA_DIR = dir;
 process.env.ATLAS_DEV_MOCK = '1';
 process.env.ATLAS_AUTH = 'off';

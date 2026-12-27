@@ -1,7 +1,7 @@
 /** The app tester: opens an app in a real browser on the server, uses it, and says what broke. */
 
 export const SCREENS = { phone: { width: 390, height: 844 }, computer: { width: 1280, height: 800 } } as const;
-export const LIMITS = { presses: 60, shots: 40, ms: 150_000, keep: 3, waiting: 3 } as const;
+export const LIMITS = { presses: 60, shots: 40, ms: 150_000, longest: 200_000, keep: 3, waiting: 3 } as const;
 
 export interface TestStep {
   n: number;

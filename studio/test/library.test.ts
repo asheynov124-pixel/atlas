@@ -88,3 +88,15 @@ test('only Atlas’s own sign-in check sends you to the passcode page', async ()
   assert.equal(wrong.status, 401);
   assert.equal(wrong.headers.get('x-atlas-signed-out'), null);
 });
+
+test('money spent in work a restart cut off is still on the list', async () => {
+  const { startRun } = await import('../src/server/hub.ts');
+  const p = createProject('Cut off');
+  startRun('build', { refId: p.id, title: 'x' }).addCost(3);
+  const job = createJob('factory', 'Half done', 20);
+  Object.assign(job, { spentUsd: 12, hidden: { ...job.hidden, finishUsd: 0.5 } });
+  run('UPDATE factory_jobs SET data = ? WHERE id = ?', JSON.stringify(job), job.id);
+  const at = (id: string) => library().items.find((m) => m.key.endsWith(id))!;
+  assert.deepEqual([at(p.id).spentUsd, at(p.id).monthUsd], [3, 3]);
+  assert.deepEqual([at(job.id).spentUsd, at(job.id).monthUsd], [12.5, 12.5]);
+});

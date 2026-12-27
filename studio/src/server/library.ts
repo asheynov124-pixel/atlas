@@ -63,6 +63,11 @@ export function library(): LibraryResponse {
     costs.delete(k);
     return c ?? { spent: 0, month: 0, last: 0, first: 0, title: null };
   };
+  /** A job keeps its own count, which is higher if a restart once cut a run off before its cost was written down. */
+  const atLeast = (c: Cost, usd: number, at: number): Cost => {
+    const missing = Math.max(0, usd - c.spent);
+    return { ...c, spent: c.spent + missing, month: c.month + (at >= monthStart() ? missing : 0) };
+  };
   const items: Made[] = [];
   const add = (m: Omit<Made, 'spentUsd' | 'monthUsd'>, ...cs: Cost[]) =>
     items.push({ ...m, at: Math.max(m.at, ...cs.map((c) => c.last)), spentUsd: cs.reduce((t, c) => t + c.spent, 0), monthUsd: cs.reduce((t, c) => t + c.month, 0) });
@@ -72,7 +77,7 @@ export function library(): LibraryResponse {
   for (const j of listRaces()) {
     const name = j.brief?.name ?? short(j.ask) ?? 'A race';
     for (const s of ['a', 'b'] as const) if (j.sides[s].projectId) fromRace.set(j.sides[s].projectId!, name);
-    add({ key: `race:${j.id}`, kind: 'race', what: j.kind === 'clone' ? 'Clone and beat' : 'App factory', name, detail: short(j.brief?.summary ?? j.ask), to: `/factory/${j.id}`, createdAt: j.createdAt, at: j.updatedAt, state: stateOf(j.status) }, take('factory', j.id));
+    add({ key: `race:${j.id}`, kind: 'race', what: j.kind === 'clone' ? 'Clone and beat' : 'App factory', name, detail: short(j.brief?.summary ?? j.ask), to: `/factory/${j.id}`, createdAt: j.createdAt, at: j.updatedAt, state: stateOf(j.status) }, atLeast(take('factory', j.id), j.spentUsd + (j.hidden.finishUsd ?? 0), j.createdAt));
   }
 
   const asked = new Map(
@@ -102,9 +107,9 @@ export function library(): LibraryResponse {
     add({ key: `agent:${a.id}`, kind: 'agent', what: a.kind === 'researcher' ? 'AI researcher' : 'Agent', name: a.name, detail: short(did ? `Last run: ${did}` : a.description), to: `/agents/${a.id}`, createdAt: a.created_at, at: a.updated_at, state: last?.status === 'running' ? 'working' : null }, take('agent', a.id));
   }
   for (const h of listHouses())
-    add({ key: `house:${h.id}`, kind: 'house', what: 'Buy a house or walk away', name: h.facts?.address?.value ?? 'A house', detail: short(h.message), to: `/house/${h.id}`, createdAt: h.createdAt, at: h.updatedAt, state: stateOf(h.status) }, take('house', h.id));
+    add({ key: `house:${h.id}`, kind: 'house', what: 'Buy a house or walk away', name: h.facts?.address?.value ?? 'A house', detail: short(h.message), to: `/house/${h.id}`, createdAt: h.createdAt, at: h.updatedAt, state: stateOf(h.status) }, atLeast(take('house', h.id), h.spentUsd, h.createdAt));
   for (const t of listTrades())
-    add({ key: `trade:${t.id}`, kind: 'trade', what: 'Kill my trade', name: t.stock.name, detail: short(t.answer?.title ?? t.message), to: `/trade/${t.id}`, createdAt: t.createdAt, at: t.updatedAt, state: stateOf(t.status) }, take('trade', t.id));
+    add({ key: `trade:${t.id}`, kind: 'trade', what: 'Kill my trade', name: t.stock.name, detail: short(t.answer?.title ?? t.message), to: `/trade/${t.id}`, createdAt: t.createdAt, at: t.updatedAt, state: stateOf(t.status) }, atLeast(take('trade', t.id), t.spentUsd, t.createdAt));
 
   // Tests and weekly forecasts are many small runs, so each is one line.
   const together = (kind: string, m: Pick<Made, 'kind' | 'what' | 'name' | 'detail' | 'to'>) => {

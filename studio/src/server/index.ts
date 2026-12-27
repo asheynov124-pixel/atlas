@@ -21,6 +21,7 @@ import { router as factory, resumeFactoryJobs } from './routes/factory.js';
 import { router as duel, startDuels } from './routes/duel.js';
 import { router as house, resumeHouseJobs } from './routes/house.js';
 import { router as mail } from './routes/mail.js';
+import { clearOldBrowsers } from './tester/browser.js';
 import { router as tests, endCutOffTests } from './routes/tests.js';
 import { router as trade, resumeTradeJobs, startTrades } from './routes/trade.js';
 import { router as appRuntime } from './routes/appRuntime.js';
@@ -32,6 +33,9 @@ ensureDirs();
 db();
 markInterruptedRuns();
 endCutOffTests();
+clearOldBrowsers();
+// Always on means one job's mistake must not take every other job down with it.
+process.on('unhandledRejection', (e) => console.error('[atlas] something failed with nobody waiting for it', e));
 
 export const app = new Hono();
 

@@ -139,14 +139,17 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
     if (step && !step.problem) step.problem = text;
   };
 
-  const { context, close } = await openBrowser(SCREENS.phone);
+  const { context, close } = await openBrowser(SCREENS.phone, w.signal);
+  // Whatever happens, no test goes on for longer than this. The next one is waiting.
+  let late = false;
+  const alarm = setTimeout(() => ((late = true), void close()), LIMITS.longest);
   const stop = () => void close();
   w.signal.addEventListener('abort', stop, { once: true });
   try {
     const served = await serveApp(context, projectId, w.signal);
     await context.addInitScript(WATCH);
     const page = context.pages()[0] ?? (await context.newPage());
-    /** Whatever happens now happened because of this. */
+    /** Whatever happens now happened because of this, e.g. `pressing “Save”`. */
     let during = 'opening';
     /** Where that button is. One that changes its own name ("Turn on" to "On") is still the same button. */
     let spot = '';
@@ -154,7 +157,7 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
     context.on('page', (p) => p !== page && (events++, void p.close().catch(() => {})));
     page.on('dialog', (d) => (events++, void d.accept(d.type() === 'prompt' ? 'Test entry' : undefined).catch(() => {})));
     page.on('download', () => events++);
-    const blame = (m: string) => (during === 'opening' ? `Something goes wrong while it opens: ${m}` : `Pressing ${during} goes wrong: ${m}`);
+    const blame = (m: string) => (during === 'opening' ? `Something goes wrong while it opens: ${m}` : `${cap(during)} goes wrong: ${m}`);
     page.on('pageerror', (e) => {
       const m = clean(e.message || String(e));
       problem(blame(m), true, report.steps.at(-1), during === 'opening' ? m : `${spot}|${m}`);
@@ -164,7 +167,7 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
       const text = clean(m.text());
       // Missing files are listed by name below, and React repeats a crash that has already been reported.
       if (/^Failed to load resource|^The above error occurred|Content Security Policy|^%o/.test(text)) return;
-      problem(`It reports an error ${during === 'opening' ? 'while it opens' : `after pressing ${during}`}: ${text}`, false);
+      problem(`It reports an error ${during === 'opening' ? 'while it opens' : `after ${during}`}: ${text}`, false);
     });
     const crashed = new Promise<never>((_, no) => page.on('crash', () => no(new Frozen())));
     crashed.catch(() => {});
@@ -173,7 +176,7 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
     const picture = async (step: TestStep) => {
       if (step.n > LIMITS.shots) return;
       // Leaves out an animation's movement, so a picture never waits for one to end.
-      const jpeg = await page.screenshot({ type: 'jpeg', quality: 55, animations: 'disabled', timeout: 6000 }).catch(() => null);
+      const jpeg = await within(page.screenshot({ type: 'jpeg', quality: 55, animations: 'disabled', timeout: 6000 })).catch(() => null);
       if (jpeg) (step.shot = true), w.shot(step.n, jpeg);
     };
     const step = (did: string): TestStep => {
@@ -200,7 +203,7 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
       return settle(8000);
     };
     const lostPages = (s?: TestStep) => {
-      for (const p of served.lost.splice(0)) problem(during === 'opening' ? `It tries to go to a page that doesn’t exist (${p}).` : `Pressing ${during} goes to a page that doesn’t exist (${p}).`, true, s);
+      for (const p of served.lost.splice(0)) problem(during === 'opening' ? `It tries to go to a page that doesn’t exist (${p}).` : `${cap(during)} goes to a page that doesn’t exist (${p}).`, true, s);
     };
 
     try {
@@ -231,10 +234,14 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
           const key = `${b.label}|${filled.has(b.label) ? 2 : 1}`;
           if (filled.has(key)) continue;
           filled.add(b.label).add(key);
-          const el = (await page.evaluateHandle((i) => (window as any).__tester.boxes[i], b.i)).asElement() as ElementHandle<HTMLInputElement> | null;
-          const isList = await el?.evaluate((e) => e.tagName === 'SELECT').catch(() => false);
+          const el = (await ask(page.evaluateHandle((i) => (window as any).__tester.boxes[i], b.i))).asElement() as ElementHandle<HTMLInputElement> | null;
+          during = `filling in ${b.label}`;
+          spot = b.label;
+          const isList = !!el && (await ask(el.evaluate((e) => e.tagName === 'SELECT')));
           const ok = el && (await (isList ? el.selectOption(b.value, { timeout: 1500 }) : el.fill(b.value, { timeout: 1500 })).then(() => true, () => false));
           if (ok) did.push(b.label);
+          // Notices an app that the typing has locked up.
+          await ask(page.evaluate(state));
         }
         for (const d of did) boxesFilled.add(d);
         report.filled = boxesFilled.size;
@@ -255,12 +262,12 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
         pressed.add(next.key);
         places.set(next.place, (places.get(next.place) ?? 0) + 1);
         report.pressed++;
-        during = quoted(next);
+        during = `pressing ${quoted(next)}`;
         spot = next.place;
-        const s = step(`${did.length ? `Filled in ${did.join(', ')}, then pressed` : 'Pressed'} ${during}`);
+        const s = step(`${did.length ? `Filled in ${did.join(', ')}, then pressed` : 'Pressed'} ${quoted(next)}`);
         const was = await ask(page.evaluate(state));
         const had = { events, asked: served.asked };
-        const el = (await page.evaluateHandle((i) => (window as any).__tester.found[i], next.i)).asElement() as ElementHandle<HTMLElement> | null;
+        const el = (await ask(page.evaluateHandle((i) => (window as any).__tester.found[i], next.i))).asElement() as ElementHandle<HTMLElement> | null;
         // A real tap where the button is, so one that is covered by something doesn't count as pressed.
         const missed = await ask(el ? el.click({ timeout: 2500 }).then(() => '', (e) => String(e.message)) : Promise.resolve('gone'), 6000);
         now = await settle(1500);
@@ -270,16 +277,16 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
         await picture(s);
         lostPages(s);
         if (now.blank) {
-          problem(`The screen goes blank after pressing ${during}.`, true, s);
+          problem(`The screen goes blank after ${during}.`, true, s);
           during = 'opening';
           now = await open();
           if (now.blank) {
             problem('The app doesn’t come back after that, even when it is opened again.', true, s);
             break;
           }
-        } else if (/intercepts pointer events/.test(missed)) problem(`${cap(during)} can’t be tapped, because something else is on top of it.`, true, s);
-        else if (!missed && quiet() && !next.chosen && !now.canvas && !s.problem) problem(`Pressing ${during} doesn’t seem to do anything.`, false, s);
-        if (now.tooWide > 1 && !was.tooWide) problem(`After pressing ${during}, the screen is wider than a phone.`, false, s);
+        } else if (/intercepts pointer events/.test(missed)) problem(`${cap(quoted(next))} can’t be tapped, because something else is on top of it.`, true, s);
+        else if (!missed && quiet() && !next.chosen && !now.canvas && !s.problem) problem(`${cap(during)} doesn’t seem to do anything.`, false, s);
+        if (now.tooWide > 1 && !was.tooWide) problem(`After ${during}, the screen is wider than a phone.`, false, s);
         w.step(report);
       }
       report.left = [...new Set(left.filter((s) => !pressed.has(s.key) && s.label).map((s) => s.label))].slice(0, 20);
@@ -287,7 +294,7 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
       if (!w.signal.aborted) {
         during = 'opening';
         const s = step('Opened it again on a computer-size screen');
-        await page.setViewportSize(SCREENS.computer);
+        await ask(page.setViewportSize(SCREENS.computer));
         now = await open();
         await picture(s);
         if (now.blank) problem('The screen stays blank on a computer.', true, s);
@@ -296,11 +303,12 @@ export async function useApp(projectId: string, w: Watcher): Promise<TestReport>
       }
     } catch (e) {
       if (w.signal.aborted || e instanceof CouldntTest) throw e;
-      if (!(e instanceof Frozen)) throw e;
-      problem(during === 'opening' ? 'The app freezes when it opens.' : `The app freezes after pressing ${during}.`, true);
+      if (!(e instanceof Frozen) && !late) throw e;
+      problem(during === 'opening' ? 'The app freezes when it opens.' : `The app freezes after ${during}.`, true);
     }
     return finish(report, served);
   } finally {
+    clearTimeout(alarm);
     w.signal.removeEventListener('abort', stop);
     await close();
   }

@@ -135,6 +135,8 @@ export function startRun(kind: RunKind, opts: { refId?: string; title?: string; 
     live: (ev) => void (!ended && r.emitter.emit('delta', ev)),
     addCost(usd) {
       r.cost += usd;
+      // Written down as it is spent, so a restart in the middle can't lose it.
+      if (usd) dbRun('UPDATE runs SET cost = ? WHERE id = ?', r.cost, runId);
     },
     get cost() {
       return r.cost;

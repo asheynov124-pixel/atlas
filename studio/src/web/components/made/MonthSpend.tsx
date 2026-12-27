@@ -15,7 +15,8 @@ export function MonthSpend() {
   if (failed) return <p className="text-sm text-mute">What it went on couldn’t be loaded. Reload the page to try again.</p>;
   if (!data) return null;
   const { items, rest } = monthTop(data.items);
-  if (!items.length) return <p className="text-sm text-mute">Nothing has cost anything this month.</p>;
+  const other = data.monthUsd - data.items.reduce((t, m) => t + m.monthUsd, 0);
+  if (!items.length && other < 0.05) return <p className="text-sm text-mute">Nothing has cost anything this month.</p>;
   return (
     <div>
       <h3 className="text-sm font-medium">What it went on</h3>
@@ -29,6 +30,7 @@ export function MonthSpend() {
           And {rest.count} smaller {rest.count === 1 ? 'one' : 'ones'}, {money(rest.usd)} in all.
         </p>
       )}
+      {other >= 0.05 && <p className="py-1 text-sm text-mute">And {money(other)} on work that isn’t on the list, like naming apps and runs that were cut off.</p>}
       <Link to="/made?sort=cost" className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
         See everything you made
       </Link>

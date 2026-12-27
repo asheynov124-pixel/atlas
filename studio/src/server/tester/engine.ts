@@ -26,8 +26,15 @@ function inTurn<T>(signal: AbortSignal, f: () => Promise<T>): Promise<T> {
     return f();
   });
   line = mine.catch(() => {});
-  return mine;
+  // Stop answers at once, even in the queue. The one after still waits until this one has cleared up.
+  return Promise.race([mine, stopped(signal)]);
 }
+
+const stopped = (signal: AbortSignal) =>
+  new Promise<never>((_, no) => {
+    if (signal.aborted) no(signal.reason);
+    else signal.addEventListener('abort', () => no(signal.reason), { once: true });
+  });
 
 const view = ({ print, ...t }: SavedTest, current: string): AppTest => ({ ...t, outOfDate: t.status !== 'working' && print !== current });
 
@@ -62,14 +69,17 @@ export function startTest(projectId: string): string {
     t.report = await useApp(projectId, {
       signal: run.signal,
       step: (r) => {
+        if (t.endedAt) return;
         t.report = r;
         t.message = r.steps.at(-1)?.did ?? '';
         saveTest(t);
       },
-      shot: (n, jpeg) => fs.writeFileSync(path.join(dir, `${n}.jpg`), jpeg),
+      shot: (n, jpeg) => !t.endedAt && fs.writeFileSync(path.join(dir, `${n}.jpg`), jpeg),
     });
   })
     .then(() => {
+      // Stopped at the last moment: what it has so far must not read as an all-clear.
+      run.signal.throwIfAborted();
       t.status = 'done';
       t.message = t.report!.summary;
       run.finish({ problems: t.report!.problems.length });
@@ -107,7 +117,7 @@ export function readShot(testId: string, n: number): Buffer {
 export async function phoneTestHere(projectId: string, build: number, signal: AbortSignal): Promise<ProbeReport | null> {
   if (!browserPath()) return null;
   return inTurn(signal, async () => {
-    const { context, close } = await openBrowser(PROBE_SIZE);
+    const { context, close } = await openBrowser(PROBE_SIZE, signal);
     const stop = () => void close();
     signal.addEventListener('abort', stop, { once: true });
     try {
@@ -119,7 +129,7 @@ export async function phoneTestHere(projectId: string, build: number, signal: Ab
       // The page has nothing around it here, so what it posts to its parent comes back to itself.
       await page.addInitScript(`addEventListener('message', (e) => { if (e.data && e.data.type === ${JSON.stringify(PROBE_MESSAGE)}) window.__report(e.data.report); })`);
       await page.goto(addressOf(projectId), { waitUntil: 'commit', timeout: 20_000 });
-      const raw = await Promise.race([report, new Promise((r) => setTimeout(() => r(null), 45_000))]);
+      const raw = await Promise.race([report, stopped(signal), new Promise((r) => setTimeout(() => r(null), 45_000).unref())]);
       // With a library missing, a blank screen says nothing about the app.
       if (!raw || (served.unreachable.size && (raw as any).blank)) return null;
       return readReport(raw);
