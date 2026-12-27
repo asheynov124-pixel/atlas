@@ -77,6 +77,8 @@ export interface FoundDate {
   quote: string;
   /** The email gives the day itself. Otherwise ("next Friday") the AI worked it out. */
   stated: boolean;
+  /** Things to check before relying on it, in words. */
+  notes: string[];
 }
 
 export interface DatesResponse {
@@ -106,5 +108,21 @@ export interface AgendaItem {
   place: string | null;
   calendar: string;
 }
+
+export interface Agenda {
+  items: AgendaItem[];
+  /** Entries that couldn't be read. */
+  skipped: number;
+}
+
+export interface SendResponse {
+  /** A copy is in their Sent folder. */
+  filed: boolean;
+  /** Addresses the mail server turned down. Everyone else got it. */
+  refused: string[];
+}
+
+/** Said when an email may or may not have gone. The page offers to send again only after this, and only when asked. */
+export const UNSURE = 'The connection dropped while sending, so it may or may not have gone. Look in your Sent folder before you send it again.';
 
 export const MAIL = { page: 25, chars: 40_000, scan: 15, scanChars: 6000, recipients: 20, bytes: 3_000_000 } as const;

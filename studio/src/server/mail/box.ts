@@ -6,7 +6,7 @@ import { db, get, run } from '../db.js';
 import { justWords } from '../research/fetch.js';
 import { HttpError } from '../util.js';
 import { account, isAddress, withMail } from './account.js';
-import { MAIL, type MailItem, type MailList, type MailMessage, type Outgoing } from './types.js';
+import { MAIL, UNSURE, type MailItem, type MailList, type MailMessage, type Outgoing, type SendResponse } from './types.js';
 
 // ——— reading ———
 
@@ -109,7 +109,8 @@ async function compose(b: Partial<Outgoing>, needsReader: boolean) {
   if (to.length + cc.length > MAIL.recipients) throw new HttpError(400, `That is more than ${MAIL.recipients} people. Send it from your mail app instead.`);
   if (!text.trim()) throw new HttpError(400, 'The email is empty.');
   if (text.length > 100_000) throw new HttpError(400, 'That email is too long to send from here.');
-  const answered = b.replyId ? (await readMail([String(b.replyId)]))[0] : null;
+  // If the original has been moved or deleted meanwhile, the reply still goes. It just isn't tied to it.
+  const answered = b.replyId ? await readMail([String(b.replyId)]).then(([m]) => m, (e) => { if (e instanceof HttpError && e.status === 404) return null; throw e; }) : null;
   const from = { name: a.name, address: a.email };
   const envelope = { from: a.email, to: [...to, ...cc] };
   const built = await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' }).sendMail({
@@ -150,7 +151,7 @@ function ensureSent() {
 const neverTaken = (e: any, begun: boolean) => !begun || ['EAUTH', 'EDNS', 'EENVELOPE'].includes(e?.code) || (e?.responseCode >= 400 && e?.responseCode < 600);
 
 /** Sends one email, once. `key` is made by the page for each email written, so a double tap or a retry can't send a second copy. */
-export async function sendMail(b: Partial<Outgoing> & { key?: string; confirmed?: boolean }): Promise<{ filed: boolean }> {
+export async function sendMail(b: Partial<Outgoing> & { key?: string; confirmed?: boolean }): Promise<SendResponse> {
   if (b.confirmed !== true) throw new HttpError(400, 'Check the email and confirm it before it is sent.');
   const key = String(b.key ?? '');
   if (!/^[\w-]{16,64}$/.test(key)) throw new HttpError(400, 'Reload the page and try again.');
@@ -163,11 +164,13 @@ export async function sendMail(b: Partial<Outgoing> & { key?: string; confirmed?
   sending.add(key);
   const smtp = nodemailer.createTransport({ ...a.server.smtp, requireTLS: !a.server.smtp.secure && a.server.smtp.port === 587, auth: { user: a.email, pass: a.password }, connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 45_000 } as any);
   let begun = false;
+  let refused: string[] = [];
   try {
     // Signs in first, so trouble getting there is known to be only that.
     await smtp.verify();
     begun = true;
-    await smtp.sendMail({ envelope, raw });
+    const r: any = await smtp.sendMail({ envelope, raw });
+    refused = (r.rejected ?? []).map((x: any) => String(x?.address ?? x));
   } catch (e: any) {
     if (!neverTaken(e, begun)) throw new HttpError(502, UNSURE);
     run('DELETE FROM mail_sent WHERE key = ?', key);
@@ -178,13 +181,11 @@ export async function sendMail(b: Partial<Outgoing> & { key?: string; confirmed?
     smtp.close();
   }
   run("UPDATE mail_sent SET state = 'sent' WHERE key = ?", key);
-  if (a.server.filesSent) return { filed: true };
+  if (a.server.filesSent) return { filed: true, refused };
   // It has gone, so trouble with the copy is only worth a mention.
   const filed = await withMail(async (c) => {
     const path = await folder(c, '\\Sent');
     return !!path && !!(await c.append(path, raw, ['\\Seen']));
   }).catch(() => false);
-  return { filed };
+  return { filed, refused };
 }
-
-const UNSURE = 'The connection dropped while sending, so it may or may not have gone. Look in your Sent folder before you send it again.';

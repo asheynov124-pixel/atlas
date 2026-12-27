@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
+import { Worker } from 'node:worker_threads';
 import ICAL from 'ical.js';
 import { DOMParser } from 'linkedom';
 import { HttpError } from '../util.js';
 import { account, chooseCalendar, savedAccount } from './account.js';
-import type { AgendaItem, CalendarChoice, MailStatus, NewEvent } from './types.js';
+import { clockIn } from './calendar-read.js';
+import type { Agenda, AgendaItem, CalendarChoice, MailStatus, NewEvent } from './types.js';
 
 // ——— days and times ———
+
+export { clockIn };
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00Z`)) && new Date(`${s}T00:00Z`).toISOString().startsWith(s);
 export const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
@@ -15,12 +19,6 @@ export function readZone(tz: unknown): string {
   } catch {
     return 'America/New_York';
   }
-}
-
-/** The day and time somewhere, at a given moment. */
-export function clockIn(ms: number, tz: string): { date: string; time: string } {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 
 /** The moment a clock there shows this. Worked out twice, for the days the clocks change. */
@@ -119,8 +117,12 @@ async function find(url: string, depth: 0 | 1, props: string) {
   return { at: r.at, doc: new DOMParser().parseFromString(r.text, 'text/xml') as any };
 }
 
-let known: { email: string; at: number; calendars: CalendarChoice[] } | null = null;
-async function calendars(): Promise<CalendarChoice[]> {
+interface Calendar extends CalendarChoice {
+  /** Shared ones may be only for looking at. */
+  writable: boolean;
+}
+let known: { email: string; at: number; calendars: Calendar[] } | null = null;
+async function calendars(): Promise<Calendar[]> {
   const a = account();
   if (known && known.email === a.email && Date.now() - known.at < 10 * 60_000) return known.calendars;
   const hrefIn = (doc: any, name: string) => {
@@ -131,19 +133,22 @@ async function calendars(): Promise<CalendarChoice[]> {
   const who = await find(a.server.caldav!, 0, '<d:current-user-principal/>');
   const home = await find(new URL(hrefIn(who.doc, 'current-user-principal'), who.at).href, 0, '<c:calendar-home-set/>');
   const all = await find(new URL(hrefIn(home.doc, 'calendar-home-set'), home.at).href, 1, '<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/>');
-  const list = named(all.doc, 'response').flatMap((r): CalendarChoice[] => {
+  const list = named(all.doc, 'response').flatMap((r): Calendar[] => {
     if (!named(r, 'resourcetype').some((t) => named(t, 'calendar').length)) return [];
-    // Reminders lists look like calendars too, and shared ones may be only for looking at.
+    // Reminders lists look like calendars too.
     const kinds = named(r, 'comp').map((c) => c.getAttribute('name'));
     if (kinds.length && !kinds.includes('VEVENT')) return [];
     const may = named(r, 'privilege');
-    if (may.length && !may.some((p) => ['write', 'write-content', 'bind', 'all'].some((n) => named(p, n).length))) return [];
+    const writable = !may.length || may.some((p) => ['write', 'write-content', 'bind', 'all'].some((n) => named(p, n).length));
     const href = named(r, 'href')[0]?.textContent?.trim();
-    return href ? [{ id: new URL(href, all.at).href, name: named(r, 'displayname')[0]?.textContent?.trim().slice(0, 80) || 'Calendar' }] : [];
+    return href ? [{ id: new URL(href, all.at).href, name: named(r, 'displayname')[0]?.textContent?.trim().slice(0, 80) || 'Calendar', writable }] : [];
   });
   known = { email: a.email, at: Date.now(), calendars: list };
   return list;
 }
+
+/** The ones new dates can go in. */
+const writable = async (): Promise<CalendarChoice[]> => (await calendars()).filter((c) => c.writable).map(({ id, name }) => ({ id, name }));
 
 export const forgetCalendars = () => void (known = null);
 
@@ -151,8 +156,8 @@ export async function calendarStatus(): Promise<MailStatus['calendar']> {
   const a = savedAccount();
   if (!a || !account().server.caldav) return null;
   try {
-    const list = await calendars();
-    return { calendars: list, chosen: list.find((c) => c.id === a.calendar)?.id ?? list[0]?.id ?? null, problem: list.length ? null : 'No calendar that can be added to was found.' };
+    const list = await writable();
+    return { calendars: list, chosen: list.find((c) => c.id === a.calendar)?.id ?? list[0]?.id ?? null, problem: list.length || (await calendars()).length ? null : 'No calendar was found.' };
   } catch (e) {
     return { calendars: [], chosen: null, problem: e instanceof HttpError ? e.message : 'Your calendar couldn’t be read.' };
   }
@@ -160,7 +165,7 @@ export async function calendarStatus(): Promise<MailStatus['calendar']> {
 
 async function chosen(id?: unknown): Promise<CalendarChoice> {
   if (!account().server.caldav) throw new HttpError(400, 'This account’s calendar can’t be added to from here. Save it as a file instead.');
-  const list = await calendars();
+  const list = await writable();
   const c = id ? list.find((x) => x.id === id) : (list.find((x) => x.id === savedAccount()?.calendar) ?? list[0]);
   if (!c) throw new HttpError(404, 'That calendar isn’t there any more.');
   return c;
@@ -180,7 +185,7 @@ export async function addEvent(e: NewEvent, calendar?: unknown): Promise<{ added
 }
 
 /** What is on in the next `days` days, repeats included, in the zone the page is in. */
-export async function agenda(tz: string, days = 14): Promise<AgendaItem[]> {
+export async function agenda(tz: string, days = 14): Promise<Agenda> {
   const today = clockIn(Date.now(), tz).date;
   const from = momentOf(today, '00:00', tz);
   const to = momentOf(addDays(today, days), '00:00', tz);
@@ -191,51 +196,42 @@ export async function agenda(tz: string, days = 14): Promise<AgendaItem[]> {
       const r = await dav('REPORT', c.id, body, { depth: '1' });
       if (r.status !== 207) throw new HttpError(502, `“${c.name}” couldn’t be read.`);
       const doc = new DOMParser().parseFromString(r.text, 'text/xml') as any;
-      return named(doc, 'calendar-data').flatMap((d) => itemsIn(d.textContent, c.name, from, to, tz));
+      return named(doc, 'calendar-data').map((d) => ({ ics: String(d.textContent), calendar: c.name }));
     }),
   );
-  return lists.flat().sort((a, b) => `${a.date} ${a.time ?? ''}`.localeCompare(`${b.date} ${b.time ?? ''}`));
+  return readFiles(lists.flat(), from, to, tz);
 }
 
-export function itemsIn(ics: string, calendar: string, from: number, to: number, tz: string): AgendaItem[] {
-  let root: any;
-  try {
-    root = new ICAL.Component(ICAL.parse(ics) as any);
-  } catch {
-    return [];
+/** How long one entry may take before it is given up on. */
+export const patience = { ms: 3000, skips: 5 };
+
+export async function readFiles(files: { ics: string; calendar: string }[], from: number, to: number, tz: string): Promise<Agenda> {
+  const items: AgendaItem[] = [];
+  let skipped = 0;
+  for (let first = 0, stuck = 0; first < files.length; ) {
+    first = await new Promise<number>((done) => {
+      const w = new Worker(new URL('./agenda-worker.ts', import.meta.url), { workerData: { files, from, to, tz, first }, resourceLimits: { maxOldGenerationSizeMb: 256 } });
+      let next = first;
+      let timer: NodeJS.Timeout;
+      const finish = (n: number) => (clearTimeout(timer), void w.terminate(), done(n));
+      // Starting up takes a moment longer than reading.
+      const wait = (ms: number) => (clearTimeout(timer), (timer = setTimeout(giveUp, ms)));
+      const giveUp = () => {
+        // This entry never ends, so it is left out and the rest carry on.
+        const enough = ++stuck >= patience.skips;
+        skipped += enough ? files.length - next : 1;
+        finish(enough ? files.length : next + 1);
+      };
+      wait(patience.ms + 5000);
+      w.on('message', (m: { n: number; items: AgendaItem[]; bad: number }) => {
+        items.push(...m.items);
+        skipped += m.bad;
+        next = m.n + 1;
+        if (next >= files.length) finish(next);
+        else wait(patience.ms);
+      });
+      w.on('error', giveUp);
+    });
   }
-  for (const z of root.getAllSubcomponents('vtimezone')) ICAL.TimezoneService.register(z);
-  const events = root.getAllSubcomponents('vevent').map((v: any) => new ICAL.Event(v)) as ICAL.Event[];
-  const main = events.filter((e) => !e.isRecurrenceException());
-  for (const x of events.filter((e) => e.isRecurrenceException())) main.find((m) => m.uid === x.uid)?.relateException(x);
-  const out: AgendaItem[] = [];
-  const add = (e: ICAL.Event, start: ICAL.Time, end: ICAL.Time) => {
-    if (e.component.getFirstPropertyValue('status') === 'CANCELLED') return;
-    const base = { title: e.summary?.slice(0, 200) || 'No title', place: e.location?.slice(0, 200) || null, calendar };
-    if (start.isDate) {
-      // A day is a day wherever you are.
-      const first = clockIn(from, tz).date, last = clockIn(to - 1, tz).date;
-      const day = start.toString(), over = end.toString();
-      if (day <= last && (over > first || day >= first)) out.push({ ...base, date: day < first ? first : day, time: null, end: null });
-      return;
-    }
-    const a = start.toJSDate().getTime(), b = end.toJSDate().getTime();
-    if (a >= to || (b <= from && a < from)) return;
-    const s = clockIn(a, tz), f = clockIn(b, tz);
-    out.push({ ...base, date: s.date, time: s.time, end: f.date === s.date && f.time !== s.time ? f.time : null });
-  };
-  for (const e of main.length ? main : events) {
-    if (!e.startDate) continue;
-    if (!e.isRecurring()) {
-      add(e, e.startDate, e.endDate);
-      continue;
-    }
-    const it = e.iterator();
-    for (let n = 0, t = it.next(); t && n < 20_000; n++, t = it.next()) {
-      if (t.toJSDate().getTime() > to + 864e5) break;
-      const o = e.getOccurrenceDetails(t);
-      add(o.item, o.startDate, o.endDate);
-    }
-  }
-  return out;
+  return { items: items.sort((a, b) => `${a.date} ${a.time ?? ''}`.localeCompare(`${b.date} ${b.time ?? ''}`)), skipped };
 }

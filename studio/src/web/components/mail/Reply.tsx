@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Send, Sparkles } from 'lucide-react';
-import type { MailMessage, MailStatus, Outgoing } from '../../../server/mail/types';
+import { UNSURE, type MailMessage, type MailStatus, type Outgoing, type SendResponse } from '../../../server/mail/types';
 import { api } from '../../lib/api';
 import { spendChanged } from '../../lib/store';
 import { Button, Field, Input, Modal, Textarea, toast } from '../ui';
-import { gaps, newKey, replySubject, zone } from './words';
+import { gaps, newKey, refusedNote, replySubject, zone } from './words';
 
 /** Write a reply, with or without the AI. Sending takes two steps: read it over, then tap Send now. */
-export function Reply({ mail: m, status, onSent }: { mail: MailMessage; status: MailStatus; onSent: () => void }) {
+export function Reply({ mail: m, status, onSent }: { mail: MailMessage; status: MailStatus; onSent: (note?: string) => void }) {
   const [out, setOut] = useState<Outgoing>({ replyId: m.id, to: m.replyTo, cc: '', subject: replySubject(m.subject), text: '' });
   const [wish, setWish] = useState('');
   const [busy, setBusy] = useState<'draft' | 'save' | 'send' | null>(null);
@@ -68,7 +68,7 @@ export function Reply({ mail: m, status, onSent }: { mail: MailMessage; status: 
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="lg" disabled={!ready || !!busy} onClick={() => (setError(''), setChecking(true))}>
+        <Button variant="primary" size="lg" disabled={!ready || !!busy} onClick={() => (error !== UNSURE && setError(''), setChecking(true))}>
           Check and send
         </Button>
         <Button
@@ -102,19 +102,25 @@ export function Reply({ mail: m, status, onSent }: { mail: MailMessage; status: 
               {error}
             </p>
           )}
+          {error === UNSURE && (
+            <Button size="lg" onClick={() => (setKey(newKey()), setError(''))}>
+              I looked, and it isn’t in Sent
+            </Button>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               variant="primary"
               size="lg"
               icon={<Send className="size-4" />}
               loading={busy === 'send'}
+              disabled={error === UNSURE}
               onClick={() =>
                 run('send', async () => {
-                  const r = await api.post<{ filed: boolean }>('/mail/send', { ...out, key, confirmed: true });
-                  toast(r.filed ? 'Sent' : 'Sent, but a copy couldn’t be put in your Sent folder', 'good');
+                  const r = await api.post<SendResponse>('/mail/send', { ...out, key, confirmed: true });
+                  if (!r.refused.length) toast(r.filed ? 'Sent' : 'Sent, but a copy couldn’t be put in your Sent folder', 'good');
                   setKey(newKey());
                   setChecking(false);
-                  onSent();
+                  onSent(r.refused.length ? refusedNote(r.refused) : undefined);
                 })
               }
             >

@@ -14,8 +14,9 @@ const { ensureDirs } = await import('../src/server/config.ts');
 ensureDirs();
 const { app } = await import('../src/server/index.ts');
 const { SERVERS } = await import('../src/server/mail/account.ts');
-const { checkDates, statesDay, statesTime } = await import('../src/server/mail/ai.ts');
-const { clockIn, eventFile, itemsIn, momentOf, readEvent, uidFor } = await import('../src/server/mail/calendar.ts');
+const { checkDates, dayIn, flat, timeIn } = await import('../src/server/mail/dates.ts');
+const { itemsIn } = await import('../src/server/mail/calendar-read.ts');
+const { clockIn, eventFile, momentOf, patience, readEvent, readFiles, uidFor } = await import('../src/server/mail/calendar.ts');
 const { TOOL_CATALOG } = await import('../src/server/agent/tools/index.ts');
 const words = await import('../src/web/components/mail/words.ts');
 
@@ -65,13 +66,13 @@ const imap = net.createServer((s) => {
 });
 await new Promise<void>((r) => imap.listen(0, '127.0.0.1', () => r()));
 const sent: { to: string[]; raw: string }[] = [];
-let mood: 'ok' | 'refuse' | 'drop' = 'ok';
+let mood: 'ok' | 'refuse' | 'refuse-one' | 'drop' = 'ok';
 const smtp = new SMTPServer({
   disabledCommands: ['STARTTLS'],
   allowInsecureAuth: true,
   logger: false,
   onAuth: (a, _s, cb) => cb(a.password === 'goodgoodgood' ? null : new Error('no'), { user: 'x' }),
-  onRcptTo: (_a, _s, cb) => cb(mood === 'refuse' ? Object.assign(new Error('no such person'), { responseCode: 550 }) : null),
+  onRcptTo: (a, _s, cb) => cb(mood === 'refuse' || (mood === 'refuse-one' && a.address.startsWith('gone@')) ? Object.assign(new Error('no such person'), { responseCode: 550 }) : null),
   onData(s, sess, cb) {
     let raw = '';
     s.on('data', (d) => (raw += d));
@@ -149,6 +150,14 @@ test('sending: needs a yes, goes once, and a dropped connection is never guessed
   const n = sent.length;
   assert.match((await call('POST', '/send', again)).body.error, /may or may not have gone/);
   assert.equal(sent.length, n);
+  // One of two turned down: it went, and it says who missed it.
+  mood = 'refuse-one';
+  assert.deepEqual((await call('POST', '/send', mail({ to: 'gone@x.co', cc: 'boss@firm.test' }))).body, { filed: true, refused: ['gone@x.co'] });
+  assert.match(words.refusedNote(['gone@x.co']), /not to gone@x\.co/);
+  mood = 'ok';
+  // The original was deleted on the phone meanwhile. The reply still goes.
+  assert.equal((await call('POST', '/send', mail({ replyId: '8.5' }))).status, 200);
+  assert.doesNotMatch(sent.at(-1)!.raw, /In-Reply-To/);
   assert.equal((await call('POST', '/drafts', { to: '', text: 'Later' })).status, 200);
   assert.ok(heard.some((l) => /APPEND "?Entwuerfe"? \(\\Draft/.test(l)));
 });
@@ -157,27 +166,54 @@ test('no AI is ever handed email as a tool', () => {
   assert.doesNotMatch(JSON.stringify(TOOL_CATALOG), /send_?mail|mail\/send|imap|smtp/i);
 });
 
-const EMAIL = { id: '7.1', subject: 'Schedule', text: 'Your reply brief is due on January 15,\n2027 by 5:00 p.m. Let’s talk next Friday.' };
-const row = (o = {}) => ({ email: 1, title: 'Reply brief due', date: '2027-01-15', time: '17:00', quote: 'due on January 15, 2027 by 5:00 p.m.', ...o });
-test('dates: the words must be in the email, and a day the AI worked out says so', () => {
-  const run = (...r: any[]) => checkDates({ dates: r }, [EMAIL], '2026-12-27');
-  assert.deepEqual(run(row()).dates.map((d) => [d.date, d.time, d.stated]), [['2027-01-15', '17:00', true]]);
-  assert.equal(run(row({ quote: "Let's talk next Friday.", date: '2027-01-01', time: null })).dates[0].stated, false);
-  // Made-up words, a day that doesn't exist, an email that wasn't sent, and one that is over.
-  const bad = run(row({ quote: 'due on January 22, 2027' }), row({ date: '2027-02-30' }), row({ email: 2 }), row({ date: '2026-01-15' }));
-  assert.deepEqual([bad.dates.length, bad.dropped], [0, 3]);
-  // The quote gives a different day or time from the one the AI wrote down.
-  const off = run(row({ date: '2027-01-16', time: '16:00' })).dates[0];
-  assert.deepEqual([off.stated, off.time], [false, null]);
-  assert.deepEqual(checkDates('nonsense', [EMAIL], '2026-12-27'), { dates: [], dropped: 0 });
-  for (const q of ['Jan. 5th', '5 January', '1/5/27', '01-05-2027', '2027-01-05', 'the 5th of January']) assert.ok(statesDay(q, '2027-01-05'), q);
-  for (const q of ['Jan 15', 'May 5', '1/5/28', '11/5', '1/5/2026', 'January 5, 2026', '5 January 2028', '1/50', '3/1/5']) assert.ok(!statesDay(q, '2027-01-05'), q);
-  for (const [q, t] of [['at 9 am', '09:00'], ['noon', '12:00'], ['14:30', '14:30'], ['2:30 PM', '14:30']]) assert.ok(statesTime(q, t), q);
-  for (const [q, t] of [['at 9 pm', '09:00'], ['12:30 am', '12:30'], ['19 am', '09:00']]) assert.ok(!statesTime(q, t) || q === '12:30 am', q);
+const SENT = Date.parse('2026-12-20T15:00Z');
+const NY = 'America/New_York';
+const NOW = Date.parse('2026-12-27T15:00Z');
+const one = (text: string, date: string, o: any = {}) => checkDates({ dates: [{ email: 1, title: 'T', date, time: null, quote: text, ...o }] }, [{ id: '7.1', subject: 'S', text: o.in ?? text, at: o.at ?? SENT }], o.tz ?? NY, NOW);
+
+test('dates: the words must be in the email, whole', () => {
+  const r = one('Your reply brief is due on January 15, 2027 by 5:00 p.m.', '2027-01-15', { time: '17:00', in: 'Your reply brief is due on January 15,\n2027 by 5:00 p.m. Let’s talk next Friday.' }).dates[0];
+  assert.deepEqual([r.time, r.stated, r.notes], ['17:00', true, []]);
+  const gone = (quote: string, date: string, text: string) => assert.deepEqual([one(quote, date, { in: text }).dates.length, one(quote, date, { in: text }).dropped], [0, 1], quote);
+  gone('is due January 22, 2027', '2027-01-22', 'is due January 15, 2027');
+  gone('is due January 1', '2027-01-01', 'It is due January 15, 2027');
+  gone('due 1/1', '2027-01-01', 'due 1/15/2027');
+  gone('1/5/2027', '2027-01-05', 'Order 11/5/2027');
+  gone('January 30, 2027', '2027-02-30', 'January 30, 2027');
+  assert.deepEqual(one('Due January 15, 2026', '2026-01-15'), { dates: [], dropped: 0 }); // it is over
+  assert.deepEqual(checkDates('nonsense', [], NY, NOW), { dates: [], dropped: 0 });
+});
+
+test('dates: “the email says so” is only ever said of the day the email gives', () => {
+  const stated = (text: string, date: string, o = {}) => one(text, date, o).dates[0]?.stated;
+  for (const [t, d] of [['Due Jan. 5th', '2027-01-05'], ['Due 5 January', '2027-01-05'], ['Due 1/5/27 ok', '2027-01-05'], ['Due 01-05-2027', '2027-01-05'], ['Due 2027-01-05', '2027-01-05'], ['the 5th of January', '2027-01-05'], ['January 15,2027', '2027-01-15'], ['January 5-7, 2027', '2027-01-05'], ['meet on 1/5 at noon', '2027-01-05'], ['the 5th day of January, 2027', '2027-01-05']]) assert.equal(stated(t, d), true, t);
+  for (const [t, d] of [['Due May 5', '2027-01-05'], ['Due 1/5/28', '2027-01-05'], ['Due 1/5/2029', '2027-01-05'], ['January 5, 2029', '2027-01-05'], ['January 15,2029', '2027-01-15'], ['January 5-7, 2029', '2027-01-05'], ['January 15', '2028-01-15'], ['A call of 1.5 hours', '2027-01-05'], ['Meet 1-5 pm', '2027-01-05'], ['talk next Friday', '2027-01-01']]) assert.equal(stated(t, d), false, t);
+  // The year is there, but the AI left it out of its quote.
+  assert.equal(stated('due January 15', '2027-01-15', { in: 'It is due January 15, 2029.' }), false);
+  // A weekday that doesn't fit is worth a question.
+  assert.match(one('Friday, January 16, 2027', '2027-01-16').dates[0].notes[0], /calls this a Friday, but it is a Saturday/);
+  assert.deepEqual(one('Friday, January 15, 2027', '2027-01-15').dates[0].notes, []);
+  assert.ok(dayIn(flat('due Jan 5'), [0, 9], '2027-01-05', '2026-12-20').stated);
+});
+
+test('dates: times keep their morning or afternoon, and another time zone is changed to yours out loud', () => {
+  const at = (text: string, time: string, o: any = {}) => { const d = one(`January 15, 2027 ${text}`, '2027-01-15', { time, ...o }).dates[0]; return [d.date, d.time, d.end, d.notes.length]; };
+  assert.deepEqual(at('at 9:30 am', '09:30'), ['2027-01-15', '09:30', null, 0]);
+  assert.deepEqual(at('at 9:30 am', '21:30'), ['2027-01-15', null, null, 0]);
+  assert.deepEqual(at('at noon', '12:00'), ['2027-01-15', '12:00', null, 0]);
+  assert.deepEqual(at('at 14:30', '14:30'), ['2027-01-15', '14:30', null, 0]);
+  assert.deepEqual(at('at 2:30', '14:30'), ['2027-01-15', '14:30', null, 1]);
+  assert.deepEqual(at('from 2 to 4 pm', '14:00', { end: '16:00' }), ['2027-01-15', '14:00', '16:00', 0]);
+  assert.deepEqual(at('from 11 to 2 pm', '11:00', { end: '14:00' }), ['2027-01-15', '11:00', '14:00', 1]);
+  assert.deepEqual(at('for 9 people', '09:00'), ['2027-01-15', null, null, 0]);
+  assert.deepEqual(at('at 2:00 PM Pacific', '14:00'), ['2027-01-15', '17:00', null, 1]);
+  assert.deepEqual(at('from 2:00 to 3:00 PM (PT)', '14:00', { end: '15:00' }), ['2027-01-15', '17:00', '18:00', 1]);
+  assert.deepEqual(at('at 10 pm PST', '22:00'), ['2027-01-16', '01:00', null, 1]);
+  assert.deepEqual(at('at 2:00 PM ET', '14:00'), ['2027-01-15', '14:00', null, 0]);
+  assert.equal(timeIn(flat('at 12:30 am'), [0, 11], '12:30'), null);
 });
 
 test('calendar: the right moment on both sides of a clock change, all-day days, and repeats', () => {
-  const NY = 'America/New_York';
   assert.equal(new Date(momentOf('2027-01-15', '09:30', NY)).toISOString(), '2027-01-15T14:30:00.000Z');
   assert.equal(new Date(momentOf('2027-03-14', '09:00', NY)).toISOString(), '2027-03-14T13:00:00.000Z');
   assert.deepEqual(clockIn(Date.parse('2027-11-07T05:30Z'), NY), { date: '2027-11-07', time: '01:30' });
@@ -189,10 +225,22 @@ test('calendar: the right moment on both sides of a clock change, all-day days, 
   assert.equal(uidFor(e), uidFor({ ...e, notes: 'other' }));
   assert.throws(() => readEvent({ title: 'x', date: '2027-02-30' }));
   const from = momentOf('2027-01-14', '00:00', NY), to = momentOf('2027-01-28', '00:00', NY);
-  assert.deepEqual(itemsIn(f, 'Work', from, to, NY).map((i) => [i.date, i.time]), [['2027-01-15', null]]);
+  assert.deepEqual(itemsIn(f, 'Work', from, to, NY).items.map((i) => [i.date, i.time]), [['2027-01-15', null]]);
   const weekly = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:w\r\nDTSTART:20261203T143000Z\r\nDTEND:20261203T150000Z\r\nRRULE:FREQ=WEEKLY\r\nEXDATE:20270121T143000Z\r\nSUMMARY:Call\r\nEND:VEVENT\r\nEND:VCALENDAR';
-  assert.deepEqual(itemsIn(weekly, 'Work', from, to, NY).map((i) => `${i.date} ${i.time}`), ['2027-01-14 09:30']);
-  assert.deepEqual(itemsIn('rubbish', 'Work', from, to, NY), []);
+  assert.deepEqual(itemsIn(weekly, 'Work', from, to, NY).items.map((i) => `${i.date} ${i.time}`), ['2027-01-14 09:30']);
+  assert.deepEqual(itemsIn('rubbish', 'Work', from, to, NY), { items: [], bad: 1 });
+  // One time moved into these two weeks from outside them.
+  const moved = weekly.replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID:20270204T143000Z\r\nDTSTART:20270127T160000Z\r\nDTEND:20270127T163000Z\r\nSUMMARY:Call, moved\r\nEND:VEVENT\r\nEND:VCALENDAR');
+  assert.deepEqual(itemsIn(moved, 'Work', from, to, NY).items.map((i) => `${i.date} ${i.title}`), ['2027-01-14 Call', '2027-01-27 Call, moved']);
+});
+
+test('calendar: an entry that can never be read is left out, and the others still show', async () => {
+  const from = momentOf('2027-01-14', '00:00', NY), to = momentOf('2027-01-28', '00:00', NY);
+  const file = (n: string, extra = '', start = '20270115T150000Z') => ({ calendar: 'Work', ics: `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${n}\r\nDTSTART:${start}\r\n${extra}SUMMARY:${n}\r\nEND:VEVENT\r\nEND:VCALENDAR` });
+  patience.ms = 700;
+  const r = await readFiles([file('One'), file('Never', 'RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30\r\n'), file('Bad', '', 'rubbish'), file('Two')], from, to, NY);
+  assert.deepEqual(r.items.map((i) => i.title), ['One', 'Two']);
+  assert.equal(r.skipped, 2);
 });
 
 test('the page: gaps, subjects and days in words', () => {

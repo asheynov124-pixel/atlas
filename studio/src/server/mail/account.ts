@@ -54,7 +54,7 @@ export function account(): Saved & { password: string; server: Server } {
 }
 export const chooseCalendar = (id: string) => setRaw('mail', { ...savedAccount()!, calendar: id });
 
-const OPTIONS = { logger: false as const, disableAutoIdle: true, connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 60_000 };
+const OPTIONS = { logger: false as const, disableAutoIdle: true, connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 30_000 };
 async function signIn(server: Server, login: string, pass: string) {
   const c = new ImapFlow({ ...server.imap, ...OPTIONS, auth: { user: login, pass } });
   // Without someone listening, a dropped connection would take the whole of Atlas down with it.
@@ -121,7 +121,14 @@ export async function withMail<T>(f: (c: ImapFlow) => Promise<T>): Promise<T> {
         if (open === mine) open = null;
         throw new HttpError(e?.authenticationFailed ? 409 : 502, e?.authenticationFailed ? `${a.server.label} no longer accepts your app password. Connect again with a new one.` : `${a.server.label} couldn’t be reached. Try again in a minute.`);
       });
-      if (c.usable) return await f(c);
+      if (c.usable)
+        return await f(c).catch((e) => {
+          if (e instanceof HttpError) throw e;
+          // The answer never came. Whatever is wrong with this connection, the next try gets a new one.
+          if (open === mine) open = null;
+          c.close();
+          throw new HttpError(502, `${a.server.label} stopped answering. Try again in a minute.`);
+        });
       if (open === mine) open = null;
       if (tries) throw new HttpError(502, `${a.server.label} dropped the connection. Try again in a minute.`);
     }

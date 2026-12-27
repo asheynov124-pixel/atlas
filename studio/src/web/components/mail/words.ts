@@ -30,7 +30,9 @@ export const newKey = () => {
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 };
 
-export const notesFor = (d: FoundDate) => `From the email “${d.from}”: “${d.quote}”`;
+export const notesFor = (d: FoundDate) => [`From the email “${d.from}”: “${d.quote}”`, ...d.notes].join(' ');
+
+export const refusedNote = (who: string[]) => `Your email was sent, but not to ${who.join(' or ')}. The mail server turned ${who.length === 1 ? 'that address' : 'those addresses'} down, so ${who.length === 1 ? 'that person' : 'those people'} did not get it.`;
 
 export function whenSent(at: number, now = new Date()): string {
   const d = new Date(at);

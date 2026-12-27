@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarSearch, Mail as Envelope, Paperclip, Reply as ReplyIcon, Search } from 'lucide-react';
-import { MAIL, type AgendaItem, type DatesResponse, type MailList, type MailMessage, type MailStatus } from '../../server/mail/types';
+import { MAIL, type Agenda, type DatesResponse, type MailList, type MailMessage, type MailStatus } from '../../server/mail/types';
 import { api } from '../lib/api';
 import { spendChanged } from '../lib/store';
 import { Button, EmptyState, Input, PageHeader, Select, Spinner, Tabs, cx, toast } from '../components/ui';
@@ -171,6 +171,7 @@ function Message({ id, status, onBack }: { id: string; status: MailStatus; onBac
   const [m, setM] = useState<MailMessage | null>(null);
   const [failed, setFailed] = useState('');
   const [replying, setReplying] = useState(false);
+  const [sent, setSent] = useState('');
   const [found, setFound] = useState<DatesResponse | null>(null);
   const [finding, setFinding] = useState(false);
   useEffect(() => {
@@ -232,7 +233,12 @@ function Message({ id, status, onBack }: { id: string; status: MailStatus; onBac
             <p className="mt-1.5 text-sm text-mute">Finding dates sends this email to {status.ai}.</p>
           </div>
           {found && <Dates found={found} status={status} />}
-          {replying && <Reply mail={m} status={status} onSent={onBack} />}
+          {sent && (
+            <p role="alert" className="text-[15px] text-warn">
+              {sent}
+            </p>
+          )}
+          {replying && <Reply mail={m} status={status} onSent={(note) => (note ? (setSent(note), setReplying(false)) : onBack())} />}
         </div>
       )}
     </article>
@@ -241,11 +247,11 @@ function Message({ id, status, onBack }: { id: string; status: MailStatus; onBac
 
 function Calendar({ status, onStatus }: { status: MailStatus; onStatus: (s: MailStatus) => void }) {
   const cal = status.calendar!;
-  const [items, setItems] = useState<AgendaItem[] | null>(null);
+  const [items, setItems] = useState<Agenda | null>(null);
   const [failed, setFailed] = useState('');
   useEffect(() => {
     if (cal.problem) return;
-    api.get<AgendaItem[]>(`/mail/agenda?tz=${encodeURIComponent(zone())}`).then(setItems, (e) => setFailed((e as Error).message));
+    api.get<Agenda>(`/mail/agenda?tz=${encodeURIComponent(zone())}`).then(setItems, (e) => setFailed((e as Error).message));
   }, [cal.problem]);
   const why = cal.problem ?? failed;
   if (why) return <EmptyState title="Your calendar couldn’t be read">{why} Your email still works, and dates can be saved as a file.</EmptyState>;
@@ -264,8 +270,9 @@ function Calendar({ status, onStatus }: { status: MailStatus; onStatus: (s: Mail
           </Select>
         </label>
       )}
-      {!items.length && <p className="py-8 text-center text-sm text-mute">Nothing in the next two weeks.</p>}
-      {byDay(items).map(([day, list]) => (
+      {!items.items.length && !items.skipped && <p className="py-8 text-center text-sm text-mute">Nothing in the next two weeks.</p>}
+      {items.skipped > 0 && <p className="text-sm text-warn">{items.skipped === 1 ? 'One entry' : `${items.skipped} entries`} couldn’t be read, so check your calendar app too.</p>}
+      {byDay(items.items).map(([day, list]) => (
         <section key={day}>
           <h2 className="font-medium">{sayDay(day)}</h2>
           <ul className="mt-1 divide-y divide-line">

@@ -60,10 +60,12 @@ function DateCard({ d, status }: { d: FoundDate; status: MailStatus }) {
       <blockquote className="border-l-2 border-line pl-3 text-sm">
         “{d.quote}”<span className="block text-mute">{d.from}</span>
       </blockquote>
-      <p className={d.stated ? 'text-sm text-mute' : 'text-sm text-warn'}>
-        {date ? sayDay(date) : 'Pick a day'}
-        {!d.stated && '. The email doesn’t give this day outright, so the AI worked it out. Check it.'}
-      </p>
+      <p className="text-sm text-mute">{date ? sayDay(date) : 'Pick a day'}</p>
+      {d.notes.map((n) => (
+        <p key={n} className="text-sm text-warn">
+          {n}
+        </p>
+      ))}
       {done ? (
         <p className="flex min-h-11 items-center gap-2 text-[15px] font-medium text-good" role="status">
           <Check className="size-4" /> {done}
