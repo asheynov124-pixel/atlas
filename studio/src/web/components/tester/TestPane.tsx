@@ -108,7 +108,7 @@ function Result({ test: t, busy, onFix }: { test: AppTest; busy: boolean; onFix:
       {done && !!r?.problems.length && (
         <div className="mt-3">
           <Button variant="primary" size="lg" icon={<Wand2 className="size-4" />} disabled={busy || !picked.size || t.outOfDate} onClick={() => onFix(fixRequest(r, picked))}>
-            {picked.size === r.problems.length ? 'Fix all of these' : `Fix the ${picked.size || ''} ticked`.replace('  ', ' ')}
+            {picked.size === 1 ? 'Fix the ticked one' : picked.size === r.problems.length ? 'Fix all of these' : 'Fix the ticked ones'}
           </Button>
           <p className="mt-1.5 text-sm text-mute">Your builder AI does the fixing, which costs money like any other change.</p>
         </div>

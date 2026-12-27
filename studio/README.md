@@ -8,6 +8,15 @@ A self-hosted AI workbench that runs permanently on your own machine. One place 
 - **Build and test agents**, including a *recursive, self-improving AI researcher* that only promotes a new version of itself if it beats the old one in the Lab.
 - **Install skills, MCP servers, plugins and templates from GitHub** in one click, with a plain-English review of what each install will do before anything runs.
 
+### Everything you made
+`/made` lists every app, race, answer, document and agent with what each one cost, and Settings → Spend shows what this month's money went on. Costs come from the `runs` table, so nothing that was paid for can drop off the list, even after it is deleted.
+
+### A tester that uses your apps
+The **Test** tab in Build opens the app in a real browser on the server at phone size, fills in the boxes, presses every button, and shows what broke with a picture of each step. No AI is involved, so it is free. It needs a browser once per machine: `npm run install-browser` (about 200 MB). The browser has no network of its own: the app's requests are answered by Atlas with pretend storage and pretend AI, and only public libraries are fetched for it. Races use the same browser for their phone test when nobody has the page open.
+
+### Email and calendar
+`/mail` connects iCloud (email and calendar) or Gmail (email) with an app password. It drafts replies and finds dates. The inbox is opened read-only, sending always takes a confirmed tap, and each date's quote is checked against the email before it is shown. No AI is given email as a tool.
+
 ### Five workflows
 
 Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All five can be switched off in **Settings**.

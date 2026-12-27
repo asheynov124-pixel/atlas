@@ -3,7 +3,7 @@ import type { LibraryResponse } from '../../../server/library';
 import { dollars, money } from '../../lib/api';
 import { MadeRow } from '../made/Row';
 
-const SHOWN = 6;
+const SHOWN = 5;
 
 /** The latest things made, races included, and the way to all of them. */
 export function Recent({ library, limit }: { library: LibraryResponse | null | undefined; limit: { on: boolean; usd: number } | null }) {

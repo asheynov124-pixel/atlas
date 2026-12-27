@@ -43,6 +43,7 @@ ok "Node $(node -v) at $NODE_BIN"
 
 # 2. Dependencies + build
 npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+npm run install-browser || echo "The app tester's browser couldn't be installed. Everything else works; try again later with: npm run install-browser"
 npm run build
 ok "Built the web app"
 

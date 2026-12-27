@@ -120,7 +120,7 @@ function metaContent(doc: any, names: string[]): string | undefined {
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—' };
 /** One pass from start to end, so no page can make it slow. */
-function justWords(html: string): string {
+export function justWords(html: string): string {
   const out: string[] = [];
   for (let at = 0; at < html.length; ) {
     const open = html.indexOf('<', at);

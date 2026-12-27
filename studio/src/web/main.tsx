@@ -9,6 +9,7 @@ import Login from './pages/Login';
 
 const Home = lazy(() => import('./pages/Home'));
 const Made = lazy(() => import('./pages/Made'));
+const Mail = lazy(() => import('./pages/Mail'));
 const Settings = lazy(() => import('./pages/Settings'));
 const BuildList = lazy(() => import('./pages/BuildList'));
 const Builder = lazy(() => import('./pages/Builder'));
@@ -69,6 +70,7 @@ function App() {
       <Routes>
         <Route path="/" element={page(<Home />)} />
         <Route path="/made" element={page(<Made />)} />
+        <Route path="/mail" element={page(<Mail />)} />
         <Route path="/build" element={page(<BuildList />)} />
         <Route path="/build/:id" element={page(<Builder />, true)} />
         <Route path="/research" element={page(<Research />, true)} />

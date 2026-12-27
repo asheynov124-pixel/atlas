@@ -145,8 +145,8 @@ export default function Home() {
         </div>
       )}
       {flows && <Waiting news={news} />}
-      {flows && <Workflows news={news} />}
       <Recent library={library} limit={limit} />
+      {flows && <Workflows news={news} />}
     </div>
   );
 }

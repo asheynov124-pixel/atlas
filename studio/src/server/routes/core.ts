@@ -104,7 +104,7 @@ core.post('/backups', async (c) => {
 core.get('/secrets', (c) => c.json(secretStatus()));
 core.put('/secrets/:name', async (c) => {
   const name = c.req.param('name');
-  if (!/^[a-z0-9_-]{2,40}$/.test(name)) return c.json({ error: 'bad name' }, 400);
+  if (!/^[a-z0-9_-]{2,40}$/.test(name) || name === 'mail') return c.json({ error: 'bad name' }, 400);
   const { value } = await c.req.json();
   setSecret(name, value ? String(value) : null);
   return c.json(secretStatus()[name] ?? { set: false });
