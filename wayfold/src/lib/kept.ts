@@ -18,33 +18,13 @@ export type Kept = {
   answeredAt: number; // checks look for news after this date until the first check
   keptAt: number;
   checkedAt?: number;
+  setAt?: number; // when you last changed the question
   updates: KeptUpdate[]; // newest first
 };
 
 export type CheckResult =
   | { ok: true; verdict: Verdict; body: string; sources: Source[]; cited: boolean; cost: number }
   | { ok: false; error?: string; cost: number };
-
-const KEPT_KEY = "wf_kept_v1";
-
-export function loadKept(): Kept[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(KEPT_KEY) ?? "[]") as unknown;
-    return Array.isArray(list) ? (list as Kept[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** False when the device's storage is full, so the app can say so instead of losing it quietly. */
-export function saveKept(list: Kept[]): boolean {
-  try {
-    localStorage.setItem(KEPT_KEY, JSON.stringify(list));
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Newest finding first, then the most recently kept. */
 export function sortKept(list: Kept[]): Kept[] {

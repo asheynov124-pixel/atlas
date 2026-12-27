@@ -42,6 +42,7 @@ export function sse(res) {
       event("message_start", { message: { id: "msg", type: "message", role: "assistant", model: "fake", content: [], stop_reason: null, stop_sequence: null, usage: usage({ input_tokens, output_tokens: 1 }) } });
     },
     text: (text) => block({ type: "text", text: "", citations: null }, [{ type: "text_delta", text }]),
+    found: (url) => block({ type: "web_search_tool_result", tool_use_id: "srv", content: [{ type: "web_search_result", url, title: "A page", encrypted_content: "x", page_age: null }] }),
     search: () => block({ type: "server_tool_use", id: `srv${index}`, name: "web_search", input: {} }),
     end(stop_reason, u) {
       event("message_delta", { delta: { stop_reason, stop_sequence: null }, usage: usage(u) });

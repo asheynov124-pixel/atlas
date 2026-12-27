@@ -43,8 +43,9 @@ test("everything Claude writes goes through this one component", () => {
 });
 
 test("pages tell the browser to load pictures only from Wayfold itself", async () => {
-  const { default: config } = await import("../next.config.ts");
+  const { default: made } = await import("../next.config.ts");
+  const config = typeof made === "function" ? await made("phase-production-server", { defaultConfig: {} }) : made;
   const rules = await config.headers();
   const all = rules.find((r) => r.source === "/:path*");
-  assert.equal(all.headers.find((h) => h.key === "Content-Security-Policy").value, "img-src 'self' data:");
+  assert.equal(all.headers.find((h) => h.key === "Content-Security-Policy").value, "img-src 'self' data: blob:; frame-src 'none'");
 });

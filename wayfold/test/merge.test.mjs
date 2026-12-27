@@ -1,0 +1,91 @@
+import "./helpers/load.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const { absorbChat, mergeChat, mergeKept, planImport, readBackup, settle } = await import("../src/lib/merge.ts");
+
+const msg = (id, content, x = {}) => ({ id, role: "assistant", content, ...x });
+const chat = (id, messages, x = {}) => ({ id, rootId: id, title: id, agentId: "blip", model: "sonnet", dim: 1, createdAt: 1, updatedAt: 1, messages, ...x });
+const ids = (c) => c.messages.map((m) => m.id);
+
+test("keeps messages from both windows, in order", () => {
+  const saved = chat("a", [msg("1", "hi"), msg("2", "from window one")], { updatedAt: 5 });
+  const mine = chat("a", [msg("1", "hi"), msg("3", "from window two")], { updatedAt: 6 });
+  const out = mergeChat(saved, mine);
+  assert.deepEqual(ids(out), ["1", "2", "3"]);
+  assert.equal(out.updatedAt, 6);
+});
+
+test("the window writing now decides the title and who answers", () => {
+  assert.equal(mergeChat(chat("a", [], { title: "old", updatedAt: 9 }), chat("a", [], { title: "new", updatedAt: 2 })).title, "new");
+  assert.equal(mergeChat(chat("a", [], { updatedAt: 9 }), chat("a", [], { updatedAt: 2 })).updatedAt, 9);
+});
+
+test("a finished reply is never replaced by an unfinished copy of it", () => {
+  const done = chat("a", [msg("1", "the whole answer")]);
+  for (const x of [{ streaming: true }, { partial: true }]) {
+    const half = chat("a", [msg("1", "the who", x)]);
+    assert.equal(mergeChat(done, half).messages[0].content, "the whole answer");
+    assert.equal(mergeChat(half, done).messages[0].content, "the whole answer");
+  }
+});
+
+test("a reply still arriving beats a copy another window froze on load", () => {
+  const live = chat("a", [msg("1", "the whole ans", { streaming: true })]);
+  const frozen = chat("a", [msg("1", "the", { partial: true })]);
+  assert.equal(mergeChat(frozen, live).messages[0].content, "the whole ans");
+  assert.equal(mergeChat(live, frozen).messages[0].content, "the whole ans");
+});
+
+test("between two unfinished copies the longer one wins", () => {
+  const a = chat("a", [msg("1", "one two three", { streaming: true })]);
+  const b = chat("a", [msg("1", "one", { streaming: true })]);
+  assert.equal(mergeChat(a, b).messages[0].content, "one two three");
+});
+
+test("a chat closed mid-reply opens as a finished, partial message", () => {
+  const c = settle(chat("a", [msg("1", "half", { streaming: true, status: "Thinking", council: [{ agentId: "voss", content: "x", done: false }] })]));
+  assert.equal(c.messages[0].streaming, false);
+  assert.equal(c.messages[0].partial, true);
+  assert.equal(c.messages[0].status, undefined);
+  assert.equal(c.messages[0].council[0].done, true);
+  const whole = chat("b", [msg("1", "done")]);
+  assert.equal(settle(whole), whole); // untouched chats keep their identity, so they aren't saved again
+});
+
+test("kept questions keep the updates each window found", () => {
+  const k = (updates, x = {}) => ({ id: "k", msgId: "1", chatId: "a", question: "q", answer: "", sources: [], answeredAt: 1, keptAt: 1, updates, ...x });
+  const u = (id, at) => ({ id, at, verdict: "changed", body: id, sources: [], cited: true });
+  const out = mergeKept(k([u("x", 5)], { checkedAt: 5 }), k([u("y", 8)], { checkedAt: 8, question: "edited" }));
+  assert.deepEqual(out.updates.map((x) => x.id), ["y", "x"]);
+  assert.equal(out.checkedAt, 8);
+  assert.equal(out.question, "edited");
+  assert.equal(mergeKept(k([], { checkedAt: 9 }), k([])).checkedAt, 9);
+});
+
+test("moving from the old storage takes everything once, then only what's newer", () => {
+  const old = [chat("a", [], { updatedAt: 10 }), chat("b", [], { updatedAt: 30 })];
+  assert.deepEqual(planImport(old, 0).map((c) => c.id), ["a", "b"]);
+  // After the move, a chat deleted in the new app must not come back from the old copy.
+  assert.deepEqual(planImport(old, 20).map((c) => c.id), ["b"]);
+});
+
+test("reads its own backups and refuses anything else", () => {
+  const good = { app: "wayfold", version: 1, savedAt: 1, chats: [chat("a", [msg("1", "hi")])], kept: [] };
+  assert.equal(readBackup(JSON.stringify(good)).chats.length, 1);
+  for (const bad of ["", "hello", "[]", "{}", JSON.stringify({ app: "wayfold", version: 1, chats: "x" }), JSON.stringify({ ...good, app: "other" })]) assert.equal(readBackup(bad), null);
+  // One damaged entry doesn't cost you the rest.
+  assert.equal(readBackup(JSON.stringify({ ...good, chats: [...good.chats, { id: 5 }, null] })).chats.length, 1);
+});
+
+test("news from another window doesn't disturb a reply arriving in this one", () => {
+  const mine = chat("a", [msg("1", "one two", { streaming: true })], { title: "here" });
+  const saved = chat("a", [msg("1", "one", { streaming: true }), msg("2", "theirs", { streaming: true })], { title: "there" });
+  const clean = absorbChat(saved, mine, false);
+  assert.equal(clean.title, "there");
+  assert.equal(clean.messages[0].streaming, true);
+  assert.equal(clean.messages[0].content, "one two");
+  assert.equal(clean.messages[1].streaming, false); // theirs isn't live here
+  assert.equal(absorbChat(saved, mine, true).title, "here");
+  assert.equal(absorbChat(saved, undefined, false).messages.length, 2);
+});
