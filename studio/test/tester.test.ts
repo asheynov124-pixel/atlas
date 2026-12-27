@@ -80,6 +80,10 @@ test('words and pretend storage', () => {
   assert.equal(JSON.parse(b('GET', ['db', 'n'], new URLSearchParams({ where: '{"a":2}' }), {}).body).length, 1);
   b('DELETE', ['db', 'n', row.id], q, {});
   assert.deepEqual(JSON.parse(b('GET', ['db', 'n'], q, {}).body), []);
+  // It says no to what the real storage says no to.
+  const big = 'x'.repeat(256_001);
+  const id = JSON.parse(b('POST', ['db', 'n'], q, { a: 1 }).body).id;
+  assert.deepEqual([b('POST', ['db', 'my notes'], q, {}), b('POST', ['db', 'n'], q, { big }), b('PATCH', ['db', 'n', id], q, { big }), b('PUT', ['kv', 'k'.repeat(129)], q, { value: 1 }), b('PUT', ['kv', 'k'], q, { value: 'x'.repeat(1_000_001) }), b('PUT', ['kv', 'k'], q, { value: big })].map((r) => r.status), [400, 413, 413, 400, 413, 200]);
 });
 
 test('the Test tab: what is ticked is what the builder is asked to fix, with the step it happened in', async () => {

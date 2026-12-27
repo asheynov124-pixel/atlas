@@ -50,8 +50,10 @@ function item(m: FetchMessageObject, edition: string): MailItem {
 export const listMail = (search: string, before: number | null): Promise<MailList> =>
   inbox(async (c, edition) => {
     const words = tidy(search, 100);
-    const found = (await c.search(words ? { text: words } : { all: true }, { uid: true })) || [];
-    const older = (found as number[]).filter((u) => !before || u < before).sort((a, b) => b - a);
+    const found = await c.search(words ? { text: words } : { all: true }, { uid: true });
+    // A refused search must not read as "nothing matches".
+    if (!found) throw new Error('the search was refused');
+    const older = found.filter((u) => !before || u < before).sort((a, b) => b - a);
     const uids = older.slice(0, MAIL.page);
     const got = uids.length ? await c.fetchAll(uids.join(','), QUERY, { uid: true }) : [];
     return { items: got.sort((a, b) => b.uid - a.uid).map((m) => item(m, edition)), more: older.length > uids.length ? uids[uids.length - 1] : null };
@@ -64,12 +66,16 @@ interface Read extends MailMessage {
 
 const people = (l: Address[] | undefined) => (l ?? []).flatMap((a) => ('group' in a && a.group ? a.group : [a as any])).map((a) => tidy(a.address, 254)).filter(Boolean);
 
-export const readMail = (ids: string[]): Promise<Read[]> =>
+/** `skipGone` leaves out ones that were moved or deleted meanwhile, as long as one is left. */
+export const readMail = (ids: string[], skipGone = false): Promise<Read[]> =>
   inbox(async (c, edition) => {
     const out: Read[] = [];
     for (const id of ids) {
       const m = await c.fetchOne(uidOf(id, edition), { ...QUERY, source: { maxLength: MAIL.bytes } }, { uid: true });
-      if (!m || !m.source) throw new HttpError(404, GONE);
+      if (!m || !m.source) {
+        if (skipGone) continue;
+        throw new HttpError(404, GONE);
+      }
       const p = await PostalMime.parse(m.source);
       const words = (p.text?.trim() ? p.text : justWords(p.html ?? '')).replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]|\p{Cf}/gu, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       const base = item(m, edition);
@@ -86,6 +92,7 @@ export const readMail = (ids: string[]): Promise<Read[]> =>
         references: `${p.references ?? ''}`.split(/\s+/).filter((r) => /^<[^<>\s]+>$/.test(r)).slice(-20),
       });
     }
+    if (!out.length) throw new HttpError(404, GONE);
     return out;
   });
 

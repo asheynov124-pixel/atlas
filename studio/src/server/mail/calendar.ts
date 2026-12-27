@@ -4,12 +4,12 @@ import ICAL from 'ical.js';
 import { DOMParser } from 'linkedom';
 import { HttpError } from '../util.js';
 import { account, chooseCalendar, savedAccount } from './account.js';
-import { clockIn } from './calendar-read.js';
+import { clockIn, momentOf } from './calendar-read.js';
 import type { Agenda, AgendaItem, CalendarChoice, MailStatus, NewEvent } from './types.js';
 
 // ——— days and times ———
 
-export { clockIn };
+export { clockIn, momentOf };
 
 export const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00Z`)) && new Date(`${s}T00:00Z`).toISOString().startsWith(s);
 export const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
@@ -19,17 +19,6 @@ export function readZone(tz: unknown): string {
   } catch {
     return 'America/New_York';
   }
-}
-
-/** The moment a clock there shows this. Worked out twice, for the days the clocks change. */
-export function momentOf(date: string, time: string, tz: string): number {
-  const want = Date.parse(`${date}T${time}Z`);
-  let t = want;
-  for (let i = 0; i < 2; i++) {
-    const c = clockIn(t, tz);
-    t += want - Date.parse(`${c.date}T${c.time}Z`);
-  }
-  return t;
 }
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00Z`) + n * 864e5).toISOString().slice(0, 10);

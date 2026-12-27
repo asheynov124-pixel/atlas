@@ -52,6 +52,19 @@ test('Stop works while waiting in line and while the browser starts, and never r
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('atlas-browser-')), []);
 });
 
+test('an app that an AI starts changing while its test waits is not tested half-made', { skip }, async () => {
+  const { safeBuilds } = await import('../src/server/builder/agent.ts');
+  const first = make('First', '<h1>Hi</h1><button>Go</button>', ''), second = make('Second', '<h1>Hi</h1><button>Go</button>', '');
+  await call('POST', `/tests/app/${first}`);
+  await call('POST', `/tests/app/${second}`);
+  safeBuilds.add(second);
+  while ((await latest(second)).status === 'working') await nap(200);
+  safeBuilds.delete(second);
+  const t = await latest(second);
+  assert.equal(t.status, 'failed');
+  assert.match(t.message, /An AI started changing this app/);
+});
+
 test('nothing gets out by way of video calling either, and the app still thinks it is online', { skip }, async () => {
   const hits: string[] = [];
   const own = Object.values(os.networkInterfaces()).flat().find((a) => a!.family === 'IPv4' && !a!.internal)?.address;

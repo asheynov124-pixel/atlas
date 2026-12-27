@@ -138,7 +138,9 @@ export function checkDates(raw: any, emails: Source[], tz: string, now = Date.no
     const email = emails[n];
     const quote = line(r?.quote, 400);
     const title = line(r?.title, 160);
-    const spot = email && flat(quote).length >= 6 ? placeOf(flat(quote), texts[n]) : null;
+    const said = flat(quote);
+    // "May 1" is short but says a day. A scrap with no number in it says nothing.
+    const spot = email && (said.length >= 6 || (said.length >= 3 && /\d/.test(said))) ? placeOf(said, texts[n]) : null;
     if (!spot || !title || !isDay(r?.date)) {
       dropped++;
       continue;

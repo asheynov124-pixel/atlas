@@ -54,7 +54,9 @@ const imap = net.createServer((s) => {
       else if (cmd === 'LIST' && l.endsWith('"" ""')) say('* LIST (\\Noselect) "/" ""'), say(`${t} OK`);
       else if (cmd === 'LIST' || cmd === 'LSUB') say('* LIST (\\Drafts) "/" "Entwuerfe"'), say('* LIST (\\Sent) "/" "Sent"'), say(`${t} OK`);
       else if (cmd === 'SELECT' || cmd === 'EXAMINE') say('* 1 EXISTS'), say('* FLAGS (\\Seen)'), say('* OK [UIDVALIDITY 7] ok'), say('* OK [UIDNEXT 6] ok'), say(`${t} OK [READ-ONLY] ok`);
+      else if (cmd === 'UID SEARCH' && /broken/.test(l)) say(`${t} NO can't`);
       else if (cmd === 'UID SEARCH') say('* SEARCH 5'), say(`${t} OK`);
+      else if (cmd === 'UID FETCH' && rest[1] !== '5') say(`${t} OK`);
       else if (cmd === 'UID FETCH') {
         const body = /BODY/.test(l.replace('BODYSTRUCTURE', '')) ? ` BODY[]<0> {${RAW.length}}\r\n${RAW}` : '';
         say(`* 1 FETCH (UID 5 FLAGS () INTERNALDATE "21-Dec-2026 10:00:00 -0500" ENVELOPE ("Mon, 21 Dec 2026 10:00:00 -0500" "Argument" (("Clerk" NIL "clerk" "court.test")) NIL NIL (("" NIL "pat" "icloud.com")) NIL NIL NIL "<a1@court.test>") BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 40 1)${body})`), say(`${t} OK`);
@@ -126,6 +128,21 @@ test('reading never changes anything: the inbox is only opened to look', async (
   assert.doesNotMatch(cmds.replace(/BODY\.PEEK\[|BODYSTRUCTURE/g, ''), /BODY\[/);
 });
 
+test('one failed request leaves the shared connection alone, and one deleted email doesn’t spoil the rest', async () => {
+  const signIns = () => heard.filter((l) => / LOGIN /.test(l)).length;
+  await call('GET', '/messages');
+  const before = signIns();
+  const bad = await call('GET', '/messages?search=broken');
+  assert.equal(bad.status, 502);
+  assert.match(bad.body.error, /couldn’t do that just now/);
+  assert.equal((await call('GET', '/messages')).status, 200);
+  assert.equal(signIns(), before);
+  const { readMail } = await import('../src/server/mail/box.ts');
+  assert.deepEqual((await readMail(['7.9', '7.5'], true)).map((m) => m.id), ['7.5']);
+  await assert.rejects(readMail(['7.9', '7.5']), /./);
+  await assert.rejects(readMail(['7.9'], true), /./);
+});
+
 test('sending: needs a yes, goes once, and a dropped connection is never guessed about', async () => {
   assert.equal((await call('POST', '/send', mail({ confirmed: undefined }))).status, 400);
   for (const to of ['', 'nobody', 'a@b.co\r\nBcc: evil@x.co', Array(21).fill(0).map((_, i) => `p${i}@x.co`).join(',')]) assert.equal((await call('POST', '/send', mail({ to }))).status, 400, to);
@@ -188,6 +205,9 @@ test('dates: “the email says so” is only ever said of the day the email give
   const stated = (text: string, date: string, o = {}) => one(text, date, o).dates[0]?.stated;
   for (const [t, d] of [['Due Jan. 5th', '2027-01-05'], ['Due 5 January', '2027-01-05'], ['Due 1/5/27 ok', '2027-01-05'], ['Due 01-05-2027', '2027-01-05'], ['Due 2027-01-05', '2027-01-05'], ['the 5th of January', '2027-01-05'], ['January 15,2027', '2027-01-15'], ['January 5-7, 2027', '2027-01-05'], ['meet on 1/5 at noon', '2027-01-05'], ['the 5th day of January, 2027', '2027-01-05']]) assert.equal(stated(t, d), true, t);
   for (const [t, d] of [['Due May 5', '2027-01-05'], ['Due 1/5/28', '2027-01-05'], ['Due 1/5/2029', '2027-01-05'], ['January 5, 2029', '2027-01-05'], ['January 15,2029', '2027-01-15'], ['January 15th, in 2029', '2027-01-15'], ['January 5-7, 2029', '2027-01-05'], ['January 15', '2028-01-15'], ['A call of 1.5 hours', '2027-01-05'], ['Meet 1-5 pm', '2027-01-05'], ['talk next Friday', '2027-01-01']]) assert.equal(stated(t, d), false, t);
+  // Short, but it says a day.
+  assert.equal(stated('May 1', '2027-05-01', { in: 'Rent is due May 1.' }), true);
+  assert.equal(one('due', '2027-05-01', { in: 'Rent is due May 1.' }).dropped, 1);
   // The year is there, but the AI left it out of its quote.
   assert.equal(stated('due January 15', '2027-01-15', { in: 'It is due January 15, 2029.' }), false);
   // A weekday that doesn't fit is worth a question.
@@ -232,6 +252,15 @@ test('calendar: the right moment on both sides of a clock change, all-day days, 
   // One time moved into these two weeks from outside them.
   const moved = weekly.replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nUID:w\r\nRECURRENCE-ID:20270204T143000Z\r\nDTSTART:20270127T160000Z\r\nDTEND:20270127T163000Z\r\nSUMMARY:Call, moved\r\nEND:VEVENT\r\nEND:VCALENDAR');
   assert.deepEqual(itemsIn(moved, 'Work', from, to, NY).items.map((i) => `${i.date} ${i.title}`), ['2027-01-14 Call', '2027-01-27 Call, moved']);
+});
+
+test('calendar: a time with no zone is that time where you are, wherever the server is', () => {
+  const from = momentOf('2027-01-14', '00:00', NY), to = momentOf('2027-01-28', '00:00', NY);
+  const at = (dt: string, extra = '') => itemsIn(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:f\r\nDTSTART${dt}\r\n${extra}SUMMARY:F\r\nEND:VEVENT\r\nEND:VCALENDAR`, 'Work', from, to, NY).items.map((i) => `${i.date} ${i.time}`);
+  assert.deepEqual(at(':20270115T093000'), ['2027-01-15 09:30']);
+  assert.deepEqual(at(':20270115T093000', 'RRULE:FREQ=WEEKLY;COUNT=2\r\n'), ['2027-01-15 09:30', '2027-01-22 09:30']);
+  assert.deepEqual(at(';TZID=America/Chicago:20270115T093000'), ['2027-01-15 10:30']);
+  assert.deepEqual(at(';TZID=Nowhere:20270115T093000'), ['2027-01-15 09:30']);
 });
 
 test('calendar: an entry that can never be read is left out, and the others still show', async () => {

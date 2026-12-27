@@ -7,6 +7,25 @@ export function clockIn(ms: number, tz: string): { date: string; time: string } 
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 
+/** The moment a clock there shows this. Worked out twice, for the days the clocks change. */
+export function momentOf(date: string, time: string, tz: string): number {
+  const want = Date.parse(`${date}T${time}Z`);
+  let t = want;
+  for (let i = 0; i < 2; i++) {
+    const c = clockIn(t, tz);
+    t += want - Date.parse(`${c.date}T${c.time}Z`);
+  }
+  return t;
+}
+
+const isZone = (z: unknown): z is string => {
+  try {
+    return typeof z === 'string' && !!new Intl.DateTimeFormat('en', { timeZone: z });
+  } catch {
+    return false;
+  }
+};
+
 /** What one calendar file has on between two moments, repeats included. `bad` counts entries that couldn't be read. */
 export function itemsIn(ics: string, calendar: string, from: number, to: number, tz: string): { items: AgendaItem[]; bad: number } {
   const out: AgendaItem[] = [];
@@ -19,6 +38,13 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
   } catch {
     return { items: [], bad: 1 };
   }
+  /** A time with no zone means that time where you are. ical.js would take it as the server's own, which is somewhere else. */
+  const msOf = (t: ICAL.Time, e: ICAL.Event) => {
+    if (t.zone?.tzid !== 'floating') return t.toJSDate().getTime();
+    const named = e.component.getFirstProperty('dtstart')?.getParameter('tzid');
+    const two = (n: number) => String(n).padStart(2, '0');
+    return momentOf(`${t.year}-${two(t.month)}-${two(t.day)}`, `${two(t.hour)}:${two(t.minute)}`, isZone(named) ? named : tz);
+  };
   const add = (e: ICAL.Event, start: ICAL.Time, end: ICAL.Time) => {
     if (e.component.getFirstPropertyValue('status') === 'CANCELLED') return;
     const base = { title: e.summary?.slice(0, 200) || 'No title', place: e.location?.slice(0, 200) || null, calendar };
@@ -29,7 +55,7 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
       if (day <= last && (over > first || day >= first)) out.push({ ...base, date: day < first ? first : day, time: null, end: null });
       return;
     }
-    const a = start.toJSDate().getTime(), b = end.toJSDate().getTime();
+    const a = msOf(start, e), b = msOf(end, e);
     if (a >= to || (b <= from && a < from)) return;
     const s = clockIn(a, tz), f = clockIn(b, tz);
     out.push({ ...base, date: s.date, time: s.time, end: f.date === s.date && f.time !== s.time ? f.time : null });
@@ -43,10 +69,10 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
         add(e, e.startDate, e.endDate);
         continue;
       }
-      const elsewhere = new Set(moved.filter((x) => x.uid === e.uid).map((x) => x.recurrenceId.toJSDate().getTime()));
+      const elsewhere = new Set(moved.filter((x) => x.uid === e.uid).map((x) => msOf(x.recurrenceId, x)));
       const it = e.iterator();
       for (let n = 0, t = it.next(); t && n < 20_000; n++, t = it.next()) {
-        const at = t.toJSDate().getTime();
+        const at = msOf(t, e);
         if (at > to + 864e5) break;
         if (elsewhere.has(at)) continue;
         const o = e.getOccurrenceDetails(t);

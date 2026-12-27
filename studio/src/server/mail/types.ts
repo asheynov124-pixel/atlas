@@ -85,6 +85,8 @@ export interface DatesResponse {
   dates: FoundDate[];
   /** Left out because the words they were said to come from aren't in the email. */
   dropped: number;
+  /** Emails that had been moved or deleted by the time they were read. */
+  gone?: number;
 }
 
 export interface NewEvent {
