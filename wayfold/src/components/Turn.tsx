@@ -9,7 +9,7 @@ type Bar = { left: number; top: number; width: number; height: number };
 type Join = { bars: Bar[]; d: string };
 
 const pathOf = (pts: Pt[]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
-const SYMBOL = ".turn-a > .reply > .who > .slot"; // not one inside an earlier version
+const SYMBOL = ".turn-a > .reply > .who > .slot, .turn-a > .reply > .takes > .three .slot"; // not one inside an earlier version
 
 /** One question on its answerer's paper, and what came back on a clean sheet, joined by a line. */
 export function Turn({ face, fresh, wide, question, children }: { face: Face; fresh: boolean; wide: boolean; question: ReactNode; children: ReactNode }) {
@@ -60,11 +60,23 @@ export function Turn({ face, fresh, wide, question, children }: { face: Face; fr
     const watch = new ResizeObserver(draw);
     watch.observe(side);
     watch.observe(answers);
+    // On a computer the sheet fills the window whatever is on it, so what's on it is watched too.
+    const each = (list: Iterable<Node>, fn: (el: Element) => void) => [...list].forEach((n) => n instanceof Element && fn(n));
+    each(answers.children, (n) => watch.observe(n));
+    const changes = new MutationObserver((list) => {
+      for (const m of list) {
+        each(m.addedNodes, (n) => watch.observe(n));
+        each(m.removedNodes, (n) => watch.unobserve(n));
+      }
+      draw();
+    });
+    changes.observe(answers, { childList: true });
     let here = true;
     void document.fonts?.ready.then(() => here && draw());
     return () => {
       here = false;
       watch.disconnect();
+      changes.disconnect();
       seen.disconnect();
     };
   }, [face, wide]);

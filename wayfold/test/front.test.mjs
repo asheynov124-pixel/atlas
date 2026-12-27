@@ -83,6 +83,10 @@ test("only a chat clearly about the same thing is offered", () => {
   const chats = [chat("Heat pump rebates in New Jersey", "When do heat pump rebates open in New Jersey?"), chat("Tip calculator", "Build me a tip calculator that splits the bill"), chat("Garden plan", "Plan a garden for shade"), chat("Heat wave", "How long will the heat wave last")];
   assert.equal(sameSubject("are the heat pump rebates still open", chats)?.title, "Heat pump rebates in New Jersey");
   assert.equal(sameSubject("a calculator for tips when we split a bill", chats)?.title, "Tip calculator");
+  // Two everyday words in common isn't the same subject.
+  const car = [...chats, chat("Buy the used Outback or wait?", "Should I buy the used Outback or wait until spring?")];
+  for (const t of ["Should I wait until spring to repaint the kitchen", "Is it worth it to wait for the spring sale on tires"]) assert.equal(sameSubject(t, car), undefined, t);
+  assert.equal(sameSubject("so should I buy that used Outback or wait", car)?.title, "Buy the used Outback or wait?");
   for (const t of ["what's the weather", "write an email to my landlord", "heat", "open the garden gate", "help me plan", "", "x".repeat(900)]) assert.equal(sameSubject(t, chats), undefined, t);
 });
 

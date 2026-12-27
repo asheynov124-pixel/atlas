@@ -48,8 +48,7 @@ export function homeLine(host: HTMLElement, s: Shape): { d: Drawing; key: string
   if (!s.open.length) {
     // Nobody yet. Your words are underlined, and the line ends there.
     const still = !last ? [] : few ? [ribbon(rows, size, flat, { edge: page.x + page.w }).piece] : [under(last, flat)];
-    if (inside(boxIn(slots[0], host), strip)) still.push(...chain(slots, host, s.roomy));
-    return { d: { still, ways: [] }, key: "ask" };
+    return { d: { still, ways: [], later: inside(boxIn(slots[0], host), strip) ? chain(slots, host, s.roomy) : [] }, key: "ask" };
   }
 
   const targets = slots.filter((x) => s.open.includes(who(x)));

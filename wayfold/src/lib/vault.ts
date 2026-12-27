@@ -2,7 +2,7 @@
 
 import { AGENTS, MODELS } from "./crew";
 import type { Kept } from "./kept";
-import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, mend, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
+import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, mend, mendKept, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
 import type { Chat } from "./store";
 
 // Where chats and kept questions live: IndexedDB, one record each.
@@ -277,7 +277,7 @@ class Shelf<T extends Item> {
 }
 
 export const chats = new Shelf<Chat>("chats", { merge: mergeChat, absorb: absorbChat, stamp: stampChat, mend });
-export const kept = new Shelf<Kept>("kept", { merge: mergeKept, absorb: absorbKept, stamp: stampKept });
+export const kept = new Shelf<Kept>("kept", { merge: mergeKept, absorb: absorbKept, stamp: stampKept, mend: mendKept });
 
 /* ---------- other windows ---------- */
 
@@ -362,7 +362,8 @@ export async function takeIn(items: Record<string, Chat | Kept>, theirs: Marks):
       if (mark.has(key)) continue; // deleted here
       const [name, id] = split(key);
       const saved = (await ask(t.objectStore(name).get(id))) as Chat | Kept | undefined;
-      const next = saved ? join(theirsNow, saved) : theirsNow;
+      const whole = (x: Chat | Kept) => (name === "kept" ? mendKept(x as Kept) : mend(x as Chat));
+      const next = saved ? join(whole(theirsNow), whole(saved)) : theirsNow;
       put[name].push(next);
       await ask(t.objectStore(name).put(next));
     }
@@ -411,7 +412,7 @@ async function moveIn(movedAt: number) {
     });
   };
   add(chats, oldChats.map((c) => settle(mend(c))), mergeChat);
-  add(kept, oldKept, mergeKept);
+  add(kept, oldKept.map(mendKept), mergeKept);
   await Promise.all([chats.save(), kept.save()]);
   if (getStatus() === "full" || getStatus() === "off") return; // not safely moved: try again next time
   await tx("readwrite", async (t) => {

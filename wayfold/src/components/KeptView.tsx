@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { sortKept, type Kept, type KeptUpdate } from "@/lib/kept";
 import { Markdown, Sources } from "./Markdown";
 import { Turn } from "./Turn";
@@ -56,6 +56,16 @@ function Card({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const mine = checking?.id === k.id;
+  const card = useRef<HTMLElement>(null);
+  const unsaved = useRef<string | null>(null); // changes you left with Escape: "Edit question" brings them back
+  // "Check" and "Stop" are one button. Just after it changes, a press was meant for what it said before.
+  const turned = useRef({ mine, at: 0 });
+  if (turned.current.mine !== mine) turned.current = { mine, at: Date.now() };
+  const leave = (keep: string | null = null) => {
+    unsaved.current = keep !== k.question ? keep : null;
+    setEditing(null);
+    requestAnimationFrame(() => card.current?.querySelector<HTMLElement>("[data-edit]")?.focus({ preventScroll: true }));
+  };
   const latest = k.updates.find((u) => u.verdict === "changed");
   const older = k.updates.filter((u) => u !== latest);
 
@@ -69,7 +79,11 @@ function Card({
         onSubmit={(e) => {
           e.preventDefault();
           if (editing.trim()) onEdit(editing.trim());
-          setEditing(null);
+          leave();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") leave(editing);
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) e.currentTarget.requestSubmit();
         }}
       >
         <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={3} aria-label="Question to follow" autoFocus />
@@ -77,7 +91,7 @@ function Card({
           <button className="btn go" type="submit" disabled={!editing.trim()}>
             Save
           </button>
-          <button className="btn" type="button" onClick={() => setEditing(null)}>
+          <button className="btn" type="button" onClick={() => leave()}>
             Cancel
           </button>
         </div>
@@ -96,7 +110,7 @@ function Card({
         </>
       }
     >
-      <article className="kept-card">
+      <article ref={card} className="kept-card">
         {latest ? (
           <Update u={latest} />
         ) : (
@@ -107,21 +121,20 @@ function Card({
         </p>
 
         <div className="kept-row">
-          {mine ? (
-            <>
-              <span className="kept-status" role="status">
-                {checking.status}…
-              </span>
-              <button className="btn" onClick={onStop}>
-                Stop
-              </button>
-            </>
-          ) : (
-            <button className="btn go" onClick={onCheck} disabled={!!checking || editing !== null}>
-              Check for changes
-            </button>
+          {mine && (
+            <span className="kept-status" role="status">
+              {checking.status}…
+            </span>
           )}
-          <button className="btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          <button
+            key="check"
+            className={mine ? "btn" : "btn go"}
+            disabled={(!!checking && !mine) || editing !== null}
+            onClick={() => Date.now() - turned.current.at > 500 && (mine ? onStop() : onCheck())}
+          >
+            {mine ? "Stop" : "Check for changes"}
+          </button>
+          <button className="btn" data-details onClick={() => setOpen((v) => !v)} aria-expanded={open}>
             {open ? "Hide details" : "Details"}
           </button>
         </div>
@@ -146,7 +159,7 @@ function Card({
               <Sources list={k.sources} />
             </div>
             <div className="kept-row">
-              <button className="btn" onClick={() => setEditing(k.question)} disabled={mine}>
+              <button className="btn" data-edit onClick={() => setEditing(unsaved.current ?? k.question)} disabled={mine}>
                 Edit question
               </button>
               {hasChat && (
@@ -177,15 +190,24 @@ export function KeptView(props: {
   onRemove: (id: string) => void;
   onOpenChat: (id: string) => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  function remove(id: string, i: number) {
+    props.onRemove(id);
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const left = list.current?.querySelectorAll<HTMLElement>("[data-details]");
+      (left?.[Math.min(i, left.length - 1)] ?? list.current)?.focus({ preventScroll: true });
+    });
+  }
   return (
-    <div className="thread kept">
+    <div ref={list} className="thread kept" tabIndex={-1}>
       <p className="kept-intro">
         Answers worth going back to. Tap Check for changes to search the web again. A check costs about the same as asking Dr. Voss. Keep news and general topics here: no client names or facts.
       </p>
       {props.kept.length === 0 && (
         <p className="kept-none">Nothing kept yet. Ask Dr. Voss a question, then tap Keep under the answer.</p>
       )}
-      {sortKept(props.kept).map((k) => (
+      {sortKept(props.kept).map((k, i) => (
         <Card
           key={k.id}
           k={k}
@@ -196,7 +218,7 @@ export function KeptView(props: {
           onCheck={() => props.onCheck(k)}
           onStop={props.onStop}
           onEdit={(q) => props.onEdit(k.id, q)}
-          onRemove={() => props.onRemove(k.id)}
+          onRemove={() => remove(k.id, i)}
           onOpenChat={() => props.onOpenChat(k.chatId)}
         />
       ))}

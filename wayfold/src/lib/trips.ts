@@ -126,6 +126,9 @@ export function further(a: Trip, b: Trip): number {
   return a.leg - b.leg || a.read - b.read || Number(a.state === "done") - Number(b.state === "done") || a.at - b.at || Number(!a.held) - Number(!b.held);
 }
 
+/** The trip as it stands: what this window last heard, if that is further along than what is saved. */
+export const latestOf = (saved: Trip, live?: Trip): Trip => (live && live.id === saved.id && live.leg === saved.leg && live.read > saved.read ? live : saved);
+
 /** One line on where a trip is. */
 export function whereIs(t: Trip): string {
   const n = t.stops.length;

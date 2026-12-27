@@ -9,7 +9,8 @@ import { GLYPH, SIDE } from "./glyphs";
 export type Pt = [x: number, y: number, width?: number, thin?: number];
 export type Piece = { pts: Pt[]; c: string; c2?: string; w?: number; w2?: number; dash?: boolean };
 /** `ways` are drawn from their start, all at the same time. */
-export type Drawing = { still: Piece[]; ways: Piece[][] };
+/** Still parts are there at once, the ways are drawn on, and what comes later fades in once the strip has settled. */
+export type Drawing = { still: Piece[]; ways: Piece[][]; later?: Piece[] };
 export type Box = { x: number; y: number; w: number; h: number; cx: number; cy: number };
 export type Dir = [number, number];
 
@@ -21,9 +22,14 @@ export const UP: Dir = [0, -1];
 /** How thick a symbol's own stroke is, so the line can match it. */
 export const penOf = (size: number) => size * 0.081;
 
-const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Where a symbol that is still moving will come to rest. */
+export const landing = new Map<Element, Box>();
 
 export function boxIn(el: Element, host: Element): Box {
+  const rest = landing.get(el);
+  if (rest) return rest;
   const a = el.getBoundingClientRect();
   const b = host.getBoundingClientRect();
   const x = a.left - b.left;
@@ -215,12 +221,12 @@ export class Line {
    * heading, without starting it over, so it arrives however fast you type.
    */
   to(d: Drawing, key: string, still = false) {
-    const sign = `${this.fit()}/${signOf(d.still)}/${d.ways.map(signOf).join("/")}`;
+    const sign = `${this.fit()}/${signOf(d.still)}/${d.ways.map(signOf).join("/")}/${signOf(d.later ?? [])}`;
     if (key === this.key && sign === this.sign) return;
     this.goal = d;
     this.sign = sign;
     if (key !== this.key) {
-      this.ms = still || calm() || !d.ways.length ? 0 : this.key === null ? 900 : 380;
+      this.ms = still || calm() || !(d.ways.length || d.later?.length) ? 0 : this.key === null ? 900 : 380;
       this.key = key;
       this.start = performance.now();
     }
@@ -234,7 +240,7 @@ export class Line {
   private frame = () => {
     cancelAnimationFrame(this.raf);
     const u = this.ms ? Math.min(1, Math.max(0, (performance.now() - this.start) / this.ms)) : 1;
-    this.draw(1 - (1 - u) ** 2.4);
+    this.draw(1 - (1 - u) ** 2.4, Math.max(0, (u - 0.6) / 0.4));
     if (u < 1) this.raf = requestAnimationFrame(this.frame);
   };
 
@@ -249,13 +255,16 @@ export class Line {
     return `${w},${h},${d}`;
   }
 
-  private draw(upto: number) {
+  private draw(upto: number, later: number) {
     const c = this.cx;
     if (!c) return;
     c.clearRect(0, 0, this.host.clientWidth, this.host.clientHeight);
     c.lineCap = c.lineJoin = "round";
     const press = Math.min(1, upto * 1.6);
     for (const p of this.goal.still) this.trace(p, Infinity, press);
+    c.globalAlpha = later;
+    if (later) for (const p of this.goal.later ?? []) this.trace(p, Infinity, 1);
+    c.globalAlpha = 1;
     for (const way of this.goal.ways) {
       let left = upto < 1 ? way.reduce((n, p) => n + lengthOf(p.pts), 0) * upto : Infinity;
       for (const p of way) {

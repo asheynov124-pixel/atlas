@@ -99,3 +99,20 @@ test("a damaged chat is patched up just enough to open, and a good one is left a
   assert.deepEqual([bad.messages[0].trip.stops, bad.messages[0].content, bad.messages[1].agentId, bad.messages[1].council], [[], "", undefined, undefined]);
   assert.deepEqual(mend({ ...good, messages: undefined }).messages, []);
 });
+
+test("a trip or a take from someone who isn't on the crew is repaired, and a whole one is left alone", async () => {
+  const { mend } = await import("../src/lib/merge.ts");
+  const trip = { id: "t", stops: [{ id: "s", who: "zed", task: "Look" }, null, { id: "s2", who: "milo" }] };
+  const m = mend(chat("a", [msg("1", "", { trip }), msg("2", "", { council: [{ agentId: "zed", content: "x" }, { agentId: "voss", content: "y" }], sources: "none", files: {} })]));
+  assert.deepEqual(m.messages[0].trip.stops.map((s) => [s.who, s.task]), [["blip", "Look"], ["milo", ""]]);
+  assert.deepEqual([m.messages[1].council.map((p) => p.agentId), m.messages[1].sources, m.messages[1].files], [["voss"], undefined, undefined]);
+  const good = chat("b", [msg("1", "", { trip: { id: "t", stops: [{ id: "s", who: "pip", task: "Plan" }] } })]);
+  assert.equal(mend(good), good);
+});
+
+test("a kept question that lost its updates can still be shown", async () => {
+  const { mendKept } = await import("../src/lib/merge.ts");
+  const k = { id: "k", chatId: "c", question: "Q", answer: "A", sources: [], updates: [], keptAt: 1 };
+  assert.equal(mendKept(k), k);
+  assert.deepEqual([mendKept({ ...k, updates: undefined }).updates, mendKept({ ...k, sources: null }).sources, mendKept({ ...k, updates: [null, { id: "u", body: "B" }] }).updates.length], [[], [], 1]);
+});

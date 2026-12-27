@@ -43,6 +43,61 @@ export function CapChoice({ trip, onCap, label = "The most it can spend" }: { tr
   );
 }
 
+/** What a trip that can't go on by itself is waiting for. Under the message box's place when it's the latest thing said, otherwise in the chat. */
+export function TripAsks({ msgId, trip, trouble, acts }: { msgId: string; trip: Trip; trouble?: string; acts: TripActs }) {
+  const [asked, setAsked] = useState(""); // what you last told it, until something comes of it
+  const { cap, why } = trip;
+  const now = `${trip.leg}:${trip.read}`;
+  const waiting = asked === now && !trouble;
+  const spent = spentOf(trip);
+  const more = CAPS.find((c) => c > cap) ?? cap * 2;
+  const tell = (order: Order) => {
+    setAsked(now);
+    acts.tell(msgId, order);
+  };
+  if (trouble === GONE)
+    return (
+      <div className="trip-ask">
+        <b>Wayfold isn&apos;t holding this trip any more.</b>
+        <span>If another of your devices picked it up, it arrives here with the next sync. Otherwise you can carry on from the last finished stop.</span>
+        <div className="acts">
+          <button className="btn dark" onClick={() => acts.start(msgId, true)}>
+            Carry on from here
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="trip-ask">
+      <b>{why === "limit" ? `They’ve come to your ${dollars(cap)} limit.` : "They need you."}</b>
+      <span>{why === "limit" ? `${money(spent)} spent so far. Everything done is kept.` : trip.said}</span>
+      <div className="acts">
+        {why === "limit" ? (
+          <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "go", cap: more, paid: spent })}>
+            Go up to {dollars(more)}
+          </button>
+        ) : (
+          <>
+            <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "go", cap, paid: spent })}>
+              Try again
+            </button>
+            <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "skip" })}>
+              Skip this stop
+            </button>
+          </>
+        )}
+        <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "stop" })}>
+          End the trip
+        </button>
+      </div>
+      {trouble && <span>{trouble}</span>}
+    </div>
+  );
+}
+
+/** Whether a trip is stuck until you say something. */
+export const isStuck = (t: Trip, trouble?: string) => t.state === "paused" || (t.state === "going" && trouble === GONE);
+
 /** Change one stop before setting off. */
 function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip; i: number; onSave: (who: AgentId, task: string) => void; onRemove?: () => void; onMove: (by: -1 | 1) => void; onClose: () => void }) {
   const stop = trip.stops[i];
@@ -148,16 +203,29 @@ export function TripCard({ msgId, trip, trouble, past, bar, acts }: Props) {
     toggle(stops[i].id, true);
     requestAnimationFrame(() => document.getElementById(`${msgId}-${stops[i].id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
-  const now = `${trip.leg}:${state === "paused" ? trip.read : state}`;
+  const now = `${trip.leg}:${state}`;
   const tell = (order: Order) => {
     setAsked(now);
     acts.tell(msgId, order);
   };
   const waiting = asked === now && !trouble;
-  const more = CAPS.find((c) => c > cap) ?? cap * 2;
 
   return (
     <div className="trip">
+      {!past && !lost && state === "going" && (
+        <div className="trip-now">
+          <div>
+            <b>{trip.run ? whereIs(trip) : "Setting off"}</b>
+            <small>{trouble ? trouble : trip.run ? "You can close Wayfold. They'll keep going." : "Keep Wayfold open for a moment."}</small>
+          </div>
+          {trip.run && (
+            <button className="btn" disabled={waiting} onClick={() => tell({ do: "stop" })}>
+              <Icon d={I.stop} size={17} />
+              {waiting ? "Stopping…" : "Stop"}
+            </button>
+          )}
+        </div>
+      )}
       <Leaves trip={trip} onStop={onStop} verb={planning ? "Change" : "Open"} />
 
       {planning ? (
@@ -190,57 +258,7 @@ export function TripCard({ msgId, trip, trouble, past, bar, acts }: Props) {
         </>
       ) : (
         <>
-          {!past && lost && (state === "going" || state === "paused") && (
-            <div className="trip-ask">
-              <b>Wayfold isn&apos;t holding this trip any more.</b>
-              <span>If another of your devices picked it up, it arrives here with the next sync. Otherwise you can carry on from the last finished stop.</span>
-              <div className="acts">
-                <button className="btn dark" onClick={() => acts.start(msgId, true)}>
-                  Carry on from here
-                </button>
-              </div>
-            </div>
-          )}
-          {!past && !lost && state === "going" && (
-            <div className="trip-now">
-              <div role="status">
-                <b>{trip.run ? whereIs(trip) : "Setting off"}</b>
-                <small>{trouble ? trouble : trip.run ? "You can close Wayfold. They'll keep going." : "Keep Wayfold open for a moment."}</small>
-              </div>
-              {trip.run && (
-                <button className="btn" disabled={waiting} onClick={() => tell({ do: "stop" })}>
-                  <Icon d={I.stop} size={17} />
-                  {waiting ? "Stopping…" : "Stop"}
-                </button>
-              )}
-            </div>
-          )}
-          {!past && !lost && state === "paused" && (
-            <div className="trip-ask">
-              <b>{trip.why === "limit" ? `They've come to your ${dollars(cap)} limit.` : "They need you."}</b>
-              <span>{trip.why === "limit" ? `${money(spent)} spent so far. Everything done is kept.` : trip.said}</span>
-              <div className="acts">
-                {trip.why === "limit" ? (
-                  <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "go", cap: more, paid: spent })}>
-                    Go up to {dollars(more)}
-                  </button>
-                ) : (
-                  <>
-                    <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "go", cap, paid: spent })}>
-                      Try again
-                    </button>
-                    <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "skip" })}>
-                      Skip this stop
-                    </button>
-                  </>
-                )}
-                <button className="btn dark" disabled={waiting} onClick={() => tell({ do: "stop" })}>
-                  End the trip
-                </button>
-              </div>
-              {trouble && <span>{trouble}</span>}
-            </div>
-          )}
+          {!past && !bar && isStuck(trip, trouble) && <TripAsks msgId={msgId} trip={trip} trouble={trouble} acts={acts} />}
           {!past && state === "stopped" && (
             <div className="trip-now">
               <div>

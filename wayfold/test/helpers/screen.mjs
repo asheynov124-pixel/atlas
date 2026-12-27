@@ -43,6 +43,7 @@ export const useCallback = (fn, deps) => useMemo(() => fn, deps);
 export const useEffect = (fn, deps) => { const c = cell(() => ({})); if (!same(c.deps, deps)) { c.deps = deps; effects.push(() => { c.off?.(); c.off = fn(); }); } };
 export const useLayoutEffect = useEffect;
 export const useDeferredValue = (v) => v;
+export const useId = () => "id";
 export const memo = (part) => part;
 export const Fragment = Symbol("Fragment");
 export class Component { constructor(props) { this.props = props; } setState() {} }

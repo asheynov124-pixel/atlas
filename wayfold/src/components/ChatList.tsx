@@ -38,7 +38,7 @@ export const ChatList = memo(function ChatList({ chats, activeId, also = "", rea
                     {faceName(face) && <span className="sr wide-only">, {faceName(face)}</span>}
                     <small>
                       {faceName(face) && !tells && <i>{faceName(face)}. </i>}
-                      {c.dim > 1 && <i>Road {c.dim}. </i>}
+                      {c.dim > 1 && <i>Copy {c.dim}. </i>}
                       {snippets.get(c.id)}
                     </small>
                   </span>

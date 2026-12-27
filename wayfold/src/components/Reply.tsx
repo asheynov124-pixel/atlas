@@ -3,12 +3,12 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { AGENTS, MODELS, THINKING } from "@/lib/crew";
 import type { Msg } from "@/lib/store";
-import type { Trip } from "@/lib/trips";
+import { latestOf, type Trip } from "@/lib/trips";
 import { findApp } from "@/lib/apps";
-import { plain } from "@/lib/lists";
 import { AppCard, AppComing, type AppAct } from "./AppCard";
 import { Figure, Glyph, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
+import { Takes } from "./Takes";
 import { TripCard, type TripActs } from "./TripCard";
 
 export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
@@ -41,7 +41,7 @@ function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | 
   );
 }
 
-const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here's the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
+const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
 
 /** One answer, or three takes, with what you can do next. */
 export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act, trips, live, trouble, since, bar }: Props) {
@@ -82,7 +82,7 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
   );
 
   if (m.trip?.stops.length) {
-    const t = live && live.id === m.trip.id && live.leg === m.trip.leg && live.read > m.trip.read ? live : m.trip;
+    const t = latestOf(m.trip, live);
     return (
       <article className="reply tripping" aria-label={TRIP_SAYS[t.state]}>
         <div className="who">
@@ -92,7 +92,7 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
             ))}
           </span>
           <span className="who-name">
-            <h3>{TRIP_SAYS[t.state]}</h3>
+            <h3 tabIndex={-1}>{TRIP_SAYS[t.state]}</h3>
           </span>
         </div>
         {t.state === "done" &&
@@ -111,65 +111,14 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
     );
   }
 
-  if (m.council) {
-    const [call, ...more] = (m.verdict?.content ?? "").split("\n");
-    const why = more.join("\n").trim();
+  if (m.council)
     return (
       <article className="reply" aria-label="Three takes">
-        <div className="who">
-          <span className="trio">
-            {m.council.map((p) => (
-              <Figure key={p.agentId} who={p.agentId} size={34} thinking={!p.done} />
-            ))}
-          </span>
-          <span className="who-name">
-            <h3>Three takes</h3>
-          </span>
-        </div>
-        {m.verdict && (
-          <section className="verdict">
-            {m.verdict.content ? (
-              <>
-                <h4>{plain(call)}</h4>
-                {why && (
-                  <div className="prose">
-                    <Markdown text={why} />
-                  </div>
-                )}
-              </>
-            ) : m.verdict.error ? (
-              <p>The verdict didn&apos;t come through: {m.verdict.error}</p>
-            ) : (
-              <p>Weighing the three…</p>
-            )}
-          </section>
-        )}
-        <div className="council">
-          {m.council.map((p) => (
-            <details key={p.agentId} className="card take" open={!m.verdict?.content}>
-              <summary className="who">
-                <Figure who={p.agentId} size={34} thinking={!p.done} />
-                <b>{AGENTS[p.agentId].name}</b>
-                <span>{AGENTS[p.agentId].role}</span>
-              </summary>
-              {p.error ? (
-                <div className="err">{p.error}</div>
-              ) : (
-                <div className="prose">
-                  <Markdown text={p.content} />
-                  {!p.done && <span className="caret" />}
-                </div>
-              )}
-              {p.note && <div className="note">{p.note}</div>}
-              {/* A finished answer always has a cost, even if it is 0. */}
-              {!m.streaming && p.cost === undefined && <div className="note">Unfinished.</div>}
-            </details>
-          ))}
-        </div>
+        <h3 className="sr">Three takes</h3>
+        <Takes m={m} council={m.council} />
         {acts}
       </article>
     );
-  }
 
   const a = m.agentId ? AGENTS[m.agentId] : null;
   const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");

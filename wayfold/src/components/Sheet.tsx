@@ -27,7 +27,8 @@ export function Sheet({ title, tall, onClose, children }: { title: string; tall?
       setTimeout(() => {
         if (document.activeElement !== document.body || document.querySelector("dialog[open]")) return;
         if (opener?.isConnected) opener.focus({ preventScroll: true });
-        else if (!window.matchMedia("(pointer: coarse)").matches) document.querySelector<HTMLElement>(".main.on textarea")?.focus({ preventScroll: true });
+        // It can be there and still not take the cursor: it was switched off by what you chose.
+        if (document.activeElement === document.body && !window.matchMedia("(pointer: coarse)").matches) document.querySelector<HTMLElement>(".main.on textarea")?.focus({ preventScroll: true });
       }, 60);
     };
   }, []);

@@ -2,7 +2,7 @@ import type { AgentId } from "./crew";
 import type { Kept, KeptUpdate } from "./kept";
 import { plain, snippetOf, whenShort } from "./lists";
 import { current, type Chat, type Msg } from "./store";
-import type { Trip } from "./trips";
+import { latestOf, type Trip } from "./trips";
 import { AGENTS } from "./crew";
 
 // What the front page says, worked out from what's on this device. Nothing here is guessed at or made up.
@@ -72,9 +72,7 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
   for (const c of chats) {
     const m: Msg | undefined = current(c.messages).findLast((x) => x.trip?.stops.length);
     if (!m?.trip) continue;
-    const saved = m.trip;
-    const l = live[m.id];
-    const t = l && l.id === saved.id && l.leg === saved.leg && l.read > saved.read ? l : saved;
+    const t = latestOf(m.trip, live[m.id]);
     const to = { chat: c.id };
     const name = t.name || c.title;
     const back = m.at ?? t.at;
@@ -111,11 +109,16 @@ const COMMON = new Set(
   "about after again all also and any are ask asked been before best better between but can could did does doing done each every few find for from get gets getting give going good got had has have help her here him his how into its just keep know less let like list long look made make makes making many maybe more most much need new next not now off one only other our out over own part place plan put quick really right same say see should show some still such sure take tell than thank thanks that the their them then there these they thing things think this time today tomorrow too try two under until use used using very want was way week well were what when where which while who why will with work works would write year years yes yet you your".split(" "),
 );
 
+// Words that say something, but not enough on their own: two chats can both wait for spring.
+const WEAK = "wait spring summer fall autumn winter season month weekend sale price cost cheap money save start stop help home house people family old big small".split(" ");
+
 /** The words that carry a question's subject, cut to their stems. */
 export function stems(t: string): Set<string> {
   const words = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{3,}/g) ?? [];
   return new Set(words.filter((w) => !COMMON.has(w)).map((w) => w.replace(/(?:ing|ies|es|ed|s|y)$/, "")).filter((w) => w.length > 2));
 }
+
+const weak = stems(WEAK.join(" "));
 
 type Subjects = { list: { c: Chat; s: Set<string> }[]; seen: Map<string, number> };
 const subjects = new WeakMap<Chat, Set<string>>();
@@ -138,8 +141,8 @@ function subjectsOf(chats: Chat[]): Subjects {
 }
 
 /**
- * An earlier chat that is clearly about the same thing, or nothing. It has to share most of its subject
- * with what you typed, and at least two words that aren't in lots of your other chats.
+ * An earlier chat that is clearly about the same thing, or nothing. Most of what you typed has to be in it, with at
+ * least two words that aren't in lots of your other chats. If it's only two, they have to be most of that chat too.
  */
 export function sameSubject(text: string, chats: Chat[]): Chat | undefined {
   if (text.length > 400) return undefined;
@@ -150,8 +153,8 @@ export function sameSubject(text: string, chats: Chat[]): Chat | undefined {
   let best: { c: Chat; score: number } | undefined;
   for (const { c, s } of list) {
     const both = [...mine].filter((w) => s.has(w));
-    if (both.filter(rare).length < 2) continue;
-    const score = both.length / Math.min(mine.size, s.size);
+    if (both.filter(rare).length < 2 || both.every((w) => weak.has(w))) continue;
+    const score = both.length / (both.length < 3 ? Math.max(mine.size, s.size) : mine.size);
     if (score >= 0.6 && (!best || score > best.score || (score === best.score && c.updatedAt > best.c.updatedAt))) best = { c, score };
   }
   return best?.c;

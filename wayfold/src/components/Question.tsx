@@ -22,7 +22,7 @@ function marked(text: string, marks: Msg["marks"]): ReactNode {
 }
 
 /** Something you said, with what you attached, set as large as its length allows. The pencil lets you change it and ask again. */
-export const Question = memo(function Question({ m, first, busy, onEdit, onPicture }: { m: Msg; first?: boolean; busy: boolean; onEdit?: (id: string, text: string) => void; onPicture: (f: FileRef) => void }) {
+export const Question = memo(function Question({ m, first, busy, onEdit, onPicture }: { m: Msg; first?: boolean; busy: boolean; onEdit?: (id: string, text: string) => boolean; onPicture: (f: FileRef) => void }) {
   const [text, setText] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const kept = useRef<string | null>(null); // changes you left with Escape: the pencil brings them back
@@ -40,9 +40,9 @@ export const Question = memo(function Question({ m, first, busy, onEdit, onPictu
         onSubmit={(e) => {
           e.preventDefault();
           if (!ready) return;
+          if (!onEdit(m.id, text.trim())) return; // over today's limit, say: your change stays where it is
           kept.current = null;
           setText(null);
-          onEdit(m.id, text.trim());
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape") leave(text);

@@ -1,7 +1,7 @@
-import { AGENTS, MODELS } from "./crew";
+import { AGENTS, MODELS, type AgentId } from "./crew";
 import type { Chat, Msg } from "./store";
 import type { Kept } from "./kept";
-import { further } from "./trips";
+import { further, type TripStop } from "./trips";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -70,6 +70,32 @@ export function mergeKept(saved: Kept, mine: Kept, tie: Tie = "mine"): Kept {
   return { ...latest(saved, mine, tie), checkedAt, updates };
 }
 
+const known = (who: unknown): who is AgentId => typeof who === "string" && Object.hasOwn(AGENTS, who);
+
+function mendTrip({ trip }: Msg): Partial<Msg> {
+  if (!trip) return {};
+  const list: unknown = trip.stops;
+  if (Array.isArray(list) && list.every((s: TripStop) => isObj(s) && known(s.who) && typeof s.task === "string")) return {};
+  const stops = (Array.isArray(list) ? (list as TripStop[]) : []).filter(isObj).map((s) => ({ ...s, who: known(s.who) ? s.who : ("blip" as const), task: typeof s.task === "string" ? s.task : "" }) as TripStop);
+  return { trip: { ...trip, stops } };
+}
+
+function mendTakes({ council }: Msg): Partial<Msg> {
+  if (!council) return {};
+  const list: unknown = council;
+  if (!Array.isArray(list)) return { council: undefined };
+  const good = council.filter((p) => isObj(p) && known(p.agentId) && typeof p.content === "string");
+  return good.length === council.length ? {} : { council: good };
+}
+
+/** The same for a kept question. */
+export function mendKept(k: Kept): Kept {
+  const updates = Array.isArray(k.updates) ? k.updates.filter((u) => isObj(u) && typeof u.body === "string") : [];
+  const ok = Array.isArray(k.updates) && updates.length === k.updates.length && Array.isArray(k.sources) && typeof k.question === "string" && typeof k.answer === "string";
+  if (ok) return k;
+  return { ...k, updates, sources: Array.isArray(k.sources) ? k.sources : [], question: typeof k.question === "string" ? k.question : "A question you kept", answer: typeof k.answer === "string" ? k.answer : "" };
+}
+
 /**
  * Fill in what a damaged or half-written record is missing, so one bad chat can't take the app down.
  * The same object when nothing's wrong, and no new date: a repair isn't a change you made.
@@ -84,8 +110,10 @@ export function mend(c: Chat): Chat {
     const bad = {
       ...(typeof m.content === "string" ? {} : { content: "" }),
       ...(m.agentId && !Object.hasOwn(AGENTS, m.agentId) ? { agentId: undefined } : {}),
-      ...(m.trip && !Array.isArray(m.trip.stops) ? { trip: { ...m.trip, stops: [] } } : {}),
-      ...(m.council && !Array.isArray(m.council) ? { council: undefined } : {}),
+      ...mendTrip(m),
+      ...mendTakes(m),
+      ...(m.sources && !Array.isArray(m.sources) ? { sources: undefined } : {}),
+      ...(m.files && !Array.isArray(m.files) ? { files: undefined } : {}),
     };
     return [Object.keys(bad).length ? { ...m, ...bad } : m];
   });
@@ -116,7 +144,8 @@ export function absorbChat(saved: Chat, mine: Chat | undefined, unsaved: boolean
 }
 
 export function absorbKept(saved: Kept, mine: Kept | undefined, unsaved: boolean): Kept {
-  return mine && unsaved ? mergeKept(saved, mine) : saved;
+  const s = mendKept(saved);
+  return mine && unsaved ? mergeKept(s, mine) : s;
 }
 
 /** One from two devices' copies. `saved` is the shared one: its order and, on a tie, its contents stand, so every device ends up the same. */

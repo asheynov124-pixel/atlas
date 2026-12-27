@@ -13,7 +13,7 @@ import { suggestSkill, type SkillInfo } from "@/lib/skills";
 import { money, roomToday } from "@/lib/spend";
 import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
 import { streamReply } from "@/lib/stream";
-import { DEFAULT_CAP, again, away as isAway, type Trip } from "@/lib/trips";
+import { DEFAULT_CAP, again, away as isAway, latestOf, type Trip } from "@/lib/trips";
 import type { Trips } from "./useTrips";
 import * as vault from "@/lib/vault";
 import { withNote, type You } from "@/lib/you";
@@ -25,11 +25,11 @@ import { Question } from "./Question";
 import { Reply, type ReplyAct } from "./Reply";
 import { Sheet } from "./Sheet";
 import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, WhoSheet, roleOf } from "./Sheets";
-import { CapChoice, dollars, type TripActs } from "./TripCard";
+import { CapChoice, TripAsks, dollars, isStuck, type TripActs } from "./TripCard";
 import { Turn } from "./Turn";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
-const FOLD_MS = 250; // the page folding over to a new road
+const FOLD_MS = 250; // the page folding over to a copy
 const ROOMY = 860; // wide enough for two pages side by side
 
 /** Where the last message of yours is, at or before `upto`, or -1. */
@@ -86,6 +86,7 @@ export type Shared = {
   stop: (chatId: string) => void;
   go: (key: number, to: Route) => void;
   leave: (key: number) => void; // the chat this screen was on is gone
+  mine: (id: string) => boolean; // this window deleted it
   hold: (key: number, unsent: { draft: string; files: FileRef[] }) => void;
   openChat: (id: string, key?: number) => void;
   openMenu: (id: string) => void;
@@ -295,7 +296,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     }
     // A verdict or an app is read from its top, not its end.
     const answers = el.querySelectorAll("article.reply");
-    const top = answers[answers.length - 1]?.querySelector(".verdict, .app-card");
+    const top = answers[answers.length - 1]?.querySelector(".takes, .app-card");
     const inChat = top && getComputedStyle(top).position !== "fixed";
     el.scrollTop = inChat ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
   }, [active]);
@@ -312,7 +313,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
   }, [draft, active]);
 
-  /** One thing at a time in a chat: a reply, or a new road opening. Refs, so it's right even before the next render. */
+  /** One thing at a time in a chat: a reply, or a copy opening. Refs, so it's right even before the next render. */
   function occupied() {
     return foldRef.current || (!!chatNow.current && sh.isRunning(chatNow.current));
   }
@@ -323,6 +324,17 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (roomToday()) return true;
     sh.openSpend(true);
     return false;
+  }
+
+  /** What had the cursor is gone or switched off: the next letters go to the message box. Not on a phone, and never away from somewhere you've moved to. */
+  function keepCursor() {
+    if (touch()) return;
+    setTimeout(() => {
+      const on = document.activeElement as HTMLButtonElement | null;
+      if ((on && on !== document.body && !on.disabled) || document.querySelector("dialog[open]")) return;
+      const box = taRef.current;
+      (box?.offsetParent ? box : mainRef.current?.querySelector<HTMLElement>(".turn:last-child .tripping h3"))?.focus({ preventScroll: true });
+    }, 60);
   }
 
   function setAgent(id: Pick) {
@@ -490,7 +502,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       if (active) patchMsg(active.id, id, (m) => (m.trip?.state === "plan" ? { ...m, trip: { ...fn(m.trip), at: Date.now() } } : m));
     },
     start: (id, anew) => {
-      if (clear()) sh.trips.start(id, anew);
+      if (!clear()) return;
+      sh.trips.start(id, anew);
+      keepCursor();
     },
     tell: (id, order) => sh.trips.tell(id, order),
     redo: (id, i, note, all) => {
@@ -501,8 +515,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       stick.current = true;
       setChats((list) => list.map((c) => (c.id === here.id ? { ...c, updatedAt: Date.now(), messages: [...replaceFrom(c.messages, id), next] } : c)));
       sh.trips.start(next.id);
+      keepCursor();
     },
-    replan: (id) => redo(id),
+    replan: (id) => void redo(id),
   };
   const tripActs = useMemo<TripActs>(
     () => ({
@@ -585,9 +600,10 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
 
   function stop() {
     if (active) sh.stop(active.id);
+    keepCursor();
   }
 
-  /** Copy a chat, up to and including its message number `upto`, onto a new road, and carry on there. */
+  /** Copy a chat, up to and including its message number `upto`, into a new one, and carry on there. */
   function branch(from: Chat, upto: number, then?: (c: Chat) => void) {
     if (occupied()) return;
     const now = Date.now();
@@ -611,10 +627,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       setChats((list) => [chat, ...list]);
       go({ view: "chat", id: chat.id });
       then?.(chat);
+      keepCursor();
     }, FOLD_MS);
   }
 
-  /** Do something with an answer: right here if it's the latest, otherwise on a new road. */
+  /** Do something with an answer: right here if it's the latest, otherwise in a copy. */
   function fromAnswer(id: string, act: (c: Chat) => void) {
     if (!active || !clear()) return;
     setSheet(null);
@@ -628,21 +645,23 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (active && q >= 0 && clear()) branch(active, q, (c) => void runReply(c, "reroll"));
   }
 
-  /** Set aside a message and what follows it, and answer afresh in the same place. */
-  function redo(id: string, edit?: string) {
+  /** Set aside a message and what follows it, and answer afresh in the same place. False if it couldn't start. */
+  function redo(id: string, edit?: string): boolean {
     const m = active?.messages.find((x) => x.id === id);
-    if (!active || !m || !clear()) return;
+    if (!active || !m || !clear()) return false;
     const here = vault.chats.get(active.id) ?? active;
     const next: Chat = {
       ...here,
       updatedAt: Date.now(),
       messages: [...replaceFrom(here.messages, id), ...(edit === undefined ? [] : [{ id: uid(), role: "user" as const, content: edit, ...(m.files ? { files: m.files } : {}) }])],
     };
-    if (lastQuestion(current(next.messages)) < 0) return;
+    if (lastQuestion(current(next.messages)) < 0) return false;
     setChats((list) => list.map((c) => (c.id === next.id ? next : c)));
     const live = current(here.messages);
     const answer = m.role === "assistant" ? m : live[live.findIndex((x) => x.id === id) + 1];
     void (answer?.trip ? planTrip(next) : m.council ? runCouncil(next) : runReply(next));
+    keepCursor();
+    return true;
   }
 
   function askElse(msg: string, id: AgentId) {
@@ -736,8 +755,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (active || route.view !== "chat" || !sh.loaded) return;
     const words = draft.trim() ? " Your words are still here." : "";
     sh.leave(screen.key);
+    if (sh.mine(route.id)) return; // you know: you deleted it, and Undo is still showing
     sh.setToast({ text: (lastOn.current === route.id ? "This chat was deleted somewhere else." : "That chat isn't on this device.") + words });
-    if (typingIn.current) taRef.current?.focus();
+    if (typingIn.current && !document.querySelector("dialog[open]")) taRef.current?.focus();
   }, [active, route, sh.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
@@ -764,6 +784,16 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       setTold(where + (lastReply.error ?? lastReply.note ?? (lastReply.trip ? "The plan is ready." : `${speaker || "Wayfold"} ${has} answered.`)));
     } else if (was.id !== id) setTold("");
   }, [lastReply?.id, phase, speaker]); // eslint-disable-line react-hooks/exhaustive-deps
+  // And how a trip you're looking at ends, or that it's waiting for you.
+  const crew = lastReply?.trip?.stops.length ? latestOf(lastReply.trip, sh.trips.live[lastReply.id]) : undefined;
+  const crewWas = useRef({ id: "", state: "" });
+  useEffect(() => {
+    const was = crewWas.current;
+    crewWas.current = { id: lastReply?.id ?? "", state: crew?.state ?? "" };
+    if (!crew || was.id !== lastReply?.id || was.state !== "going" || crew.state === "going" || crew.state === "plan") return;
+    const says = crew.state === "done" ? "The crew is back." : crew.state === "stopped" ? "The trip has stopped." : crew.why === "limit" ? `The crew has reached your ${dollars(crew.cap)} limit.` : `The crew needs you. ${crew.said ?? ""}`;
+    setTold((many && active ? `${active.title}: ` : "") + says.trim());
+  }, [lastReply?.id, crew?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const spending = left === null || many ? `${money(spent)} today` : `${money(spent)} today, ${money(left)} left`;
   const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
   const ready = !!draft.trim() || !!adding.length;
@@ -823,6 +853,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   /** A plan that hasn't set off: the one thing to do next takes the place of the message box. */
   const newest = shown.at(-1);
   const plan = newest?.trip?.state === "plan" && newest.trip.stops.length > 0 && !busy ? newest : undefined;
+  // The same for a trip that's stuck. If you were in the middle of writing something, that stays too.
+  const stuck = newest && crew && newest.id === lastReply?.id && isStuck(crew, sh.trips.trouble[newest.id]) ? newest : undefined;
+  useEffect(() => {
+    if (plan || stuck) keepCursor();
+  }, [plan?.id, stuck?.id]);
   const sameAsTitle = !!active && (turns[0]?.q?.content ?? "").startsWith(active.title.replace(/…$/, ""));
   const chips = (
     <>
@@ -843,7 +878,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           <span>
             <b>A trip.</b> You see the plan first.
           </span>
-          <button className="ib" onClick={() => setTripping(false)} aria-label="Never mind the trip">
+          <button className="ib" onClick={() => (setTripping(false), keepCursor())} aria-label="Never mind the trip">
             <Icon d={I.close} size={16} />
           </button>
         </div>
@@ -854,7 +889,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           <span>
             <b>Three takes</b> on your next question
           </span>
-          <button className="ib" onClick={() => setThree(false)} aria-label="Turn off three takes">
+          <button className="ib" onClick={() => (setThree(false), keepCursor())} aria-label="Turn off three takes">
             <Icon d={I.close} size={16} />
           </button>
         </div>
@@ -954,7 +989,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               {roads.length > 1 && (
                 <button className="pill" onClick={() => setSheet({ is: "roads" })}>
                   <Icon d={I.road} size={15} />
-                  {roads.length} roads
+                  {roads.length} copies
                 </button>
               )}
               <button className="ib" aria-label="Rename, pin or delete" onClick={() => active && sh.openMenu(active.id)}>
@@ -966,7 +1001,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               <div key={active?.id} className={`thread${folding ? " folding" : ""}`}>
                 {active && (active.dim > 1 || versionsAfter(active.messages, "").length > 0) && (
                   <div className="thread-top">
-                    {active.dim > 1 && <p className="road-note">Road {active.dim}. The original is still there.</p>}
+                    {active.dim > 1 && <p className="road-note">Copy {active.dim}. The original is still there.</p>}
                     {earlier("")}
                   </div>
                 )}
@@ -984,7 +1019,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                         <Reply
                           m={m}
                           since={sinceOf.has(m.id) && <Since k={sinceOf.get(m.id)} at={m.at} onOpen={() => go({ view: "kept" })} />}
-                          bar={m === plan}
+                          bar={m === plan || m === stuck}
                           app={appOf(m.id)}
                           last={m.id === shown[shown.length - 1]?.id}
                           busy={busy || folding || out}
@@ -1019,8 +1054,13 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                 </div>
               ) : (
               <>
-              {chips}
-              <div className="ask">
+              {stuck && crew && (
+                <div className="trip-bar needs">
+                  <TripAsks key={stuck.id} msgId={stuck.id} trip={crew} trouble={sh.trips.trouble[stuck.id]} acts={tripActs} />
+                </div>
+              )}
+              {(!stuck || ready) && chips}
+              <div className="ask" hidden={!!stuck && !ready}>
                 <button className="ib" aria-label="Add to your message" onClick={() => setSheet({ is: "plus" })}>
                   <Icon d={I.plus} size={22} />
                 </button>
@@ -1067,6 +1107,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         ) : (
           <Home
             sh={sh}
+            screen={screen.key}
             header={
               <header className="bar">
                 <h1 className="brand">

@@ -4,10 +4,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { AGENTS, COUNCIL, CREW, type AgentId, type Pick } from "@/lib/crew";
 import { faceOf, sameSubject, stories, usualFor, type Story } from "@/lib/front";
 import { guess, missing } from "@/lib/guess";
+import { lookAt, move, type Strip } from "@/lib/folds";
 import { homeLine } from "@/lib/home-line";
 import { Line } from "@/lib/line";
 import { whenShort } from "@/lib/lists";
 import { money } from "@/lib/spend";
+import { current } from "@/lib/store";
+import { latestOf, whereIs } from "@/lib/trips";
 import { Figure, Glyph, I, Icon } from "./Figures";
 import { touch, type Shared } from "./Pane";
 
@@ -46,6 +49,7 @@ const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${word
 
 type Props = {
   sh: Shared;
+  screen: number;
   header: ReactNode;
   chips: ReactNode; // the files, skill and so on you've added
   roomy: boolean;
@@ -81,11 +85,12 @@ export function Home(p: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const line = useRef<Line | null>(null);
   const folds = useRef<HTMLUListElement>(null);
+  const papers = useRef<HTMLDivElement>(null); // what the strip is made of while it moves
   const news = useRef<HTMLDivElement>(null);
   const write = useRef<HTMLDivElement>(null);
   const fit = useRef({ text: "", width: 0, at: 0, n: 0 });
   const next = useRef(""); // where the cursor goes once the page has changed
-  const was = useRef<{ key: string; at: Map<string, DOMRect> }>({ key: "", at: new Map() });
+  const was = useRef<{ key: string; strip?: Strip; stop: () => void }>({ key: "", stop: () => {} });
 
   const g = useMemo(() => guess(draft), [draft]);
   const auto = pick === "auto";
@@ -101,9 +106,29 @@ export function Home(p: Props) {
 
   const gone = useMemo(() => (draft && !tripping ? missing(draft, p.files) : null), [draft, p.files, tripping]);
   const before = useMemo(() => (judging && draft.length > 12 ? sameSubject(draft, sh.chats) : undefined), [judging, draft, sh.chats]);
-  const front = useMemo(() => stories(sh.chats, sh.kept, sh.trips.live, sh.aside), [sh.chats, sh.kept, sh.trips.live, sh.aside]);
+  const front = useMemo(() => {
+    try {
+      return stories(sh.chats, sh.kept, sh.trips.live, sh.aside);
+    } catch (e) {
+      console.error("The news couldn't be read", e); // whatever is wrong with an old chat, you can still write
+      return [];
+    }
+  }, [sh.chats, sh.kept, sh.trips.live, sh.aside]);
   const usual = useMemo(() => (sure ? usualFor(sure, sh.chats) : undefined), [sure, sh.chats]);
   const past = useMemo(() => (sure ? [...sh.chats].filter((c) => faceOf(c) === sure).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2) : []), [sure, sh.chats]);
+
+  // Trips under way that there was no room for in the news.
+  const told = new Set(front.slice(0, most).map((s) => ("chat" in s.to ? s.to.chat : "")));
+  const out = writing ? [] : sh.chats.flatMap((c) => {
+    const m = current(c.messages).findLast((x) => x.trip?.stops.length);
+    const t = m?.trip && latestOf(m.trip, sh.trips.live[m.id]);
+    return t?.state === "going" && !told.has(c.id) ? [{ id: c.id, t }] : [];
+  });
+  const onTrip = out.length > 0 && (
+    <button className="txt" onClick={() => (out.length > 1 ? sh.go(p.screen, { view: "chats" }) : p.onOpen(out[0].id))}>
+      {out.length > 1 ? `${out.length} trips under way` : whereIs(out[0].t)}
+    </button>
+  );
 
   // Start afresh once the box is empty again.
   useEffect(() => {
@@ -143,19 +168,21 @@ export function Home(p: Props) {
     const el = host.current;
     if (!el || !canvas.current || !width) return;
     line.current ??= new Line(canvas.current, el);
-    const moved = was.current.key !== shape;
-    const at = new Map<string, DOMRect>();
-    for (const li of folds.current?.children ?? []) {
-      if ((li as HTMLElement).hidden) continue;
-      const id = (li as HTMLElement).dataset.fold!;
-      const to = li.getBoundingClientRect();
-      const from = was.current.at.get(id);
-      at.set(id, to);
-      const bg = li.querySelector(".bg");
-      if (!moved || !bg?.animate || !was.current.key || !to.width || window.matchMedia("(prefers-reduced-motion: reduce)").matches) continue;
-      bg.animate(from ? [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "cubic-bezier(.2, .8, .25, 1)" });
+    if (folds.current && was.current.key !== shape) {
+      was.current.stop();
+      const strip = lookAt(folds.current, el, sure);
+      const old = was.current.strip;
+      was.current = { key: shape, strip, stop: old && papers.current ? move(el, folds.current, papers.current, old, strip, roomy) : () => {} };
     }
-    was.current = { key: shape, at };
+    // Something below it, such as a longer hint, can push the strip while it's still moving. It lands in the new place.
+    const { strip } = was.current;
+    if (folds.current && strip) {
+      const [a, b] = [folds.current.getBoundingClientRect(), el.getBoundingClientRect()];
+      if (Math.abs(a.y - b.y - strip.area.y) > 0.5 || Math.abs(a.x - b.x - strip.area.x) > 0.5) {
+        was.current.stop();
+        was.current.strip = lookAt(folds.current, el, strip.sure);
+      }
+    }
     const { d, key } = homeLine(el, now.current);
     line.current.to(d, key);
     // Messages from the app sit just above the strip.
@@ -184,6 +211,8 @@ export function Home(p: Props) {
     const watch = new ResizeObserver(() => {
       if (el.clientHeight !== tall) setMost(3);
       tall = el.clientHeight;
+      was.current.stop();
+      if (folds.current && was.current.strip) was.current.strip = lookAt(folds.current, el, was.current.strip.sure);
       again();
     });
     watch.observe(el);
@@ -199,12 +228,13 @@ export function Home(p: Props) {
       dark.removeEventListener("change", again);
       el.removeEventListener("scroll", again, true);
       line.current?.stop();
+      was.current.stop();
     };
   }, []);
 
   // Say who will answer, once you pause. Not on every letter.
-  const says = !draft && (auto || touch()) ? "" : sure ? `${AGENTS[sure].name}, ${AGENTS[sure].role}, will answer.` : lean ? `Probably ${AGENTS[lean].name}. Wayfold decides when you send.` : pair && !three ? `${listOf(pair.map((x) => AGENTS[x].name))} could both take this. Wayfold decides when you send.` : "";
-  const tells = gone ? ` The ${gone} isn't here yet.` : before ? " You asked about this before." : "";
+  const says = !draft && (auto || touch()) ? "" : sure ? `${AGENTS[sure].name}, ${AGENTS[sure].role}, will answer.` : lean ? `Probably ${AGENTS[lean].name}. Wayfold picks when you send.` : pair && !three ? `${listOf(pair.map((x) => AGENTS[x].name))} could both take this. Wayfold picks when you send.` : "";
+  const tells = gone ? ` The ${gone} isn't here yet.` : before ? ` You have a chat called ${before.title}.` : "";
   const [heard, setHeard] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setHeard(says + tells), 900);
@@ -246,9 +276,9 @@ export function Home(p: Props) {
     </>
   ) : before ? (
     <>
-      You asked about this before.{" "}
+      <span className="again">You have a chat called “{before.title}”.</span>{" "}
       <button className="txt" onClick={() => p.onOpen(before.id)}>
-        Carry on there?
+        Open it
       </button>
     </>
   ) : tripping ? (
@@ -258,11 +288,11 @@ export function Home(p: Props) {
   ) : sure ? (
     !roomy && draft && AGENTS[sure].does
   ) : pair ? (
-    `Either could take this. Tap one, or ${roomy ? "Wayfold decides when you send" : "just send"}.`
+    "Either could take this. Tap one, or just send."
   ) : lean ? (
-    `Probably ${AGENTS[lean].name}. Tap someone else if that's wrong.${roomy ? " Wayfold decides when you send." : ""}`
+    `Not ${AGENTS[lean].name}? Tap someone else.`
   ) : draft ? (
-    "Tap someone, or Wayfold decides when you send."
+    "Tap someone, or Wayfold picks."
   ) : (
     "Say it your way, or tap someone."
   );
@@ -342,7 +372,7 @@ export function Home(p: Props) {
         <div className="chips">{p.chips}</div>
       </div>
       <div className="act">
-        {writing && <p className="hint">{hint}</p>}
+        {writing && <p className={`hint${before && !gone ? " has-chat" : ""}`}>{hint}</p>}
         <div className="act-row">
           <button className="ib quiet-ib" aria-label="Add to your message" onClick={p.onPlus}>
             <Icon d={I.plus} size={22} />
@@ -352,6 +382,7 @@ export function Home(p: Props) {
               Send the crew on a trip
             </button>
           )}
+          {!writing && roomy && onTrip}
           {(writing || roomy || !width) && (
             <button className="btn go send" onClick={send} aria-label={label === "Send" ? "Send" : `Send: ${label}`} disabled={!p.ready}>
               {label}
@@ -366,7 +397,7 @@ export function Home(p: Props) {
               {front.length ? (
                 <ul>
                   {front.slice(0, most).map((s, i) => (
-                    <li key={s.key} className={i === 0 ? "lead" : undefined}>
+                    <li key={s.key} className={i === 0 ? "lead" : undefined} data-chat={"chat" in s.to ? s.to.chat : undefined}>
                       <button className="story" onClick={() => go(s)}>
                         <Figure who={s.who} size={32} />
                         <span>
@@ -404,16 +435,20 @@ export function Home(p: Props) {
                 </>
               )}
               {!roomy && (
-                <button className="txt slim-act" onClick={p.onTrip}>
-                  Send the crew on a trip
-                </button>
+                <div className="slim-act">
+                  {onTrip || (
+                    <button className="txt" onClick={p.onTrip}>
+                      Send the crew on a trip
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}
         </div>
       )}
       <div className="people">
-        <ul ref={folds} className="folds" aria-label="Who answers">
+        <ul ref={folds} className={`folds${open.length || pair ? "" : " even"}`} aria-label="Who answers">
           {CREW.map((a) => {
             const on = open.includes(a.id);
             const hide = !!sure ? !on : !!pair && !on;
@@ -442,6 +477,7 @@ export function Home(p: Props) {
           })}
         </ul>
       </div>
+      <div ref={papers} className="papers" aria-hidden="true" />
       <p className="sr" role="status">
         {heard}
       </p>
