@@ -135,7 +135,13 @@ export async function openCamera(ctx) {
     zoomRow.replaceChildren(...options.map((z) => h('button', {
       class: zoom === z ? 'on' : '', text: `${Math.round(z * 10) / 10}×`,
       onclick: async () => {
-        try { await track.applyConstraints({ advanced: [{ zoom: z }] }); zoom = z; paintZoom(); } catch { /* not supported */ }
+        const gen = startGen;
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: z }] });
+          if (gen !== startGen || closed) return; // the camera restarted meanwhile: this zoom belongs to an old stream
+          zoom = z;
+          paintZoom();
+        } catch { /* not supported */ }
       },
     })));
   }
@@ -195,9 +201,15 @@ export async function openCamera(ctx) {
     return true;
   }
 
-  async function shoot() {
+  function shoot() {
     if (mode === 'video') { recorder ? stopRec() : startRec(); return; }
     if (busy || !stream || !video.videoWidth) return;
+    const job = shootPhoto(); // tracked so closing waits for a shot already under way
+    pending.add(job);
+    job.finally(() => pending.delete(job));
+  }
+
+  async function shootPhoto() {
     busy = true;
     try {
       if (timer && !(await wait(timer))) return;
@@ -244,7 +256,14 @@ export async function openCamera(ctx) {
       if (chunks.length) await seal(new Blob(chunks, { type }), type); // also finishes when the camera was just closed
       } finally { finished(); }
     };
-    recorder.start(1000);
+    try {
+      recorder.start(1000);
+    } catch {
+      recorder = null;
+      finished(); // onstop will never run, so release the wait here
+      toast('Video recording could not start.');
+      return;
+    }
     recStart = Date.now();
     recBadge.classList.add('on');
     shutter.classList.add('recording');
@@ -268,12 +287,28 @@ export async function openCamera(ctx) {
     if (recorder && !locked) stopRec();
     if (recorder && locked) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; pending.clear(); }
     clearInterval(recTick);
-    stop();
+    window.removeEventListener('resize', fitGrid);
     if (lastURL) setTimeout(() => URL.revokeObjectURL(lastURL), 1000);
     root.classList.remove('open');
     setTimeout(() => root.remove(), 220);
-    if (!locked) Promise.allSettled([...pending]).then(() => ctx.onDone(count)); // report only once every shot is sealed
+    if (locked) { stop(); return; }
+    // Keep the stream until shots under way are captured and sealed, then stop it and report.
+    Promise.allSettled([...pending]).then(() => { stop(); ctx.onDone(count); });
   }
+
+  // The grid follows the visible picture, which is letterboxed inside the screen.
+  function fitGrid() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const box = video.parentElement;
+    if (!vw || !vh || !box) return;
+    const cw = box.clientWidth, ch = box.clientHeight;
+    const k = Math.min(cw / vw, ch / vh);
+    const w = vw * k, h0 = vh * k;
+    Object.assign(gridEl.style, { left: `${(cw - w) / 2}px`, top: `${(ch - h0) / 2}px`, width: `${w}px`, height: `${h0}px`, right: 'auto', bottom: 'auto' });
+  }
+  video.addEventListener('loadedmetadata', fitGrid);
+  video.addEventListener('resize', fitGrid);
+  window.addEventListener('resize', fitGrid);
 
   paintModes();
   paintSealed();

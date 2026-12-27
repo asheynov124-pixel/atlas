@@ -124,8 +124,17 @@ export async function openEditor(meta, ctx) {
 
   function snapshot() {
     history.push({ params: { ...params }, autoOn, image, auto });
-    if (history.length > 40) history.shift();
+    if (history.length > 40) { history.shift(); prune(); }
     undoBtn.disabled = false;
+  }
+
+  // Close pictures nothing can return to any more (undone or aged-out AI results).
+  function prune() {
+    for (const im of [...images]) {
+      if (im === image || im === original || history.some((e) => e.image === im)) continue;
+      im.close();
+      images.delete(im);
+    }
   }
 
   function undo() {
@@ -136,6 +145,7 @@ export async function openEditor(meta, ctx) {
     autoOn = last.autoOn;
     image = last.image;
     auto = last.auto;
+    prune();
     undoBtn.disabled = history.length === 0;
     if (geoChanged) rebuildBase(); else schedule();
     paintPanel();
@@ -293,6 +303,7 @@ export async function openEditor(meta, ctx) {
       images.add(next);
       snapshot(); // remember the photo before the fix, so Undo brings it back
       image = next;
+      prune();
       params = { ...E.DEFAULTS };
       autoOn = false;
       auto = E.analyze(sampleOf(image));
