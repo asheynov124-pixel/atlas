@@ -187,7 +187,7 @@ test('dates: the words must be in the email, whole', () => {
 test('dates: “the email says so” is only ever said of the day the email gives', () => {
   const stated = (text: string, date: string, o = {}) => one(text, date, o).dates[0]?.stated;
   for (const [t, d] of [['Due Jan. 5th', '2027-01-05'], ['Due 5 January', '2027-01-05'], ['Due 1/5/27 ok', '2027-01-05'], ['Due 01-05-2027', '2027-01-05'], ['Due 2027-01-05', '2027-01-05'], ['the 5th of January', '2027-01-05'], ['January 15,2027', '2027-01-15'], ['January 5-7, 2027', '2027-01-05'], ['meet on 1/5 at noon', '2027-01-05'], ['the 5th day of January, 2027', '2027-01-05']]) assert.equal(stated(t, d), true, t);
-  for (const [t, d] of [['Due May 5', '2027-01-05'], ['Due 1/5/28', '2027-01-05'], ['Due 1/5/2029', '2027-01-05'], ['January 5, 2029', '2027-01-05'], ['January 15,2029', '2027-01-15'], ['January 5-7, 2029', '2027-01-05'], ['January 15', '2028-01-15'], ['A call of 1.5 hours', '2027-01-05'], ['Meet 1-5 pm', '2027-01-05'], ['talk next Friday', '2027-01-01']]) assert.equal(stated(t, d), false, t);
+  for (const [t, d] of [['Due May 5', '2027-01-05'], ['Due 1/5/28', '2027-01-05'], ['Due 1/5/2029', '2027-01-05'], ['January 5, 2029', '2027-01-05'], ['January 15,2029', '2027-01-15'], ['January 15th, in 2029', '2027-01-15'], ['January 5-7, 2029', '2027-01-05'], ['January 15', '2028-01-15'], ['A call of 1.5 hours', '2027-01-05'], ['Meet 1-5 pm', '2027-01-05'], ['talk next Friday', '2027-01-01']]) assert.equal(stated(t, d), false, t);
   // The year is there, but the AI left it out of its quote.
   assert.equal(stated('due January 15', '2027-01-15', { in: 'It is due January 15, 2029.' }), false);
   // A weekday that doesn't fit is worth a question.

@@ -38,7 +38,7 @@ function* around(re: RegExp, text: string, [from, to]: [number, number]) {
 }
 
 const ORD = '(?:st|nd|rd|th)?';
-const YEAR = '(?:\\s?,?\\s?\\(?((?:19|20)\\d\\d)(?!\\d))?';
+const YEAR = '(?:\\s?,?\\s?(?:in |of )?\\(?((?:19|20)\\d\\d)(?!\\d))?';
 const MORE = '(?:\\s?(?:-|,|&|to|and|through)\\s?\\d{1,2}(?:st|nd|rd|th)?(?![\\d:]))*';
 
 /** Whether the words give this day outright, and what to say if they don't. `sent` is the day the email was sent. */
