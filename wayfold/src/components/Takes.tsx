@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AGENTS, type AgentId } from "@/lib/crew";
 import { gist } from "@/lib/front";
 import { plain } from "@/lib/lists";
@@ -14,8 +14,19 @@ export function Takes({ m, council }: { m: Msg; council: CouncilPart[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<ReadonlySet<AgentId>>();
   const { verdict } = m;
-  // Each answer is there to read as it arrives. Once there's a verdict they fold away, unless you've chosen.
-  const open = opened ?? new Set(verdict?.content ? [] : council.map((p) => p.agentId));
+  const settled = !!verdict?.content;
+  // Each answer is there to read as it arrives. Once there's a verdict they fold away, unless you've chosen
+  // or you're in the middle of reading one.
+  const [reading, setReading] = useState(false);
+  const live = !!m.streaming && !settled;
+  useEffect(() => {
+    const strip = ref.current?.querySelector(".three");
+    if (!live || !strip) return;
+    const watch = new IntersectionObserver(([e]) => setReading(!e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)), { root: strip.closest(".scroll") });
+    watch.observe(strip);
+    return () => watch.disconnect();
+  }, [live]);
+  const open = opened ?? new Set(settled && !reading ? [] : council.map((p) => p.agentId));
   const legs = useLegs(ref, `${council.map((p) => p.agentId)}:${[...open]}:${!!verdict}`, open.size ? undefined : ".verdict");
   const [call, ...more] = (verdict?.content ?? "").split("\n");
   const why = more.join("\n").trim();
@@ -68,9 +79,12 @@ export function Takes({ m, council }: { m: Msg; council: CouncilPart[] }) {
                   <Markdown text={why} />
                 </div>
               )}
+              {(verdict.note || (!m.streaming && verdict.cost === undefined)) && <div className="note">{verdict.note ?? "Unfinished."}</div>}
             </>
           ) : verdict.error ? (
             <p>The verdict didn&apos;t come through: {verdict.error}</p>
+          ) : !m.streaming ? (
+            <p>The verdict was cut off before it arrived.</p>
           ) : (
             <p>Weighing the three…</p>
           )}

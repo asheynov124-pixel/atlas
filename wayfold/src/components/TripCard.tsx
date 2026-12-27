@@ -180,13 +180,14 @@ const stateOf = (s: TripStop, paused: boolean) =>
   s.skipped ? "Skipped" : s.state === "done" ? "Done" : s.state === "cut" ? "Cut short" : s.state === "going" ? (paused ? "Paused" : `${s.status || (s.text ? "Writing" : "Starting")}…`) : "";
 
 /** A trip in a chat: the plan before it sets off, the road while it's under way, and each stop's work. */
-export function TripCard({ msgId, trip, trouble, past, bar, acts }: Props) {
+export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props) {
   const [editing, setEditing] = useState<number | null>(null);
   const [redoing, setRedoing] = useState<number | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [asked, setAsked] = useState(""); // what you last told it, until something comes of it
+  // One the server no longer has isn't moving, whatever it last said.
+  const trip: Trip = trouble === GONE && real.state === "going" ? { ...real, state: "paused" } : real;
   const { stops, cap, state } = trip;
-  const lost = trouble === GONE;
   const planning = state === "plan" && !past;
   const spent = spentOf(trip);
   const change = (fn: (t: Trip) => Trip) => acts.change(msgId, fn);
@@ -212,7 +213,7 @@ export function TripCard({ msgId, trip, trouble, past, bar, acts }: Props) {
 
   return (
     <div className="trip">
-      {!past && !lost && state === "going" && (
+      {!past && state === "going" && (
         <div className="trip-now">
           <div>
             <b>{trip.run ? whereIs(trip) : "Setting off"}</b>

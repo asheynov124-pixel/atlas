@@ -9,7 +9,7 @@ import { AppCard, AppComing, type AppAct } from "./AppCard";
 import { Figure, Glyph, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 import { Takes } from "./Takes";
-import { TripCard, type TripActs } from "./TripCard";
+import { TripCard, isStuck, type TripActs } from "./TripCard";
 
 export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
 
@@ -83,8 +83,9 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
 
   if (m.trip?.stops.length) {
     const t = latestOf(m.trip, live);
+    const says = isStuck(t, trouble) && t.state === "going" ? "The crew lost touch" : TRIP_SAYS[t.state];
     return (
-      <article className="reply tripping" aria-label={TRIP_SAYS[t.state]}>
+      <article className="reply tripping" aria-label={says}>
         <div className="who">
           <span className="trio">
             {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
@@ -92,7 +93,7 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
             ))}
           </span>
           <span className="who-name">
-            <h3 tabIndex={-1}>{TRIP_SAYS[t.state]}</h3>
+            <h3 tabIndex={-1}>{says}</h3>
           </span>
         </div>
         {t.state === "done" &&

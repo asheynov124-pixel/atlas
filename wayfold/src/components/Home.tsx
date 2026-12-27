@@ -132,7 +132,7 @@ export function Home(p: Props) {
 
   // Start afresh once the box is empty again.
   useEffect(() => {
-    if (!draft) setChoosing(false);
+    if (draft.length < 2) setChoosing(false); // also when the first letter goes into an empty box, or over all the old words
   }, [draft]);
 
   // Set your words as large as they'll go. Measured, and only between words, so nothing jumps under your typing.
@@ -317,10 +317,12 @@ export function Home(p: Props) {
         </div>
         <div className="about">
           {!draft && <p className="says">“{a.hello.replaceAll("'", "’")}”</p>}
-          <p className={draft ? "wide-only" : undefined}>
-            {a.does}
-            {usual !== undefined && <> For you, that usually costs {usual < 0.01 ? "under 1¢" : `about ${money(usual)}`} an answer.</>}
-          </p>
+          {(!draft || roomy) && (
+            <p>
+              {a.does}
+              {usual !== undefined && <> For you, that usually costs {usual < 0.01 ? "under 1¢" : `about ${money(usual)}`} an answer.</>}
+            </p>
+          )}
           {!draft && (
             <ul className="tries">
               <li>

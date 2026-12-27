@@ -44,7 +44,7 @@ export function mergeChat(saved: Chat, mine: Chat, tie: Tie = "mine"): Chat {
   const messages: Msg[] = [];
   const used = new Set<string>();
   // Walk the saved order; messages only `mine` has follow the last one both copies share.
-  for (const s of saved.messages) {
+  for (const s of saved.messages ?? []) {
     const m = byId.get(s.id);
     messages.push(m ? better(s, m, tie) : s);
     used.add(s.id);
@@ -65,7 +65,7 @@ export const stampKept = (before: Kept, now: Kept): Kept => (now.setAt === befor
 
 export function mergeKept(saved: Kept, mine: Kept, tie: Tie = "mine"): Kept {
   const have = new Set(mine.updates.map((u) => u.id));
-  const updates = [...mine.updates, ...saved.updates.filter((u) => !have.has(u.id))].sort((a, b) => b.at - a.at);
+  const updates = [...mine.updates, ...(saved.updates ?? []).filter((u) => !have.has(u.id))].sort((a, b) => b.at - a.at);
   const checkedAt = Math.max(saved.checkedAt ?? 0, mine.checkedAt ?? 0) || undefined;
   return { ...latest(saved, mine, tie), checkedAt, updates };
 }

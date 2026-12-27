@@ -224,7 +224,7 @@ export default function Wayfold() {
 
   /** The cursor goes to the screen in use. Not on a phone, where that brings the keyboard up. */
   function toBox() {
-    if (!touch()) setTimeout(() => document.querySelector<HTMLElement>(".main.on textarea")?.focus({ preventScroll: true }), 40);
+    if (!touch()) setTimeout(() => document.querySelector<HTMLElement>(".main.on :is(textarea, [data-details])")?.focus({ preventScroll: true }), 40);
   }
 
   /** Open a chat next to this one: on a new screen if there's room, otherwise on the neighbor. */
@@ -260,7 +260,10 @@ export default function Wayfold() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.undo || toast.open ? 9000 : 5000);
+    let t: ReturnType<typeof setTimeout>;
+    // Not while the cursor is on its button.
+    const go = (ms: number) => (t = setTimeout(() => (document.activeElement?.closest(".toast") ? go(1500) : setToast(null)), ms));
+    go(toast.undo || toast.open ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -631,6 +634,7 @@ export default function Wayfold() {
                 onClick={() => {
                   setToast(null);
                   (toast.undo ?? toast.open)?.();
+                  if (toast.undo) toBox();
                 }}
               >
                 {toast.undo ? "Undo" : "Open"}

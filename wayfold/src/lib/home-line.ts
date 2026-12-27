@@ -61,7 +61,9 @@ export function homeLine(host: HTMLElement, s: Shape): { d: Drawing; key: string
   let from: Pt = s.roomy ? [page.x + page.w - 30, page.y + size] : [9, page.y];
   let dir: Dir = s.roomy ? RIGHT : DOWN;
   if (few && last) {
-    const r = ribbon(rows, size, c, { last: s.roomy ? "R" : chips?.childElementCount ? "L" : undefined, dash, edge: page.x + page.w });
+    // With hardly any room above the strip, leave from the right: turning round there would run into the others.
+    const tight = !chips?.childElementCount && strip.y - last.y < 60;
+    const r = ribbon(rows, size, c, { last: s.roomy || tight ? "R" : chips?.childElementCount ? "L" : undefined, dash, edge: page.x + page.w });
     still.push(r.piece);
     [from, dir] = [r.end, r.dir];
   } else {

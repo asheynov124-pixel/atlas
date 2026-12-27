@@ -239,3 +239,8 @@ test("a redo shows the earlier version and your note", async () => {
   await go(j);
   assert.match(claude.seen.at(-1).messages[0].content, /<your_earlier_version>\nUp at 6[\s\S]*asked for this change: Start later/);
 });
+
+test("a plan with one stop is said in the singular", () => {
+  const plan = (n) => T.whereIs({ state: "plan", stops: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, who: "voss", task: "Look" })) });
+  assert.deepEqual([plan(1), plan(3)], ["A trip with 1 stop, ready to go", "A trip with 3 stops, ready to go"]);
+});

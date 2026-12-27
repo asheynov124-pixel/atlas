@@ -390,6 +390,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .trip-bar > div:last-child { display: flex; gap: 8px; }
 .trip-bar .btn { min-height: 50px; border-radius: 25px; } .trip-bar .go { flex: 1; font-size: 17px; font-weight: 600; }
 .trip-bar.needs { padding: 0 0 8px; } .trip-bar.needs > .trip-ask { display: grid; gap: 6px; }
+.typing .needs .trip-ask > span, .typing .needs .acts { display: none; } /* while you type, just the news; the buttons are back when the keyboard goes */
 .needs .acts { gap: 8px; margin-top: 4px; } .needs .acts .btn { flex: 1 1 auto; min-height: 46px; padding-inline: 14px; }
 .trip-ask { display: grid; gap: 8px; padding: 16px; border-radius: 4px; background: var(--btn); color: var(--btnink); }
 .trip-ask b { font: 400 22px/1.25 var(--serif); }
@@ -568,6 +569,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   .folds li.thin { flex: 0 1 50px; min-width: 44px; } .main:not(.wide) .folds:has(.thin) li.on { min-width: 56px; }
   .main:not(.wide, .mid) .name { font-size: 10.4px; } .main:not(.wide, .mid) .thin .name { font-size: 9.2px; }
   .name i { white-space: nowrap; } .thin .name i { font-size: 11.5px; }
+  .three small { font-size: 11.5px; }
 }
 
 /* Not much height: the strip gives way first. Phones held sideways, small phones, windows zoomed in. */
@@ -577,6 +579,13 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   /* "Probably Pip" takes a line more than the others */
   .main:not(.wide) .folds li.on:not(.thin) > button { padding-top: 20px; gap: 5px; }
   .main:not(.wide) .folds li.on:not(.thin) .name { font-size: 12.5px; line-height: 1.12; } .main:not(.wide) .folds li.on:not(.thin) .name i { font-size: 15.5px; line-height: 1.12; margin-top: 1px; }
+}
+@media (max-height: 600px) {
+  /* Someone you tapped, on a short phone: "Someone else" goes beside the name, so what's below fits */
+  html:not(.typing) .main:not(.wide) .opened { padding-top: 16px; }
+  html:not(.typing) .main:not(.wide) .opened .who { grid-template-columns: auto 1fr auto; }
+  html:not(.typing) .main:not(.wide) .opened .else { grid-column: 3; }
+  html:not(.typing) .main:not(.wide) .hint:empty { display: none; }
 }
 @media (max-height: 560px) {
   .main:not(.wide) .rest .folds > li > button { height: 84px; padding-top: 20px; gap: 6px; }
@@ -601,6 +610,8 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
   html:not(.typing) .app:has(.main.on:not(.wide) .desk.writing) > .tabs { display: none; }
   html:not(.typing) .main:not(.wide) .writing .act { position: sticky; bottom: 0; z-index: 3; padding-block: 6px; background: var(--ground); }
   html:not(.typing) .main:not(.wide) .sure .act { background: var(--sheet); } html:not(.typing) .main:not(.wide) .sure .hint { display: none; }
+  .at-home .toast-box { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .trip-bar.needs { max-height: 50dvh; overflow-y: auto; }
 }
 
 /* Tablets and computers: chats stay on the left */
@@ -675,6 +686,7 @@ details.field { display: block; } details.field > :not(summary) { margin-top: 10
 .wide .name i { font-size: 17px; margin: 0; }
 .wide .name small { display: block; margin-top: 3px; font-size: 14px; line-height: 1.35; }
 @media (max-height: 760px) { .wide .rest .name small { display: none; } }
+.typing .wide .name small { display: none; }
 .wide .folds li.thin { flex: 0 0 9.500%; }
 .wide .folds li.thin .slot { width: 36px; height: 36px; margin-left: 5px; }
 .wide .folds li.thin .name { display: flex; align-items: baseline; gap: 9px; } .wide .folds li.thin .name small { display: none; }

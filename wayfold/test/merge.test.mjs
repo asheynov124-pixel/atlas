@@ -116,3 +116,9 @@ test("a kept question that lost its updates can still be shown", async () => {
   assert.equal(mendKept(k), k);
   assert.deepEqual([mendKept({ ...k, updates: undefined }).updates, mendKept({ ...k, sources: null }).sources, mendKept({ ...k, updates: [null, { id: "u", body: "B" }] }).updates.length], [[], [], 1]);
 });
+
+test("a kept question with no updates yet can be joined with one that has some", async () => {
+  const { mergeKept } = await import("../src/lib/merge.ts");
+  const k = { id: "k", chatId: "c", question: "Q", answer: "A", sources: [], keptAt: 1 };
+  assert.equal(mergeKept(k, { ...k, updates: [{ id: "u", at: 2, verdict: "changed", body: "B", sources: [] }] }).updates.length, 1);
+});

@@ -268,6 +268,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }, [tripDone, route.view, kept]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tripAt = useRef("");
+  const takesAt = useRef("");
   const opened = useRef("");
   // Follow the reply as it is written, unless the reader scrolled up.
   useEffect(() => {
@@ -284,6 +285,10 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       }
       return;
     }
+    // Three takes too: once when they start, and once when the verdict does. Not if you're in the middle of reading one.
+    const takes = last?.council ? `${last.id}:${!!last.verdict?.content}` : "";
+    const moved = takes !== takesAt.current;
+    takesAt.current = takes;
     if (!stick.current) return;
     // Opening a chat starts at its latest question. Its answer is right below.
     if (opened.current !== active.id) {
@@ -297,6 +302,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     // A verdict or an app is read from its top, not its end.
     const answers = el.querySelectorAll("article.reply");
     const top = answers[answers.length - 1]?.querySelector(".takes, .app-card");
+    if (takes && (!moved || (last?.verdict?.content && top?.querySelector(".answer:not([hidden])")))) return;
     const inChat = top && getComputedStyle(top).position !== "fixed";
     el.scrollTop = inChat ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
   }, [active]);
@@ -567,7 +573,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         (live) => setVerdict({ content: live.text, done: false }),
         ctrl.signal,
       );
-      setVerdict({ content: r.text, done: true, error: r.text ? undefined : (r.error ?? r.note), cost: r.cost });
+      setVerdict({ content: r.text, done: true, ...(r.text ? { note: r.error ?? r.note } : { error: r.error ?? r.note }), cost: r.cost });
       sh.charge(r.cost);
     }
     patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, note: notSent(left) }));
@@ -706,6 +712,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       if (next) sh.changeYou(next);
       if (what === "remember") sh.setToast({ text: next ? "Added to your notes. You can change them in Chats." : "Your notes are full, or already say that." });
       patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
+      keepCursor();
     }
     else if (what === "copy") void copy(m.id, m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content);
     else if (what === "copy-app") void copy(m.id, findApp(m.content)?.code ?? "");
@@ -790,7 +797,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   useEffect(() => {
     const was = crewWas.current;
     crewWas.current = { id: lastReply?.id ?? "", state: crew?.state ?? "" };
-    if (!crew || was.id !== lastReply?.id || was.state !== "going" || crew.state === "going" || crew.state === "plan") return;
+    const known = was.state === "going" || was.state === "paused";
+    if (!crew || !known || was.id !== lastReply?.id || was.state === crew.state) return;
+    // The button you pressed to answer it, or to stop it, has gone.
+    if (focused && (was.state === "paused" || crew.state === "stopped")) keepCursor();
+    if (crew.state === "going" || crew.state === "plan") return;
     const says = crew.state === "done" ? "The crew is back." : crew.state === "stopped" ? "The trip has stopped." : crew.why === "limit" ? `The crew has reached your ${dollars(crew.cap)} limit.` : `The crew needs you. ${crew.said ?? ""}`;
     setTold((many && active ? `${active.title}: ` : "") + says.trim());
   }, [lastReply?.id, crew?.state]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -825,6 +836,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           onUse={() => {
             setOpenPast(null);
             patchChat(active.id, (c) => ({ ...c, updatedAt: Date.now(), messages: bringBack(c.messages, at) }));
+            keepCursor();
           }}
           onPicture={onPicture}
           act={act}
@@ -856,7 +868,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   // The same for a trip that's stuck. If you were in the middle of writing something, that stays too.
   const stuck = newest && crew && newest.id === lastReply?.id && isStuck(crew, sh.trips.trouble[newest.id]) ? newest : undefined;
   useEffect(() => {
-    if (plan || stuck) keepCursor();
+    if (focused && (plan || stuck)) keepCursor(); // not while you're using another screen
   }, [plan?.id, stuck?.id]);
   const sameAsTitle = !!active && (turns[0]?.q?.content ?? "").startsWith(active.title.replace(/…$/, ""));
   const chips = (
@@ -897,7 +909,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       {(adding.length > 0 || reading > 0) && (
         <div className="adding">
           {adding.map((f) => (
-            <FileCard key={f.id} f={f} onRemove={() => setAdding((list) => list.filter((x) => x.id !== f.id))} />
+            <FileCard key={f.id} f={f} onRemove={() => (setAdding((list) => list.filter((x) => x.id !== f.id)), keepCursor())} />
           ))}
           {reading > 0 && (
             <span className="live-inline" role="status">

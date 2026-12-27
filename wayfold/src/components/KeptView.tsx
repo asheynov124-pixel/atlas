@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { sortKept, type Kept, type KeptUpdate } from "@/lib/kept";
 import { Markdown, Sources } from "./Markdown";
+import { atEnd, keepEdit, unsaved } from "./Question";
 import { Turn } from "./Turn";
 
 export type Checking = { id: string; status: string } | null;
@@ -57,12 +58,11 @@ function Card({
   const [editing, setEditing] = useState<string | null>(null);
   const mine = checking?.id === k.id;
   const card = useRef<HTMLElement>(null);
-  const unsaved = useRef<string | null>(null); // changes you left with Escape: "Edit question" brings them back
   // "Check" and "Stop" are one button. Just after it changes, a press was meant for what it said before.
   const turned = useRef({ mine, at: 0 });
   if (turned.current.mine !== mine) turned.current = { mine, at: Date.now() };
-  const leave = (keep: string | null = null) => {
-    unsaved.current = keep !== k.question ? keep : null;
+  const leave = (keep?: string) => {
+    keepEdit(k.id, keep, k.question); // left with Escape: "Edit question" brings it back
     setEditing(null);
     requestAnimationFrame(() => card.current?.querySelector<HTMLElement>("[data-edit]")?.focus({ preventScroll: true }));
   };
@@ -86,7 +86,7 @@ function Card({
           else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) e.currentTarget.requestSubmit();
         }}
       >
-        <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={3} aria-label="Question to follow" autoFocus />
+        <textarea ref={atEnd} value={editing} onChange={(e) => (setEditing(e.target.value), keepEdit(k.id, e.target.value, k.question))} rows={3} aria-label="Question to follow" autoFocus />
         <div className="kept-row">
           <button className="btn go" type="submit" disabled={!editing.trim()}>
             Save
@@ -159,7 +159,7 @@ function Card({
               <Sources list={k.sources} />
             </div>
             <div className="kept-row">
-              <button className="btn" data-edit onClick={() => setEditing(unsaved.current ?? k.question)} disabled={mine}>
+              <button className="btn" data-edit onClick={() => setEditing(unsaved.get(k.id) ?? k.question)} disabled={mine}>
                 Edit question
               </button>
               {hasChat && (
