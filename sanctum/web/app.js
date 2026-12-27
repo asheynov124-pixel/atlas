@@ -1,7 +1,7 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -102,6 +102,8 @@ function toast(msg) {
   }, 2600);
 }
 
+const openSheets = new Set();
+
 function sheet(content, opts = {}) {
   const backdrop = h('div', { class: 'backdrop' });
   const panel = h('div', { class: 'sheet' + (opts.tall ? ' tall' : ''), role: 'dialog', 'aria-modal': 'true' },
@@ -113,10 +115,12 @@ function sheet(content, opts = {}) {
   const close = () => {
     if (closed) return;
     closed = true;
+    openSheets.delete(close);
     wrap.classList.remove('open');
     setTimeout(() => wrap.remove(), 320);
     if (opts.onClose) opts.onClose();
   };
+  openSheets.add(close);
   if (!opts.locked) backdrop.addEventListener('click', close);
   return close;
 }
@@ -464,6 +468,11 @@ async function afterUnlock() {
 async function enterVault() {
   await afterUnlock();
   renderMain();
+  if (state.pendingReminder) {
+    const n = state.pendingReminder;
+    state.pendingReminder = 0;
+    deleteOriginalsSheet(n);
+  }
 }
 
 function doLock() {
@@ -475,6 +484,7 @@ function doLock() {
   state.albums = [];
   state.selecting = false;
   state.selected.clear();
+  for (const close of [...openSheets]) close(); // lets pending waits finish and drop decrypted files
   document.querySelectorAll('.sheet-wrap, .viewer').forEach((n) => n.remove());
   renderLock();
 }
@@ -656,7 +666,7 @@ async function importFlow(targetAlbum) {
   p.set(1, 'Done');
   p.close();
   if (!V.isUnlocked()) return;
-  if (document.hidden && state.settings.autoLock === 0) { doLock(); return; }
+  if (document.hidden && state.settings.autoLock === 0) { state.pendingReminder = ok; doLock(); return; }
   renderMain();
   if (ok) deleteOriginalsSheet(ok);
   if (failed.length) toast(failed.length + ' could not be saved. Storage may be full.');
@@ -1163,7 +1173,11 @@ function openViewer(list, startIndex) {
   // gestures: swipe left/right, swipe down to close, tap for chrome, double tap to zoom, drag to pan when zoomed
   let sx = 0, sy = 0, st = 0, dx = 0, dy = 0, moving = false, lastTap = 0, pinchStart = 0, zoomStart = 1;
   stage.addEventListener('touchstart', (e) => {
-    if (e.target.tagName === 'VIDEO') { moving = false; pinchStart = 0; return; } // native controls own video touches
+    if (e.target.tagName === 'VIDEO') {
+      // The bottom strip holds the native controls (scrubber, play, volume): leave it alone.
+      const r = e.target.getBoundingClientRect();
+      if (e.touches[0].clientY > r.bottom - 72) { moving = false; pinchStart = 0; return; }
+    }
     if (e.touches.length === 2) {
       pinchStart = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       zoomStart = zoom;
@@ -1542,6 +1556,7 @@ async function backupFlow() {
 }
 
 async function restoreFlow() {
+  if (!(await askPin('Enter your PIN', 'Restoring replaces this vault and its PIN.'))) return;
   const yes = await confirmSheet({
     title: 'Restore from a backup?',
     message: 'Everything in this vault is replaced by the backup. You will unlock it with the PIN or Recovery Key that backup was made with.',
@@ -1559,6 +1574,7 @@ async function restoreFlow() {
   } catch (e) {
     p.close();
     toast(e.message);
+    if (V.isUnlocked()) { renderMain(); return; } // nothing was touched
     await V.loadHeader();
     if (!V.hasVault()) renderWelcome();
     else renderLock();

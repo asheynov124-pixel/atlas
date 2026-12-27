@@ -473,6 +473,15 @@ export async function exportBackup(onProgress) {
   return new Blob(parts, { type: 'application/octet-stream' });
 }
 
+function goodB64(v) {
+  if (typeof v !== 'string' || !v) return false;
+  try { unb64(v); return true; } catch { return false; }
+}
+
+function goodIv(v) {
+  return goodB64(v) && unb64(v).length === 12;
+}
+
 async function checkBackup(file) {
   const bad = () => new Error('That backup is damaged or incomplete, so nothing was changed.');
   let pos = 6, records = 0, header = null;
@@ -490,10 +499,19 @@ async function checkBackup(file) {
     if (pos + bl > file.size) throw bad();
     pos += bl;
     if (!obj || !['meta', 'items', 'thumbs', 'chunks'].includes(obj.s)) throw bad();
-    if (obj.s === 'meta' && obj.k === 'vault') header = obj.v;
+    if (obj.s === 'meta' && obj.k === 'vault') {
+      header = obj.v;
+    } else {
+      if (!goodIv(obj.iv) || bl === 0) throw bad();
+      if (obj.s === 'meta' && !(typeof obj.k === 'string' && obj.k.startsWith('rec:'))) throw bad();
+      if ((obj.s === 'items' || obj.s === 'thumbs') && !/^[0-9a-f]{24}$/.test(obj.id || '')) throw bad();
+      if (obj.s === 'chunks' && !/^[0-9a-f]{24}:\d+$/.test(obj.k || '')) throw bad();
+    }
     records++;
   }
-  if (!header || !header.pin || !header.recovery || records < 2) throw bad();
+  const slot = (x, kdf) => x && goodB64(x.iv) && goodB64(x.wrapped) && (!kdf || (goodB64(x.salt) && Number.isInteger(x.rounds) && x.rounds > 0));
+  if (!header || !slot(header.pin, true) || !slot(header.recovery, true) || records < 2) throw bad();
+  if (header.passkey && !(slot(header.passkey) && goodB64(header.passkey.credId) && goodB64(header.passkey.prfSalt))) throw bad();
 }
 
 export async function importBackup(file, onProgress) {
