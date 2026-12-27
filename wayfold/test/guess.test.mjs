@@ -31,6 +31,11 @@ test("it doesn't claim to know when there is nothing to go on", () => {
   assert.equal(guess("").state, "quiet");
 });
 
+test("one flimsy word isn't enough to lean on", () => {
+  for (const text of ["it was sunny and then it rained", "the blue one or the green one", "we were there for a month and it was lovely"])
+    assert.equal(guess(text).state, "unsure", `${text} -> ${guess(text).who}`);
+});
+
 test("whatever you type, the answer is well formed", () => {
   const odd = [
     ...Object.keys(PLAIN), ...Object.keys(PLAIN).map((t) => t.toUpperCase()), "(((", "[a-z]+\\d{3}$", "\u0000\ud83d", "a".repeat(5000), "should i ".repeat(600),
@@ -66,4 +71,8 @@ test("it notices when the thing you mention isn't there", () => {
   assert.ok(!missing("Tighten this email so it sounds like me", true));
   assert.ok(!missing("Build me a tip calculator", false));
   assert.ok(!missing("", false));
+  for (const [text, noun] of [["can you proofread this email before I send it", "email"], ["can you check the lease I've attached", "lease"], ["is this contract legit", "contract"]])
+    assert.equal(missing(text, false), noun);
+  for (const text of ["this report is due Monday", "write a cover letter for a teaching job", "how do I edit a photo on my phone", "should I get a lawyer to check my contract"])
+    assert.equal(missing(text, false), null, text);
 });
