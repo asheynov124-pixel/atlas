@@ -1,7 +1,7 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
 
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -360,7 +360,7 @@ function renderLock(message) {
   let ticking = null;
   const footer = h('div', { class: 'pin-footer' },
     V.hasPasskey() ? h('button', { class: 'btn ghost', onclick: tryFaceId }, icon('face'), ' Face ID') : null,
-    h('button', { class: 'link', text: 'Forgot PIN?', onclick: renderRecoverEntry }));
+    h('button', { class: 'link', text: 'Forgot PIN?', onclick: () => renderRecoverEntry(false) }));
   const { view, api } = pinPad({
     title: 'Sanctum',
     subtitle: message || 'Enter your PIN',
@@ -406,7 +406,8 @@ function renderLock(message) {
   startTicker();
 }
 
-function renderRecoverEntry(restored) {
+function renderRecoverEntry(restored = false) {
+  restored = restored === true;
   const input = h('textarea', {
     class: 'field mono', rows: '2', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX',
     autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
