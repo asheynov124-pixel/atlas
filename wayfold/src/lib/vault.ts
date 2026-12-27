@@ -1,6 +1,5 @@
 "use client";
 
-import { AGENTS, MODELS } from "./crew";
 import type { Kept } from "./kept";
 import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, mend, mendKept, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
 import type { Chat } from "./store";
@@ -463,11 +462,8 @@ export function makeBackup(): Backup {
 
 /** Add what a backup has that this device doesn't. Nothing here is replaced or removed. */
 export function restoreBackup(b: Backup): { chats: number; kept: number } {
-  const usable = b.chats.filter(
-    (c) => c.agentId in AGENTS && c.model in MODELS && c.messages.every((m) => (!m.agentId || m.agentId in AGENTS) && (m.council ?? []).every((p) => p.agentId in AGENTS)),
-  );
-  const added = { chats: usable.filter((c) => !chats.get(c.id)).length, kept: b.kept.filter((k) => !kept.get(k.id)).length };
-  chats.restore(usable.map(settle));
-  kept.restore(b.kept);
+  const added = { chats: b.chats.filter((c) => !chats.get(c.id)).length, kept: b.kept.filter((k) => !kept.get(k.id)).length };
+  chats.restore(b.chats.map((c) => settle(mend(c))));
+  kept.restore(b.kept.map(mendKept));
   return added;
 }

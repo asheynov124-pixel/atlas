@@ -348,7 +348,10 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (active) patchChat(active.id, (c) => (id === "auto" ? { ...c, autoPick: true } : { ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
     else {
       setNewAgent(id);
-      if (id !== "auto") setNewModel(AGENTS[id].model);
+      if (id === "auto") return;
+      setNewModel(AGENTS[id].model);
+      setTripping(false); // you'd rather ask one person
+      setThree(false);
     }
   }
 

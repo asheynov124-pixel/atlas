@@ -1,7 +1,7 @@
 import { AGENTS, MODELS, type AgentId } from "./crew";
 import type { Chat, Msg } from "./store";
-import type { Kept } from "./kept";
-import { further, type TripStop } from "./trips";
+import type { Kept, KeptUpdate, Source } from "./kept";
+import { DEFAULT_CAP, further, type Trip, type TripStop } from "./trips";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -70,30 +70,86 @@ export function mergeKept(saved: Kept, mine: Kept, tie: Tie = "mine"): Kept {
   return { ...latest(saved, mine, tie), checkedAt, updates };
 }
 
+/* ---------- repairs ---------- */
+
 const known = (who: unknown): who is AgentId => typeof who === "string" && Object.hasOwn(AGENTS, who);
+const text = (x: unknown) => (typeof x === "string" ? x : undefined);
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+function one<const T extends string>(x: unknown, ...kinds: T[]): T | undefined {
+  return kinds.find((k) => k === x);
+}
+/** The good ones in a list, and the list itself when they all are. */
+function only<T>(list: unknown, good: (x: Record<string, unknown>) => boolean): T[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const ok = list.filter((x) => isObj(x) && good(x));
+  return ok.length === list.length ? list : ok;
+}
+const sources = (list: unknown) => only<Source>(list, (s) => typeof s.url === "string" && typeof s.title === "string");
 
-function mendTrip({ trip }: Msg): Partial<Msg> {
-  if (!trip) return {};
-  const list: unknown = trip.stops;
-  if (Array.isArray(list) && list.every((s: TripStop) => isObj(s) && known(s.who) && typeof s.task === "string")) return {};
-  const stops = (Array.isArray(list) ? (list as TripStop[]) : []).filter(isObj).map((s) => ({ ...s, who: known(s.who) ? s.who : ("blip" as const), task: typeof s.task === "string" ? s.task : "" }) as TripStop);
-  return { trip: { ...trip, stops } };
+/** With these fields put right. The same object when they already were. */
+function right<T extends object>(was: T, now: Partial<T>): T {
+  return (Object.keys(now) as (keyof T)[]).some((k) => was[k] !== now[k]) ? { ...was, ...now } : was;
 }
 
-function mendTakes({ council }: Msg): Partial<Msg> {
-  if (!council) return {};
-  const list: unknown = council;
-  if (!Array.isArray(list)) return { council: undefined };
-  const good = council.filter((p) => isObj(p) && known(p.agentId) && typeof p.content === "string");
-  return good.length === council.length ? {} : { council: good };
+function mendTrip(t: unknown): Trip | undefined {
+  if (!isObj(t)) return undefined;
+  const trip = t as Trip;
+  const had = only<TripStop>(trip.stops, () => true) ?? [];
+  const fixed = had.map((s, i) =>
+    right(s, {
+      id: text(s.id) ?? `stop-${i}`,
+      who: known(s.who) ? s.who : "blip",
+      task: text(s.task) ?? "",
+      state: one(s.state, "going", "done", "cut"),
+      text: text(s.text),
+      status: text(s.status),
+      sources: sources(s.sources),
+      redo: isObj(s.redo) && typeof s.redo.note === "string" && typeof s.redo.text === "string" ? s.redo : undefined,
+    }),
+  );
+  return right(trip, {
+    name: text(trip.name) ?? "",
+    goal: text(trip.goal) ?? "",
+    stops: fixed.every((s, i) => s === had[i]) ? had : fixed,
+    cap: num(trip.cap) ?? DEFAULT_CAP,
+    paid: num(trip.paid) ?? 0,
+    now: num(trip.now) ?? 0,
+    leg: num(trip.leg) ?? 1,
+    read: num(trip.read) ?? 0,
+    at: num(trip.at) ?? 0,
+    state: one(trip.state, "plan", "going", "paused", "done", "stopped") ?? "stopped",
+    why: one(trip.why, "limit", "trouble"),
+    said: text(trip.said),
+  });
 }
+
+const mendMsg = (m: Msg): Msg =>
+  right(m, {
+    content: text(m.content) ?? "",
+    agentId: known(m.agentId) ? m.agentId : undefined,
+    cost: num(m.cost),
+    note: text(m.note),
+    error: text(m.error),
+    thinking: text(m.thinking),
+    remember: text(m.remember),
+    trip: mendTrip(m.trip),
+    council: only(m.council, (p) => known(p.agentId) && typeof p.content === "string"),
+    verdict: isObj(m.verdict) && typeof m.verdict.content === "string" ? m.verdict : undefined,
+    sources: sources(m.sources),
+    files: only(m.files, (f) => typeof f.id === "string" && typeof f.name === "string"),
+    marks: Array.isArray(m.marks) && m.marks.every(Array.isArray) ? m.marks : undefined,
+  });
 
 /** The same for a kept question. */
 export function mendKept(k: Kept): Kept {
-  const updates = Array.isArray(k.updates) ? k.updates.filter((u) => isObj(u) && typeof u.body === "string") : [];
-  const ok = Array.isArray(k.updates) && updates.length === k.updates.length && Array.isArray(k.sources) && typeof k.question === "string" && typeof k.answer === "string";
-  if (ok) return k;
-  return { ...k, updates, sources: Array.isArray(k.sources) ? k.sources : [], question: typeof k.question === "string" ? k.question : "A question you kept", answer: typeof k.answer === "string" ? k.answer : "" };
+  const had = only<KeptUpdate>(k.updates, (u) => typeof u.body === "string") ?? [];
+  const updates = had.map((u) => right(u, { sources: sources(u.sources) ?? [] }));
+  return right(k, {
+    updates: updates.every((u, i) => u === had[i]) ? had : updates,
+    sources: sources(k.sources) ?? [],
+    question: text(k.question) ?? "A question you kept",
+    answer: text(k.answer) ?? "",
+  });
 }
 
 /**
@@ -101,25 +157,15 @@ export function mendKept(k: Kept): Kept {
  * The same object when nothing's wrong, and no new date: a repair isn't a change you made.
  */
 export function mend(c: Chat): Chat {
-  const list: unknown = c.messages;
-  const messages = Array.isArray(list) ? (list as Msg[]) : [];
-  const agentId = Object.hasOwn(AGENTS, c.agentId ?? "") ? c.agentId : "blip";
-  const model = Object.hasOwn(MODELS, c.model ?? "") ? c.model : AGENTS[agentId].model;
-  const fixed = messages.flatMap((m): Msg[] => {
-    if (!m || typeof m.id !== "string") return [];
-    const bad = {
-      ...(typeof m.content === "string" ? {} : { content: "" }),
-      ...(m.agentId && !Object.hasOwn(AGENTS, m.agentId) ? { agentId: undefined } : {}),
-      ...mendTrip(m),
-      ...mendTakes(m),
-      ...(m.sources && !Array.isArray(m.sources) ? { sources: undefined } : {}),
-      ...(m.files && !Array.isArray(m.files) ? { files: undefined } : {}),
-    };
-    return [Object.keys(bad).length ? { ...m, ...bad } : m];
+  const had = only<Msg>(c.messages, (m) => typeof m.id === "string") ?? [];
+  const fixed = had.map(mendMsg);
+  const agentId = known(c.agentId) ? c.agentId : "blip";
+  return right(c, {
+    title: text(c.title) ?? "Chat",
+    agentId,
+    model: Object.hasOwn(MODELS, c.model ?? "") ? c.model : AGENTS[agentId].model,
+    messages: fixed.every((m, i) => m === had[i]) ? had : fixed,
   });
-  const same = list === messages && fixed.length === messages.length && fixed.every((m, i) => m === messages[i]);
-  if (same && agentId === c.agentId && model === c.model && typeof c.title === "string") return c;
-  return { ...c, title: typeof c.title === "string" ? c.title : "Chat", agentId, model, messages: same ? messages : fixed };
 }
 
 /** A reload mid-reply leaves a half-written message: show it as finished, but remember it was cut off. */

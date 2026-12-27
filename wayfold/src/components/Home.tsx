@@ -95,7 +95,7 @@ export function Home(p: Props) {
   const g = useMemo(() => guess(draft), [draft]);
   const auto = pick === "auto";
   const judging = auto && !choosing && !tripping && !three;
-  const sure = !auto ? pick : judging && g.state === "sure" ? g.who : undefined;
+  const sure = three || tripping ? undefined : !auto ? pick : judging && g.state === "sure" ? g.who : undefined;
   const lean = judging && g.state === "probably" ? g.who : undefined;
   const pair = three ? COUNCIL : judging && g.state === "either" && g.who && g.other ? [g.who, g.other] : undefined;
   const open: AgentId[] = sure ? [sure] : lean ? [lean] : (pair ?? []);
@@ -149,11 +149,12 @@ export function Home(p: Props) {
       el.style.fontSize = `${all[at]}px`;
       if (at === all.length - 1 || Math.round(el.offsetHeight / (all[at] * TALL)) <= ROWS[at]) break;
     }
-    fit.current = { text: draft, width, at, n: draft.length };
+    // How long it was at its longest since, so letters taken away one at a time add up too.
+    fit.current = { text: draft, width, at, n: afresh ? draft.length : Math.max(f.n, draft.length) };
   }, [draft, width, holder]);
 
   // As many stories as fit whole, so nothing is cut off by the strip.
-  useLayoutEffect(() => setMost(3), [front, width, p.waiting]);
+  useLayoutEffect(() => setMost(3), [front, width, p.waiting, writing]);
   useLayoutEffect(() => {
     const el = news.current;
     if (el && most > 1 && el.scrollHeight > el.clientHeight + 1) setMost(most - 1);

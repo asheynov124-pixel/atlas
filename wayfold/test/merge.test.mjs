@@ -106,8 +106,24 @@ test("a trip or a take from someone who isn't on the crew is repaired, and a who
   const m = mend(chat("a", [msg("1", "", { trip }), msg("2", "", { council: [{ agentId: "zed", content: "x" }, { agentId: "voss", content: "y" }], sources: "none", files: {} })]));
   assert.deepEqual(m.messages[0].trip.stops.map((s) => [s.who, s.task]), [["blip", "Look"], ["milo", ""]]);
   assert.deepEqual([m.messages[1].council.map((p) => p.agentId), m.messages[1].sources, m.messages[1].files], [["voss"], undefined, undefined]);
-  const good = chat("b", [msg("1", "", { trip: { id: "t", stops: [{ id: "s", who: "pip", task: "Plan" }] } })]);
+  const whole = { id: "t", leg: 1, name: "N", goal: "G", stops: [{ id: "s", who: "pip", task: "Plan" }], cap: 2, paid: 0.1, now: 0, state: "paused", why: "limit", read: 3, at: 5 };
+  const good = chat("b", [msg("1", "", { trip: whole, council: [{ agentId: "voss", content: "y", done: true }], verdict: { content: "v", done: true }, sources: [{ url: "https://a.b", title: "A" }], files: [{ id: "f", name: "a.png" }], marks: [[0, 2]], cost: 0.01 })]);
   assert.equal(mend(good), good);
+});
+
+test("whatever is wrong with a trip, every part a screen reads is there", async () => {
+  const { mend } = await import("../src/lib/merge.ts");
+  const { spentOf, resultOf } = await import("../src/lib/trips.ts");
+  const fix = (trip) => mend(chat("a", [msg("1", "", { trip })])).messages[0].trip;
+  for (const cap of [undefined, null, "one", NaN]) {
+    const t = fix({ id: "t", cap, paid: null, now: "z", state: "odd", why: "?", stops: [{ who: "voss", task: "Look", state: "done", text: 5, sources: "none", redo: {} }] });
+    assert.deepEqual([t.cap, spentOf(t), t.leg, t.read, t.name, t.goal, t.state, t.why], [1, 0, 1, 0, "", "", "stopped", undefined]);
+    assert.deepEqual([t.stops[0].id, t.stops[0].text, t.stops[0].sources, t.stops[0].redo, resultOf(t).text], ["stop-0", undefined, undefined, undefined, ""]);
+  }
+  assert.equal(fix("a trip"), undefined);
+  assert.equal(fix({ id: "t", cap: 5, paid: 0.4, now: 0.1, state: "done", stops: [] }).cap, 5); // only what's wrong changes
+  const m = mend(chat("a", [msg("1", "", { verdict: { done: true }, sources: [null, { url: "u", title: "T" }], files: [{}], marks: "x", note: {}, cost: "free" })])).messages[0];
+  assert.deepEqual([m.verdict, m.sources.length, m.files, m.marks, m.note, m.cost], [undefined, 1, [], undefined, undefined, undefined]);
 });
 
 test("a kept question that lost its updates can still be shown", async () => {
