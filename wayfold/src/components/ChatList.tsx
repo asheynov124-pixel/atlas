@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useDeferredValue, useMemo, useState } from "react";
+import { faceOf } from "@/lib/front";
 import { findChats, groupChats, whenShort } from "@/lib/lists";
 import type { Chat } from "@/lib/store";
 import { Figure, I, Icon } from "./Figures";
@@ -25,10 +26,13 @@ export const ChatList = memo(function ChatList({ chats, activeId, also = "", rea
         {groups.map((g) => (
           <section key={g.name}>
             <h2 className="cap">{g.name}</h2>
-            {g.chats.map((c) => (
-              <div key={c.id} className={`chatrow${c.id === activeId || also.split(" ").includes(c.id) ? " on" : ""}`}>
+            {g.chats.map((c) => {
+              const face = faceOf(c);
+              const tells = face === "trip" && c.messages.at(-1)?.trip?.state !== "done"; // where the trip is
+              return (
+              <div key={c.id} className={`chatrow c-${face}${tells ? " tells" : ""}${c.id === activeId || also.split(" ").includes(c.id) ? " on" : ""}`}>
                 <button className="open" onClick={() => onOpen(c.id)} aria-current={c.id === activeId ? "page" : undefined}>
-                  <Figure who={c.autoPick ? "auto" : c.agentId} size={34} />
+                  <Figure who={face} size={34} />
                   <span className="row-text">
                     <b>{c.title}</b>
                     <small>
@@ -42,7 +46,8 @@ export const ChatList = memo(function ChatList({ chats, activeId, also = "", rea
                   <Icon d={I.more} />
                 </button>
               </div>
-            ))}
+              );
+            })}
           </section>
         ))}
       </div>

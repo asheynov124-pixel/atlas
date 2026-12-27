@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, CREW, MODELS, THINKING, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { faceOf } from "@/lib/front";
 import type { Road } from "@/lib/lists";
 import { searchSkills, type SkillInfo } from "@/lib/skills";
 import { money } from "@/lib/spend";
@@ -51,6 +52,7 @@ type PlusProps = {
   onThink: (k: ThinkKey) => void;
   onModel: (m: ModelKey) => void;
   onThree: () => void;
+  onTrip?: () => void;
   onClose: () => void;
 };
 
@@ -63,6 +65,7 @@ export function PlusSheet(p: PlusProps) {
       {p.suggested && !p.skill && <Row icon={<Icon d={I.bolt} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
       {p.skillCount > 0 && <Row icon={<Icon d={I.bolt} />} title={p.skill ? "Change the skill" : "Use a skill"} note={p.skill ? `Using ${p.skill.name}` : `${p.skillCount} to choose from`} onClick={p.onSkills} />}
       <Row icon={<Icon d={I.three} />} title="Get three takes" note={p.canThree ? "Dr. Voss, Quill and Milo, then one verdict" : "Dr. Voss, Quill and Milo answer your next question"} onClick={p.onThree} />
+      {p.onTrip && <Row icon={<Icon d={I.trip} />} title="Send the crew on a trip" note="For bigger jobs. They work while you're away." onClick={p.onTrip} />}
       <div className="field">
         <label htmlFor="think">
           <b>How hard to think</b>
@@ -188,7 +191,7 @@ export function RoadsSheet({ roads, activeId, onOpen, onClose }: { roads: Road[]
   return (
     <Sheet title="Roads in this chat" onClose={onClose}>
       {roads.map((r) => (
-        <Row key={r.chat.id} icon={<Figure who={r.chat.autoPick ? "auto" : r.chat.agentId} size={34} />} title={r.chat.dim === 1 ? "The original" : `Road ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
+        <Row key={r.chat.id} icon={<Figure who={faceOf(r.chat)} size={34} />} title={r.chat.dim === 1 ? "The original" : `Road ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
       ))}
     </Sheet>
   );

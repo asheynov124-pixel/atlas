@@ -5,7 +5,7 @@ import { whereIs } from "./trips";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-const plain = (t: string) =>
+export const plain = (t: string) =>
   t
     .replace(/```[\s\S]*?(```|$)/g, " (code) ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")

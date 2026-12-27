@@ -238,9 +238,3 @@ export const THINK_KEYS = Object.keys(THINKING) as ThinkKey[];
 export function isThinkKey(x: unknown): x is ThinkKey {
   return typeof x === "string" && x in THINKING;
 }
-
-/** Who greets you when nobody's picked: a different one each day, but never Blip, who isn't on the map. */
-export function hostOf(day: Date): Agent {
-  const n = Math.floor(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / 86_400_000);
-  return CREW[n % (CREW.length - 1)];
-}

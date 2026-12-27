@@ -6,7 +6,7 @@ import type { Msg } from "@/lib/store";
 import type { Trip } from "@/lib/trips";
 import { findApp } from "@/lib/apps";
 import { AppCard, AppComing, type AppAct } from "./AppCard";
-import { Figure, I, Icon } from "./Figures";
+import { Figure, Glyph, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 import { TripCard, type TripActs } from "./TripCard";
 
@@ -66,24 +66,33 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
         {copied ? "Copied" : "Copy"}
       </button>
       {again}
-      <button className={`btn${last ? " go" : ""}`} onClick={() => act("portal", m.id)} disabled={busy}>
-        <Icon d={I.road} size={17} />
-        Portal
-      </button>
+      {last ? (
+        <button className="corner" onClick={() => act("portal", m.id)} disabled={busy}>
+          <b>Portal</b>
+          <span>Another angle, another person, or a new road</span>
+        </button>
+      ) : (
+        <button className="btn" onClick={() => act("portal", m.id)} disabled={busy}>
+          <Icon d={I.road} size={17} />
+          Portal
+        </button>
+      )}
     </div>
   );
 
   if (m.trip?.stops.length) {
     const t = live && live.id === m.trip.id && live.leg === m.trip.leg && live.read > m.trip.read ? live : m.trip;
     return (
-      <article className="reply">
+      <article className="reply tripping">
         <div className="who">
           <span className="trio">
             {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
               <Figure key={who} who={who} size={34} />
             ))}
           </span>
-          <b>{TRIP_SAYS[t.state]}</b>
+          <span className="who-name">
+            <b>{TRIP_SAYS[t.state]}</b>
+          </span>
         </div>
         {t.state === "done" &&
           (m.content ? (
@@ -112,7 +121,9 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
               <Figure key={p.agentId} who={p.agentId} size={34} thinking={!p.done} />
             ))}
           </span>
-          <b>Three takes</b>
+          <span className="who-name">
+            <b>Three takes</b>
+          </span>
         </div>
         {m.verdict && (
           <section className="verdict">
@@ -160,15 +171,15 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
   }
 
   const a = m.agentId ? AGENTS[m.agentId] : null;
-  const extra = [m.picked && "Auto picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
+  const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const showThinking = m.thinking && (!m.streaming || m.content);
   return (
     <article className="reply">
       <div className="who">
-        <Figure who={m.agentId ?? "auto"} size={40} thinking={m.streaming} />
-        <span>
-          <b>{a?.name ?? (m.trip ? "The crew" : "Auto")}</b> <span>{a?.role}</span>
-          {extra && <small>{extra}</small>}
+        {a ? <Glyph who={a.id} className={m.streaming ? "thinking" : ""} /> : <Figure who={m.trip ? "trip" : "auto"} size={44} thinking={m.streaming} />}
+        <span className="who-name">
+          <b>{a?.name ?? (m.trip ? "The crew" : "Wayfold")}</b>
+          <small>{[a?.role, extra].filter(Boolean).join(". ") || (m.trip ? "Trip" : m.streaming ? "Choosing who answers" : "")}</small>
         </span>
       </div>
       {showThinking && (

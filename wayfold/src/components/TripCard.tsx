@@ -5,10 +5,10 @@ import { AGENTS, CREW, type AgentId } from "@/lib/crew";
 import { money } from "@/lib/spend";
 import { CAPS, MOST_STOPS, TASK_MAX, spentOf, usualCost, whereIs, type Order, type Trip, type TripStop } from "@/lib/trips";
 import { Figure, I, Icon } from "./Figures";
+import { Leaves } from "./Leaves";
 import { Markdown, Sources } from "./Markdown";
 import { GONE } from "./useTrips";
 import { Sheet } from "./Sheet";
-import { TripMap } from "./TripMap";
 
 /** What you can do to a trip. */
 export type TripActs = {
@@ -139,28 +139,11 @@ export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
 
   return (
     <div className="trip">
-      <TripMap trip={trip} onStop={onStop} />
+      <Leaves trip={trip} onStop={onStop} verb={planning ? "Change" : "Open"} />
 
       {planning ? (
         <>
-          <ol className="trip-stops">
-            {stops.map((s, i) => (
-              <li key={s.id}>
-                <button className="row" onClick={() => setEditing(i)}>
-                  <span className="row-icon">
-                    <Figure who={s.who} size={34} />
-                  </span>
-                  <span className="row-text">
-                    <b>
-                      {i + 1}. {AGENTS[s.who].name}, {AGENTS[s.who].role}
-                    </b>
-                    <small>{s.task}</small>
-                  </span>
-                  <Icon d={I.pencil} size={18} />
-                </button>
-              </li>
-            ))}
-          </ol>
+          <p className="note">Tap a stop to change who does it, or what they do.</p>
           <div className="acts">
             {stops.length < MOST_STOPS && (
               <button className="btn" onClick={() => setEditing(stops.length)}>
@@ -187,7 +170,7 @@ export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
               {cap < usual[0] && " This limit will probably pause it before it's done."}
             </small>
           </div>
-          <p className="note">Wayfold&apos;s server can read a trip while it&apos;s under way. Leave out client names and facts, and anything else confidential.</p>
+          <p className="fineprint">Wayfold&apos;s server can read a trip while it&apos;s under way. Leave out client names and facts, and anything else confidential.</p>
           {trip.said && <div className="err">{trip.said}</div>}
           <button className="btn go wide" onClick={() => acts.start(msgId)}>
             Start the trip
@@ -258,7 +241,7 @@ export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
             </div>
           )}
           <div className="trip-work">
-            {stops.map((s, i) => (
+            {stops.map((s, i) => (s.state || s.skipped || past) && (
               <details key={s.id} id={`${msgId}-${s.id}`} className="card take" open={open.has(s.id)} onToggle={(e) => e.currentTarget.open !== open.has(s.id) && toggle(s.id, e.currentTarget.open)}>
                 <summary className="who">
                   <Figure who={s.who} size={34} thinking={s.state === "going" && state === "going"} />

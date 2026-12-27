@@ -1,6 +1,12 @@
 # Wayfold
 
-Your own AI crew, on a map. Seven Claude-powered agents, each with a job. Tap one on the map, or let Auto choose. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or starts a new road: a copy of the chat that goes its own way.
+Your own AI crew. Seven Claude-powered agents, each with a job. Say what you need and the right one answers, or pick one yourself. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or starts a new road: a copy of the chat that goes its own way.
+
+## The front page
+
+The crew is one folded strip. As you type, your words tip it: a lean widens one fold, two likely people share it, and when it's sure that fold opens and a line runs from the words that decided it to the person who will answer. When it isn't sure, Send leaves the choice to Auto, as before. "Someone else" is always one tap away.
+
+Above the strip is at most three things: a trip that needs you, a kept answer that changed, a trip that came back, or a recent chat. The first one says why it's first, and "Set aside" clears it.
 
 ## Run it
 
@@ -107,10 +113,13 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
-- `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: trips. `TripCard`, `TripMap` and `useTrips` in `src/components` show them
+- `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: trips. `TripCard`, `Leaves` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
-- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `MapPicker`, `ChatList`, `Reply`, `Sheets`, `Figures` (the crew's symbols), `Terrain` (the land under every map). The land itself is drawn by `node scripts/chart.mjs`
+- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `Pane` (one screen), `Home` (the front page), `Turn` (a question and its answer), `ChatList`, `Reply`, `Sheets`, `Figures` (the crew's symbols)
+- `src/lib/guess.ts`: who your words point to while you type. A word list on your device: nothing is sent, and it says so when it isn't sure (tested)
+- `src/lib/front.ts`, `aside.ts`: which stories the front page shows, why, and which you set aside (tested)
+- `src/lib/line.ts`, `home-line.ts`, `glyphs.ts`: the line and the symbols it runs through
 - `src/app/globals.css`: colors for day and night, and all the styling
 - `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and roads, skill search, the daily limit, page addresses (tested)
 - `src/app/api/credits/route.ts`: what's left in your Vercel AI Gateway credit

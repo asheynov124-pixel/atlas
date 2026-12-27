@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { savedKey } from "@/lib/apps";
+import { loadAside, saveAside } from "@/lib/aside";
 import { filesIn, loadData, saveData, tidy } from "@/lib/files";
+import { changedCount } from "@/lib/front";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { readBackup, settle } from "@/lib/merge";
 import { hashOfAll, parseAll, roomFor, type Route, type Screen } from "@/lib/route";
@@ -56,6 +58,7 @@ export default function Wayfold() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [you, setYou] = useState<You>({ notes: "" });
   const [owner, setOwner] = useState(""); // the name set on the server
+  const [aside, setSeen] = useState<ReadonlySet<string>>(new Set()); // news you've seen or set aside
   const fileRef = useRef<HTMLInputElement>(null);
   const checkAbort = useRef<AbortController | null>(null);
   const runs = useRef(new Map<string, AbortController>());
@@ -107,6 +110,7 @@ export default function Wayfold() {
     setSpent(loadSpent());
     setLimit(loadLimit());
     setYou(loadYou());
+    setSeen(loadAside());
     void vault.start().then(() => {
       setLoaded(true);
       void sync.start(setYou);
@@ -330,6 +334,15 @@ export default function Wayfold() {
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
 
+  const setAside = useCallback((...keys: string[]) => {
+    setSeen((was) => {
+      if (keys.every((k) => was.has(k))) return was;
+      const next = new Set([...was, ...keys]);
+      saveAside(next);
+      return next;
+    });
+  }, []);
+
   function changeYou(notes: You) {
     const next = { ...notes, at: Date.now() };
     setYou(next);
@@ -342,6 +355,7 @@ export default function Wayfold() {
   const using = screens.find((s) => s.key === at) ?? screens[0];
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
+  const changed = changedCount(kept, aside);
   const page = using.route.view === "chat" && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // still loading, or it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
   const sh: Shared = {
@@ -372,6 +386,8 @@ export default function Wayfold() {
     checkKept,
     stopCheck: () => checkAbort.current?.abort(),
     removeKept,
+    aside,
+    setAside,
   };
 
   return (
@@ -387,12 +403,14 @@ export default function Wayfold() {
             New chat
           </button>
         </div>
+        <nav className="links wide-only" aria-label="Places">
+          <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
+            Kept
+            {(changed > 0 || kept.length > 0) && <span>{changed ? `${changed} changed` : kept.length}</span>}
+          </button>
+        </nav>
         <ChatList chats={chats} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
         <div className="rail-foot">
-          <button className="btn wide-only" onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-            <Icon d={I.kept} size={17} />
-            Kept{kept.length > 0 && ` (${kept.length})`}
-          </button>
           <button className="btn" onClick={() => setSheet({ is: "you" })}>
             <Icon d={I.you} size={17} />
             About you
@@ -421,6 +439,7 @@ export default function Wayfold() {
               if (f) void restoreFrom(f);
             }}
           />
+          <p className="fine">Wayfold can make mistakes. Powered by Claude.</p>
         </div>
       </aside>
 
@@ -456,7 +475,7 @@ export default function Wayfold() {
 
       <nav className="tabs" aria-label="Pages">
         <button onClick={newChat} aria-current={page === "home" ? "page" : undefined}>
-          <Icon d={I.map} size={22} />
+          <Icon d={I.ask} size={22} />
           Ask
         </button>
         <button onClick={() => sh.go(at, { view: "chats" })} aria-current={page === "chats" ? "page" : undefined}>
@@ -466,6 +485,7 @@ export default function Wayfold() {
         <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
           <Icon d={I.kept} size={22} />
           Kept
+          {changed > 0 && <span className="badge" aria-label={`${changed} changed`}>{changed}</span>}
         </button>
       </nav>
 

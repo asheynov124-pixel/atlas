@@ -6,9 +6,12 @@ import type { Msg } from "@/lib/store";
 import { FileCard } from "./Files";
 import { I, Icon } from "./Figures";
 
-/** Something you said, with what you attached. The pencil lets you change it and ask again. */
-export const Question = memo(function Question({ m, busy, onEdit, onPicture }: { m: Msg; busy: boolean; onEdit?: (id: string, text: string) => void; onPicture: (f: FileRef) => void }) {
+const LONG = 420;
+
+/** Something you said, with what you attached, set as large as its length allows. The pencil lets you change it and ask again. */
+export const Question = memo(function Question({ m, first, busy, onEdit, onPicture }: { m: Msg; first?: boolean; busy: boolean; onEdit?: (id: string, text: string) => void; onPicture: (f: FileRef) => void }) {
   const [text, setText] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   if (text !== null && onEdit) {
     const ready = !busy && (!!text.trim() || !!m.files?.length);
     return (
@@ -33,19 +36,27 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
       </form>
     );
   }
+  const n = m.content.length;
+  const long = n > LONG || m.content.split("\n").length > 9;
+  const size = n <= 34 && first ? "l" : n <= 90 && first ? "m" : n <= 160 ? "s" : "xs";
   return (
     <div className="mine">
+      <div className="said">
+        {m.files?.map((f) => (
+          <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
+        ))}
+        {m.content && <div className={`q ${size}${long && !all ? " cut" : ""}`}>{m.content}</div>}
+        {long && (
+          <button className="txt" onClick={() => setAll(!all)} aria-expanded={all}>
+            {all ? "Show less" : "Show all of it"}
+          </button>
+        )}
+      </div>
       {onEdit && (
         <button className="ib" onClick={() => setText(m.content)} disabled={busy} aria-label="Change this message">
           <Icon d={I.pencil} size={17} />
         </button>
       )}
-      <div className="said">
-        {m.files?.map((f) => (
-          <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
-        ))}
-        {m.content && <div className="q">{m.content}</div>}
-      </div>
     </div>
   );
 });
