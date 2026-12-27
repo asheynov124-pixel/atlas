@@ -83,6 +83,8 @@ export function secretStatus(): Record<string, { set: boolean; hint?: string; fr
   const out: Record<string, { set: boolean; hint?: string; fromEnv?: boolean }> = {};
   const stored = new Set(all<{ name: string }>('SELECT name FROM secrets').map((r) => r.name));
   const names = new Set([...Object.keys(ENV_FALLBACK), ...stored]);
+  // The email app password has its own page, and nobody needs to see any of it.
+  names.delete('mail');
   for (const n of names) {
     const fromEnv = (ENV_FALLBACK[n] ?? []).some((e) => !!process.env[e]);
     const v = getSecret(n);

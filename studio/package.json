@@ -14,7 +14,8 @@
     "build": "vite build",
     "start": "node --disable-warning=ExperimentalWarning --import tsx src/server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts",
+    "install-browser": "node scripts/install-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
@@ -26,9 +27,14 @@
     "exceljs": "^4.4.0",
     "fflate": "^0.8.3",
     "hono": "^4.13.23",
+    "ical.js": "^2.2.1",
+    "imapflow": "^2.15.2",
     "linkedom": "^0.18.15",
     "marked": "^18.4.0",
+    "nodemailer": "^11.4.1",
     "openai": "^7.66.0",
+    "playwright-core": "^1.66.1",
+    "postal-mime": "^4.3.1",
     "pptxgenjs": "^4.0.1",
     "tsx": "^4.23.15",
     "unpdf": "^2.2.3",
@@ -44,8 +50,10 @@
     "@excalidraw/excalidraw": "^0.18.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/smtp-server": "^3.5.13",
     "@uiw/react-codemirror": "^4.25.14",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
@@ -55,6 +63,7 @@
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
     "remark-gfm": "^4.0.1",
+    "smtp-server": "^3.23.4",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"

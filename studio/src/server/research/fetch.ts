@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import os from 'node:os';
 import { parseHTML } from 'linkedom';
 import { Readability } from '@mozilla/readability';
 
@@ -14,6 +15,10 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_TAGS = 100_000;
 /** The longest one page may take from start to finish, so a site that sends a byte a second can't hold everything up. */
 export const timing = { pageMs: 40_000 };
+
+/** This machine's own addresses, which can be public ones on a cloud server. */
+const isOwn = (ip: string) => Object.values(os.networkInterfaces()).some((l) => l?.some((a) => a.address === ip));
+export const refused = (ip: string) => isPrivate(ip) || isOwn(ip);
 
 function isPrivate(ip: string): boolean {
   if (net.isIPv4(ip)) {
@@ -48,7 +53,7 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   if (process.env.ATLAS_ALLOW_PRIVATE_FETCH === '1') return u;
   const host = u.hostname.replace(/^\[|\]$/g, '');
   const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
-  if (!addrs.length || addrs.some((a) => isPrivate(a.address))) {
+  if (!addrs.length || addrs.some((a) => refused(a.address))) {
     throw new Error(`Blocked: ${u.hostname} resolves to a private network address`);
   }
   return u;
@@ -120,7 +125,7 @@ function metaContent(doc: any, names: string[]): string | undefined {
 
 const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—' };
 /** One pass from start to end, so no page can make it slow. */
-function justWords(html: string): string {
+export function justWords(html: string): string {
   const out: string[] = [];
   for (let at = 0; at < html.length; ) {
     const open = html.indexOf('<', at);

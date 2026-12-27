@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AlertTriangle, Archive, CheckCircle2, CircleDashed, ExternalLink, KeyRound, RefreshCw, Plus, Trash2, Zap, Settings as Cog, Shield, Search, Cpu, Wallet, Workflow } from 'lucide-react';
-import { api, dollars, money, timeAgo } from '../lib/api';
+import { api, dollars, money, readDollars, timeAgo } from '../lib/api';
 import { loadShared, setSharedSettings, spendChanged, useShared, type ProviderInfo } from '../lib/store';
+import { MonthSpend } from '../components/made/MonthSpend';
 import { Badge, Button, Card, Field, Input, PageHeader, Select, Toggle, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
 
@@ -117,46 +118,60 @@ function ProviderCard({ p, secrets, reload }: { p: ProviderInfo; secrets: any; r
   );
 }
 
+const LIMITS = [50, 100, 150, 200];
+
 function SpendLimitSetting({ on, usd, patch }: { on: boolean; usd: number; patch: (p: any) => Promise<void> }) {
   const [draft, setDraft] = useState(String(usd));
+  const [busy, setBusy] = useState(false);
   useEffect(() => setDraft(String(usd)), [usd]);
   const save = async (p: any, message: string) => {
+    setBusy(true);
     try {
       await patch(p);
       spendChanged();
       toast(message, 'good');
     } catch (e) {
-      setDraft(String(usd));
       toast((e as Error).message, 'bad');
+    } finally {
+      setBusy(false);
     }
   };
-  const commit = () => {
-    const n = Number(draft);
-    if (n !== usd) save({ monthlyBudgetUsd: n }, `Monthly limit set to ${dollars(n)}`);
-  };
+  const wanted = readDollars(draft);
+  const setLimit = (n: number) => save({ monthlyBudgetUsd: n }, `Monthly limit set to ${dollars(n)}`);
   return (
     <div className="space-y-2">
       <div className="flex min-h-11 items-center">
         <Toggle checked={on} onChange={(v) => save({ monthlyBudgetOn: v }, v ? 'Monthly limit is on' : 'Monthly limit is off')} label="Pause AI work at a monthly limit" />
       </div>
-      <label className={on ? 'flex items-center gap-2 whitespace-nowrap text-sm' : 'flex items-center gap-2 whitespace-nowrap text-sm opacity-50'}>
-        Limit: $
-        <span className="w-24">
-          <Input
-            type="number"
-            min={1}
-            inputMode="decimal"
-            aria-label="Monthly limit in dollars"
-            className="h-11"
-            disabled={!on}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-        </span>
-        a month
-      </label>
+      {on && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (wanted && wanted !== usd) setLimit(wanted);
+          }}
+          className="space-y-2"
+        >
+          <div role="group" aria-label="Monthly limit" className="flex flex-wrap gap-2">
+            {LIMITS.map((n) => (
+              <button key={n} type="button" aria-pressed={n === usd} disabled={busy} onClick={() => n !== usd && setLimit(n)} className={`min-h-11 rounded-xl border px-4 text-sm ${n === usd ? 'border-accent/50 bg-accent/10 font-medium' : 'border-line text-mute hover:text-ink'}`}>
+                ${n}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              Or $
+              {/* Plain text, so a phone lets you clear it and type "$1,000" without the number being thrown away. */}
+              <Input inputMode="decimal" aria-label="Monthly limit in dollars" className="h-11 w-28 text-base" value={draft} onChange={(e) => setDraft(e.target.value)} />
+              a month
+            </label>
+            <Button type="submit" variant="primary" className="h-11" loading={busy} disabled={!wanted || wanted === usd}>
+              Save
+            </Button>
+          </div>
+          {draft.trim() !== '' && !wanted && <p className="text-xs text-bad">Type an amount above $0, like 75.</p>}
+        </form>
+      )}
       <p className="text-xs text-mute">
         Amounts are estimates. A job already under way (especially a Codex build) can go over, and paid search services aren’t counted, so also set a limit with each AI provider.
       </p>
@@ -410,7 +425,13 @@ export default function Settings() {
             <Input defaultValue={s.research.searxngUrl ?? ''} placeholder="http://127.0.0.1:8888" onBlur={(e) => patch({ research: { searxngUrl: e.target.value } })} />
           </Card>
           <Card className="p-4">
-            <div className="mb-2 text-sm font-medium">CourtListener token (optional, raises limits)</div>
+            <div className="mb-2 flex items-center justify-between text-sm font-medium">
+              CourtListener token
+              <a href="https://www.courtlistener.com/profile/api-token/" target="_blank" rel="noreferrer" className="tap inline-flex items-center gap-1 text-xs font-normal text-accent2">
+                Get one free <ExternalLink className="size-3" />
+              </a>
+            </div>
+            <p className="mb-2 text-xs text-mute">Needed to check that the cases in an answer exist. Without it, every case shows as “unchecked”.</p>
             <KeyField name="courtlistener" status={secrets.courtlistener} onSaved={reload} placeholder="Token" />
           </Card>
         </div>
@@ -474,8 +495,13 @@ export default function Settings() {
           <div className="mt-4 border-t border-line pt-3">
             <SpendLimitSetting on={s.monthlyBudgetOn} usd={s.monthlyBudgetUsd} patch={patch} />
           </div>
+          <div className="mt-4 border-t border-line pt-4">
+            <MonthSpend />
+          </div>
           {usage?.byModel?.length > 0 && (
-            <table className="mt-4 w-full text-sm">
+            <details className="mt-3 border-t border-line pt-1">
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm text-mute">Which AI got paid</summary>
+            <table className="w-full text-sm">
               <thead className="text-left text-xs text-faint">
                 <tr>
                   <th className="py-1">Model (30 days)</th>
@@ -499,6 +525,7 @@ export default function Settings() {
                 ))}
               </tbody>
             </table>
+            </details>
           )}
         </Card>
       </section>

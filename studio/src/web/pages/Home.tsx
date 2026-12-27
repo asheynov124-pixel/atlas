@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowUp, Bot, ChevronsUpDown, FileText, Hammer, Telescope } from 'lucide-react';
-import { api, money } from '../lib/api';
-import { useShared } from '../lib/store';
+import type { LibraryResponse } from '../../server/library';
+import { api } from '../lib/api';
+import { useShared, useSpendLimit } from '../lib/store';
 import { cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
 import { useNews } from '../components/home/news';
@@ -45,21 +46,14 @@ export default function Home() {
   const [pack, setPack] = useState('web');
   const [depth, setDepth] = useState<'quick' | 'deep'>('deep');
   const [busy, setBusy] = useState(false);
-  const [recent, setRecent] = useState<any>({});
+  const [library, setLibrary] = useState<LibraryResponse | null>();
+  const limit = useSpendLimit('/');
   const flows = !!settings?.workflows?.enabled;
   const news = useNews(flows);
   const ta = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    Promise.allSettled([api.get('/projects'), api.get('/research'), api.get('/documents'), api.get('/agents'), api.get('/stats')]).then(([p, r, d, a, s]) =>
-      setRecent({
-        projects: p.status === 'fulfilled' ? p.value : [],
-        research: r.status === 'fulfilled' ? r.value : [],
-        docs: d.status === 'fulfilled' ? d.value : [],
-        agents: a.status === 'fulfilled' ? a.value : [],
-        stats: s.status === 'fulfilled' ? s.value : null,
-      }),
-    );
+    api.get<LibraryResponse>('/library').then(setLibrary, () => setLibrary(null));
   }, []);
 
   const noKeys = providers && !providers.some((p) => p.configured && p.kind !== 'mock' && p.id !== 'ollama');
@@ -151,9 +145,8 @@ export default function Home() {
         </div>
       )}
       {flows && <Waiting news={news} />}
+      <Recent library={library} limit={limit} />
       {flows && <Workflows news={news} />}
-      <Recent recent={recent} />
-      {recent.stats && <p className="mt-6 text-[13px] text-mute">Spent this month: {money(recent.stats.month)}</p>}
     </div>
   );
 }

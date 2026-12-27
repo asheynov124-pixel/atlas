@@ -16,6 +16,7 @@ import { budgetStatus, chosenModel, monthSpend, providerStatus, refreshModels, r
 import { all, get } from '../db.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { cancelRun, getRun, listRuns } from '../hub.js';
+import { library } from '../library.js';
 import { sseRun } from './sse.js';
 import { engineStatus } from '../research/search.js';
 import { engineAvailability } from '../agent/engines/external.js';
@@ -103,7 +104,7 @@ core.post('/backups', async (c) => {
 core.get('/secrets', (c) => c.json(secretStatus()));
 core.put('/secrets/:name', async (c) => {
   const name = c.req.param('name');
-  if (!/^[a-z0-9_-]{2,40}$/.test(name)) return c.json({ error: 'bad name' }, 400);
+  if (!/^[a-z0-9_-]{2,40}$/.test(name) || name === 'mail') return c.json({ error: 'bad name' }, 400);
   const { value } = await c.req.json();
   setSecret(name, value ? String(value) : null);
   return c.json(secretStatus()[name] ?? { set: false });
@@ -127,6 +128,9 @@ core.post('/providers/:id/refresh', async (c) => {
 
 core.get('/search-engines', (c) => c.json(engineStatus()));
 core.get('/tool-catalog', (c) => c.json({ groups: TOOL_CATALOG, skills: listSkills() }));
+
+// ——— everything made, and what it cost ———
+core.get('/library', (c) => c.json(library()));
 
 // ——— usage ———
 core.get('/usage', (c) => {

@@ -18,10 +18,13 @@ export interface BudgetStatus {
   resetsOn: string;
 }
 
-export function monthSpend(): number {
+export function monthStart(): number {
   const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  return get<{ c: number }>('SELECT COALESCE(SUM(cost), 0) AS c FROM usage WHERE ts >= ?', start)?.c ?? 0;
+  return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+}
+
+export function monthSpend(): number {
+  return get<{ c: number }>('SELECT COALESCE(SUM(cost), 0) AS c FROM usage WHERE ts >= ?', monthStart())?.c ?? 0;
 }
 
 export function budgetStatus(): BudgetStatus {

@@ -1,3 +1,4 @@
+import { deleteTests } from '../tester/store.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
@@ -102,6 +103,7 @@ export function deleteProject(pid: string) {
     run('DELETE FROM app_kv WHERE project_id = ?', pid);
   });
   fs.rmSync(projectDir(pid), { recursive: true, force: true });
+  deleteTests(pid);
 }
 
 const TEXT_EXT = /\.(tsx?|jsx?|mjs|cjs|json|css|scss|html?|md|mdx|txt|svg|ya?ml|toml|env\.example|gitignore|xml|csv)$/i;

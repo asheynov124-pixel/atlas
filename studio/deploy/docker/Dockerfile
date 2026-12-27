@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git python3 sql
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app /app
+# The browser that the app tester uses.
+RUN npm run install-browser && rm -rf /var/lib/apt/lists/*
 ENV ATLAS_DATA_DIR=/data \
     ATLAS_PORT=7777 \
     ATLAS_HOST=0.0.0.0 \

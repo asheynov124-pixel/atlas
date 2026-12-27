@@ -20,6 +20,9 @@ import { router as lab } from './routes/lab.js';
 import { router as factory, resumeFactoryJobs } from './routes/factory.js';
 import { router as duel, startDuels } from './routes/duel.js';
 import { router as house, resumeHouseJobs } from './routes/house.js';
+import { router as mail } from './routes/mail.js';
+import { clearOldBrowsers } from './tester/browser.js';
+import { router as tests, endCutOffTests } from './routes/tests.js';
 import { router as trade, resumeTradeJobs, startTrades } from './routes/trade.js';
 import { router as appRuntime } from './routes/appRuntime.js';
 import { previewRouter } from './builder/serve.js';
@@ -29,6 +32,10 @@ import { HttpError } from './util.js';
 ensureDirs();
 db();
 markInterruptedRuns();
+endCutOffTests();
+clearOldBrowsers();
+// Always on means one job's mistake must not take every other job down with it.
+process.on('unhandledRejection', (e) => console.error('[atlas] something failed with nobody waiting for it', e));
 
 export const app = new Hono();
 
@@ -62,6 +69,8 @@ api.route('/factory', factory);
 api.route('/duel', duel);
 api.route('/house', house);
 api.route('/trade', trade);
+api.route('/tests', tests);
+api.route('/mail', mail);
 api.route('/app-runtime', appRuntime);
 api.route('/public', publicAgents);
 api.all('*', (c) => c.json({ error: 'not found' }, 404));
