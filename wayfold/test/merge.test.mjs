@@ -121,6 +121,13 @@ test("whatever is wrong with a trip, every part a screen reads is there", async 
     assert.deepEqual([t.stops[0].id, t.stops[0].text, t.stops[0].sources, t.stops[0].redo, resultOf(t).text], ["stop-0", undefined, undefined, undefined, ""]);
   }
   assert.equal(fix("a trip"), undefined);
+  // One that lost its place is read again from the start, and ends up as it would have, not doubled.
+  const { follow } = await import("../src/lib/trips.ts");
+  const events = [{ k: "go", i: 0, cap: 1, fresh: true }, { k: "t", t: "Hello", cost: 0.1 }, { k: "end", i: 0, end: "done", cost: 0.2 }, { k: "go", i: 1, cap: 1, fresh: true }, { k: "t", t: "Next", cost: 0.05 }];
+  const start = { id: "t", leg: 1, name: "N", goal: "G", stops: [{ id: "a", who: "voss", task: "A" }, { id: "b", who: "pip", task: "B" }], cap: 1, paid: 0, now: 0, state: "going", read: 0, at: 1 };
+  const { live } = follow(start, events);
+  const again = follow(fix({ ...live, read: undefined }), events).live;
+  assert.deepEqual([again.stops[0].text, again.stops[1].text, spentOf(again), again.read], ["Hello", "Next", spentOf(live), 5]);
   assert.equal(fix({ id: "t", cap: 5, paid: 0.4, now: 0.1, state: "done", stops: [] }).cap, 5); // only what's wrong changes
   const m = mend(chat("a", [msg("1", "", { verdict: { done: true }, sources: [null, { url: "u", title: "T" }], files: [{}], marks: "x", note: {}, cost: "free" })])).messages[0];
   assert.deepEqual([m.verdict, m.sources.length, m.files, m.marks, m.note, m.cost], [undefined, 1, [], undefined, undefined, undefined]);
