@@ -1,3 +1,4 @@
+import { AGENTS, MODELS } from "./crew";
 import type { Chat, Msg } from "./store";
 import type { Kept } from "./kept";
 import { further } from "./trips";
@@ -69,6 +70,30 @@ export function mergeKept(saved: Kept, mine: Kept, tie: Tie = "mine"): Kept {
   return { ...latest(saved, mine, tie), checkedAt, updates };
 }
 
+/**
+ * Fill in what a damaged or half-written record is missing, so one bad chat can't take the app down.
+ * The same object when nothing's wrong, and no new date: a repair isn't a change you made.
+ */
+export function mend(c: Chat): Chat {
+  const list: unknown = c.messages;
+  const messages = Array.isArray(list) ? (list as Msg[]) : [];
+  const agentId = Object.hasOwn(AGENTS, c.agentId ?? "") ? c.agentId : "blip";
+  const model = Object.hasOwn(MODELS, c.model ?? "") ? c.model : AGENTS[agentId].model;
+  const fixed = messages.flatMap((m): Msg[] => {
+    if (!m || typeof m.id !== "string") return [];
+    const bad = {
+      ...(typeof m.content === "string" ? {} : { content: "" }),
+      ...(m.agentId && !Object.hasOwn(AGENTS, m.agentId) ? { agentId: undefined } : {}),
+      ...(m.trip && !Array.isArray(m.trip.stops) ? { trip: { ...m.trip, stops: [] } } : {}),
+      ...(m.council && !Array.isArray(m.council) ? { council: undefined } : {}),
+    };
+    return [Object.keys(bad).length ? { ...m, ...bad } : m];
+  });
+  const same = list === messages && fixed.length === messages.length && fixed.every((m, i) => m === messages[i]);
+  if (same && agentId === c.agentId && model === c.model && typeof c.title === "string") return c;
+  return { ...c, title: typeof c.title === "string" ? c.title : "Chat", agentId, model, messages: same ? messages : fixed };
+}
+
 /** A reload mid-reply leaves a half-written message: show it as finished, but remember it was cut off. */
 export function settle(c: Chat): Chat {
   if (!c.messages.some((m) => m.streaming)) return c;
@@ -85,7 +110,7 @@ export function settle(c: Chat): Chat {
  * changes of its own, so its title and settings stand; otherwise the stored ones are newer.
  */
 export function absorbChat(saved: Chat, mine: Chat | undefined, unsaved: boolean): Chat {
-  const settled = settle(saved); // a reply arriving in another window isn't live in this one
+  const settled = settle(mend(saved)); // a reply arriving in another window isn't live in this one
   if (!mine) return settled;
   return mergeChat(settled, mine, unsaved ? "mine" : "saved");
 }

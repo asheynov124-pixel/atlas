@@ -294,7 +294,7 @@ test("a verdict is asked for once, from the takes that came through, and goes al
   assert.match(requests[3].body.messages.at(-2).content, /Rent\.[\s\S]*Buy\./);
   requests[3].finish({ t: "Rent for now.\n\nIt keeps you free." }, { done: true, cost: 0 });
   await settle();
-  assert.equal(all((n) => n.type === "h2" && n.props.children === "Rent for now.").length, 1);
+  assert.equal(all((n) => n.type === "h4" && n.props.children === "Rent for now.").length, 1);
   (await ask("Why?")).finish({ t: "Because." }, { done: true, cost: 0 });
   await settle();
   assert.match(requests.at(-1).body.messages.at(-2).content, /\*\*Verdict:\*\* Rent for now\./);

@@ -1,21 +1,25 @@
 import type { AgentId } from "./crew";
 import { GLYPH, SIDE } from "./glyphs";
 
-// The line that runs from your words to the person who answers. A drawing is a list of pieces, each a run of
-// points with a colour, a width and maybe a dash. Every drawing is resampled to the same number of points, so
-// any one can be pulled into any other. It's decoration: the page says everything without it.
+// The line that runs from your words to the person who answers. It has two parts: what stays with your words,
+// drawn at once on every letter, and the way to the person, drawn on afresh when who that is changes. The
+// symbols themselves are on the page; the line only runs into them and out again. It's decoration: the page
+// says everything without it.
 
-export type Pt = [x: number, y: number, width?: number];
-export type Piece = { pts: Pt[]; c: string; c2?: string; w?: number; dash?: boolean };
+export type Pt = [x: number, y: number, width?: number, thin?: number];
+export type Piece = { pts: Pt[]; c: string; c2?: string; w?: number; w2?: number; dash?: boolean };
+/** `ways` are drawn from their start, all at the same time. */
+export type Drawing = { still: Piece[]; ways: Piece[][] };
 export type Box = { x: number; y: number; w: number; h: number; cx: number; cy: number };
 export type Dir = [number, number];
 
 export const RIGHT: Dir = [1, 0];
 export const LEFT: Dir = [-1, 0];
 export const DOWN: Dir = [0, 1];
+export const UP: Dir = [0, -1];
 
-const POINTS = 1000;
-type Dot = number[] & { 6?: number }; // x, y, width, r, g, b, dashed
+/** How thick a symbol's own stroke is, so the line can match it. */
+export const penOf = (size: number) => size * 0.081;
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -73,24 +77,38 @@ export function glyph(id: AgentId, x: number, y: number, size: number, side = fa
   return pts.map(([u, v]) => [x + (u * size) / 24, y + (v * size) / 24]);
 }
 
-/** Run into a symbol and draw it. */
-export function through(id: AgentId, b: Box, from: Pt, dir: Dir, c: string, o: { side?: boolean; c0?: string; dash?: boolean; w?: number; k?: number } = {}): { pieces: Piece[]; end: Pt } {
-  const g = glyph(id, b.x, b.y, b.w, o.side);
-  const a = g[0];
-  const w = o.w ?? (b.w > 80 ? 5.5 : b.w > 40 ? 4 : 2.8);
-  let way: Pt[] = [];
-  if (dir === RIGHT && !o.side && a[0] < from[0]) {
-    // Heading right, but the symbol is back to the left: turn round first.
+/** Where the line enters a symbol, and where it comes out. */
+export function ends(id: AgentId, b: Box, side = false): { a: Pt; z: Pt } {
+  const g = glyph(id, b.x, b.y, b.w, side);
+  return { a: g[0], z: g[g.length - 1] };
+}
+
+/** Down a page to a symbol below. Heading left it takes the margin, past everything above `clear`. */
+export function downTo(a: Pt, from: Pt, dir: Dir, clear = 0): Pt[] {
+  if (dir === LEFT) {
+    const x = Math.max(9, from[0] - 12);
+    const y = from[1] + 15;
+    const low = Math.max(y, Math.min(clear, a[1] - 26));
+    return [...bend(from, LEFT, [x, y], DOWN, 0.55), ...bend([x, low], DOWN, a, DOWN, 0.45)];
+  }
+  if (dir === RIGHT && a[0] < from[0]) {
+    // The symbol is back to the left: turn round first.
     const h = Math.min(26, Math.max(8, (a[1] - from[1]) / 2));
-    way = cubic(from, [from[0] + h * 0.75, from[1]], [from[0] + h * 0.75, from[1] + h], [from[0], from[1] + h], 24);
-    from = [from[0], from[1] + h];
-    way.push(...cubic(from, [a[0] + (from[0] - a[0]) * 0.3, from[1]], [a[0], a[1] - (a[1] - from[1]) * 0.85], a));
-  } else if (dir === LEFT && !o.side) {
-    // Heading left, off the edge of the page: turn down in the margin.
-    const down: Pt = [from[0] - 11, from[1] + 15];
-    way = [...bend(from, LEFT, down, DOWN, 0.55), ...bend(down, DOWN, a, DOWN, 0.45)];
-  } else way = bend(from, dir, a, o.side ? [0.25, -0.97] : DOWN, o.k ?? 0.5);
-  return { pieces: [{ pts: way, c: o.c0 ?? c, c2: c, w: w * 0.8, dash: o.dash }, { pts: g, c, w }], end: g[g.length - 1] };
+    const [x, y] = [from[0], from[1] + h];
+    return [...cubic(from, [x + h * 0.75, from[1]], [x + h * 0.75, y], [x, y], 24), ...cubic([x, y], [a[0] + (x - a[0]) * 0.3, y], [a[0], a[1] - (a[1] - from[1]) * 0.85], a)];
+  }
+  return bend(from, dir, a, DOWN);
+}
+
+/** Across to a symbol on the facing page. Whatever sits below the words is passed in the clear strip at the page's edge. */
+export function acrossTo(a: Pt, from: Pt, edge: number, size: number): Pt[] {
+  const swoop: Dir = [0.25, -0.97];
+  const level: Pt[] = from[0] < edge - 66 ? cubic(from, from, [edge - 66, from[1]], [edge - 66, from[1]], 8) : [from];
+  const at = level[level.length - 1];
+  if (a[1] < from[1] + 46) return [...level, ...bend(at, RIGHT, a, swoop, 0.5)];
+  const x = Math.max(at[0] + 14, edge - 30);
+  const foot: Pt = [x, Math.max(from[1] + 40, a[1] - size * 0.35)];
+  return [...level, ...bend(at, RIGHT, [x, from[1] + 34], DOWN, 0.6), ...bend(foot, DOWN, a, swoop, 0.7)];
 }
 
 let probe: CanvasRenderingContext2D | null = null;
@@ -126,13 +144,13 @@ export function rowsOf(el: Element, host: Element): { rows: Row[]; size: number 
   return { rows, size };
 }
 
-/** Underline text the way you would with a pen that never lifts: out along one line, back along the next, pressing harder under the words that matter. */
-export function ribbon(el: Element, host: Element, c: string, o: { last?: "L" | "R"; dash?: boolean; edge?: number } = {}): { piece: Piece; end: Pt; dir: Dir } | null {
-  const { rows, size } = rowsOf(el, host);
-  if (!rows.length || rows.length > 5) return null;
+export const thinOf = (size: number) => Math.max(1.6, size * 0.036);
+export const fatOf = (size: number) => Math.max(3.5, size * 0.125);
+
+/** Underline a few rows the way you would with a pen that never lifts: out along one, back along the next, pressing harder under the words that matter. */
+export function ribbon(rows: Row[], size: number, c: string, o: { last?: "L" | "R"; dash?: boolean; edge?: number } = {}): { piece: Piece; end: Pt; dir: Dir } {
   const flip = o.last ? (rows.length % 2 === 1) !== (o.last === "R") : false;
-  const thin = Math.max(1.6, size * 0.036);
-  const fat = Math.max(3.5, size * 0.125);
+  const [thin, fat] = [thinOf(size), fatOf(size)];
   const press = (x: number, row: Row) => {
     let w = thin;
     for (const [a, b] of row.marks) {
@@ -154,7 +172,7 @@ export function ribbon(el: Element, host: Element, c: string, o: { last?: "L" | 
     const n = Math.max(2, Math.ceil(Math.abs(b - a) / 3));
     for (let k = 0; k <= n; k++) {
       const x = a + ((b - a) * k) / n;
-      pts.push([x, row.y, press(x, row)]);
+      pts.push([x, row.y, press(x, row), thin]);
     }
     if (next) {
       const s = right ? 1 : -1;
@@ -163,7 +181,7 @@ export function ribbon(el: Element, host: Element, c: string, o: { last?: "L" | 
       const [wa, wb] = [press(b, row), press(b, next)];
       cubic([b, row.y], [b + s * out * 1.33, row.y], [b + s * out * 1.33, next.y], [b, next.y], 26)
         .slice(1, -1)
-        .forEach((q, k) => pts.push([q[0], q[1], wa + ((wb - wa) * k) / 25]));
+        .forEach((q, k) => pts.push([q[0], q[1], wa + ((wb - wa) * k) / 25, thin]));
     }
   });
   const last = pts[pts.length - 1];
@@ -172,39 +190,18 @@ export function ribbon(el: Element, host: Element, c: string, o: { last?: "L" | 
 
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) || 0);
 
-/** One dot per step along the whole drawing. */
-function flat(pieces: Piece[]): number[][] {
-  const all: number[][] = [];
-  for (const p of pieces) {
-    const a = rgb(p.c);
-    const b = p.c2 ? rgb(p.c2) : a;
-    const n = p.pts.length;
-    p.pts.forEach((q, i) => {
-      const t = n > 1 ? i / (n - 1) : 0;
-      all.push([q[0], q[1], q[2] ?? p.w ?? 3, ...a.map((v, k) => v + (b[k] - v) * t), p.dash ? 1 : 0]);
-    });
-  }
-  const far = [0];
-  for (let i = 1; i < all.length; i++) far.push(far[i - 1] + Math.hypot(all[i][0] - all[i - 1][0], all[i][1] - all[i - 1][1]));
-  const total = far[far.length - 1] || 1;
-  const out: number[][] = [];
-  let j = 0;
-  for (let i = 0; i < POINTS; i++) {
-    const s = (total * i) / (POINTS - 1);
-    while (j < far.length - 2 && far[j + 1] < s) j++;
-    const f = Math.min(1, Math.max(0, (s - far[j]) / (far[j + 1] - far[j] || 1)));
-    const [a, b] = [all[j], all[j + 1] ?? all[j]];
-    out.push(a.map((v, k) => (k === 6 ? v : v + (b[k] - v) * f)));
-  }
-  return out;
-}
+const lengthOf = (pts: Pt[]) => pts.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) : 0), 0);
+const signOf = (list: Piece[]) => list.map((p) => `${p.c}${p.c2 ?? ""}${p.dash ? "d" : ""}${p.w ?? ""}:${p.pts.map((q) => `${Math.round(q[0] * 2)},${Math.round(q[1] * 2)},${Math.round((q[2] ?? 0) * 4)}`).join(" ")}`).join("|");
 
 /** The canvas the line is drawn on. */
 export class Line {
   private cx: CanvasRenderingContext2D | null;
-  private cur: number[][] | null = null;
+  private goal: Drawing = { still: [], ways: [] };
+  private key: string | null = null;
+  private sign = "";
+  private start = 0;
+  private ms = 0;
   private raf = 0;
-  private dims = "";
 
   constructor(
     private cv: HTMLCanvasElement,
@@ -213,93 +210,101 @@ export class Line {
     this.cx = cv.getContext("2d");
   }
 
-  /** Draw this next: drawn on from nothing the first time, and pulled across from the last drawing after that. */
-  to(pieces: Piece[], still = false) {
-    cancelAnimationFrame(this.raf);
-    if (!pieces.length) {
-      this.cur = null;
-      this.draw(0);
-      return;
+  /**
+   * Draw this. The way is drawn on again only when `key` changes. Until then new letters just move where it's
+   * heading, without starting it over, so it arrives however fast you type.
+   */
+  to(d: Drawing, key: string, still = false) {
+    const sign = `${this.fit()}/${signOf(d.still)}/${d.ways.map(signOf).join("/")}`;
+    if (key === this.key && sign === this.sign) return;
+    this.goal = d;
+    this.sign = sign;
+    if (key !== this.key) {
+      this.ms = still || calm() || !d.ways.length ? 0 : this.key === null ? 900 : 380;
+      this.key = key;
+      this.start = performance.now();
     }
-    const goal = flat(pieces);
-    const from = this.cur;
-    if (still || calm() || !this.cx) {
-      this.cur = goal;
-      this.draw(1);
-      return;
-    }
-    const start = performance.now();
-    const ms = from ? 560 : 760;
-    const step = (now: number) => {
-      const u = Math.min(1, Math.max(0, (now - start) / ms));
-      if (from) {
-        this.cur = goal.map((b, i) => {
-          const v = Math.min(1, Math.max(0, u * 1.45 - (0.45 * i) / POINTS));
-          const e = 1 - (1 - v) ** 3;
-          const sway = Math.sin(i * 0.045 + u * 5) * 6 * v * (1 - v);
-          const q = b.map((x, k) => (k === 6 ? x : from[i][k] + (x - from[i][k]) * e));
-          q[0] += sway;
-          q[1] += sway * 0.6;
-          return q;
-        });
-        this.draw(1);
-      } else {
-        this.cur = goal;
-        this.draw(1 - (1 - u) ** 2.6);
-      }
-      if (u < 1) this.raf = requestAnimationFrame(step);
-      else {
-        this.cur = goal;
-        this.draw(1);
-      }
-    };
-    this.raf = requestAnimationFrame(step);
+    this.frame();
   }
 
   stop() {
     cancelAnimationFrame(this.raf);
   }
 
+  private frame = () => {
+    cancelAnimationFrame(this.raf);
+    const u = this.ms ? Math.min(1, Math.max(0, (performance.now() - this.start) / this.ms)) : 1;
+    this.draw(1 - (1 - u) ** 2.4);
+    if (u < 1) this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private fit(): string {
+    const [w, h] = [this.host.clientWidth, this.host.clientHeight];
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.cv.width !== Math.round(w * d) || this.cv.height !== Math.round(h * d)) {
+      this.cv.width = Math.round(w * d);
+      this.cv.height = Math.round(h * d);
+    }
+    this.cx?.setTransform(d, 0, 0, d, 0, 0);
+    return `${w},${h},${d}`;
+  }
+
   private draw(upto: number) {
     const c = this.cx;
     if (!c) return;
-    const [w, h] = [this.host.clientWidth, this.host.clientHeight];
-    const d = Math.min(window.devicePixelRatio || 1, 2);
-    if (this.dims !== `${w},${h},${d}`) {
-      this.dims = `${w},${h},${d}`;
-      this.cv.width = w * d;
-      this.cv.height = h * d;
-    }
-    c.setTransform(d, 0, 0, d, 0, 0);
-    c.clearRect(0, 0, w, h);
-    const p = this.cur;
-    if (!p) return;
+    c.clearRect(0, 0, this.host.clientWidth, this.host.clientHeight);
     c.lineCap = c.lineJoin = "round";
-    const n = Math.floor((POINTS - 1) * upto);
-    let gone = 0;
-    for (let i = 0; i < n; ) {
-      const a = p[i];
-      let j = i;
-      let pen = true;
-      c.beginPath();
-      c.moveTo(a[0], a[1]);
-      while (j < n) {
-        const [m, q] = [p[j], p[j + 1]];
-        // A new stroke wherever the width, colour or dash changes enough to see.
-        if (j > i && (q[6] !== a[6] || Math.abs(q[2] - a[2]) > 0.12 || Math.abs(q[3] - a[3]) + Math.abs(q[4] - a[4]) + Math.abs(q[5] - a[5]) > 9)) break;
-        gone += Math.hypot(q[0] - m[0], q[1] - m[1]);
-        const on = !a[6] || gone % 14 <= 7;
-        if (on) {
-          if (!pen) c.moveTo(m[0], m[1]);
-          c.lineTo(q[0], q[1]);
-        }
-        pen = on;
-        j++;
+    const press = Math.min(1, upto * 1.6);
+    for (const p of this.goal.still) this.trace(p, Infinity, press);
+    for (const way of this.goal.ways) {
+      let left = upto < 1 ? way.reduce((n, p) => n + lengthOf(p.pts), 0) * upto : Infinity;
+      for (const p of way) {
+        if (left <= 0) break;
+        this.trace(p, left, 1);
+        left -= lengthOf(p.pts);
       }
-      c.strokeStyle = `rgb(${a[3] | 0},${a[4] | 0},${a[5] | 0})`;
-      c.lineWidth = a[2];
-      c.stroke();
-      i = j;
     }
+  }
+
+  /** One piece, as far as `left` goes. Its colour and width can change along the way. */
+  private trace(p: Piece, left: number, press: number) {
+    const c = this.cx!;
+    const a = rgb(p.c);
+    const b = p.c2 ? rgb(p.c2) : a;
+    const total = lengthOf(p.pts) || 1;
+    const w0 = p.w ?? 3;
+    const look = (q: Pt, far: number) => {
+      const t = far / total;
+      const w = q[2] === undefined ? w0 + ((p.w2 ?? w0) - w0) * t : (q[3] ?? q[2]) + (q[2] - (q[3] ?? q[2])) * press;
+      return [w, ...a.map((v, i) => v + (b[i] - v) * t)];
+    };
+    c.setLineDash(p.dash ? [7, 8] : []);
+    let far = 0;
+    let now = look(p.pts[0], 0);
+    const begin = (q: Pt) => {
+      c.beginPath();
+      c.moveTo(q[0], q[1]);
+      c.lineWidth = now[0];
+      c.strokeStyle = `rgb(${now[1] | 0},${now[2] | 0},${now[3] | 0})`;
+      c.lineDashOffset = far;
+    };
+    begin(p.pts[0]);
+    for (let i = 1; i < p.pts.length && far < left; i++) {
+      const [m, q] = [p.pts[i - 1], p.pts[i]];
+      const step = Math.hypot(q[0] - m[0], q[1] - m[1]);
+      const f = step > left - far ? (left - far) / step : 1;
+      const at: Pt = f < 1 ? [m[0] + (q[0] - m[0]) * f, m[1] + (q[1] - m[1]) * f, q[2], q[3]] : q;
+      c.lineTo(at[0], at[1]);
+      far += step * f;
+      const next = look(at, far);
+      // A new stroke wherever the width or colour has changed enough to see.
+      if (Math.abs(next[0] - now[0]) > 0.12 || Math.abs(next[1] - now[1]) + Math.abs(next[2] - now[2]) + Math.abs(next[3] - now[3]) > 9) {
+        c.stroke();
+        now = next;
+        begin(at);
+      }
+    }
+    c.stroke();
+    c.setLineDash([]);
   }
 }

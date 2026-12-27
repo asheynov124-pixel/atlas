@@ -31,12 +31,20 @@ function picturesToLinks() {
   return (tree: Node) => walk(tree, false);
 }
 
+/** Headings inside an answer sit under the name of whoever wrote it. */
+const under = (n: number) =>
+  function Heading({ node: _n, ...p }: React.HTMLAttributes<HTMLHeadingElement> & { node?: unknown }) {
+    const Tag = `h${n}` as "h1";
+    return <Tag {...p} aria-level={Math.min(6, n + 3)} />;
+  };
+const HEADINGS = { h1: under(1), h2: under(2), h3: under(3), h4: under(4) };
+
 export function Markdown({ text }: { text: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       rehypePlugins={[picturesToLinks]}
-      components={{ a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}
+      components={{ ...HEADINGS, a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}
     >
       {text}
     </ReactMarkdown>

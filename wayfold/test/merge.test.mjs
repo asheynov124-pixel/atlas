@@ -89,3 +89,13 @@ test("news from another window doesn't disturb a reply arriving in this one", ()
   assert.equal(absorbChat(saved, mine, true).title, "here");
   assert.equal(absorbChat(saved, undefined, false).messages.length, 2);
 });
+
+test("a damaged chat is patched up just enough to open, and a good one is left alone", async () => {
+  const { mend } = await import("../src/lib/merge.ts");
+  const good = { id: "a", rootId: "a", title: "Fine", agentId: "voss", model: "sonnet", dim: 1, createdAt: 1, updatedAt: 2, messages: [{ id: "m", role: "user", content: "Hi" }] };
+  assert.equal(mend(good), good);
+  const bad = mend({ ...good, title: undefined, agentId: "nobody", model: "none", messages: [null, { id: "t", role: "assistant", trip: { id: "x", state: "done" } }, { id: "c", role: "assistant", content: "ok", agentId: "gone", council: "?" }] });
+  assert.deepEqual([bad.title, bad.agentId, bad.updatedAt, bad.messages.length], ["Chat", "blip", 2, 2]);
+  assert.deepEqual([bad.messages[0].trip.stops, bad.messages[0].content, bad.messages[1].agentId, bad.messages[1].council], [[], "", undefined, undefined]);
+  assert.deepEqual(mend({ ...good, messages: undefined }).messages, []);
+});

@@ -7,7 +7,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const plain = (t: string) =>
   t
-    .replace(/```[\s\S]*?(```|$)/g, " (code) ")
+    .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
     .replace(/[*_`|]/g, "")
@@ -24,6 +24,7 @@ export function snippetOf(c: Chat): string {
     if (m.trip?.stops.length && m.trip.state !== "done") return whereIs(m.trip);
     const t = plain(textOf(m).slice(0, 600));
     if (t) return t.slice(0, 120);
+    if (m.content.includes("```")) return /```html/i.test(m.content) ? "An app you can open." : "Some code.";
   }
   return "";
 }

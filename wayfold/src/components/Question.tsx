@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useRef, useState, type ReactNode } from "react";
 import type { FileRef } from "@/lib/files";
 import type { Msg } from "@/lib/store";
 import { FileCard } from "./Files";
@@ -8,10 +8,30 @@ import { I, Icon } from "./Figures";
 
 const LONG = 420;
 
+/** Your words, with the ones that decided who answered marked. */
+function marked(text: string, marks: Msg["marks"]): ReactNode {
+  if (!marks?.length) return text;
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const [a, b] of marks) {
+    if (a < at || b > text.length) continue;
+    out.push(text.slice(at, a), <mark key={a}>{text.slice(a, b)}</mark>);
+    at = b;
+  }
+  return [...out, text.slice(at)];
+}
+
 /** Something you said, with what you attached, set as large as its length allows. The pencil lets you change it and ask again. */
 export const Question = memo(function Question({ m, first, busy, onEdit, onPicture }: { m: Msg; first?: boolean; busy: boolean; onEdit?: (id: string, text: string) => void; onPicture: (f: FileRef) => void }) {
   const [text, setText] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const kept = useRef<string | null>(null); // changes you left with Escape: the pencil brings them back
+  const pencil = useRef<HTMLButtonElement>(null);
+  const leave = (keep?: string) => {
+    kept.current = keep !== undefined && keep !== m.content ? keep : null;
+    setText(null);
+    requestAnimationFrame(() => pencil.current?.focus({ preventScroll: true }));
+  };
   if (text !== null && onEdit) {
     const ready = !busy && (!!text.trim() || !!m.files?.length);
     return (
@@ -20,8 +40,13 @@ export const Question = memo(function Question({ m, first, busy, onEdit, onPictu
         onSubmit={(e) => {
           e.preventDefault();
           if (!ready) return;
+          kept.current = null;
           setText(null);
           onEdit(m.id, text.trim());
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") leave(text);
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) e.currentTarget.requestSubmit();
         }}
       >
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(8, text.split("\n").length + 1)} aria-label="Change your message" autoFocus />
@@ -29,7 +54,7 @@ export const Question = memo(function Question({ m, first, busy, onEdit, onPictu
           <button className="btn go" type="submit" disabled={!ready}>
             Ask again
           </button>
-          <button className="btn" type="button" onClick={() => setText(null)}>
+          <button className="btn" type="button" onClick={() => leave()}>
             Cancel
           </button>
         </div>
@@ -45,7 +70,15 @@ export const Question = memo(function Question({ m, first, busy, onEdit, onPictu
         {m.files?.map((f) => (
           <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
         ))}
-        {m.content && <div className={`q ${size}${long && !all ? " cut" : ""}`}>{m.content}</div>}
+        {long && <h2 className="sr">You asked</h2>}
+        {m.content &&
+          (long ? (
+            <div className={`q ${size}${all ? "" : " cut"}`}>{m.content}</div>
+          ) : (
+            <h2 className={`q ${size}`} aria-label={`You asked: ${m.content}`}>
+              {marked(m.content, m.marks)}
+            </h2>
+          ))}
         {long && (
           <button className="txt" onClick={() => setAll(!all)} aria-expanded={all}>
             {all ? "Show less" : "Show all of it"}
@@ -53,7 +86,7 @@ export const Question = memo(function Question({ m, first, busy, onEdit, onPictu
         )}
       </div>
       {onEdit && (
-        <button className="ib" onClick={() => setText(m.content)} disabled={busy} aria-label="Change this message">
+        <button ref={pencil} className="ib" onClick={() => setText(kept.current ?? m.content)} disabled={busy} aria-label="Change this message">
           <Icon d={I.pencil} size={17} />
         </button>
       )}

@@ -22,6 +22,10 @@ export function faceOf(c: Chat): Face {
   return m?.agentId ?? (c.autoPick ? "auto" : c.agentId);
 }
 
+/** That in words, for beside a title. */
+export const faceName = (f: Face): string => (f === "trip" ? "Trip" : f === "three" ? "Three takes" : f === "auto" ? "" : AGENTS[f].name);
+const nameOf = (f: Face) => (faceName(f) ? `${faceName(f)}, ` : "");
+
 /** The first sentence or two of an answer, as plain words. */
 export function gist(text: string, most = 150): string {
   const t = plain(text.replace(/^#+ .*$/gm, " ")).trim();
@@ -59,10 +63,11 @@ export const changeOf = (k: Kept): KeptUpdate | undefined => k.updates.find((u) 
 /** Up to three things for the front page: news first, most pressing first, then where you left off. */
 export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now()): Story[] {
   const news: (Story & { rank: number; at: number })[] = [];
+  const told = new Set<string>(); // chats whose latest news is already here, or was set aside
   for (const k of kept) {
     const u = changeOf(k);
     if (!u || now - u.at > STALE) continue;
-    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", who: "voss", title: gist(u.body, 110), note: k.question, why: `First because this answer changed ${ago(u.at, now)}`, to: { kept: true } });
+    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", who: "voss", title: gist(u.body, 110), note: k.question, why: `First because a change was found ${ago(u.at, now)}`, to: { kept: true } });
   }
   for (const c of chats) {
     const m: Msg | undefined = current(c.messages).findLast((x) => x.trip?.stops.length);
@@ -74,18 +79,20 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
     const name = t.name || c.title;
     const back = m.at ?? t.at;
     const on = t.stops.find((s) => s.state === "going");
+    const had = news.length;
     if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", who: "trip", title: `The crew needs you on “${name}”`, note: t.why === "limit" ? "They've come to the spending limit you set." : "One stop couldn't be finished.", why: "First because they can't go on without you", to });
     else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", who: "trip", title: `The crew is back from “${name}”`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, why: `First because it finished ${ago(back, now)}`, to });
     else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", who: on?.who ?? "trip", title: on ? `${AGENTS[on.who].name} is working on “${name}”` : `The crew is off on “${name}”`, note: on ? gist(on.task, 110) : "Just setting off.", why: "First because it's under way now", to });
+    // Setting it aside mustn't bring it back lower down as a chat to pick up. Going on with it there does.
+    if (news.length > had && current(c.messages).at(-1) === m) told.add(c.id);
   }
   const first = news.filter((n) => !aside.has(n.key)).sort((a, b) => a.rank - b.rank || b.at - a.at);
-  // Something you set aside, or that's told above, isn't told again as a chat to pick up.
-  const told = new Set(first.map((n) => ("chat" in n.to ? n.to.chat : "")));
+  for (const n of first) if ("chat" in n.to) told.add(n.to.chat);
   const roots = new Set<string>();
   const left = [...chats]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .filter((c) => c.messages.length && !told.has(c.id) && !roots.has(c.rootId) && roots.add(c.rootId))
-    .map((c): Story => ({ key: `chat:${c.id}`, kind: "chat", who: faceOf(c), title: c.title, note: `${whenShort(c.updatedAt, now)}. ${snippetOf(c)}`, to: { chat: c.id } }));
+    .map((c): Story => ({ key: `chat:${c.id}`, kind: "chat", who: faceOf(c), title: c.title, note: `${nameOf(faceOf(c))}${whenShort(c.updatedAt, now)}. ${snippetOf(c)}`, to: { chat: c.id } }));
   return [...first.map(({ rank: _r, at: _a, ...s }) => s), ...left].slice(0, 3);
 }
 

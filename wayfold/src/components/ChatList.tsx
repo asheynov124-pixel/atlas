@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useDeferredValue, useMemo, useState } from "react";
-import { faceOf } from "@/lib/front";
+import { faceName, faceOf } from "@/lib/front";
 import { findChats, groupChats, whenShort } from "@/lib/lists";
 import type { Chat } from "@/lib/store";
 import { Figure, I, Icon } from "./Figures";
@@ -35,7 +35,9 @@ export const ChatList = memo(function ChatList({ chats, activeId, also = "", rea
                   <Figure who={face} size={34} />
                   <span className="row-text">
                     <b>{c.title}</b>
+                    {faceName(face) && <span className="sr wide-only">, {faceName(face)}</span>}
                     <small>
+                      {faceName(face) && !tells && <i>{faceName(face)}. </i>}
                       {c.dim > 1 && <i>Road {c.dim}. </i>}
                       {snippets.get(c.id)}
                     </small>

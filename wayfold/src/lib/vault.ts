@@ -2,7 +2,7 @@
 
 import { AGENTS, MODELS } from "./crew";
 import type { Kept } from "./kept";
-import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
+import { absorbChat, absorbKept, join, lastTouched, mergeChat, mergeKept, mend, planImport, settle, stampChat, stampKept, type Backup } from "./merge";
 import type { Chat } from "./store";
 
 // Where chats and kept questions live: IndexedDB, one record each.
@@ -129,7 +129,7 @@ async function measure() {
 /* ---------- lists ---------- */
 
 type Item = { id: string };
-type Rules<T> = { merge: (saved: T, mine: T) => T; absorb: (saved: T, mine: T | undefined, unsaved: boolean) => T; stamp: (before: T, now: T) => T };
+type Rules<T> = { merge: (saved: T, mine: T) => T; absorb: (saved: T, mine: T | undefined, unsaved: boolean) => T; stamp: (before: T, now: T) => T; mend?: (x: T) => T };
 
 class Shelf<T extends Item> {
   list: T[] = [];
@@ -200,7 +200,7 @@ class Shelf<T extends Item> {
             continue;
           }
           const saved = (await ask(box.get(item.id))) as T | undefined;
-          const next = saved ? this.rules.merge(saved, item) : item;
+          const next = saved ? this.rules.merge(this.rules.mend?.(saved) ?? saved, item) : item;
           wrote.set(item.id, next);
           await ask(box.put(next));
         }
@@ -276,7 +276,7 @@ class Shelf<T extends Item> {
   };
 }
 
-export const chats = new Shelf<Chat>("chats", { merge: mergeChat, absorb: absorbChat, stamp: stampChat });
+export const chats = new Shelf<Chat>("chats", { merge: mergeChat, absorb: absorbChat, stamp: stampChat, mend });
 export const kept = new Shelf<Kept>("kept", { merge: mergeKept, absorb: absorbKept, stamp: stampKept });
 
 /* ---------- other windows ---------- */
@@ -410,7 +410,7 @@ async function moveIn(movedAt: number) {
       return [...next.values()];
     });
   };
-  add(chats, oldChats.map(settle), mergeChat);
+  add(chats, oldChats.map((c) => settle(mend(c))), mergeChat);
   add(kept, oldKept, mergeKept);
   await Promise.all([chats.save(), kept.save()]);
   if (getStatus() === "full" || getStatus() === "off") return; // not safely moved: try again next time

@@ -17,7 +17,7 @@ export function Glyph({ who, className = "" }: { who: AgentId; className?: strin
   );
 }
 
-/** A person as a badge. Decorative: the name is always written beside it. */
+/** A person as a badge. Decorative: whoever uses it says the name in words too, or hides it for screen readers only. */
 export function Figure({ who, size = 40, thinking }: { who: Face; size?: number; thinking?: boolean }) {
   const own = who in AGENTS;
   return (

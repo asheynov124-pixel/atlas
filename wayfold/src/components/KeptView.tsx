@@ -100,7 +100,7 @@ function Card({
         {latest ? (
           <Update u={latest} />
         ) : (
-          <p className="kept-state">{k.checkedAt ? "Nothing has changed" : "Not checked yet"}</p>
+          <p className="kept-state">{k.checkedAt ? "No change when last checked" : "Not checked yet"}</p>
         )}
         <p className="kept-when">
           Kept {when(k.keptAt)}, {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}.

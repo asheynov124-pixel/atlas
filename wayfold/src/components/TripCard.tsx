@@ -19,9 +19,29 @@ export type TripActs = {
   replan: (msgId: string) => void;
 };
 
-type Props = { msgId: string; trip: Trip; trouble?: string; past?: boolean; acts: TripActs };
+type Props = { msgId: string; trip: Trip; trouble?: string; past?: boolean; bar?: boolean; acts: TripActs };
 
-const dollars = (n: number) => `$${n.toFixed(2)}`;
+export const dollars = (n: number) => `$${n.toFixed(2)}`;
+
+/** How much a trip may spend before it stops to ask. */
+export function CapChoice({ trip, onCap, label = "The most it can spend" }: { trip: Trip; onCap: (n: number) => void; label?: string }) {
+  const usual = usualCost(trip.stops);
+  return (
+    <div className="trip-cap">
+      <div className="seg" role="group" aria-label={label}>
+        {CAPS.map((c) => (
+          <button key={c} aria-pressed={c === trip.cap} onClick={() => onCap(c)}>
+            {dollars(c)}
+          </button>
+        ))}
+      </div>
+      <small>
+        A trip like this usually costs {dollars(usual[0])} to {dollars(usual[1])}. If it reaches your limit, it pauses and asks.
+        {trip.cap < usual[0] && " This limit will probably pause it before it's done."}
+      </small>
+    </div>
+  );
+}
 
 /** Change one stop before setting off. */
 function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip; i: number; onSave: (who: AgentId, task: string) => void; onRemove?: () => void; onMove: (by: -1 | 1) => void; onClose: () => void }) {
@@ -105,7 +125,7 @@ const stateOf = (s: TripStop, paused: boolean) =>
   s.skipped ? "Skipped" : s.state === "done" ? "Done" : s.state === "cut" ? "Cut short" : s.state === "going" ? (paused ? "Paused" : `${s.status || (s.text ? "Writing" : "Starting")}…`) : "";
 
 /** A trip in a chat: the plan before it sets off, the road while it's under way, and each stop's work. */
-export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
+export function TripCard({ msgId, trip, trouble, past, bar, acts }: Props) {
   const [editing, setEditing] = useState<number | null>(null);
   const [redoing, setRedoing] = useState<number | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -135,7 +155,6 @@ export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
   };
   const waiting = asked === now && !trouble;
   const more = CAPS.find((c) => c > cap) ?? cap * 2;
-  const usual = usualCost(stops);
 
   return (
     <div className="trip">
@@ -156,25 +175,18 @@ export function TripCard({ msgId, trip, trouble, past, acts }: Props) {
               Plan again
             </button>
           </div>
-          <div className="trip-cap">
-            <b id={`${msgId}-cap`}>The most it can spend</b>
-            <div className="seg" role="group" aria-labelledby={`${msgId}-cap`}>
-              {CAPS.map((c) => (
-                <button key={c} aria-pressed={c === cap} onClick={() => change((t) => ({ ...t, cap: c }))}>
-                  {dollars(c)}
-                </button>
-              ))}
-            </div>
-            <small>
-              A trip like this usually costs {dollars(usual[0])} to {dollars(usual[1])}. If it reaches your limit, it pauses and asks.
-              {cap < usual[0] && " This limit will probably pause it before it's done."}
-            </small>
-          </div>
+          {/* The newest plan starts from the bar at the foot of the screen. An older one keeps its own button. */}
+          {!bar && (
+            <>
+          <b>The most it can spend</b>
+          <CapChoice trip={trip} onCap={(c) => change((t) => ({ ...t, cap: c }))} />
           <p className="fineprint">Wayfold&apos;s server can read a trip while it&apos;s under way. Leave out client names and facts, and anything else confidential.</p>
           {trip.said && <div className="err">{trip.said}</div>}
           <button className="btn go wide" onClick={() => acts.start(msgId)}>
             Start the trip
           </button>
+            </>
+          )}
         </>
       ) : (
         <>

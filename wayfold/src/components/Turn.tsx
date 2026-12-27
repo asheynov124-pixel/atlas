@@ -3,11 +3,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AGENTS, type AgentId } from "@/lib/crew";
 import type { Face } from "@/lib/front";
-import { DOWN, RIGHT, bend, boxIn, cubic, glyph, rowsOf, type Pt } from "@/lib/line";
+import { DOWN, LEFT, RIGHT, bend, boxIn, downTo, ends, fatOf, rowsOf, type Pt } from "@/lib/line";
 
-type Join = { under: { left: number; top: number; width: number }; d?: string };
+type Bar = { left: number; top: number; width: number; height: number };
+type Join = { bars: Bar[]; d: string };
 
 const pathOf = (pts: Pt[]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+const SYMBOL = ".turn-a > .reply > .who > .slot"; // not one inside an earlier version
 
 /** One question on its answerer's paper, and what came back on a clean sheet, joined by a line. */
 export function Turn({ face, fresh, wide, question, children }: { face: Face; fresh: boolean; wide: boolean; question: ReactNode; children: ReactNode }) {
@@ -18,38 +20,52 @@ export function Turn({ face, fresh, wide, question, children }: { face: Face; fr
   useLayoutEffect(() => {
     const el = ref.current;
     const side = el?.querySelector(".turn-q > div");
-    if (!el || !side) return;
-    const draw = () => {
+    const answers = el?.querySelector(".turn-a");
+    if (!el || !side || !answers) return;
+    let watched: Element | null = null;
+    let was = "";
+    const seen = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)), { root: el.closest(".scroll"), rootMargin: "-70px 0px 0px 0px" });
+    const find = (): Join | null => {
+      const slot = el.querySelector(SYMBOL);
+      if (slot !== watched) {
+        if (watched) seen.unobserve(watched);
+        if (slot) seen.observe(slot);
+        watched = slot;
+      }
       const q = el.querySelector(".turn-q .q");
-      const row = q && rowsOf(q, side).rows.at(-1);
-      if (!row || q.classList.contains("cut")) return setJoin(null);
-      const under = { left: row.x0, top: row.y - 1.5, width: row.x1 - row.x0 };
-      const slot = el.querySelector(".turn-a .reply > .who > .slot");
-      if (!slot) return setJoin({ under });
+      // Nobody to join to, or something open in between: no line, and no underline that looks like a link.
+      if (!slot || !q || q.classList.contains("cut") || el.querySelector(".turn-a > .earlier .reply")) return null;
+      const { rows, size } = rowsOf(q, side);
+      const row = rows.at(-1);
+      if (!row) return null;
+      const fat = Math.max(4.5, fatOf(size));
+      const bars = [
+        { left: row.x0, top: row.y - 1.6, width: row.x1 - row.x0, height: 3.2 },
+        ...rows.flatMap((r) => r.marks.map(([a, b]) => ({ left: a, top: r.y - fat / 2, width: b - a, height: fat }))),
+      ];
       const at = boxIn(side, el);
-      const b = boxIn(slot, el);
-      const a = glyph(slot.getAttribute("data-who") as AgentId, b.x, b.y, b.w, wide)[0];
+      const { a } = ends(slot.getAttribute("data-who") as AgentId, boxIn(slot, el), wide);
       const y = at.y + row.y;
       const [x0, x1] = [at.x + row.x0, at.x + row.x1];
-      const pts = wide ? bend([x1, y], RIGHT, a, [0.25, -0.97], 0.5) : cubic([x0, y], [x0 - 12, y], [a[0], a[1] - (a[1] - y) * 0.75], a);
-      setJoin({ under, d: a[1] > y - 400 && (wide || a[1] > y) ? pathOf(pts) : pathOf(bend([x1, y], RIGHT, a, DOWN)) });
+      return { bars, d: pathOf(wide && a[1] > y - 400 ? bend([x1, y], RIGHT, a, [0.25, -0.97], 0.5) : wide ? bend([x1, y], RIGHT, a, DOWN) : downTo(a, [x0, y], LEFT)) };
+    };
+    const draw = () => {
+      const next = find();
+      const sign = JSON.stringify(next);
+      if (sign === was) return; // an answer being written changes the height all the time
+      was = sign;
+      setJoin(next);
     };
     draw();
     const watch = new ResizeObserver(draw);
     watch.observe(side);
-    const slot = el.querySelector(".turn-a .reply > .who > .slot");
-    let seen: IntersectionObserver | undefined;
-    if (slot) {
-      watch.observe(slot.closest(".who") ?? slot);
-      seen = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)), { root: el.closest(".scroll"), rootMargin: "-70px 0px 0px 0px" });
-      seen.observe(slot);
-    }
+    watch.observe(answers);
     let here = true;
     void document.fonts?.ready.then(() => here && draw());
     return () => {
       here = false;
       watch.disconnect();
-      seen?.disconnect();
+      seen.disconnect();
     };
   }, [face, wide]);
 
@@ -58,11 +74,13 @@ export function Turn({ face, fresh, wide, question, children }: { face: Face; fr
       <div className="turn-q">
         <div>
           {question}
-          {join && <span className={`under${fresh ? " draw" : ""}`} style={join.under} aria-hidden="true" />}
+          {join?.bars.map((b, i) => (
+            <span key={i} className={`under${fresh ? " draw" : ""}`} style={b} aria-hidden="true" />
+          ))}
         </div>
       </div>
       <div className="turn-a">{children}</div>
-      {join?.d && (
+      {join && (
         <svg className={`join${fresh ? " draw" : ""}${past && wide ? " past" : ""}`} aria-hidden="true">
           <path d={join.d} pathLength={1} />
         </svg>

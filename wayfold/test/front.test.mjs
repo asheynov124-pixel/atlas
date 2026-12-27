@@ -22,7 +22,7 @@ test("the lead is what needs you most, then what changed, what's back, what's un
   assert.deepEqual(stories(chats, all, {}, none, NOW).map((s) => s.kind), ["asks", "changed", "back"]);
   assert.deepEqual(stories(chats.slice(0, 2), all, {}, none, NOW).map((s) => s.kind), ["changed", "back", "going"]);
   const lead = stories([], all, {}, none, NOW)[0];
-  assert.equal(lead.why, "First because this answer changed 2 hours ago");
+  assert.equal(lead.why, "First because a change was found 2 hours ago");
   assert.equal(lead.title, "It moved to May.");
   assert.equal(lead.note, "When is it?");
 });
@@ -43,10 +43,12 @@ test("a trip in the news isn't told twice, and the live copy wins", () => {
   const live = { [c.messages[1].id]: { ...c.messages[1].trip, read: 5, state: "paused", why: "trouble" } };
   const got = stories([c, chat("Else", "z")], [], live, none, NOW);
   assert.deepEqual(got.map((s) => s.title), ["The crew needs you on “Lisbon”", "Else"]);
-  // A finished trip you've already seen goes back to being an ordinary chat.
+  // Set aside, it doesn't come straight back lower down. Going on with it in the chat brings it back as one.
   const done = chat("Porto", "go", { trip: trip("done"), at: NOW - H });
   const key = stories([done], [], {}, none, NOW)[0].key;
-  assert.deepEqual(stories([done], [], {}, new Set([key]), NOW).map((s) => s.kind), ["chat"]);
+  assert.deepEqual(stories([done], [], {}, new Set([key]), NOW), []);
+  const on = { ...done, messages: [...done.messages, { id: "q2", role: "user", content: "And day five?" }, { id: "a2", role: "assistant", agentId: "pip", content: "Sintra." }] };
+  assert.deepEqual(stories([on], [], {}, new Set([key]), NOW).map((s) => [s.kind, s.who]), [["chat", "pip"]]);
 });
 
 test("a gist ends at a sentence, not at a title or a decimal point", () => {
@@ -82,4 +84,12 @@ test("only a chat clearly about the same thing is offered", () => {
   assert.equal(sameSubject("are the heat pump rebates still open", chats)?.title, "Heat pump rebates in New Jersey");
   assert.equal(sameSubject("a calculator for tips when we split a bill", chats)?.title, "Tip calculator");
   for (const t of ["what's the weather", "write an email to my landlord", "heat", "open the garden gate", "help me plan", "", "x".repeat(900)]) assert.equal(sameSubject(t, chats), undefined, t);
+});
+
+test("a chat to pick up says who answered, and never shows code", () => {
+  const [s] = stories([chat("Toast", "Tighten it", { agentId: "quill", content: "Here it is." })], [], {}, none, NOW);
+  assert.match(s.note, /^Quill, .*\. Here it is\.$/);
+  const app = stories([chat("Timer", "Build a timer", { agentId: "chassis", content: "```html\n<p>hi</p>\n```" })], [], {}, none, NOW)[0];
+  assert.match(app.note, /An app you can open\.$/);
+  assert.equal(gist("Open it on your phone. ```html\n<p>x</p>\n``` Next: a list."), "Open it on your phone. Next: a list.");
 });
