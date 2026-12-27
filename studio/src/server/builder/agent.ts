@@ -194,7 +194,7 @@ function updateMessageMeta(mid: string, patch: Record<string, any>) {
 }
 
 const activeTurns = new Map<string, string>(); // projectId → runId
-const safeBuilds = new Set<string>(); // projectIds a workflow is working on
+export const safeBuilds = new Set<string>(); // projectIds a workflow is working on
 
 /** True while the Builder or a workflow is changing this app's files. */
 export const isBeingWorkedOn = (pid: string) => activeTurns.has(pid) || safeBuilds.has(pid);

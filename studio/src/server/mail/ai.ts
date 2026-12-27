@@ -56,7 +56,7 @@ export async function findDates(ids: unknown, tz: string, signal?: AbortSignal):
   const wanted = Array.isArray(ids) ? [...new Set(ids.map(String))] : [];
   if (!wanted.length) throw new HttpError(400, 'Choose an email first.');
   if (wanted.length > MAIL.scan) throw new HttpError(400, `Choose up to ${MAIL.scan} emails at a time.`);
-  const emails = await readMail(wanted);
+  const emails = await readMail(wanted, true);
   const most = wanted.length === 1 ? 30_000 : MAIL.scanChars;
   return asRun('Find dates', async (addCost) => {
     const { data, usage } = await completeJson({
@@ -76,6 +76,6 @@ Answer with JSON: {"dates":[{"email":1,"title":"Reply brief due","date":"2027-01
       source: 'mail',
     });
     addCost(usage.costUsd);
-    return checkDates(data, emails.map((m) => ({ id: m.id, subject: m.subject, text: m.text.slice(0, most), at: m.at })), tz);
+    return { gone: wanted.length - emails.length, ...checkDates(data, emails.map((m) => ({ id: m.id, subject: m.subject, text: m.text.slice(0, most), at: m.at })), tz) };
   });
 }

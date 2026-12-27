@@ -124,7 +124,8 @@ export async function withMail<T>(f: (c: ImapFlow) => Promise<T>): Promise<T> {
       if (c.usable)
         return await f(c).catch((e) => {
           if (e instanceof HttpError) throw e;
-          // The answer never came. Whatever is wrong with this connection, the next try gets a new one.
+          // Another request may be using the same connection, so one that still works is left alone.
+          if (c.usable) throw new HttpError(502, `${a.server.label} couldn’t do that just now. Try again in a minute.`);
           if (open === mine) open = null;
           c.close();
           throw new HttpError(502, `${a.server.label} stopped answering. Try again in a minute.`);

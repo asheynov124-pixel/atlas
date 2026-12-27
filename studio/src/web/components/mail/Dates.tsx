@@ -18,6 +18,7 @@ export function Dates({ found, status }: { found: DatesResponse; status: MailSta
         ))}
       </ul>
       {found.dropped > 0 && <p className="text-sm text-mute">{found.dropped === 1 ? 'One more was' : `${found.dropped} more were`} left out, because the words it was said to come from aren’t in the email.</p>}
+      {!!found.gone && <p className="text-sm text-warn">{found.gone === 1 ? 'One email wasn’t' : `${found.gone} emails weren’t`} read, because {found.gone === 1 ? 'it has' : 'they have'} been moved or deleted.</p>}
       <p className="text-sm text-mute">These are only dates written in your emails. Deadlines set by court rules aren’t worked out, and attachments aren’t read.</p>
     </section>
   );

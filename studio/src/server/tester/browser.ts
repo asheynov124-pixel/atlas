@@ -9,6 +9,7 @@ import type { BrowserContext, Route } from 'playwright-core';
 import { config } from '../config.js';
 import { HttpError } from '../util.js';
 import { renderApp, SANDBOX_CSP, staticFor } from '../builder/serve.js';
+import { COLL, MAX_DOC, MAX_KEY, MAX_VALUE } from '../routes/appRuntime.js';
 import { assertPublicUrl, refused, safeFetch } from '../research/fetch.js';
 
 /**
@@ -211,6 +212,7 @@ async function library(url: string, accept: string | undefined, signal: AbortSig
   return got;
 }
 
+const lengthOf = (v: unknown) => JSON.stringify(v ?? null).length;
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 /** The app's storage and AI for one test, kept in memory. The same answers as the real ones in routes/appRuntime.ts. */
@@ -225,14 +227,18 @@ export function pretendBackend() {
     if (what === 'ai') return json({ text: 'A sample answer for testing.', data: {} });
     if (what === 'kv') {
       if (method === 'GET') return json({ value: kv.get(a) ?? null });
+      if (a.length > MAX_KEY) return json({ error: 'key too long' }, 400);
+      if (lengthOf(body?.value) > MAX_VALUE) return json({ error: 'value too large' }, 413);
       kv.set(a, body?.value);
       return json({ ok: true });
     }
     if (what !== 'db' || !a) return json({ error: 'not found' }, 404);
+    if ((method === 'POST' || (method === 'GET' && b === undefined)) && !COLL.test(a)) return json({ error: 'bad collection name' }, 400);
     const rows = docs.get(a) ?? [];
     docs.set(a, rows);
     const now = Date.now();
     if (method === 'POST') {
+      if (lengthOf(body) > MAX_DOC) return json({ error: 'document too large' }, 413);
       const row = { ...body, id: `test${++n}`, created_at: now, updated_at: now };
       rows.unshift(row);
       return json(row);
@@ -244,7 +250,8 @@ export function pretendBackend() {
       } catch {
         /* all of them */
       }
-      return json(rows.filter((r) => Object.entries(where).every(([k, v]) => JSON.stringify(r[k]) === JSON.stringify(v))));
+      const most = Math.min(5000, Number(query.get('limit') ?? 500) || 500);
+      return json(rows.filter((r) => Object.entries(where).every(([k, v]) => JSON.stringify(r[k]) === JSON.stringify(v))).slice(0, most));
     }
     const at = rows.findIndex((r) => r.id === b);
     if (method === 'DELETE') {
@@ -252,7 +259,12 @@ export function pretendBackend() {
       return json({ ok: true });
     }
     if (at < 0) return json({ error: 'not found' }, 404);
-    if (method === 'PATCH') Object.assign(rows[at], body, { id: rows[at].id, created_at: rows[at].created_at, updated_at: now });
+    if (method === 'PATCH') {
+      const { id, created_at, updated_at: _u, ...was } = rows[at];
+      const { id: _i, created_at: _c, updated_at: _v, ...patch } = body ?? {};
+      if (lengthOf({ ...was, ...patch }) > MAX_DOC) return json({ error: 'document too large' }, 413);
+      rows[at] = { ...was, ...patch, id, created_at, updated_at: now };
+    }
     return json(rows[at]);
   };
 }

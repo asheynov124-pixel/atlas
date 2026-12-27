@@ -29,9 +29,12 @@ router.use('/:pid/*', async (c, next) => {
   return next();
 });
 
-const COLL = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_DOC = 256_000;
+/** What an app may keep. The tester's pretend storage says no to the same things. */
+export const COLL = /^[A-Za-z0-9_-]{1,64}$/;
+export const MAX_DOC = 256_000;
 const MAX_DOCS = 50_000;
+export const MAX_KEY = 128;
+export const MAX_VALUE = 1_000_000;
 
 function row(r: any) {
   return { ...JSON.parse(r.data), id: r.id, created_at: r.created_at, updated_at: r.updated_at };
@@ -103,10 +106,10 @@ router.get('/:pid/kv/:key', (c) => {
 
 router.put('/:pid/kv/:key', async (c) => {
   const { pid, key } = c.req.param();
-  if (key.length > 128) return c.json({ error: 'key too long' }, 400);
+  if (key.length > MAX_KEY) return c.json({ error: 'key too long' }, 400);
   const { value } = await c.req.json();
   const text = JSON.stringify(value ?? null);
-  if (text.length > 1_000_000) return c.json({ error: 'value too large' }, 413);
+  if (text.length > MAX_VALUE) return c.json({ error: 'value too large' }, 413);
   run('INSERT INTO app_kv (project_id, key, value) VALUES (?, ?, ?) ON CONFLICT(project_id, key) DO UPDATE SET value = excluded.value', pid, key, text);
   return c.json({ ok: true });
 });

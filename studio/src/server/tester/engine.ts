@@ -56,7 +56,8 @@ export function startTest(projectId: string): string {
   addTest(t);
   const dir = shotsDir(t.id);
   void inTurn(run.signal, async () => {
-    // The files may have changed while it waited.
+    // An AI may have started on it, or the files changed, while this waited.
+    if (isBeingWorkedOn(projectId)) throw new HttpError(409, 'An AI started changing this app while the test waited. Test it once that is done.');
     t.print = printOf(projectId);
     t.message = 'Opening the app.';
     saveTest(t);
@@ -87,7 +88,7 @@ export function startTest(projectId: string): string {
     .catch((e) => {
       t.status = run.signal.aborted ? 'stopped' : 'failed';
       t.message = run.signal.aborted ? 'You stopped this test.' : e instanceof CouldntTest || e instanceof HttpError ? e.message : 'The test itself broke, which says nothing about your app. Run it again.';
-      if (!run.signal.aborted && !(e instanceof CouldntTest)) console.error('[tester]', e);
+      if (!run.signal.aborted && !(e instanceof CouldntTest) && !(e instanceof HttpError)) console.error('[tester]', e);
       run.fail(e);
     })
     .finally(() => {

@@ -31,10 +31,11 @@ export function MonthSpend() {
         </p>
       )}
       {other >= 0.05 && <p className="py-1 text-sm text-mute">And {money(other)} on work that isn’t on the list, like naming apps and runs that were cut off.</p>}
+      {other <= -0.05 && <p className="py-1 text-sm text-mute">Together these come to {money(-other)} more than the total above, because both are estimates.</p>}
       <Link to="/made?sort=cost" className="inline-flex min-h-11 items-center text-sm font-medium text-accent">
         See everything you made
       </Link>
-      <p className="text-xs text-mute">Amounts are estimates, so these can differ from the total by a few cents.</p>
+      {Math.abs(other) < 0.05 && <p className="text-xs text-mute">Amounts are estimates.</p>}
     </div>
   );
 }
