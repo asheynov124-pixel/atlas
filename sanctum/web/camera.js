@@ -61,6 +61,7 @@ export async function openCamera(ctx) {
         h('button', { class: 'cam-switch', 'aria-label': 'Switch camera', onclick: switchCam }, icon('switch')))));
   document.body.append(root);
   requestAnimationFrame(() => root.classList.add('open'));
+  let released = false; // set once a lock has stopped everything
   const offLock = ctx.onLock(() => close(true));
 
   function paintModes() {
@@ -280,20 +281,36 @@ export async function openCamera(ctx) {
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }
 
-  function close(locked) {
-    if (closed) return;
-    closed = true;
+  function hardStop() {
+    // Lock: everything stops now, including a recording, and nothing more is saved.
+    if (recorder) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; }
+    released = true;
+    pending.clear();
+    stop();
     offLock();
+  }
+
+  function close(locked) {
+    if (closed) {
+      if (locked) hardStop(); // a lock during the wait after closing still turns the camera off at once
+      return;
+    }
+    closed = true;
     if (recorder && !locked) stopRec();
-    if (recorder && locked) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; pending.clear(); }
     clearInterval(recTick);
     window.removeEventListener('resize', fitGrid);
     if (lastURL) setTimeout(() => URL.revokeObjectURL(lastURL), 1000);
     root.classList.remove('open');
     setTimeout(() => root.remove(), 220);
-    if (locked) { stop(); return; }
+    if (locked) { hardStop(); return; }
     // Keep the stream until shots under way are captured and sealed, then stop it and report.
-    Promise.allSettled([...pending]).then(() => { stop(); ctx.onDone(count); });
+    // The lock hook stays registered until then.
+    Promise.allSettled([...pending]).then(() => {
+      if (released) return;
+      stop();
+      offLock();
+      ctx.onDone(count);
+    });
   }
 
   // The grid follows the visible picture, which is letterboxed inside the screen.

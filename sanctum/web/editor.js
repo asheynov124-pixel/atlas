@@ -300,8 +300,8 @@ export async function openEditor(meta, ctx) {
       p.set(0.9, 'Applying');
       const next = await decode(result);
       if (closed) { next.close(); return; }
+      snapshot(); // remember the photo before the fix, so Undo brings it back (before adding the new one, so pruning can't close it)
       images.add(next);
-      snapshot(); // remember the photo before the fix, so Undo brings it back
       image = next;
       prune();
       params = { ...E.DEFAULTS };
