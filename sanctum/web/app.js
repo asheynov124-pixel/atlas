@@ -1206,6 +1206,13 @@ function openViewer(list, startIndex) {
     }, icon('trash')));
   const viewer = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true' }, stage, top, bottom);
   document.body.append(viewer);
+  // On lock, drop the decrypted original right away (blob URL, media element, key listener).
+  const offLock = onLock(() => {
+    if (currentURL) { URL.revokeObjectURL(currentURL); currentURL = null; }
+    stage.replaceChildren();
+    document.removeEventListener('keydown', onKey);
+    viewer.remove();
+  });
   requestAnimationFrame(() => viewer.classList.add('open'));
 
   favBtn.addEventListener('click', async () => {
@@ -1237,7 +1244,7 @@ function openViewer(list, startIndex) {
     const want = m.id;
     try {
       const blob = await V.itemBlob(m);
-      if (list[index] !== m || want !== m.id || !document.body.contains(viewer)) return;
+      if (list[index] !== m || want !== m.id || !document.body.contains(viewer) || !V.isUnlocked()) return;
       currentURL = URL.createObjectURL(blob);
       if (m.kind === 'video') {
         const v = h('video', { class: 'media', src: currentURL, controls: true, playsinline: true, autoplay: true });
@@ -1252,7 +1259,9 @@ function openViewer(list, startIndex) {
   }
 
   function close(quiet) {
-    if (currentURL) URL.revokeObjectURL(currentURL);
+    offLock();
+    document.removeEventListener('keydown', onKey);
+    if (currentURL) { URL.revokeObjectURL(currentURL); currentURL = null; }
     viewer.classList.remove('open');
     setTimeout(() => viewer.remove(), 250);
     if (quiet !== true) renderMain();
