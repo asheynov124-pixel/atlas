@@ -26,11 +26,12 @@
     .hit b { display: block; }
     .tabs button { border: 0; background: none; padding: 4px 8px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tabs button[aria-selected="true"] { border-color: #1d4f91; font-weight: 600; }
+    .go { font-size: 15px; margin: 0 0 10px; display: flex; gap: 14px; } .go a { color: #1d4f91; }
     #status { color: #555; min-height: 1.4em; margin-top: 6px; }
   </style>
 </head>
 <body>
-  <aside><h1>Record</h1><div id="exhibits"></div></aside>
+  <aside><nav class="go"><b>Record</b> <a href="write.html">Write</a></nav><div id="exhibits"></div></aside>
   <main>
     <div id="bar">
       <strong id="title">Choose an exhibit</strong>

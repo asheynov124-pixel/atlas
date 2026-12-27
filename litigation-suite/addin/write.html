@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Write</title>
+  <link rel="stylesheet" href="panel.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 13px/1.45 "Segoe UI", system-ui, sans-serif; margin: 0; color: #1b1b1b; display: grid; grid-template: minmax(0, 1fr) / 200px minmax(0, 1fr) 360px; height: 100vh; overflow: hidden; }
+    aside, section { overflow: auto; padding: 12px; }
+    aside { border-right: 1px solid #ddd; background: #fafafa; } section { border-left: 1px solid #ddd; }
+    .go { font-size: 15px; margin: 0 0 10px; display: flex; gap: 14px; } .go a { color: #1d4f91; }
+    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #e9ebee; }
+    aside button, #bar button, #bar select, #bar input { font: inherit; padding: 5px 8px; border: 1px solid #ccc; background: #fff; color: #1b1b1b; border-radius: 3px; cursor: pointer; }
+    aside button { display: block; width: 100%; text-align: left; margin-bottom: 4px; overflow-wrap: anywhere; }
+    aside button[aria-current="true"] { border-color: #1d4f91; background: #eaf1fb; }
+    aside h2 { font-size: 13px; margin: 14px 0 6px; }
+    #bar { padding: 8px 12px; border-bottom: 1px solid #ddd; background: #fff; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    #bar #name { flex: 1 1 180px; cursor: text; font-weight: 600; }
+    #bar button.primary { border-color: #1d4f91; background: #1d4f91; color: #fff; } #bar button:disabled { opacity: .5; }
+    #saved { padding: 4px 12px; color: #555; background: #fff; border-bottom: 1px solid #ddd; min-height: 27px; } #saved.bad { color: #8a1c14; font-weight: 600; }
+    #scroll { flex: 1; overflow: auto; padding: 20px; }
+    #page { width: 8.5in; max-width: 100%; min-height: 11in; margin: 0 auto; padding: min(1in, 9%); background: #fff; box-shadow: 0 1px 4px #0003; outline: none; font: 12pt "Times New Roman", "Liberation Serif", Times, serif; }
+    #page p { margin: 0; line-height: 2; text-indent: .5in; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #page p[style*="center"], #page p[style*="right"] { text-indent: 0; }
+    #page p.heading, #page p.subheading { font-weight: bold; line-height: 1.15; margin: 12pt 0; text-indent: 0; } #page p.subheading { margin-left: .5in; }
+    #page p.quote { line-height: 1.15; margin: 0 .5in 12pt; text-indent: 0; } #page p.single { line-height: 1.15; text-indent: 0; }
+    #page p.at { background: #fff7c2; }
+    #page.empty p:first-child::before { content: "Start typing, or paste a draft."; color: #999; position: absolute; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <aside>
+    <nav class="go"><a href="workspace.html" id="to-record">Record</a> <b>Write</b></nav>
+    <button id="new">New draft</button>
+    <button id="open">Open a Word file…</button>
+    <input type="file" id="file" accept=".docx" hidden aria-label="Word file" />
+    <h2>Drafts in this matter</h2>
+    <div id="drafts"></div>
+  </aside>
+  <main>
+    <div id="bar">
+      <input id="name" aria-label="Name of the draft" placeholder="Name this draft" />
+      <select id="style" aria-label="Paragraph style"><option value="body">Body</option><option value="heading">Point heading</option><option value="subheading">Sub-heading</option><option value="quote">Block quote</option><option value="single">Single-spaced</option></select>
+      <button data-do="bold" title="Bold (Cmd+B)" aria-label="Bold"><b>B</b></button>
+      <button data-do="italic" title="Italic (Cmd+I)" aria-label="Italic"><i>I</i></button>
+      <button data-do="underline" title="Underline (Cmd+U)" aria-label="Underline"><u>U</u></button>
+      <button data-do="justifyCenter">Center</button>
+      <button data-do="justifyLeft">Left</button>
+      <button class="primary" id="pdf">Make PDF</button>
+      <label><input type="checkbox" id="tables" checked /> with tables</label>
+    </div>
+    <div id="saved" role="status"></div>
+    <div id="scroll"><div id="page" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Draft" spellcheck="true"></div></div>
+  </main>
+  <section><div id="tools"></div></section>
+  <script src="dist/write.js"></script>
+</body>
+</html>

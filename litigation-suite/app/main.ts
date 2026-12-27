@@ -3,9 +3,9 @@
 // PDF workspace. Nothing here listens on anything but this computer's own address.
 import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, safeStorage, shell, utilityProcess, type UtilityProcess } from "electron";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import https from "node:https";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type PanelResult, registerPanel } from "../src/wordpanel.ts";
@@ -16,9 +16,9 @@ const ROOT = join(HERE, "..", "..");                              // the package
 const settingsFile = () => join(app.getPath("userData"), "settings.json");
 const practiceMatter = () => join(app.getPath("userData"), "Practice matter - Rivera v. Eastfield");
 
-interface Settings { certTrusted?: boolean; matter?: string; claudeKey?: string; courtListener?: string; wordRegistered?: boolean; wordAsked?: boolean }
+interface Settings { certTrusted?: boolean; matter?: string; claudeKey?: string; courtListener?: string; wordRegistered?: boolean }
 let settings: Settings = {};
-let server: https.Server | undefined, win: BrowserWindow | undefined, certPem = "";
+let server: https.Server | undefined, win: BrowserWindow | undefined, certPem = "", caPath = "";
 
 // Keys are encrypted with the operating system's keychain before they touch the disk.
 const seal = (v: string) => safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(v).toString("base64") : undefined;
@@ -31,10 +31,10 @@ async function startService(): Promise<string> {
   process.env.LS_ADDIN_DIR = join(ROOT, "addin");
   const [{ createHandler }, { providerFromEnv }, { liveSource }, { ensureCerts, trustOnMac }] = await Promise.all([import("../src/server.ts"), import("../src/model.ts"), import("../src/citator.ts"), import("../src/certs.ts")]);
   const tls = await ensureCerts(join(app.getPath("userData"), "certs"));
-  if ((tls.created || !settings.certTrusted) && !process.env.LS_APP_SMOKE) {
-    // macOS asks for the login password here; Word will not load the panel until the certificate is trusted.
-    settings.certTrusted = await trustOnMac(tls.caPath).catch(() => false);
-  }
+  // Only Word needs the certificate trusted (macOS asks for the login password), so nobody else is asked. This window accepts it by itself.
+  if (tls.created) settings.certTrusted = false;
+  caPath = tls.caPath;
+  if (settings.wordRegistered && !settings.certTrusted && !process.env.LS_APP_SMOKE) settings.certTrusted = await trustOnMac(caPath).catch(() => false);
   certPem = tls.cert;
   const key = open(settings.claudeKey), token = open(settings.courtListener);
   const model = key ? await providerFromEnv({ LS_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: key }) : undefined;
@@ -42,11 +42,38 @@ async function startService(): Promise<string> {
   const { libraryMeta, librarySource } = await import("../src/library.ts");
   const live = token ? liveSource(token) : undefined;
   const source = (await libraryMeta()) ? await librarySource(undefined, live) : live;
-  const handler = createHandler(settings.matter!, { model, source });
+  const handler = createHandler(settings.matter!, { model, source, print });
   server = https.createServer({ cert: tls.cert, key: tls.key }, handler);
   await new Promise<void>((resolve, reject) => { server!.once("error", reject); server!.listen(PORT, "127.0.0.1", resolve); });
   return `AI: ${model ? "on (personal key, testing only)" : "off"}. Citator: ${source ? source.name : "off"}.`;
 }
+
+/** Prints a page in a window nobody sees. It runs no scripts and loads nothing but the page itself. */
+async function print(html: string): Promise<Uint8Array> {
+  const dir = await mkdtemp(join(tmpdir(), "ls-print-"));
+  const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  try {
+    await writeFile(join(dir, "draft.html"), html);
+    await w.loadFile(join(dir, "draft.html"));
+    return await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });
+  } finally { w.destroy(); await rm(dir, { recursive: true, force: true }); }
+}
+
+/** Puts an open draft on disk before the page goes away. False means it could not be saved, or the page did not answer. */
+async function flushDraft(): Promise<boolean> {
+  if (!win || win.isDestroyed() || !win.webContents.getURL().includes("/write.html")) return true;
+  return Promise.race([
+    win.webContents.executeJavaScript("window.flushDraft ? window.flushDraft() : true").then(Boolean, () => false),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 10_000)),
+  ]);
+}
+/** Asks before anything that would lose text that could not be saved. */
+async function draftSafe(): Promise<boolean> {
+  if (await flushDraft()) return true;
+  const r = await dialog.showMessageBox(win!, { type: "warning", buttons: ["Go Back to the Draft", "Continue Without Saving"], defaultId: 0, cancelId: 0, message: "The draft on the page could not be saved.", detail: "The reason is shown above the page. Going on now loses what was typed since the last save." });
+  return r.response === 1;
+}
+async function goTo(page: "workspace.html" | "write.html") { if (await draftSafe()) await win?.loadURL(`${ORIGIN}/${page}`); }
 
 /** Word on a Mac loads a panel from a file in its own container folder. */
 const registerWord = (): Promise<PanelResult> => process.platform === "darwin" ? registerPanel(process.env.LS_WORD_HOME ?? homedir(), join(ROOT, "addin", "manifest.xml")) : Promise.resolve({ state: "no-word" });
@@ -54,17 +81,21 @@ const registerWord = (): Promise<PanelResult> => process.platform === "darwin" ?
 /** macOS said no. Say exactly which switch to turn on, and open that page. */
 async function wordBlocked() {
   const r = await dialog.showMessageBox(win!, { type: "info", buttons: ["Open Privacy Settings", "Not Now"], defaultId: 0, cancelId: 1, message: "Your Mac has not let Litigation Suite add its panel to Word.",
-    detail: "Everything else works without it. To add the panel:\n\n1. In System Settings, go to Privacy & Security > Files & Folders.\n2. Open Litigation Suite in the list and turn on Microsoft Word.\n3. Come back here and choose Help > Set Up the Word Panel." });
+    detail: "Everything else works without it. To add the panel:\n\n1. In System Settings, go to Privacy & Security > Files & Folders.\n2. Open Litigation Suite in the list and turn on Microsoft Word.\n3. Come back here and choose Help > Set Up the Word Panel again." });
   if (r.response === 0) await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders");
 }
 
 async function chooseMatter() {
   const r = await dialog.showOpenDialog(win!, { title: "Choose the matter folder", properties: ["openDirectory"], message: "Pick the folder that holds this matter's exhibits, transcripts and filings." });
-  if (r.canceled || !r.filePaths[0]) return;
+  if (r.canceled || !r.filePaths[0] || !await draftSafe()) return;
   settings.matter = r.filePaths[0];
   await save(); await restart();
 }
-async function restart() { try { await startService(); win?.loadURL(`${ORIGIN}/workspace.html`); title(); } catch (e) { fatal(e); } }
+async function restart() { try {
+  // The draft is saved to the matter it belongs to before the service moves on; then the same screen comes back.
+  if (!await draftSafe()) { dialog.showMessageBox(win!, { message: "Nothing was reloaded.", detail: "Save the draft, then restart the app for the change to take effect." }); return; }
+  const at = win?.webContents.getURL().includes("/write.html") ? "write.html" : "workspace.html";
+  await startService(); win?.loadURL(`${ORIGIN}/${at}`); title(); } catch (e) { fatal(e); } }
 const title = () => win?.setTitle(`Litigation Suite: ${settings.matter === practiceMatter() ? "practice matter" : settings.matter}`);
 function fatal(e: unknown) {
   const msg = String((e as Error)?.message ?? e);
@@ -237,6 +268,7 @@ async function appellateBrief() {
 
 function menu() {
   const word = async () => {
+    if (!settings.certTrusted) { const { trustOnMac } = await import("../src/certs.ts"); settings.certTrusted = await trustOnMac(caPath).catch(() => false); }
     const r = await registerWord();
     if (r.state === "blocked") return void wordBlocked();
     if (r.state === "registered") { settings.wordRegistered = true; await save(); }
@@ -249,13 +281,16 @@ function menu() {
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     { label: "File", submenu: [
       { label: "Open Matter Folder…", accelerator: "CmdOrCtrl+O", click: chooseMatter },
-      { label: "Use the Practice Matter", click: async () => { settings.matter = practiceMatter(); await save(); await restart(); } },
+      { label: "Use the Practice Matter", click: async () => { if (!await draftSafe()) return; settings.matter = practiceMatter(); await save(); await restart(); } },
       { label: "Show Matter Folder", click: () => shell.openPath(settings.matter!) },
       { type: "separator" }, { label: "Map a Complaint…", accelerator: "CmdOrCtrl+M", click: () => void mapComplaint() },
       { type: "separator" }, { label: "Settings…", accelerator: "CmdOrCtrl+,", click: openSettings },
       { type: "separator" }, { role: process.platform === "darwin" ? "close" : "quit" },
     ] },
     { label: "Matter", submenu: [
+      { label: "Write", accelerator: "CmdOrCtrl+1", click: () => void goTo("write.html") },
+      { label: "Record", accelerator: "CmdOrCtrl+2", click: () => void goTo("workspace.html") },
+      { type: "separator" },
       { label: "Build the Case Notebook", accelerator: "CmdOrCtrl+B", click: () => void caseNotebook() },
       { label: "Add Digests, Impeachment and Expert Premises (AI)…", click: () => void aiNotebook() },
       { label: "Check an Appellate Brief…", click: () => void appellateBrief() },
@@ -273,7 +308,7 @@ function menu() {
     ] },
     { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
     { label: "Help", submenu: [
-      { label: "Set Up the Word Panel…", click: word },
+      { label: "Set Up the Word Panel (optional)…", click: word },
       { label: "Check for a Newer Version…", click: () => shell.openExternal("https://github.com/asheynov124-pixel/atlas/releases") },
     ] },
   ]));
@@ -293,19 +328,26 @@ else app.whenReady().then(async () => {
     if (!existsSync(practiceMatter())) { const { makeSample } = await import("../scripts/make-sample.ts"); await makeSample(practiceMatter()); }
     if (!settings.matter || !existsSync(settings.matter)) settings.matter = practiceMatter();
     const status = await startService();
-    // The panel is an extra: whatever Word's folder answers, the app opens.
-    const panel = settings.wordRegistered ? undefined : await registerWord();
-    if (panel?.state === "registered") settings.wordRegistered = true;
     await save();
     menu();
     win = new BrowserWindow({ width: 1280, height: 860, title: "Litigation Suite" });
+    // Quitting or closing waits for the draft on the page to reach the disk.
+    let closing = false;
+    win.on("close", (e) => { if (closing) return; e.preventDefault(); void draftSafe().then((ok) => { if (ok) { closing = true; win?.close(); } }); });
+    // Spelling suggestions and the usual editing commands on a right click.
+    win.webContents.on("context-menu", (_e, p) => {
+      if (!p.isEditable && !p.selectionText) return;
+      const wc = win!.webContents;
+      Menu.buildFromTemplate([
+        ...p.dictionarySuggestions.map((w) => ({ label: w, click: () => wc.replaceMisspelling(w) })),
+        ...(p.misspelledWord ? [{ label: `Add "${p.misspelledWord}" to Dictionary`, click: () => { wc.session.addWordToSpellCheckerDictionary(p.misspelledWord); } }, { type: "separator" as const }] : []),
+        ...(p.isEditable ? [{ role: "cut" as const }] : []), { role: "copy" as const }, ...(p.isEditable ? [{ role: "paste" as const }] : []),
+      ]).popup();
+    });
     win.webContents.setWindowOpenHandler(({ url }) => { if (!url.startsWith(ORIGIN)) shell.openExternal(url); return { action: url.startsWith(ORIGIN) ? "allow" : "deny" }; });
     await win.loadURL(`${ORIGIN}/workspace.html`);
     title();
     console.log(`READY ${settings.matter} ${status}`);
-    if (panel) console.log(`WORD ${panel.state}`);
-    // Explained once; after that, Help > Set Up the Word Panel.
-    if (panel?.state === "blocked" && !settings.wordAsked && !process.env.LS_APP_SMOKE) { settings.wordAsked = true; await save(); void wordBlocked(); }
     if (process.env.LS_APP_SMOKE) { const r = await win.webContents.executeJavaScript("fetch('/api/record').then(r=>r.json()).then(d=>d.map(x=>x.label).join(','))"); console.log(`SMOKE record=${r} title=${win.getTitle()}`);
       // The same code the Matter menu runs, in the packaged app: build the notebook and screen a brief.
       const [{ indexMatter }, { buildNotebook }, { readParas }, { checkAppellateBrief }] = await Promise.all([import("../src/record.ts"), import("../src/notebook.ts"), import("../src/toa.ts"), import("../src/appeal.ts")]);
@@ -318,6 +360,25 @@ else app.whenReady().then(async () => {
       const rfp = checkResponses(await readParas(join(settings.matter!, "Plaintiff Responses to Document Requests (practice).docx")), "nj-state", "rfp").filter((x) => x.severity !== "info").length;
       const priv = checkPrivilegeLog(parseCsv(await readFile(join(settings.matter!, "Privilege Log (practice).csv"), "utf8")), {}).filter((x) => x.severity !== "info").length;
       console.log(`SMOKE notebook=${nb.files.join("|")} appeal-check=${brief.length} respond=${resp.length > 2000} letter=${letter.length > 2000} rfp=${rfp} privlog=${priv}`);
+      console.log(`WORD ${(await registerWord()).state}`);
+      // Draft on the Write screen, in the real window: type, save as Word, print with tables, and close without losing the last words.
+      await win.loadURL(`${ORIGIN}/write.html`);
+      const made = await win.webContents.executeJavaScript(`(async () => {
+        const wait = async (f) => { for (let i = 0; i < 100; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } throw new Error("timed out"); };
+        await wait(() => document.getElementById("saved").textContent);
+        const page = document.getElementById("page"); page.focus();
+        document.execCommand("insertText", false, "Notice must be actual or constructive. Polzo v. Cnty. of Essex, 209 N.J. 51, 67 (2012).");
+        await window.flushDraft();
+        const name = document.getElementById("name").value;
+        const r = await fetch("/api/drafts/pdf", { method: "POST", body: JSON.stringify({ name, blocks: [{ s: "body", r: [{ t: page.textContent }] }] }) });
+        document.execCommand("insertText", false, " Last words.");
+        return { name, pdf: await r.json() };
+      })()`);
+      await flushDraft();
+      const { openDraft, textOf } = await import("../src/write.ts");
+      const back = (await openDraft(settings.matter!, made.name)).blocks.map(textOf).join(" ");
+      console.log(`SMOKE write=${/209 N\.J\. 51.*Last words\.$/.test(back)} pdf=${made.pdf.pages}+${made.pdf.front} authorities=${made.pdf.authorities}`);
+      console.log("SMOKE done");
       app.quit(); }
   } catch (e) { fatal(e); app.quit(); }
 });

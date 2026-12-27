@@ -1,0 +1,22 @@
+/* The research and checking tools, shown beside the draft: in Word's side panel and on the Write screen. */
+#tools h1 { font-size: 15px; margin: 0 0 8px; }
+#tools .row { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+#tools .opt { margin-bottom: 4px; color: #333; }
+#tools select { max-width: 100%; }
+#tools select, #tools button { font: inherit; padding: 5px 8px; }
+#tools button { cursor: pointer; border: 1px solid #1d4f91; background: #1d4f91; color: #fff; border-radius: 3px; }
+#tools button.secondary { background: #fff; color: #1d4f91; }
+#tools button:disabled { opacity: .5; cursor: default; }
+#status { color: #555; margin-bottom: 8px; }
+.finding { border-left: 4px solid #999; background: #f6f6f6; padding: 6px 8px; margin-bottom: 6px; cursor: pointer; }
+.finding.error { border-color: #b3261e; } .finding.warn { border-color: #c77700; }
+.finding .where { font-weight: 600; }
+.finding .passage { color: #444; font-style: italic; margin-top: 4px; }
+#tools fieldset { border: 1px solid #c9d3e0; border-radius: 4px; margin: 0 0 12px; padding: 8px; }
+#tools legend { font-weight: 600; padding: 0 4px; }
+#terms, #heading, #side { width: 100%; box-sizing: border-box; font: inherit; padding: 5px; margin-bottom: 6px; }
+.hit { border-left: 4px solid #1d4f91; background: #f3f6fa; padding: 6px 8px; margin-bottom: 6px; }
+.hit.negative { border-color: #b3261e; } .hit.caution { border-color: #c77700; }
+.hit .cite { font-weight: 600; } .hit .tag { color: #666; font-weight: 400; }
+.hit .passage { color: #333; margin: 4px 0; } .hit .flag { color: #8a1c14; margin: 4px 0; }
+#tools .hit button { padding: 2px 8px; margin-right: 6px; } .hit a { color: #1d4f91; }
