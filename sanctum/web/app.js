@@ -2,8 +2,9 @@
 import * as V from './vault.js';
 import { openEditor } from './editor.js';
 import { openCamera } from './camera.js';
+import { openTrimmer } from './trim.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -46,6 +47,7 @@ const ICON = {
   face: '<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v4h-1M9.5 16a4 4 0 0 0 5 0"/></svg>',
   del: '<svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>',
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.3-2h5l1.3 2h1.7A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg>',
+  scissors: '<svg viewBox="0 0 24 24"><circle cx="6.5" cy="7" r="2.6"/><circle cx="6.5" cy="17" r="2.6"/><path d="M8.6 8.6 20 17M8.6 15.4 20 7"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   wand: '<svg viewBox="0 0 24 24"><path d="M5 19 15.5 8.5M13.5 6.5l4 4"/><path d="M18 3v3M16.5 4.5h3M7 4v2M6 5h2M19 14v2M18 15h2"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 7 5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-2"/></svg>',
@@ -727,6 +729,25 @@ function cameraFlow() {
   });
 }
 
+function reopenAfterSave(saved) {
+  if (!V.isUnlocked()) return;
+  renderMain();
+  if (!saved) return;
+  const source = state.tab === 'albums' && state.album ? albumItems(state.album) : state.items;
+  const sorted = sortedNewestFirst(source);
+  const i = sorted.findIndex((x) => x.id === saved.id);
+  if (i >= 0) openViewer(sorted, i);
+}
+
+function trimFlow(m) {
+  openTrimmer(m, {
+    V, h, icon, toast, sheet, confirmSheet, progressSheet, onLock,
+    storeFile: storeHeld,
+    removeItem: removeQuiet,
+    onDone: reopenAfterSave,
+  });
+}
+
 function editFlow(m) {
   openEditor(m, {
     V, h, icon, toast, sheet, confirmSheet, progressSheet, onLock,
@@ -1185,6 +1206,14 @@ function openViewer(list, startIndex) {
       editFlow(m);
     },
   }, icon('edit'));
+  const trimBtn = h('button', {
+    class: 'iconbtn', 'aria-label': 'Trim', onclick: () => {
+      const m = list[index];
+      if (!m || m.kind !== 'video') return;
+      close(true);
+      trimFlow(m);
+    },
+  }, icon('scissors'));
   const top = h('div', { class: 'v-top' },
     h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => close() }, icon('down')),
     title, h('span', { class: 'v-count' }));
@@ -1192,6 +1221,7 @@ function openViewer(list, startIndex) {
     h('button', { class: 'iconbtn', 'aria-label': 'Share', onclick: () => shareItems([list[index]]) }, icon('share')),
     favBtn,
     editBtn,
+    trimBtn,
     h('button', { class: 'iconbtn', 'aria-label': 'Info', onclick: () => infoSheet(list[index]) }, icon('info')),
     h('button', {
       class: 'iconbtn', 'aria-label': 'Delete', onclick: async () => {
@@ -1238,6 +1268,7 @@ function openViewer(list, startIndex) {
     top.querySelector('.v-count').textContent = `${index + 1} / ${list.length}`;
     favBtn.classList.toggle('on', !!m.fav);
     editBtn.hidden = m.kind === 'video';
+    trimBtn.hidden = m.kind !== 'video';
     if (currentURL) { URL.revokeObjectURL(currentURL); currentURL = null; }
     const thumb = thumbURLs.get(m.id);
     stage.replaceChildren(thumb ? h('img', { class: 'media preview', src: thumb, alt: '' }) : h('div', { class: 'spinner' }));

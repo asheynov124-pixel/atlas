@@ -365,6 +365,25 @@ video.media { width: 100%; height: auto; }
 .ed-ai { display: flex; flex-direction: column; gap: 12px; }
 .segmented.two { grid-template-columns: repeat(2, 1fr); }
 
+/* brush layer for Erase and Focus */
+.ed-wrap { position: relative; flex: 0 0 auto; }
+.ed-wrap .ed-canvas { display: block; max-width: none; max-height: none; }
+.ed-overlay { position: absolute; left: 0; top: 0; pointer-events: none; touch-action: none; opacity: .9; }
+.ed-overlay.live { pointer-events: auto; cursor: crosshair; }
+.ed-overlay.erase { opacity: .5; }
+.ed-actions { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
+.ed-actions .btn { width: auto; padding: 10px 22px; }
+.ed-actions .btn:disabled, .chip:disabled { opacity: .4; }
+.center { text-align: center; }
+
+/* trimmer */
+.trimmer .tr-title { font-weight: 600; }
+.tr-video { max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; }
+.tr-track { position: relative; height: 34px; border-radius: 8px; background: var(--surface-2); overflow: hidden; margin-bottom: 4px; }
+.tr-band { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background: rgba(207,174,116,.28); border-left: 3px solid var(--gold); border-right: 3px solid var(--gold); border-radius: 6px; }
+.tr-hidden { position: fixed; left: -10px; top: -10px; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+.tr-len { margin-right: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
 /* ---------- camera ---------- */
 
 .cam-view { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }

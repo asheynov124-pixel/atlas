@@ -261,3 +261,258 @@ export function geometry(source, sw, sh, p, maxSide) {
   ctx.drawImage(source, (-sw * s) / 2, (-sh * s) / 2, sw * s, sh * s);
   return canvas;
 }
+
+// ---------- magic eraser: multi-scale PatchMatch completion (runs on this phone) ----------
+//
+// Fills the hole pixels of an RGBA image from matching texture elsewhere in the same picture
+// (Wexler-style completion: find the closest known patch for every patch touching the hole,
+// then rebuild each hole pixel from the patches that cover it; coarse to fine).
+
+const PR = 3;                 // patch radius: 7x7 patches
+const PATCH = (2 * PR + 1) ** 2;
+
+function downLevel(img, mask, w, h) {
+  const w2 = Math.max(1, w >> 1), h2 = Math.max(1, h >> 1);
+  const o = new Float32Array(w2 * h2 * 3);
+  const m = new Uint8Array(w2 * h2);
+  for (let y = 0; y < h2; y++) {
+    for (let x = 0; x < w2; x++) {
+      let r = 0, g = 0, b = 0, n = 0, hole = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const sx = Math.min(w - 1, 2 * x + dx), sy = Math.min(h - 1, 2 * y + dy);
+          const i = sy * w + sx;
+          if (mask[i]) { hole = 1; continue; }
+          r += img[i * 3]; g += img[i * 3 + 1]; b += img[i * 3 + 2]; n++;
+        }
+      }
+      const j = y * w2 + x;
+      m[j] = hole;
+      if (n) { o[j * 3] = r / n; o[j * 3 + 1] = g / n; o[j * 3 + 2] = b / n; }
+    }
+  }
+  return { img: o, mask: m, w: w2, h: h2 };
+}
+
+// First guess for the hole: each pixel blends the nearest real pixel in each of the four
+// directions, nearer ones counting much more. Lines that cross the hole (horizons, walls)
+// carry straight through instead of bulging in from one side.
+function roughFill(img, mask, w, h) {
+  const out = new Float32Array(img);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!mask[i]) continue;
+      let r = 0, g = 0, b = 0, ws = 0;
+      const take = (j, d) => { const k = 1 / (d * d); r += img[j * 3] * k; g += img[j * 3 + 1] * k; b += img[j * 3 + 2] * k; ws += k; };
+      for (let d = 1; x - d >= 0; d++) if (!mask[i - d]) { take(i - d, d); break; }
+      for (let d = 1; x + d < w; d++) if (!mask[i + d]) { take(i + d, d); break; }
+      for (let d = 1; y - d >= 0; d++) if (!mask[i - d * w]) { take(i - d * w, d); break; }
+      for (let d = 1; y + d < h; d++) if (!mask[i + d * w]) { take(i + d * w, d); break; }
+      if (ws) { out[i * 3] = r / ws; out[i * 3 + 1] = g / ws; out[i * 3 + 2] = b / ws; }
+    }
+  }
+  img.set(out);
+}
+
+function completeLevel(L, nnfIn, iterations, rnd) {
+  const { img, mask, w, h } = L;
+  // A source patch must lie wholly in known pixels and inside the picture.
+  const holeSum = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += mask[y * w + x];
+      holeSum[(y + 1) * (w + 1) + x + 1] = holeSum[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const boxHoles = (x0, y0, x1, y1) => holeSum[(y1 + 1) * (w + 1) + x1 + 1] - holeSum[y0 * (w + 1) + x1 + 1] - holeSum[(y1 + 1) * (w + 1) + x0] + holeSum[y0 * (w + 1) + x0];
+  const valid = new Uint8Array(w * h);
+  const sources = [];
+  for (let y = PR; y < h - PR; y++) {
+    for (let x = PR; x < w - PR; x++) {
+      if (boxHoles(x - PR, y - PR, x + PR, y + PR) === 0) { valid[y * w + x] = 1; sources.push(y * w + x); }
+    }
+  }
+  // Targets: patch centres whose patch touches the hole.
+  const targets = [];
+  for (let y = PR; y < h - PR; y++) {
+    for (let x = PR; x < w - PR; x++) {
+      if (boxHoles(x - PR, y - PR, x + PR, y + PR) > 0) targets.push(y * w + x);
+    }
+  }
+  if (!sources.length || !targets.length) return null;
+  const nnf = new Int32Array(w * h).fill(-1);
+  const cost = new Float32Array(w * h);
+  // Real pixels count fully; pixels still being guessed count less, so the true surroundings lead.
+  const trust = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) trust[i] = mask[i] ? 0.3 : 1;
+  const dist = (t, s, best) => {
+    let d = 0;
+    const tx = t % w, ty = (t / w) | 0, sx = s % w, sy = (s / w) | 0;
+    for (let dy = -PR; dy <= PR; dy++) {
+      let tp = (ty + dy) * w + tx - PR;
+      let ti = tp * 3, si = ((sy + dy) * w + sx - PR) * 3;
+      for (let dx = -PR; dx <= PR; dx++) {
+        const a = img[ti] - img[si], b = img[ti + 1] - img[si + 1], c = img[ti + 2] - img[si + 2];
+        d += (a * a + b * b + c * c) * trust[tp];
+        ti += 3; si += 3; tp++;
+      }
+      if (d >= best) return d;
+    }
+    return d;
+  };
+  for (const t of targets) {
+    let s = nnfIn ? nnfIn[t] : -1;
+    if (s < 0 || !valid[s]) s = sources[(rnd() * sources.length) | 0];
+    nnf[t] = s;
+    cost[t] = dist(t, s, Infinity);
+  }
+  const maxR = Math.max(w, h);
+  for (let it = 0; it < iterations; it++) {
+    // PatchMatch: a few passes of propagation and random search.
+    for (let pass = 0; pass < 2; pass++) {
+      const fwd = pass % 2 === 0;
+      const step = fwd ? 1 : -1;
+      for (let k = fwd ? 0 : targets.length - 1; fwd ? k < targets.length : k >= 0; k += step) {
+        const t = targets[k];
+        const tx = t % w;
+        let best = cost[t], bs = nnf[t];
+        const tryS = (s) => {
+          if (s < 0 || s >= w * h || !valid[s] || s === bs) return;
+          const d = dist(t, s, best);
+          if (d < best) { best = d; bs = s; }
+        };
+        // propagate from the neighbour already visited in this pass
+        const nx = t - step, ny = t - step * w;
+        if (tx - step >= 0 && tx - step < w && nnf[nx] >= 0) { const s = nnf[nx] + step; if ((s % w) === ((nnf[nx] % w) + step)) tryS(s); }
+        if (ny >= 0 && ny < w * h && nnf[ny] >= 0) tryS(nnf[ny] + step * w);
+        // random search around the current best, shrinking
+        for (let r = maxR; r >= 1; r >>= 1) {
+          const bx = bs % w, by = (bs / w) | 0;
+          const sx = Math.round(bx + (rnd() * 2 - 1) * r), sy = Math.round(by + (rnd() * 2 - 1) * r);
+          if (sx >= 0 && sy >= 0 && sx < w && sy < h) tryS(sy * w + sx);
+        }
+        // and a fully random jump now and then, so texture from anywhere can win
+        tryS(sources[(rnd() * sources.length) | 0]);
+        nnf[t] = bs; cost[t] = best;
+      }
+    }
+    // Vote: rebuild each hole pixel from every chosen patch that covers it, trusting close matches more.
+    const acc = new Float32Array(w * h * 4);
+    let sigma = 0;
+    for (const t of targets) sigma += cost[t];
+    sigma = Math.max(1, (sigma / targets.length) / PATCH);
+    for (const t of targets) {
+      const s = nnf[t];
+      const wgt = Math.exp(-(cost[t] / PATCH) / (2 * sigma));
+      const tx = t % w, ty = (t / w) | 0, sx = s % w, sy = (s / w) | 0;
+      for (let dy = -PR; dy <= PR; dy++) {
+        for (let dx = -PR; dx <= PR; dx++) {
+          const q = (ty + dy) * w + tx + dx;
+          if (!mask[q]) continue;
+          const p = ((sy + dy) * w + sx + dx) * 3;
+          acc[q * 4] += img[p] * wgt; acc[q * 4 + 1] += img[p + 1] * wgt; acc[q * 4 + 2] += img[p + 2] * wgt; acc[q * 4 + 3] += wgt;
+        }
+      }
+    }
+    for (let q = 0; q < w * h; q++) {
+      if (!mask[q] || acc[q * 4 + 3] === 0) continue;
+      const k = acc[q * 4 + 3];
+      img[q * 3] = acc[q * 4] / k; img[q * 3 + 1] = acc[q * 4 + 1] / k; img[q * 3 + 2] = acc[q * 4 + 2] / k;
+    }
+    for (const t of targets) cost[t] = dist(t, nnf[t], Infinity);
+  }
+  return nnf;
+}
+
+// rgba: Uint8ClampedArray (modified in place), mask: Uint8Array (1 = erase). onStep(fraction) may return a promise.
+export async function inpaint(rgba, w, h, mask, onStep) {
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const img = new Float32Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) { img[i * 3] = rgba[i * 4]; img[i * 3 + 1] = rgba[i * 4 + 1]; img[i * 3 + 2] = rgba[i * 4 + 2]; }
+  const levels = [{ img, mask, w, h }];
+  while (levels.length < 6) {
+    const L = levels[levels.length - 1];
+    // Too coarse and the layout blurs together (sky meets grass early, texture creeps in): stop at ~96 px.
+    if (Math.min(L.w, L.h) / 2 < 96) break;
+    levels.push(downLevel(L.img, L.mask, L.w, L.h));
+  }
+  const top = levels[levels.length - 1];
+  roughFill(top.img, top.mask, top.w, top.h);
+  let nnf = null;
+  for (let li = levels.length - 1; li >= 0; li--) {
+    const L = levels[li];
+    if (nnf && li < levels.length - 1) {
+      // carry the coarser match up one level, then let it guide this level's first fill
+      const C = levels[li + 1];
+      const up = new Int32Array(L.w * L.h).fill(-1);
+      for (let y = 0; y < L.h; y++) {
+        for (let x = 0; x < L.w; x++) {
+          const cx = Math.min(C.w - 1, x >> 1), cy = Math.min(C.h - 1, y >> 1);
+          const s = nnf[cy * C.w + cx];
+          if (s < 0) continue;
+          const sx = Math.min(L.w - 1 - PR, Math.max(PR, (s % C.w) * 2 + (x & 1)));
+          const sy = Math.min(L.h - 1 - PR, Math.max(PR, ((s / C.w) | 0) * 2 + (y & 1)));
+          up[y * L.w + x] = sy * L.w + sx;
+        }
+      }
+      // first estimate of the hole from the coarser level's colours
+      for (let y = 0; y < L.h; y++) {
+        for (let x = 0; x < L.w; x++) {
+          const i = y * L.w + x;
+          if (!L.mask[i]) continue;
+          const j = Math.min(C.h - 1, y >> 1) * C.w + Math.min(C.w - 1, x >> 1);
+          L.img[i * 3] = C.img[j * 3]; L.img[i * 3 + 1] = C.img[j * 3 + 1]; L.img[i * 3 + 2] = C.img[j * 3 + 2];
+        }
+      }
+      nnf = up;
+    }
+    const iters = li === 0 ? 4 : li === levels.length - 1 ? 8 : 5;
+    const out = completeLevel(L, nnf, iters, rnd);
+    if (out) nnf = out;
+    if (onStep) await onStep((levels.length - li) / levels.length);
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (!mask[i]) continue;
+    rgba[i * 4] = img[i * 3]; rgba[i * 4 + 1] = img[i * 3 + 1]; rgba[i * 4 + 2] = img[i * 3 + 2];
+  }
+}
+
+// ---------- focus (portrait-style background blur) ----------
+
+// keep: Float32Array 0..1 per pixel (1 = stays sharp). radius in pixels.
+export function focusBlur(src, keep, radius) {
+  const { width: w, height: h } = src;
+  const r = Math.max(1, Math.round(radius / 2));
+  // three box passes approximate a smooth lens blur
+  let bl = boxBlur(src.data, w, h, r);
+  bl = boxBlur(bl, w, h, r);
+  bl = boxBlur(bl, w, h, r);
+  const out = new ImageData(w, h);
+  const o = out.data, s = src.data;
+  for (let i = 0, p = 0; p < w * h; p++, i += 4) {
+    const k = keep[p];
+    o[i] = s[i] * k + bl[i] * (1 - k);
+    o[i + 1] = s[i + 1] * k + bl[i + 1] * (1 - k);
+    o[i + 2] = s[i + 2] * k + bl[i + 2] * (1 - k);
+    o[i + 3] = s[i + 3];
+  }
+  return out;
+}
+
+export function radialKeep(w, h, cx, cy, size) {
+  const keep = new Float32Array(w * h);
+  const m = Math.min(w, h);
+  const inner = (size / 100) * 0.55 * m;
+  const feather = Math.max(1, inner * 0.7);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot(x - cx * w, (y - cy * h) * 0.85);
+      const t = Math.min(1, Math.max(0, (d - inner) / feather));
+      keep[y * w + x] = 1 - t * t * (3 - 2 * t);
+    }
+  }
+  return keep;
+}
