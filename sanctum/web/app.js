@@ -1,7 +1,9 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
+import { openEditor } from './editor.js';
+import { openCamera } from './camera.js';
 
-const VERSION = '1.0.5';
+const VERSION = '1.1.0';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -43,6 +45,15 @@ const ICON = {
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>',
   face: '<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v4h-1M9.5 16a4 4 0 0 0 5 0"/></svg>',
   del: '<svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.7l1.3-2h5l1.3 2h1.7A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+  wand: '<svg viewBox="0 0 24 24"><path d="M5 19 15.5 8.5M13.5 6.5l4 4"/><path d="M18 3v3M16.5 4.5h3M7 4v2M6 5h2M19 14v2M18 15h2"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 7 5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-2"/></svg>',
+  rotate: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg>',
+  flip: '<svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M9 7 4 17h5zM15 7l5 10h-5z"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  switch: '<svg viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14.5-3M20 15a8 8 0 0 1-14.5 3"/><path d="M19 3v3.5h-3.5M5 21v-3.5h3.5"/></svg>',
   folderPlus: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/></svg>',
 };
 
@@ -103,6 +114,8 @@ function toast(msg) {
 }
 
 const openSheets = new Set();
+const lockHooks = new Set(); // full-screen tools (camera, editor) that must close and drop decrypted data on lock
+const onLock = (fn) => { lockHooks.add(fn); return () => lockHooks.delete(fn); };
 
 function sheet(content, opts = {}) {
   const backdrop = h('div', { class: 'backdrop' });
@@ -492,8 +505,9 @@ function doLock() {
   state.albums = [];
   state.selecting = false;
   state.selected.clear();
+  for (const fn of [...lockHooks]) { try { fn(); } catch (e) { console.error(e); } }
   for (const close of [...openSheets]) close(); // lets pending waits finish and drop decrypted files
-  document.querySelectorAll('.sheet-wrap, .viewer').forEach((n) => n.remove());
+  document.querySelectorAll('.sheet-wrap, .viewer, .editor, .camera').forEach((n) => n.remove());
   renderLock();
 }
 
@@ -540,9 +554,9 @@ function renderMain() {
 
 // ---------- import ----------
 
-function pickFiles(accept, multiple = true) {
+function pickFiles(accept, multiple = true, capture = null) {
   return new Promise((resolve) => {
-    const input = h('input', { type: 'file', accept, multiple, class: 'hidden-input' });
+    const input = h('input', { type: 'file', accept, multiple, capture, class: 'hidden-input' });
     document.body.append(input);
     state.suspendLock++;
     let settled = false;
@@ -678,6 +692,47 @@ async function importFlow(targetAlbum) {
   renderMain();
   if (ok) deleteOriginalsSheet(ok);
   if (failed.length) toast(failed.length + ' could not be saved. Storage may be full.');
+}
+
+// ---------- private camera & editor ----------
+
+async function storeHeld(file, extra) {
+  state.suspendLock++; // finish sealing even if the phone is put down
+  try { return await storeFile(file, extra); } finally { state.suspendLock--; }
+}
+
+async function removeQuiet(m) {
+  await V.deleteItem(m);
+  const url = thumbURLs.get(m.id);
+  if (url) { URL.revokeObjectURL(url); thumbURLs.delete(m.id); }
+  state.items = state.items.filter((x) => x.id !== m.id);
+}
+
+function cameraFlow() {
+  openCamera({
+    h, icon, toast, onLock, state,
+    pickFiles,
+    storeFile: storeHeld,
+    onDone: (count) => { if (V.isUnlocked()) { renderMain(); if (count) toast(`${count} sealed. They never touched your Camera Roll.`); } },
+  });
+}
+
+function editFlow(m) {
+  openEditor(m, {
+    V, h, icon, toast, sheet, confirmSheet, progressSheet, onLock,
+    settings: () => state.settings,
+    storeFile: storeHeld,
+    removeItem: removeQuiet,
+    onDone: (saved) => {
+      if (!V.isUnlocked()) return;
+      renderMain();
+      if (saved) {
+        const sorted = sortedNewestFirst(state.items);
+        const i = sorted.findIndex((x) => x.id === saved.id);
+        if (i >= 0) openViewer(sorted, i);
+      }
+    },
+  });
 }
 
 function deleteOriginalsSheet(count) {
@@ -826,6 +881,7 @@ function renderLibrary(content) {
   content.append(
     header('Library', countLabel(list), [
       list.length ? selectToggle() : null,
+      h('button', { class: 'roundbtn ghost', 'aria-label': 'Private camera', onclick: () => cameraFlow() }, icon('camera')),
       h('button', { class: 'roundbtn', 'aria-label': 'Import', onclick: () => importFlow() }, icon('plus')),
     ]),
     grid(list, {
@@ -844,6 +900,8 @@ const SMART = [
   { id: 'videos', name: 'Videos', test: (m) => m.kind === 'video' },
   { id: 'photos', name: 'Photos', test: (m) => m.kind !== 'video' },
   { id: 'studio', name: 'Studio', test: (m) => m.source === 'studio' },
+  { id: 'camera', name: 'Taken in Sanctum', test: (m) => m.source === 'camera' },
+  { id: 'edited', name: 'Edited', test: (m) => !!m.editedFrom },
 ];
 
 function albumItems(album) {
@@ -1107,12 +1165,21 @@ function openViewer(list, startIndex) {
   const stage = h('div', { class: 'stage' });
   const title = h('div', { class: 'v-title' });
   const favBtn = h('button', { class: 'iconbtn', 'aria-label': 'Favorite' }, icon('heart'));
+  const editBtn = h('button', {
+    class: 'iconbtn', 'aria-label': 'Edit', onclick: () => {
+      const m = list[index];
+      if (!m || m.kind === 'video') return;
+      close(true);
+      editFlow(m);
+    },
+  }, icon('edit'));
   const top = h('div', { class: 'v-top' },
     h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: () => close() }, icon('down')),
     title, h('span', { class: 'v-count' }));
   const bottom = h('div', { class: 'v-bottom' },
     h('button', { class: 'iconbtn', 'aria-label': 'Share', onclick: () => shareItems([list[index]]) }, icon('share')),
     favBtn,
+    editBtn,
     h('button', { class: 'iconbtn', 'aria-label': 'Info', onclick: () => infoSheet(list[index]) }, icon('info')),
     h('button', {
       class: 'iconbtn', 'aria-label': 'Delete', onclick: async () => {
@@ -1151,6 +1218,7 @@ function openViewer(list, startIndex) {
     title.textContent = fmtDate.format(new Date(when(m)));
     top.querySelector('.v-count').textContent = `${index + 1} / ${list.length}`;
     favBtn.classList.toggle('on', !!m.fav);
+    editBtn.hidden = m.kind === 'video';
     if (currentURL) { URL.revokeObjectURL(currentURL); currentURL = null; }
     const thumb = thumbURLs.get(m.id);
     stage.replaceChildren(thumb ? h('img', { class: 'media preview', src: thumb, alt: '' }) : h('div', { class: 'spinner' }));
@@ -1171,11 +1239,11 @@ function openViewer(list, startIndex) {
     }
   }
 
-  function close() {
+  function close(quiet) {
     if (currentURL) URL.revokeObjectURL(currentURL);
     viewer.classList.remove('open');
     setTimeout(() => viewer.remove(), 250);
-    renderMain();
+    if (quiet !== true) renderMain();
   }
 
   // gestures: swipe left/right, swipe down to close, tap for chrome, double tap to zoom, drag to pan when zoomed

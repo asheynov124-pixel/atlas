@@ -1,11 +1,14 @@
 // Offline shell. Caches only the app's own files; your photos live in IndexedDB, never here.
-const CACHE = 'sanctum-web-1.0.5';
+const CACHE = 'sanctum-web-1.1.0';
 const SHELL = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './vault.js',
+  './photo-engine.js',
+  './editor.js',
+  './camera.js',
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',
