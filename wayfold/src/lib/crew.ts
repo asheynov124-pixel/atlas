@@ -32,7 +32,7 @@ export const CREW: Agent[] = [
     id: "voss",
     name: "Dr. Voss",
     job: "Research and deep dives",
-    color: "#2F7DC0",
+    color: "#2B669C",
     model: "sonnet",
     role: "Research",
     does: "Searches the web, checks sources and cites them.",
@@ -46,7 +46,7 @@ export const CREW: Agent[] = [
     id: "chassis",
     name: "Chassis",
     job: "Builds apps",
-    color: "#1E9A8A",
+    color: "#1C786B",
     model: "sonnet",
     role: "Build",
     does: "Builds small web apps that run right in the chat.",
@@ -60,7 +60,7 @@ export const CREW: Agent[] = [
     id: "vee",
     name: "Vee",
     job: "Social posts",
-    color: "#E0559A",
+    color: "#B23F70",
     model: "sonnet",
     role: "Social",
     does: "Hooks, posts, captions and short video scripts.",
@@ -73,7 +73,7 @@ export const CREW: Agent[] = [
     id: "quill",
     name: "Quill",
     job: "Writing and editing",
-    color: "#E3A81E",
+    color: "#93660F",
     model: "opus",
     role: "Write",
     does: "Drafts and edits in plain, sharp English.",
@@ -87,7 +87,7 @@ export const CREW: Agent[] = [
     id: "milo",
     name: "Milo",
     job: "Second opinions and fact checks",
-    color: "#E5662C",
+    color: "#BB4A24",
     model: "opus",
     role: "Second opinion",
     does: "Finds the holes in a plan and makes the call.",
@@ -101,7 +101,7 @@ export const CREW: Agent[] = [
     id: "pip",
     name: "Pip",
     job: "Inbox and calendar",
-    color: "#7A68D8",
+    color: "#6757AB",
     model: "sonnet",
     role: "Admin",
     does: "Emails, schedules and to-do lists.",
@@ -114,7 +114,7 @@ export const CREW: Agent[] = [
     id: "blip",
     name: "Blip",
     job: "Your guide",
-    color: "#49A34B",
+    color: "#3D7D40",
     model: "sonnet",
     role: "Everyday",
     does: "Quick answers to everything else.",
@@ -237,4 +237,10 @@ export const THINK_KEYS = Object.keys(THINKING) as ThinkKey[];
 
 export function isThinkKey(x: unknown): x is ThinkKey {
   return typeof x === "string" && x in THINKING;
+}
+
+/** Who greets you when nobody's picked: a different one each day, but never Blip, who isn't on the map. */
+export function hostOf(day: Date): Agent {
+  const n = Math.floor(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / 86_400_000);
+  return CREW[n % (CREW.length - 1)];
 }

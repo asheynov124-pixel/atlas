@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Overpass } from "next/font/google";
+import { Newsreader, Overpass } from "next/font/google";
 import "./globals.css";
 
 const overpass = Overpass({ subsets: ["latin"], variable: "--font" });
+// The crew's own words
+const newsreader = Newsreader({ subsets: ["latin"], weight: "400", style: "italic", variable: "--voice" });
 
 export const metadata: Metadata = {
   title: "Wayfold",
@@ -25,7 +27,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={overpass.variable}>
+    <html lang="en" className={`${overpass.variable} ${newsreader.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { AGENTS, COUNCIL, CREW, hostOf, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import { findApp, savedKey, versionsOf } from "@/lib/apps";
 import { ACCEPT, MOST, attach, fits, readFile, saveData, type FileRef } from "@/lib/files";
 import type { Kept } from "@/lib/kept";
@@ -165,6 +165,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }, [screen.fresh]);
 
   const active = useMemo(() => (route.view === "chat" && chats.find((c) => c.id === route.id)) || null, [chats, route]);
+  // Whose line is on the home page: the one you picked, or someone new each day.
+  const host = newAgent === "auto" ? hostOf(new Date()) : AGENTS[newAgent];
   const pick: Pick = active ? (active.autoPick ? "auto" : active.agentId) : newAgent;
   const model: ModelKey = active ? active.model : newModel;
   const agent = pick === "auto" ? null : AGENTS[pick];
@@ -738,14 +740,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             {spendButton}
             {screenButtons}
           </header>
-        ) : (
-          <header className="bar">
-            <h1 className="phone-only">Wayfold</h1>
-            <h1 className="wide-only">Where to{name && `, ${name}`}?</h1>
-            {spendButton}
-            {screenButtons}
-          </header>
-        )}
+        ) : null}
 
         <div
           className="scroll"
@@ -795,58 +790,74 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               ))}
             </div>
           ) : (
-            sh.loaded &&
-            !(lost && !chats.length) && (
-              <div className="home">
-                <MapPicker who={newAgent} onPick={setAgent} />
-                {!tripping && (
-                  <button className="row trip-row" onClick={() => {
-                      setThree(false);
-                      setTripping(true);
-                    }}
-                  >
-                    <span className="row-icon">
-                      <Icon d={I.trip} size={24} />
-                    </span>
-                    <span className="row-text">
-                      <b>Send the crew on a trip</b>
-                      <small>For bigger jobs. They work while you&apos;re away.</small>
-                    </span>
-                  </button>
-                )}
-                {newAgent !== "auto" ? (
-                  <section>
-                    <h2 className="cap">
-                      {AGENTS[newAgent].name}: “{AGENTS[newAgent].hello}”
-                    </h2>
-                    <Row icon={<Figure who={newAgent} size={34} />} title={AGENTS[newAgent].example} note="Tap to try this one" onClick={() => setDraft(AGENTS[newAgent as AgentId].example)} />
-                  </section>
-                ) : recent.length ? (
-                  <section>
-                    <h2 className="cap">Pick up where you left off</h2>
-                    {recent.map((c) => (
-                      <Row key={c.id} icon={<Figure who={c.autoPick ? "auto" : c.agentId} size={34} />} title={c.title} note={`${whenShort(c.updatedAt)}. ${snippetOf(c)}`} onClick={() => openChat(c.id)} />
-                    ))}
-                  </section>
-                ) : (
-                  <section>
-                    <h2 className="cap">Not sure where to start?</h2>
-                    {STARTERS.map((id) => (
-                      <Row
-                        key={id}
-                        icon={<Figure who={id} size={34} />}
-                        title={AGENTS[id].example}
-                        note={`${AGENTS[id].name}, ${AGENTS[id].role}`}
-                        onClick={() => {
-                          setAgent(id);
-                          setDraft(AGENTS[id].example);
+            <div className="front">
+              <header className="bar">
+                <h1 className="phone-only">Wayfold</h1>
+                <h1 className="wide-only">Where to{name && `, ${name}`}?</h1>
+                {spendButton}
+                {screenButtons}
+              </header>
+              <MapPicker who={newAgent} onPick={setAgent} />
+              {sh.loaded && !(lost && !chats.length) && (
+                <div className="home">
+                  <div className="voice">
+                    <p className="says">“{host.hello.replaceAll("'", "’")}”</p>
+                    <p>
+                      <b>
+                        {host.name}, {host.role}.
+                      </b>{" "}
+                      {host.does}
+                    </p>
+                  </div>
+                  <div>
+                    {!tripping && (
+                      <button className="row trip-row" onClick={() => {
+                          setThree(false);
+                          setTripping(true);
                         }}
-                      />
-                    ))}
-                  </section>
-                )}
-              </div>
-            )
+                      >
+                        <span className="row-icon">
+                          <Icon d={I.trip} size={24} />
+                        </span>
+                        <span className="row-text">
+                          <b>Send the crew on a trip</b>
+                          <small>For bigger jobs. They work while you&apos;re away.</small>
+                        </span>
+                      </button>
+                    )}
+                    {newAgent !== "auto" ? (
+                      <section>
+                        <h2 className="cap">Something to ask</h2>
+                        <Row icon={<Figure who={newAgent} size={34} />} title={AGENTS[newAgent].example} note="Tap to try this one" onClick={() => setDraft(AGENTS[newAgent as AgentId].example)} />
+                      </section>
+                    ) : recent.length ? (
+                      <section>
+                        <h2 className="cap">Pick up where you left off</h2>
+                        {recent.map((c) => (
+                          <Row key={c.id} icon={<Figure who={c.autoPick ? "auto" : c.agentId} size={34} />} title={c.title} note={`${whenShort(c.updatedAt)}. ${snippetOf(c)}`} onClick={() => openChat(c.id)} />
+                        ))}
+                      </section>
+                    ) : (
+                      <section>
+                        <h2 className="cap">Not sure where to start?</h2>
+                        {STARTERS.map((id) => (
+                          <Row
+                            key={id}
+                            icon={<Figure who={id} size={34} />}
+                            title={AGENTS[id].example}
+                            note={`${AGENTS[id].name}, ${AGENTS[id].role}`}
+                            onClick={() => {
+                              setAgent(id);
+                              setDraft(AGENTS[id].example);
+                            }}
+                          />
+                        ))}
+                      </section>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
 

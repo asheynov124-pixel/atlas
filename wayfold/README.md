@@ -110,7 +110,7 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: trips. `TripCard`, `TripMap` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
-- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `MapPicker`, `ChatList`, `Reply`, `Sheets`, `Figures` (the crew, drawn as folded paper)
+- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `MapPicker`, `ChatList`, `Reply`, `Sheets`, `Figures` (the crew's symbols), `Terrain` (the land under every map). The land itself is drawn by `node scripts/chart.mjs`
 - `src/app/globals.css`: colors for day and night, and all the styling
 - `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and roads, skill search, the daily limit, page addresses (tested)
 - `src/app/api/credits/route.ts`: what's left in your Vercel AI Gateway credit

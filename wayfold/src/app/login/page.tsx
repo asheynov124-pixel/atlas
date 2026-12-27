@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Mark } from "@/components/Figures";
+import { Terrain, useLight } from "@/components/Terrain";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");
@@ -28,7 +29,8 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="login">
+    <main className="map login" data-light={useLight()}>
+      <Terrain />
       <form onSubmit={submit}>
         <Mark size={76} />
         <h1>Wayfold</h1>
