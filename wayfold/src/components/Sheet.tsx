@@ -1,23 +1,37 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { I, Icon } from "./Figures";
 
 let closedAt = -1000; // when the last sheet went away
+let opener: HTMLElement | null = null; // what you pressed to open it, kept as one sheet leads to the next
 
 /** A panel over the app: from the bottom on phones, in the middle on wide screens. Escape or a tap outside closes it. */
 export function Sheet({ title, tall, onClose, children }: { title: string; tall?: boolean; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // A layout effect, so it's undone while the panel is still on the page: that's what puts the cursor back.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
+    const swap = performance.now() - closedAt < 150;
+    const on = document.activeElement as HTMLElement | null;
+    if (!swap || !opener?.isConnected) opener = on && on !== document.body ? on : null;
     // Going from one sheet to the next swaps them in place. Sliding up again would look like a glitch.
-    if (performance.now() - closedAt < 150) d.classList.add("swap");
+    if (swap) d.classList.add("swap");
     if (!d.open) d.showModal();
     d.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true });
     return () => {
       d.close();
       closedAt = performance.now();
+      // Nothing to go back to: what opened it is gone, or never had the cursor (Safari doesn't give it to buttons).
+      setTimeout(() => {
+        if (document.activeElement !== document.body || document.querySelector("dialog[open]")) return;
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        // It can be there and still not take the cursor: it was switched off by what you chose.
+        if (document.activeElement !== document.body || window.matchMedia("(pointer: coarse)").matches) return;
+        const box = document.querySelector<HTMLElement>(".main.on textarea");
+        (box?.offsetParent ? box : document.querySelector<HTMLElement>(".main.on .turn:last-child .tripping h3"))?.focus({ preventScroll: true });
+      }, 60);
     };
   }, []);
   return (

@@ -15,6 +15,7 @@ const LEAVE = new Set(["Markdown", "Sources"]);
 function expand(node, path) {
   if (Array.isArray(node)) return node.map((n, i) => expand(n, path + "/" + (n?.key ?? i)));
   if (!node || typeof node !== "object") return node;
+  if (node.type?.prototype?.render) return expand(node.props.children, path + ":" + node.type.name + (node.key ?? "")); // only the guard around a screen
   if (typeof node.type === "function" && !LEAVE.has(node.type.name)) {
     const spot = path + ":" + node.type.name + (node.key ?? "");
     seen.add(spot);
@@ -42,8 +43,10 @@ export const useCallback = (fn, deps) => useMemo(() => fn, deps);
 export const useEffect = (fn, deps) => { const c = cell(() => ({})); if (!same(c.deps, deps)) { c.deps = deps; effects.push(() => { c.off?.(); c.off = fn(); }); } };
 export const useLayoutEffect = useEffect;
 export const useDeferredValue = (v) => v;
+export const useId = () => "id";
 export const memo = (part) => part;
 export const Fragment = Symbol("Fragment");
+export class Component { constructor(props) { this.props = props; } setState() {} }
 export const useSyncExternalStore = (listen, get) => { const c = cell(() => ({})); useEffect(() => listen(redraw), []); return (c.v = get()); };
 `;
 const REACT = "data:text/javascript," + encodeURIComponent(HOOKS);
@@ -56,8 +59,14 @@ globalThis.setInterval = (...a) => every(...a).unref(); // the app's clock shoul
 
 const stored = new Map();
 globalThis.localStorage ??= { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, String(v)), removeItem: (k) => void stored.delete(k) };
+globalThis.requestAnimationFrame ??= (f) => setTimeout(f, 0);
 globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), location: {}, scrollY: 0 });
-globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible", getElementById: () => null });
+globalThis.document = Object.assign(new EventTarget(), {
+  visibilityState: "visible",
+  getElementById: () => null,
+  querySelector: () => null,
+  documentElement: { classList: { add() {}, remove() {}, toggle() {} }, style: { setProperty() {} } },
+});
 
 /** Requests to /api/chat, newest last. Each can be answered a line at a time. */
 export const requests = [];

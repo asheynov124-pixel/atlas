@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { TANK_KEY, all, box, button, byClass, enter, press, requests, settle, type } from "./helpers/screen.mjs";
 
 const spent = () => JSON.parse(localStorage.getItem(TANK_KEY) ?? '{"spent":0}').spent;
-const FORK = "Start a new road from here";
+const FORK = "Copy this chat from here";
 const MORE = "Add to your message";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -104,7 +104,7 @@ test("three takes under an answer asks your last question again, as often as you
   assert.equal(byClass("prose").length, 9);
 });
 
-test("nothing else starts while a new road is opening", async () => {
+test("nothing else starts while a copy is opening", async () => {
   (await ask("Tea or coffee?")).finish({ t: "Tea." }, { done: true, cost: 0 });
   await settle();
   requests.length = 0;
@@ -131,7 +131,7 @@ test("nothing else starts while a new road is opening", async () => {
   await settle();
 });
 
-test("starting a new road twice makes one copy", async () => {
+test("copying a chat twice makes one copy", async () => {
   (await ask("Copy me")).finish({ t: "Done." }, { done: true, cost: 0 });
   await settle();
   const chats = () => byClass("chatrow").filter((t) => t.includes("Copy me")).length;
@@ -216,7 +216,7 @@ test("the Portal under an older answer leaves this chat as it is", async () => {
   requests[3].finish({ t: "Mine wins." }, { done: true, cost: 0 });
   await settle();
   assert.deepEqual(byClass("prose"), ["One.", "Mine.", "Mine.", "Mine."]);
-  await press("2 roads");
+  await press("2 copies");
   await press("The original");
   assert.deepEqual(byClass("prose"), ["One.", "Two."]);
 });
@@ -294,7 +294,7 @@ test("a verdict is asked for once, from the takes that came through, and goes al
   assert.match(requests[3].body.messages.at(-2).content, /Rent\.[\s\S]*Buy\./);
   requests[3].finish({ t: "Rent for now.\n\nIt keeps you free." }, { done: true, cost: 0 });
   await settle();
-  assert.equal(all((n) => n.type === "h2" && n.props.children === "Rent for now.").length, 1);
+  assert.equal(all((n) => n.type === "h4" && n.props.children === "Rent for now.").length, 1);
   (await ask("Why?")).finish({ t: "Because." }, { done: true, cost: 0 });
   await settle();
   assert.match(requests.at(-1).body.messages.at(-2).content, /\*\*Verdict:\*\* Rent for now\./);

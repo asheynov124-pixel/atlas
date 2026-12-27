@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { savedKey } from "@/lib/apps";
+import { loadAside, saveAside } from "@/lib/aside";
 import { filesIn, loadData, saveData, tidy } from "@/lib/files";
+import { changedCount } from "@/lib/front";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { readBackup, settle } from "@/lib/merge";
-import { hashOfAll, parseAll, roomFor, type Route, type Screen } from "@/lib/route";
+import { hashOfAll, matchScreens, parseAll, roomFor, type Route, type Screen } from "@/lib/route";
 import type { SkillInfo } from "@/lib/skills";
 import { DEFAULT_LIMIT, addSpent, allowMore, loadLimit, loadSpent, roomToday, saveLimit } from "@/lib/spend";
 import type { Chat } from "@/lib/store";
@@ -15,6 +17,7 @@ import * as vault from "@/lib/vault";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
 import { I, Icon, Mark } from "./Figures";
+import { Guard } from "./Guard";
 import type { CheckNote, Checking } from "./KeptView";
 import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
 import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
@@ -25,6 +28,8 @@ const NO_KEPT: Kept[] = [];
 const setChats = vault.chats.set;
 const setKept = vault.kept.set;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const hasWords = (x?: Pick<Screen, "draft" | "files">) => !!x?.draft?.trim() || !!x?.files?.length;
+type Shut = Pick<Screen, "draft" | "files"> & { route: Route };
 const showing = (s: Screen) => (s.route.view === "chat" ? s.route.id : undefined);
 
 const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
@@ -56,10 +61,15 @@ export default function Wayfold() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [you, setYou] = useState<You>({ notes: "" });
   const [owner, setOwner] = useState(""); // the name set on the server
+  const [aside, setSeen] = useState<ReadonlySet<string>>(new Set()); // news you've seen or set aside
   const fileRef = useRef<HTMLInputElement>(null);
   const checkAbort = useRef<AbortController | null>(null);
   const runs = useRef(new Map<string, AbortController>());
   const keys = useRef(1);
+  const unsent = useRef(new Map<number, Pick<Screen, "draft" | "files">>()); // what each screen has in its box
+  const shut = useRef<Shut[]>([]); // screens closed with something still in the box, newest last
+  const deleted = useRef(new Set<string>()); // chats deleted in this window, so Back into one isn't news
+  const [awake, setAwake] = useState(false); // the page address has been read
   // What's on screen, right even before the next render.
   const live = useRef({ screens, at });
   live.current = { screens, at };
@@ -107,6 +117,7 @@ export default function Wayfold() {
     setSpent(loadSpent());
     setLimit(loadLimit());
     setYou(loadYou());
+    setSeen(loadAside());
     void vault.start().then(() => {
       setLoaded(true);
       void sync.start(setYou);
@@ -123,27 +134,50 @@ export default function Wayfold() {
   }, []);
 
   /** Change what's on screen, and the page address with it so Back and reload work. */
-  const show = useCallback((next: Screen[], focus: number, push = true) => {
+  const show = useCallback((next: Screen[], focus: number, push: boolean | "replace" = true, keepSheet = false) => {
     live.current = { screens: next, at: focus };
     setScreens(next);
     setAt(focus);
-    setSheet(null);
+    if (!keepSheet) setSheet(null);
     const hash = hashOfAll(next.map((s) => s.route));
-    if (push && window.history && window.location.hash !== hash) window.history.pushState(null, "", hash);
+    if (!push || !window.history || window.location.hash === hash) return;
+    if (push === "replace") window.history.replaceState(null, "", hash);
+    else window.history.pushState(null, "", hash);
   }, []);
 
   useEffect(() => {
     const read = () => {
       const now = live.current;
-      const next = parseAll(window.location.hash ?? "").map((route, i): Screen => (now.screens[i] ? { ...now.screens[i], route } : { key: ++keys.current, route, fresh: 0 }));
+      const next = matchScreens(now.screens, parseAll(window.location.hash ?? ""), () => ++keys.current).map((s) => {
+        // Forward brings a closed screen back, with what was in it.
+        const i = now.screens.some((x) => x.key === s.key) ? -1 : shut.current.findLastIndex((x) => hashOfAll([x.route]) === hashOfAll([s.route]));
+        if (i < 0) return s;
+        const [{ draft, files }] = shut.current.splice(i, 1);
+        setToast(null);
+        return { ...s, draft, files };
+      });
       show(next, next.some((s) => s.key === now.at) ? now.at : next[0].key, false);
+      // Back can close a screen. What was being written there isn't lost with it.
+      now.screens.forEach((s, i) => !next.some((x) => x.key === s.key) && closedRef.current(s, i));
     };
     read();
+    setAwake(true);
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, [show]);
 
-  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route } : s)), live.current.at), [show]);
+  // Until the address is read, the page can't know whether it's opening on the front page (see page.tsx).
+  useLayoutEffect(() => {
+    if (awake) document.documentElement.classList.remove("elsewhere");
+  }, [awake]);
+
+  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route, from: s.route.view === "chat" ? s.from : s.route.view } : s)), live.current.at), [show]);
+  const leave = useCallback((key: number) => {
+    const from = live.current.screens.find((s) => s.key === key);
+    setSheet((s) => (s?.is === "menu" && from && s.id === showing(from) ? null : s)); // its menu would open again if the chat came back
+    show(live.current.screens.map((s) => (s.key === key ? { ...s, route: { view: "home" } } : s)), live.current.at, "replace", true);
+  }, [show]);
+  const hold = useCallback((key: number, x: Pick<Screen, "draft" | "files">) => void unsent.current.set(key, x), []);
 
   /** Open a chat on the screen you're using, or go to the screen it's already on. */
   const openChat = useCallback(
@@ -165,6 +199,34 @@ export default function Wayfold() {
     show([...now.slice(0, place), added, ...now.slice(place)], added.key);
   }
 
+  /** A screen went away with words in its box. Keep them, and say so. */
+  function closed(s: Screen, place: number, left = unsent.current.get(s.key)) {
+    unsent.current.delete(s.key);
+    if (!hasWords(left)) return;
+    const kept: Shut = { ...left, route: s.route };
+    shut.current = [...shut.current, kept].slice(-5);
+    setToast({ text: "Closed a screen with an unsent message.", undo: () => reopen(kept, place) });
+  }
+  const closedRef = useRef(closed);
+  closedRef.current = closed;
+
+  /** Put a closed screen back where it was, or in place of one with nothing in it. */
+  function reopen(kept: Shut, place: number) {
+    const now = live.current.screens;
+    const added: Screen = { ...kept, key: ++keys.current, fresh: 0 };
+    const spare = (s: Screen) => !hasWords(unsent.current.get(s.key));
+    const swap = now.length < roomFor(window.innerWidth) ? undefined : (now.find((s) => s.route.view === "home" && spare(s)) ?? now.find(spare));
+    if (!swap && now.length >= roomFor(window.innerWidth)) return setToast({ text: "There's no room for that screen. Close another one first.", undo: () => reopen(kept, place) });
+    shut.current = shut.current.filter((x) => x !== kept);
+    show(swap ? now.map((s) => (s === swap ? added : s)) : now.toSpliced(place, 0, added), added.key);
+    toBox();
+  }
+
+  /** The cursor goes to the screen in use. Not on a phone, where that brings the keyboard up. */
+  function toBox() {
+    if (!touch()) setTimeout(() => document.querySelector<HTMLElement>(".main.on :is(textarea, [data-details])")?.focus({ preventScroll: true }), 40);
+  }
+
   /** Open a chat next to this one: on a new screen if there's room, otherwise on the neighbor. */
   function beside(id: string) {
     const { screens: now, at: focus } = live.current;
@@ -174,13 +236,14 @@ export default function Wayfold() {
     show(now.map((s) => (s === next ? { ...s, route: { view: "chat", id } } : s)), next.key);
   }
 
-  function closeScreen(key: number, unsent: Pick<Screen, "draft" | "files">) {
+  function closeScreen(key: number, left: Pick<Screen, "draft" | "files">) {
     const now = live.current.screens;
     const place = now.findIndex((s) => s.key === key);
     if (now.length < 2 || place < 0) return;
     const rest = now.filter((s) => s.key !== key);
     show(rest, live.current.at === key ? rest[Math.max(0, place - 1)].key : live.current.at);
-    if (unsent.draft?.trim() || unsent.files?.length) setToast({ text: "Closed a screen with an unsent message.", undo: () => split(now[place].route, unsent) });
+    closed(now[place], place, left);
+    toBox();
   }
 
   const begin = useCallback((chatId: string) => {
@@ -197,7 +260,10 @@ export default function Wayfold() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.undo ? 9000 : 5000);
+    let t: ReturnType<typeof setTimeout>;
+    // Not while the cursor is on its button.
+    const go = (ms: number) => (t = setTimeout(() => (document.activeElement?.closest(".toast") ? go(1500) : setToast(null)), ms));
+    go(toast.undo || toast.open ? 9000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -282,8 +348,13 @@ export default function Wayfold() {
     setSheet(null);
     if (!c) return;
     trips.end(c);
-    if (live.current.screens.some((s) => showing(s) === id)) show(live.current.screens.map((s) => (showing(s) === id ? { ...s, route: { view: "chats" } } : s)), live.current.at);
-    setToast({ text: `Deleted “${c.title}”.`, undo: () => vault.chats.restore([settle(c)]) });
+    deleted.current.add(id);
+    if (live.current.screens.some((s) => showing(s) === id)) show(live.current.screens.map((s) => (showing(s) === id ? { ...s, route: { view: "chats" } } : s)), live.current.at, "replace");
+    const undo = () => {
+      deleted.current.delete(id);
+      vault.chats.restore([settle(c)]);
+    };
+    setToast({ text: `Deleted “${c.title}”.`, undo });
   }
 
   /** Hand over a file: the share sheet on phones, a download elsewhere. False if you closed the share sheet. */
@@ -330,6 +401,33 @@ export default function Wayfold() {
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
 
+  const setAside = useCallback((...keys: string[]) => {
+    setSeen((was) => {
+      if (keys.every((k) => was.has(k))) return was;
+      const next = new Set([...was, ...keys]);
+      saveAside(next);
+      return next;
+    });
+  }, []);
+
+  const bringBack = useCallback((key: string) => {
+    setSeen((was) => {
+      const next = new Set(was);
+      next.delete(key);
+      saveAside(next);
+      return next;
+    });
+  }, []);
+
+  /** A trip finished while you were elsewhere. Not worth saying when the front page is already telling you. */
+  function onBack(trip: string, chatId: string) {
+    // The front page needs a moment to show it, and a short screen may not have room to.
+    setTimeout(() => {
+      if (live.current.screens.some((s) => showing(s) === chatId) || document.querySelector(`.desk.rest [data-chat="${CSS.escape(chatId)}"]`)) return;
+      setToast({ text: `The crew is back from “${trip}”.`, open: () => openChat(chatId) });
+    }, 150);
+  }
+
   function changeYou(notes: You) {
     const next = { ...notes, at: Date.now() };
     setYou(next);
@@ -338,11 +436,12 @@ export default function Wayfold() {
   }
 
   const name = you.name ?? owner;
-  const trips = useTrips({ chats, ready: loaded, you: { name, notes: you.notes }, charge, onBack: (trip, chatId) => !live.current.screens.some((s) => showing(s) === chatId) && setToast({ text: `The crew is back from “${trip}”.` }) });
+  const trips = useTrips({ chats, ready: loaded, you: { name, notes: you.notes }, charge, onBack });
   const using = screens.find((s) => s.key === at) ?? screens[0];
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
-  const page = using.route.view === "chat" && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // still loading, or it was deleted
+  const changed = changedCount(kept, aside);
+  const page = using.route.view === "chat" && loaded && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
   const sh: Shared = {
     chats,
@@ -361,6 +460,9 @@ export default function Wayfold() {
     end,
     stop: (id) => runs.current.get(id)?.abort(),
     go,
+    leave,
+    mine: (id) => deleted.current.has(id),
+    hold,
     openChat,
     openMenu,
     openSpend: (paused) => setSheet({ is: "spend", paused }),
@@ -372,6 +474,9 @@ export default function Wayfold() {
     checkKept,
     stopCheck: () => checkAbort.current?.abort(),
     removeKept,
+    aside,
+    setAside,
+    bringBack,
   };
 
   return (
@@ -387,12 +492,14 @@ export default function Wayfold() {
             New chat
           </button>
         </div>
+        <nav className="links wide-only" aria-label="Places">
+          <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
+            Kept
+            {(changed > 0 || kept.length > 0) && <span>{changed ? `${changed} changed` : kept.length}</span>}
+          </button>
+        </nav>
         <ChatList chats={chats} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
         <div className="rail-foot">
-          <button className="btn wide-only" onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-            <Icon d={I.kept} size={17} />
-            Kept{kept.length > 0 && ` (${kept.length})`}
-          </button>
           <button className="btn" onClick={() => setSheet({ is: "you" })}>
             <Icon d={I.you} size={17} />
             About you
@@ -421,6 +528,7 @@ export default function Wayfold() {
               if (f) void restoreFrom(f);
             }}
           />
+          <p className="fine">Wayfold can make mistakes. Powered by Claude.</p>
         </div>
       </aside>
 
@@ -436,9 +544,9 @@ export default function Wayfold() {
 
         <div className={`screens has-${screens.length}`}>
           {screens.map((s, i) => (
+            <Guard key={s.key} where={hashOfAll([s.route])} onHome={() => go(s.key, { view: "home" })} onBackUp={() => void backUp()} onClose={screens.length > 1 ? () => closeScreen(s.key, unsent.current.get(s.key) ?? {}) : undefined}>
             <Pane
-              key={s.key}
-              screen={s}
+              screen={{ ...s, ...unsent.current.get(s.key) }}
               sh={sh}
               place={i + 1}
               focused={s.key === using.key}
@@ -448,15 +556,16 @@ export default function Wayfold() {
                 setAt(s.key);
               }}
               onSplit={screens.length < most ? () => split({ view: "home" }) : undefined}
-              onClose={(unsent) => closeScreen(s.key, unsent)}
+              onClose={(left) => closeScreen(s.key, left)}
             />
+            </Guard>
           ))}
         </div>
       </main>
 
       <nav className="tabs" aria-label="Pages">
         <button onClick={newChat} aria-current={page === "home" ? "page" : undefined}>
-          <Icon d={I.map} size={22} />
+          <Icon d={I.ask} size={22} />
           Ask
         </button>
         <button onClick={() => sh.go(at, { view: "chats" })} aria-current={page === "chats" ? "page" : undefined}>
@@ -466,6 +575,7 @@ export default function Wayfold() {
         <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
           <Icon d={I.kept} size={22} />
           Kept
+          {changed > 0 && <span className="badge" aria-label={`${changed} changed`}>{changed}</span>}
         </button>
       </nav>
 
@@ -519,14 +629,15 @@ export default function Wayfold() {
         {toast && (
           <div className="toast">
             <span>{toast.text}</span>
-            {toast.undo && (
+            {(toast.undo ?? toast.open) && (
               <button
                 onClick={() => {
-                  toast.undo?.();
                   setToast(null);
+                  (toast.undo ?? toast.open)?.();
+                  if (toast.undo) toBox();
                 }}
               >
-                Undo
+                {toast.undo ? "Undo" : "Open"}
               </button>
             )}
           </div>

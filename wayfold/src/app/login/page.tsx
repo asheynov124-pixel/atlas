@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Mark } from "@/components/Figures";
+import { Glyph, Mark } from "@/components/Figures";
+import { CREW } from "@/lib/crew";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");
@@ -30,23 +31,25 @@ export default function LoginPage() {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <Mark size={76} />
+        <Mark size={52} />
         <h1>Wayfold</h1>
-        <p>Enter your passcode to open the map.</p>
-        <input
-          type="password"
-          autoComplete="current-password"
-          autoFocus
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder="Passcode"
-          aria-label="Passcode"
-        />
+        <label htmlFor="code">Your passcode</label>
+        <input id="code" type="password" autoComplete="current-password" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         <button className="btn go wide" type="submit" disabled={busy}>
           {busy ? "Opening…" : "Open"}
         </button>
         {err && <p className="err" role="alert">{err}</p>}
       </form>
+      <ul className="folds" aria-hidden="true">
+        {CREW.map((a) => (
+          <li key={a.id} className={`c-${a.id}`}>
+            <span className="bg" />
+            <span className="still">
+              <Glyph who={a.id} />
+            </span>
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }

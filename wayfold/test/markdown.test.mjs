@@ -39,7 +39,11 @@ test("everything Claude writes goes through this one component", () => {
   const dir = new URL("../src/", import.meta.url);
   const files = readdirSync(dir, { recursive: true }).filter((f) => /\.tsx?$/.test(f));
   const using = files.filter((f) => /from "react-markdown"|dangerouslySetInnerHTML/.test(readFileSync(new URL(f, dir), "utf8")));
-  assert.deepEqual(using, ["components/Markdown.tsx"]);
+  assert.deepEqual(using, ["app/page.tsx", "components/Markdown.tsx"]);
+  // The page has one script of its own. It is fixed text: nothing from a chat can get into it.
+  const page = readFileSync(new URL("app/page.tsx", dir), "utf8");
+  assert.equal(page.match(/dangerouslySetInnerHTML/g).length, 1);
+  assert.ok(!page.includes("${"));
 });
 
 test("pages tell the browser to load pictures only from Wayfold itself", async () => {

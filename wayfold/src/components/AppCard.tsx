@@ -45,6 +45,24 @@ export const AppCard = memo(function AppCard({ app, n, newest, store, busy, copi
 
   const page = useMemo(() => saved && framePage(app.code, saved), [app.code, saved]);
 
+  // Full screen is a window of its own: Escape leaves it, and nothing behind it can be reached. The card can't
+  // be moved into a real one, as moving a frame starts the app over.
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (place !== "full" || !card.current) return;
+    const shut: Element[] = [];
+    for (let el: Element = card.current; el.parentElement && el !== document.body; el = el.parentElement) {
+      for (const x of el.parentElement.children) if (x !== el && !x.hasAttribute("inert") && !/^(SCRIPT|STYLE|LINK)$/.test(x.tagName)) shut.push(x);
+    }
+    shut.forEach((x) => x.setAttribute("inert", ""));
+    const leave = (e: KeyboardEvent) => e.key === "Escape" && setPlace("side");
+    window.addEventListener("keydown", leave);
+    return () => {
+      shut.forEach((x) => x.removeAttribute("inert"));
+      window.removeEventListener("keydown", leave);
+    };
+  }, [place]);
+
   if (!on) {
     return (
       <div className="card app-past">
@@ -59,7 +77,7 @@ export const AppCard = memo(function AppCard({ app, n, newest, store, busy, copi
     );
   }
   return (
-    <div className={`app-card at-${place}`}>
+    <div ref={card} className={`app-card at-${place}`} role={place === "full" ? "dialog" : undefined} aria-label={place === "full" ? app.title : undefined}>
       <header>
         <span className="row-text">
           <b>{app.title}</b>
@@ -117,7 +135,7 @@ export const AppCard = memo(function AppCard({ app, n, newest, store, busy, copi
 export function AppComing({ app }: { app: AppCode }) {
   const lines = app.code.split("\n").length;
   return (
-    <div className="card app-past" role="status">
+    <div className="card app-past">
       <span className="row-text">
         <b>{app.title === "Your app" ? "Writing your app" : app.title}</b>
         <small>{lines} lines so far. It starts when it&apos;s finished.</small>

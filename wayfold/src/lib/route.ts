@@ -21,7 +21,22 @@ export type Screen = {
   fresh: number; // goes up each time "New chat" is pressed here
   draft?: string; // what a closed screen had, when it's brought back
   files?: FileRef[];
+  from?: "home" | "chats" | "kept"; // the page this chat was opened from
 };
+
+/** The screens for a page address. Each keeps the screen that already shows it, wherever that sits; what's left goes by position. */
+export function matchScreens(now: Screen[], routes: Route[], key: () => number): Screen[] {
+  const left = new Set(now);
+  const same = routes.map((r) => {
+    const s = [...left].find((x) => hashOf(x.route) === hashOf(r));
+    if (s) left.delete(s);
+    return s;
+  });
+  return routes.map((route, i) => {
+    const s = same[i] ?? (left.delete(now[i]) ? now[i] : undefined);
+    return s ? { ...s, route } : { key: key(), route, fresh: 0 };
+  });
+}
 
 const MOST_SCREENS = 3;
 

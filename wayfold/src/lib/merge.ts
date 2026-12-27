@@ -1,6 +1,7 @@
+import { AGENTS, MODELS, type AgentId } from "./crew";
 import type { Chat, Msg } from "./store";
 import type { Kept } from "./kept";
-import { further } from "./trips";
+import { further, type TripStop } from "./trips";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -43,7 +44,7 @@ export function mergeChat(saved: Chat, mine: Chat, tie: Tie = "mine"): Chat {
   const messages: Msg[] = [];
   const used = new Set<string>();
   // Walk the saved order; messages only `mine` has follow the last one both copies share.
-  for (const s of saved.messages) {
+  for (const s of saved.messages ?? []) {
     const m = byId.get(s.id);
     messages.push(m ? better(s, m, tie) : s);
     used.add(s.id);
@@ -64,9 +65,61 @@ export const stampKept = (before: Kept, now: Kept): Kept => (now.setAt === befor
 
 export function mergeKept(saved: Kept, mine: Kept, tie: Tie = "mine"): Kept {
   const have = new Set(mine.updates.map((u) => u.id));
-  const updates = [...mine.updates, ...saved.updates.filter((u) => !have.has(u.id))].sort((a, b) => b.at - a.at);
+  const updates = [...mine.updates, ...(saved.updates ?? []).filter((u) => !have.has(u.id))].sort((a, b) => b.at - a.at);
   const checkedAt = Math.max(saved.checkedAt ?? 0, mine.checkedAt ?? 0) || undefined;
   return { ...latest(saved, mine, tie), checkedAt, updates };
+}
+
+const known = (who: unknown): who is AgentId => typeof who === "string" && Object.hasOwn(AGENTS, who);
+
+function mendTrip({ trip }: Msg): Partial<Msg> {
+  if (!trip) return {};
+  const list: unknown = trip.stops;
+  if (Array.isArray(list) && list.every((s: TripStop) => isObj(s) && known(s.who) && typeof s.task === "string")) return {};
+  const stops = (Array.isArray(list) ? (list as TripStop[]) : []).filter(isObj).map((s) => ({ ...s, who: known(s.who) ? s.who : ("blip" as const), task: typeof s.task === "string" ? s.task : "" }) as TripStop);
+  return { trip: { ...trip, stops } };
+}
+
+function mendTakes({ council }: Msg): Partial<Msg> {
+  if (!council) return {};
+  const list: unknown = council;
+  if (!Array.isArray(list)) return { council: undefined };
+  const good = council.filter((p) => isObj(p) && known(p.agentId) && typeof p.content === "string");
+  return good.length === council.length ? {} : { council: good };
+}
+
+/** The same for a kept question. */
+export function mendKept(k: Kept): Kept {
+  const updates = Array.isArray(k.updates) ? k.updates.filter((u) => isObj(u) && typeof u.body === "string") : [];
+  const ok = Array.isArray(k.updates) && updates.length === k.updates.length && Array.isArray(k.sources) && typeof k.question === "string" && typeof k.answer === "string";
+  if (ok) return k;
+  return { ...k, updates, sources: Array.isArray(k.sources) ? k.sources : [], question: typeof k.question === "string" ? k.question : "A question you kept", answer: typeof k.answer === "string" ? k.answer : "" };
+}
+
+/**
+ * Fill in what a damaged or half-written record is missing, so one bad chat can't take the app down.
+ * The same object when nothing's wrong, and no new date: a repair isn't a change you made.
+ */
+export function mend(c: Chat): Chat {
+  const list: unknown = c.messages;
+  const messages = Array.isArray(list) ? (list as Msg[]) : [];
+  const agentId = Object.hasOwn(AGENTS, c.agentId ?? "") ? c.agentId : "blip";
+  const model = Object.hasOwn(MODELS, c.model ?? "") ? c.model : AGENTS[agentId].model;
+  const fixed = messages.flatMap((m): Msg[] => {
+    if (!m || typeof m.id !== "string") return [];
+    const bad = {
+      ...(typeof m.content === "string" ? {} : { content: "" }),
+      ...(m.agentId && !Object.hasOwn(AGENTS, m.agentId) ? { agentId: undefined } : {}),
+      ...mendTrip(m),
+      ...mendTakes(m),
+      ...(m.sources && !Array.isArray(m.sources) ? { sources: undefined } : {}),
+      ...(m.files && !Array.isArray(m.files) ? { files: undefined } : {}),
+    };
+    return [Object.keys(bad).length ? { ...m, ...bad } : m];
+  });
+  const same = list === messages && fixed.length === messages.length && fixed.every((m, i) => m === messages[i]);
+  if (same && agentId === c.agentId && model === c.model && typeof c.title === "string") return c;
+  return { ...c, title: typeof c.title === "string" ? c.title : "Chat", agentId, model, messages: same ? messages : fixed };
 }
 
 /** A reload mid-reply leaves a half-written message: show it as finished, but remember it was cut off. */
@@ -85,13 +138,14 @@ export function settle(c: Chat): Chat {
  * changes of its own, so its title and settings stand; otherwise the stored ones are newer.
  */
 export function absorbChat(saved: Chat, mine: Chat | undefined, unsaved: boolean): Chat {
-  const settled = settle(saved); // a reply arriving in another window isn't live in this one
+  const settled = settle(mend(saved)); // a reply arriving in another window isn't live in this one
   if (!mine) return settled;
   return mergeChat(settled, mine, unsaved ? "mine" : "saved");
 }
 
 export function absorbKept(saved: Kept, mine: Kept | undefined, unsaved: boolean): Kept {
-  return mine && unsaved ? mergeKept(saved, mine) : saved;
+  const s = mendKept(saved);
+  return mine && unsaved ? mergeKept(s, mine) : s;
 }
 
 /** One from two devices' copies. `saved` is the shared one: its order and, on a tie, its contents stand, so every device ends up the same. */

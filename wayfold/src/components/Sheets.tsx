@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, CREW, MODELS, THINKING, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
+import { faceOf } from "@/lib/front";
 import type { Road } from "@/lib/lists";
 import { searchSkills, type SkillInfo } from "@/lib/skills";
 import { money } from "@/lib/spend";
@@ -15,10 +16,10 @@ import { Row, Sheet } from "./Sheet";
 export function PortalSheet({ onClose, onAngle, onElse, onThree, onRoad }: { onClose: () => void; onAngle: () => void; onElse: () => void; onThree: () => void; onRoad: () => void }) {
   return (
     <Sheet title="Take this somewhere else" onClose={onClose}>
-      <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer on its own road" onClick={onAngle} />
+      <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer in a copy of this chat" onClick={onAngle} />
       <Row icon={<Figure who="milo" size={30} />} title="Ask someone else" note="A second crew member answers too" onClick={onElse} />
       <Row icon={<Icon d={I.three} />} title="Get three takes" note="Dr. Voss, Quill and Milo, then one verdict" onClick={onThree} />
-      <Row icon={<Icon d={I.road} />} title="Start a new road from here" note="A copy that goes its own way. The original stays as it is." onClick={onRoad} />
+      <Row icon={<Icon d={I.road} />} title="Copy this chat from here" note="Carry on in the copy. This one stays as it is." onClick={onRoad} />
     </Sheet>
   );
 }
@@ -51,6 +52,7 @@ type PlusProps = {
   onThink: (k: ThinkKey) => void;
   onModel: (m: ModelKey) => void;
   onThree: () => void;
+  onTrip?: () => void;
   onClose: () => void;
 };
 
@@ -63,6 +65,7 @@ export function PlusSheet(p: PlusProps) {
       {p.suggested && !p.skill && <Row icon={<Icon d={I.bolt} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
       {p.skillCount > 0 && <Row icon={<Icon d={I.bolt} />} title={p.skill ? "Change the skill" : "Use a skill"} note={p.skill ? `Using ${p.skill.name}` : `${p.skillCount} to choose from`} onClick={p.onSkills} />}
       <Row icon={<Icon d={I.three} />} title="Get three takes" note={p.canThree ? "Dr. Voss, Quill and Milo, then one verdict" : "Dr. Voss, Quill and Milo answer your next question"} onClick={p.onThree} />
+      {p.onTrip && <Row icon={<Icon d={I.trip} />} title="Send the crew on a trip" note="For bigger jobs. They work while you're away." onClick={p.onTrip} />}
       <div className="field">
         <label htmlFor="think">
           <b>How hard to think</b>
@@ -163,7 +166,7 @@ export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClos
       </dl>
       {paused && limit !== null && (
         <>
-          <p>What you typed is still in the box. Nothing more is spent until you allow it, or until tomorrow.</p>
+          <p>Anything you typed is still here. Nothing more is spent until you allow it, or until tomorrow.</p>
           <button className="btn go wide" data-first onClick={onMore}>
             Allow {money(limit)} more today
           </button>
@@ -186,9 +189,9 @@ export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClos
 
 export function RoadsSheet({ roads, activeId, onOpen, onClose }: { roads: Road[]; activeId?: string; onOpen: (id: string) => void; onClose: () => void }) {
   return (
-    <Sheet title="Roads in this chat" onClose={onClose}>
+    <Sheet title="Copies of this chat" onClose={onClose}>
       {roads.map((r) => (
-        <Row key={r.chat.id} icon={<Figure who={r.chat.autoPick ? "auto" : r.chat.agentId} size={34} />} title={r.chat.dim === 1 ? "The original" : `Road ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
+        <Row key={r.chat.id} icon={<Figure who={faceOf(r.chat)} size={34} />} title={r.chat.dim === 1 ? "The original" : `Copy ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
       ))}
     </Sheet>
   );

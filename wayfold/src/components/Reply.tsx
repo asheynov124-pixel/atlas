@@ -1,14 +1,15 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { AGENTS, MODELS, THINKING } from "@/lib/crew";
 import type { Msg } from "@/lib/store";
-import type { Trip } from "@/lib/trips";
+import { latestOf, type Trip } from "@/lib/trips";
 import { findApp } from "@/lib/apps";
 import { AppCard, AppComing, type AppAct } from "./AppCard";
-import { Figure, I, Icon } from "./Figures";
+import { Figure, Glyph, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
-import { TripCard, type TripActs } from "./TripCard";
+import { Takes } from "./Takes";
+import { TripCard, isStuck, type TripActs } from "./TripCard";
 
 export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
 
@@ -18,7 +19,7 @@ function lastLine(t: string): string {
   return l.length > 140 ? "…" + l.slice(-140) : l;
 }
 
-type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void; trips?: TripActs; live?: Trip; trouble?: string };
+type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void; trips?: TripActs; live?: Trip; trouble?: string; since?: ReactNode; bar?: boolean };
 
 /** The words of an answer, with any app in it running. */
 function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | "copied" | "act">) {
@@ -40,10 +41,10 @@ function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | 
   );
 }
 
-const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here's the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
+const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
 
 /** One answer, or three takes, with what you can do next. */
-export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act, trips, live, trouble }: Props) {
+export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act, trips, live, trouble, since, bar }: Props) {
   const [open, setOpen] = useState(false);
   const again = last && !m.trip?.stops.length && (
     <button className="btn" onClick={() => act("retry", m.id)} disabled={busy}>
@@ -66,24 +67,34 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
         {copied ? "Copied" : "Copy"}
       </button>
       {again}
-      <button className={`btn${last ? " go" : ""}`} onClick={() => act("portal", m.id)} disabled={busy}>
-        <Icon d={I.road} size={17} />
-        Portal
-      </button>
+      {last ? (
+        <button className="corner" onClick={() => act("portal", m.id)} disabled={busy}>
+          <b>Portal</b>
+          <span>Ask someone else, get three takes, or copy this chat</span>
+        </button>
+      ) : (
+        <button className="btn" onClick={() => act("portal", m.id)} disabled={busy}>
+          <Icon d={I.road} size={17} />
+          Portal
+        </button>
+      )}
     </div>
   );
 
   if (m.trip?.stops.length) {
-    const t = live && live.id === m.trip.id && live.leg === m.trip.leg && live.read > m.trip.read ? live : m.trip;
+    const t = latestOf(m.trip, live);
+    const says = isStuck(t, trouble) && t.state === "going" ? "The crew lost touch" : TRIP_SAYS[t.state];
     return (
-      <article className="reply">
+      <article className="reply tripping" aria-label={says}>
         <div className="who">
           <span className="trio">
             {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
               <Figure key={who} who={who} size={34} />
             ))}
           </span>
-          <b>{TRIP_SAYS[t.state]}</b>
+          <span className="who-name">
+            <h3 tabIndex={-1}>{says}</h3>
+          </span>
         </div>
         {t.state === "done" &&
           (m.content ? (
@@ -96,81 +107,34 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
           ) : (
             <div className="note">Every stop was skipped, so there&apos;s nothing to show.</div>
           ))}
-        <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} acts={trips!} />
+        <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} bar={bar} acts={trips!} />
       </article>
     );
   }
 
-  if (m.council) {
-    const [call, ...more] = (m.verdict?.content ?? "").split("\n");
-    const why = more.join("\n").trim();
+  if (m.council)
     return (
-      <article className="reply">
-        <div className="who">
-          <span className="trio">
-            {m.council.map((p) => (
-              <Figure key={p.agentId} who={p.agentId} size={34} thinking={!p.done} />
-            ))}
-          </span>
-          <b>Three takes</b>
-        </div>
-        {m.verdict && (
-          <section className="verdict">
-            {m.verdict.content ? (
-              <>
-                <h2>{call}</h2>
-                {why && (
-                  <div className="prose">
-                    <Markdown text={why} />
-                  </div>
-                )}
-              </>
-            ) : m.verdict.error ? (
-              <p>The verdict didn&apos;t come through: {m.verdict.error}</p>
-            ) : (
-              <p role="status">Weighing the three…</p>
-            )}
-          </section>
-        )}
-        <div className="council">
-          {m.council.map((p) => (
-            <details key={p.agentId} className="card take" open={!m.verdict?.content}>
-              <summary className="who">
-                <Figure who={p.agentId} size={34} thinking={!p.done} />
-                <b>{AGENTS[p.agentId].name}</b>
-                <span>{AGENTS[p.agentId].role}</span>
-              </summary>
-              {p.error ? (
-                <div className="err">{p.error}</div>
-              ) : (
-                <div className="prose">
-                  <Markdown text={p.content} />
-                  {!p.done && <span className="caret" />}
-                </div>
-              )}
-              {p.note && <div className="note">{p.note}</div>}
-              {/* A finished answer always has a cost, even if it is 0. */}
-              {!m.streaming && p.cost === undefined && <div className="note">Unfinished.</div>}
-            </details>
-          ))}
-        </div>
+      <article className="reply" aria-label="Three takes">
+        <h3 className="sr">Three takes</h3>
+        <Takes m={m} council={m.council} />
         {acts}
       </article>
     );
-  }
 
   const a = m.agentId ? AGENTS[m.agentId] : null;
-  const extra = [m.picked && "Auto picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
+  const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const showThinking = m.thinking && (!m.streaming || m.content);
+  const name = a?.name ?? (m.trip ? "The crew" : "Wayfold");
   return (
-    <article className="reply">
+    <article className="reply" aria-label={name}>
       <div className="who">
-        <Figure who={m.agentId ?? "auto"} size={40} thinking={m.streaming} />
-        <span>
-          <b>{a?.name ?? (m.trip ? "The crew" : "Auto")}</b> <span>{a?.role}</span>
-          {extra && <small>{extra}</small>}
+        {a ? <Glyph who={a.id} className={m.streaming ? "thinking" : ""} /> : <Figure who={m.trip ? "trip" : "auto"} size={44} thinking={m.streaming} />}
+        <span className="who-name">
+          <h3>{name}</h3>
+          <small>{[a?.role, extra].filter(Boolean).join(". ") || (m.trip ? "Trip" : m.streaming ? "Choosing who answers" : "")}</small>
         </span>
       </div>
+      {since}
       {showThinking && (
         <button className="thought-tog" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           <Icon d={I.brain} size={16} />
@@ -184,7 +148,7 @@ export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copie
         </div>
       )}
       {m.streaming && !m.content && (
-        <div className="live" role="status">
+        <div className="live">
           <b>
             {(m.status === "Searching the web" || m.status === "Reading sources") && <Icon d={I.globe} size={16} />}
             {m.status || "Thinking"}…

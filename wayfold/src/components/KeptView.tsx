@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { sortKept, type Kept, type KeptUpdate } from "@/lib/kept";
 import { Markdown, Sources } from "./Markdown";
+import { atEnd, keepEdit, unsaved } from "./Question";
+import { Turn } from "./Turn";
 
 export type Checking = { id: string; status: string } | null;
 export type CheckNote = { text: string; bad?: boolean };
@@ -31,6 +33,7 @@ function Update({ u }: { u: KeptUpdate }) {
 
 function Card({
   k,
+  wide,
   checking,
   note,
   hasChat,
@@ -41,6 +44,7 @@ function Card({
   onOpenChat,
 }: {
   k: Kept;
+  wide: boolean;
   checking: Checking;
   note?: CheckNote;
   hasChat: boolean;
@@ -53,100 +57,130 @@ function Card({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const mine = checking?.id === k.id;
+  const card = useRef<HTMLElement>(null);
+  // "Check" and "Stop" are one button. Just after it changes, a press was meant for what it said before.
+  const turned = useRef({ mine, at: 0 });
+  if (turned.current.mine !== mine) turned.current = { mine, at: Date.now() };
+  const leave = (keep?: string) => {
+    keepEdit(k.id, keep, k.question); // left with Escape: "Edit question" brings it back
+    setEditing(null);
+    requestAnimationFrame(() => card.current?.querySelector<HTMLElement>("[data-edit]")?.focus({ preventScroll: true }));
+  };
   const latest = k.updates.find((u) => u.verdict === "changed");
   const older = k.updates.filter((u) => u !== latest);
 
+  const face = latest ? "voss" : "auto";
+  const question =
+    editing === null ? (
+      <h2 className="q s">{k.question}</h2>
+    ) : (
+      <form
+        className="q-edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (editing.trim()) onEdit(editing.trim());
+          leave();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") leave(editing);
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) e.currentTarget.requestSubmit();
+        }}
+      >
+        <textarea ref={atEnd} value={editing} onChange={(e) => (setEditing(e.target.value), keepEdit(k.id, e.target.value, k.question))} rows={3} aria-label="Question to follow" autoFocus />
+        <div className="kept-row">
+          <button className="btn go" type="submit" disabled={!editing.trim()}>
+            Save
+          </button>
+          <button className="btn" type="button" onClick={() => leave()}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+
   return (
-    <article className="card kept-card">
-      {editing === null ? (
-        <h2 className="kept-q">{k.question}</h2>
-      ) : (
-        <form
-          className="kept-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (editing.trim()) onEdit(editing.trim());
-            setEditing(null);
-          }}
-        >
-          <textarea value={editing} onChange={(e) => setEditing(e.target.value)} rows={3} aria-label="Question to follow" autoFocus />
-          <div className="kept-row">
-            <button className="btn go" type="submit" disabled={!editing.trim()}>
-              Save
-            </button>
-            <button className="btn" type="button" onClick={() => setEditing(null)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-      {k.earlier && k.earlier.length > 0 && <div className="kept-when kept-earlier">Asked after: “{k.earlier[k.earlier.length - 1]}”</div>}
-      <div className="kept-when">
-        Kept {when(k.keptAt)}, {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}
-      </div>
+    <Turn
+      face={face}
+      fresh={false}
+      wide={wide}
+      question={
+        <>
+          {question}
+          {k.earlier && k.earlier.length > 0 && <div className="kept-when">Asked after: “{k.earlier[k.earlier.length - 1]}”</div>}
+        </>
+      }
+    >
+      <article ref={card} className="kept-card">
+        {latest ? (
+          <Update u={latest} />
+        ) : (
+          <p className="kept-state">{k.checkedAt ? "No change when last checked" : "Not checked yet"}</p>
+        )}
+        <p className="kept-when">
+          Kept {when(k.keptAt)}, {k.checkedAt ? `last checked ${when(k.checkedAt)}` : "not checked yet"}.
+        </p>
 
-      {latest && <Update u={latest} />}
-
-      <div className="kept-row">
-        {mine ? (
-          <>
+        <div className="kept-row">
+          {mine && (
             <span className="kept-status" role="status">
               {checking.status}…
             </span>
-            <button className="btn" onClick={onStop}>
-              Stop
-            </button>
-          </>
-        ) : (
-          <button className="btn go" onClick={onCheck} disabled={!!checking || editing !== null}>
-            Check for changes
+          )}
+          <button
+            key="check"
+            className={mine ? "btn" : "btn go"}
+            disabled={(!!checking && !mine) || editing !== null}
+            onClick={() => Date.now() - turned.current.at > 500 && (mine ? onStop() : onCheck())}
+          >
+            {mine ? "Stop" : "Check for changes"}
           </button>
+          <button className="btn" data-details onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+            {open ? "Hide details" : "Details"}
+          </button>
+        </div>
+        {note && !mine && (
+          <div className={note.bad ? "err" : "kept-ok"} role="status">
+            {note.text}
+          </div>
         )}
-        <button className="btn" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-          {open ? "Hide details" : "Details"}
-        </button>
-      </div>
-      {note && !mine && (
-        <div className={note.bad ? "err" : "kept-ok"} role="status">
-          {note.text}
-        </div>
-      )}
 
-      {open && (
-        <div className="kept-details">
-          {older.map((u) => (
-            <Update key={u.id} u={u} />
-          ))}
-          <div>
-            <div className="kept-when">
-              <b>Original answer</b>, {when(k.answeredAt)}
+        {open && (
+          <div className="kept-details">
+            {older.map((u) => (
+              <Update key={u.id} u={u} />
+            ))}
+            <div>
+              <div className="kept-when">
+                <b>Original answer</b>, {when(k.answeredAt)}
+              </div>
+              <div className="prose">
+                <Markdown text={k.answer} />
+              </div>
+              <Sources list={k.sources} />
             </div>
-            <div className="prose">
-              <Markdown text={k.answer} />
-            </div>
-            <Sources list={k.sources} />
-          </div>
-          <div className="kept-row">
-            <button className="btn" onClick={() => setEditing(k.question)} disabled={mine}>
-              Edit question
-            </button>
-            {hasChat && (
-              <button className="btn" onClick={onOpenChat}>
-                Open chat
+            <div className="kept-row">
+              <button className="btn" data-edit onClick={() => setEditing(unsaved.get(k.id) ?? k.question)} disabled={mine}>
+                Edit question
               </button>
-            )}
-            <button className="btn" onClick={onRemove} disabled={mine}>
-              Stop following
-            </button>
+              {hasChat && (
+                <button className="btn" onClick={onOpenChat}>
+                  Open chat
+                </button>
+              )}
+              <button className="btn" onClick={onRemove} disabled={mine}>
+                Stop following
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-    </article>
+        )}
+      </article>
+    </Turn>
   );
 }
 
 export function KeptView(props: {
   kept: Kept[];
+  wide: boolean;
   checking: Checking;
   notes: Record<string, CheckNote>;
   chatIds: Set<string>;
@@ -156,27 +190,35 @@ export function KeptView(props: {
   onRemove: (id: string) => void;
   onOpenChat: (id: string) => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  function remove(id: string, i: number) {
+    props.onRemove(id);
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const left = list.current?.querySelectorAll<HTMLElement>("[data-details]");
+      (left?.[Math.min(i, left.length - 1)] ?? list.current)?.focus({ preventScroll: true });
+    });
+  }
   return (
-    <div className="thread kept">
+    <div ref={list} className="thread kept" tabIndex={-1}>
       <p className="kept-intro">
-        Tap Check for changes to search the web again. A check costs about the same as asking Dr. Voss. Keep news and general topics here: no client names or facts.
+        Answers worth going back to. Tap Check for changes to search the web again. A check costs about the same as asking Dr. Voss. Keep news and general topics here: no client names or facts.
       </p>
       {props.kept.length === 0 && (
-        <div className="card kept-card">
-          <p>Nothing kept yet. Ask Dr. Voss a question, then tap Keep under the answer.</p>
-        </div>
+        <p className="kept-none">Nothing kept yet. Ask Dr. Voss a question, then tap Keep under the answer.</p>
       )}
-      {sortKept(props.kept).map((k) => (
+      {sortKept(props.kept).map((k, i) => (
         <Card
           key={k.id}
           k={k}
+          wide={props.wide}
           checking={props.checking}
           note={props.notes[k.id]}
           hasChat={props.chatIds.has(k.chatId)}
           onCheck={() => props.onCheck(k)}
           onStop={props.onStop}
           onEdit={(q) => props.onEdit(k.id, q)}
-          onRemove={() => props.onRemove(k.id)}
+          onRemove={() => remove(k.id, i)}
           onOpenChat={() => props.onOpenChat(k.chatId)}
         />
       ))}

@@ -4,7 +4,7 @@ import { savedKey } from "./apps";
 import { appData, connect, filesIn, loadHere, saveData, type Stored } from "./files";
 import type { Kept } from "./kept";
 import { keysOf, newCode, readCode, seal, unseal, type Bytes, type Keys } from "./locker";
-import { join, lastTouched, settle } from "./merge";
+import { join, lastTouched, mend, mendKept, settle } from "./merge";
 import type { Chat } from "./store";
 import * as vault from "./vault";
 import { joinNotes, loadYou, saveYou, type You } from "./you";
@@ -189,6 +189,9 @@ const isMine = (key: string) => isChat(key) || key.startsWith("kept:"); // kept 
 const later = <T extends { at?: number }>(a: T, b: T) => ((b.at ?? 0) > (a.at ?? 0) ? b : a);
 const both = (key: string, shared: Item, mine: Item): Item => (isMine(key) ? join(shared as Chat, mine as Chat) : later(shared as Stored, mine as Stored));
 
+/** What a shared record says once repaired. What this device has is repaired too, so a damaged one isn't sent back and forth for ever. */
+const said = (key: string, x: Item) => printOf(isChat(key) ? mend(x as Chat) : isMine(key) ? mendKept(x as Kept) : x);
+
 type Local = { items: Map<string, Item>; busy: Set<string>; marks: vault.Marks };
 
 /** Everything on this device that should be on the others. */
@@ -226,7 +229,7 @@ async function takeIn(h: Head, s: State) {
 
   const news: Record<string, Chat | Kept> = {};
   for (const [key, x] of Object.entries(items)) {
-    if (s.seen[key] === printOf(x)) continue;
+    if (s.seen[key] === said(key, x)) continue;
     if (isMine(key)) news[key] = x as Chat | Kept;
     else if (key === "you:me") {
       const mine = loadYou();
@@ -242,7 +245,7 @@ async function takeIn(h: Head, s: State) {
   await vault.takeIn(news, { gone: h.gone, back: h.back }).catch(() => Promise.reject(new Stop("room")));
   // Only now is it safely stored here.
   for (const key of Object.keys(h.gone)) delete s.seen[key];
-  for (const [key, x] of Object.entries(items)) s.seen[key] = printOf(x);
+  for (const [key, x] of Object.entries(items)) s.seen[key] = said(key, x);
   s.packs = h.packs.map((p) => p.id);
   await note(h, s);
 }
@@ -414,7 +417,7 @@ async function push(h: Head, s: State, l: Local, p: Plan) {
   head = next;
   sentFiles.clear();
   for (const k of p.gone) delete s.seen[k];
-  for (const [k, x] of sent) s.seen[k] = printOf(x);
+  for (const [k, x] of sent) s.seen[k] = said(k, x);
   s.packs = next.packs.map((x) => x.id);
   await note(next, s);
   await throwAway([...apart.map((x) => `p/${x.id}`), ...unused.map((f) => `f/${f}`)]);
