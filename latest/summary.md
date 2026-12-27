@@ -1,5 +1,5 @@
 # Sanctum CI
-commit: 703206df1e7ba1a374d9f7012975ef7f6e59aabb
+commit: a2431723b42e8eeb3de387cd4c604a0dbd6e64d4
 ref: claude/adoring-newton-yjnm9j
 build: failure
 tests: see test.log
