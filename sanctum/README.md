@@ -101,6 +101,7 @@ on the phone (AES-256, PIN + Recovery Key, optional Face ID passkey) and nothing
 What it can't do compared with the native app: delete originals from Photos for you
 (it opens Photos and shows the steps instead), the share extension, Harbor and Draw Things.
 Deleting the Home Screen app erases its vault, so use **Settings → Back up vault**.
+A backup opens only with your Recovery Key, never the PIN, so a 6-digit PIN can't be guessed from a copied file.
 
 ## First run
 

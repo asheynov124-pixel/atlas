@@ -1,7 +1,7 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -356,6 +356,7 @@ function finishSetup() {
 // ---------- lock screen ----------
 
 function renderLock(message) {
+  if (!V.hasPin()) { renderRecoverEntry(true); return; }
   let ticking = null;
   const footer = h('div', { class: 'pin-footer' },
     V.hasPasskey() ? h('button', { class: 'btn ghost', onclick: tryFaceId }, icon('face'), ' Face ID') : null,
@@ -405,7 +406,7 @@ function renderLock(message) {
   startTicker();
 }
 
-function renderRecoverEntry() {
+function renderRecoverEntry(restored) {
   const input = h('textarea', {
     class: 'field mono', rows: '2', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX',
     autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
@@ -426,9 +427,11 @@ function renderRecoverEntry() {
     },
   });
   screen(h('div', { class: 'stack' },
-    h('button', { class: 'link back', onclick: () => renderLock() }, icon('back'), 'Back'),
-    h('h2', { text: 'Use your Recovery Key' }),
-    h('p', { class: 'muted', text: 'Enter the 32-character key you saved when you set up Sanctum. Dashes and spaces do not matter.' }),
+    restored ? null : h('button', { class: 'link back', onclick: () => renderLock() }, icon('back'), 'Back'),
+    h('h2', { text: restored ? 'Open your restored vault' : 'Use your Recovery Key' }),
+    h('p', { class: 'muted', text: restored
+      ? 'Backups don’t carry your PIN, so nobody can guess their way into one. Enter the Recovery Key you had when this backup was made, then choose a PIN.'
+      : 'Enter the 32-character key you saved when you set up Sanctum. Dashes and spaces do not matter.' }),
     input, err, go));
 }
 
@@ -1507,6 +1510,10 @@ async function toggleFaceId() {
     return;
   }
   if (!(await V.passkeySupported())) { toast('Face ID unlock is not available on this device.'); return; }
+  if (!(await askPin('Enter your PIN', 'Confirm it is you before adding Face ID.'))) return;
+  // Face ID needs a fresh tap, so ask for one after the PIN.
+  const go = await confirmSheet({ title: 'Turn on Face ID?', message: 'Your PIN and Recovery Key keep working too.', action: 'Use Face ID' });
+  if (!go) return;
   state.suspendLock++;
   try {
     await V.enablePasskey();
@@ -1563,7 +1570,7 @@ async function restoreFlow() {
   if (!(await askPin('Enter your PIN', 'Restoring replaces this vault and its PIN.'))) return;
   const yes = await confirmSheet({
     title: 'Restore from a backup?',
-    message: 'Everything in this vault is replaced by the backup. You will unlock it with the PIN or Recovery Key that backup was made with.',
+    message: 'Everything in this vault is replaced by the backup. You will unlock it with the Recovery Key you had when the backup was made, then choose a new PIN.',
     action: 'Choose backup', destructive: true,
   });
   if (!yes) return;
@@ -1573,7 +1580,7 @@ async function restoreFlow() {
   try {
     await V.importBackup(files[0], (f) => p.set(f));
     p.close();
-    toast('Restored. Unlock with that backup’s PIN.');
+    toast('Restored. Unlock it with that backup’s Recovery Key.');
     renderLock();
   } catch (e) {
     p.close();

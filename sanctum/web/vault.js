@@ -171,6 +171,7 @@ export async function loadHeader() {
 
 export const hasVault = () => header !== null;
 export const hasPasskey = () => !!(header && header.passkey);
+export const hasPin = () => !!(header && header.pin);
 
 export async function createVault(pin) {
   const raw = rand(32);
@@ -191,6 +192,7 @@ export async function createVault(pin) {
 
 export async function unlockWithPin(pin) {
   const s = header.pin;
+  if (!s) return false;
   const kek = await pbkdf2Key(pin, unb64(s.salt), s.rounds);
   try {
     await open(await unwrapWith(kek, s));
@@ -218,6 +220,7 @@ export async function changePin(pin) {
 
 export async function verifyPin(pin) {
   const s = header.pin;
+  if (!s) return false;
   const kek = await pbkdf2Key(pin, unb64(s.salt), s.rounds);
   try {
     await unwrapWith(kek, s);
@@ -454,7 +457,9 @@ export async function exportBackup(onProgress) {
     parts.push(u32(j.length), j, u32(bin ? bin.byteLength : 0));
     if (bin) parts.push(new Uint8Array(bin));
   };
-  add({ s: 'meta', k: 'vault', v: header }, null);
+  // A backup leaves the device, so it keeps only the Recovery Key lock (160 bits, not guessable).
+  // The PIN lock (a million possible PINs) and the Face ID lock stay on this phone.
+  add({ s: 'meta', k: 'vault', v: { ...header, pin: null, passkey: null } }, null);
   const metaKeys = await done(d.transaction('meta').objectStore('meta').getAllKeys());
   for (const k of metaKeys) {
     if (k === 'vault') continue;
@@ -510,7 +515,7 @@ async function checkBackup(file) {
     records++;
   }
   const slot = (x, kdf) => x && goodB64(x.iv) && goodB64(x.wrapped) && (!kdf || (goodB64(x.salt) && Number.isInteger(x.rounds) && x.rounds > 0));
-  if (!header || !slot(header.pin, true) || !slot(header.recovery, true) || records < 2) throw bad();
+  if (!header || (header.pin && !slot(header.pin, true)) || !slot(header.recovery, true) || records < 2) throw bad();
   if (header.passkey && !(slot(header.passkey) && goodB64(header.passkey.credId) && goodB64(header.passkey.prfSalt))) throw bad();
 }
 
