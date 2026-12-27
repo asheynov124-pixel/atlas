@@ -61,6 +61,7 @@ export async function openCamera(ctx) {
         h('button', { class: 'cam-switch', 'aria-label': 'Switch camera', onclick: switchCam }, icon('switch')))));
   document.body.append(root);
   requestAnimationFrame(() => root.classList.add('open'));
+  let finishRec = null;  // settles the current recording's wait, also when a lock cuts it off
   let released = false; // set once a lock has stopped everything
   const offLock = ctx.onLock(() => close(true));
 
@@ -244,6 +245,7 @@ export async function openCamera(ctx) {
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     let finished;
     const done = new Promise((r) => { finished = r; });
+    finishRec = finished;
     pending.add(done);
     done.then(() => pending.delete(done));
     recorder.onstop = async () => {
@@ -285,6 +287,7 @@ export async function openCamera(ctx) {
     // Lock: everything stops now, including a recording, and nothing more is saved.
     if (recorder) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; }
     released = true;
+    if (finishRec) { finishRec(); finishRec = null; }
     pending.clear();
     stop();
     offLock();
