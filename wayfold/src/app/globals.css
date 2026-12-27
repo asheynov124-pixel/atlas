@@ -24,7 +24,7 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); }
 body { color: var(--ink); font: 16px/1.45 var(--sans); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
-h1, h2, h3, p, dl, dd { margin: 0; font-weight: inherit; }
+h1, h2, h3, h4, p, dl, dd { margin: 0; font-weight: inherit; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 input, textarea, select { font-size: max(16px, 1em); } /* iPhones zoom in on anything smaller */
