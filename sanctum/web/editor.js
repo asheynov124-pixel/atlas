@@ -79,7 +79,9 @@ export async function openEditor(meta, ctx) {
   let pending = false;
   let tool = 'auto';
   let closed = false;
-  const history = [];        // undo stack of {params, autoOn}
+  const history = [];        // undo stack of {params, autoOn, image, auto}: an AI fix is undoable like a slider
+  let original = null;       // the photo as it was opened
+  const images = new Set();  // every decoded picture, closed together when the editor closes
 
   const canvas = h('canvas', { class: 'ed-canvas', 'aria-label': 'Photo being edited' });
   const cctx = canvas.getContext('2d');
@@ -103,13 +105,14 @@ export async function openEditor(meta, ctx) {
     if (closed) return;
     closed = true;
     offLock();
-    if (image) image.close();
+    for (const im of images) im.close();
+    images.clear();
     root.classList.remove('open');
     setTimeout(() => root.remove(), 220);
     if (!silent) ctx.onDone(result || null);
   }
 
-  function dirty() { return autoOn || !E.isIdentity(params, false) || params.rotate || params.flip || params.aspect; }
+  function dirty() { return (original && image !== original) || autoOn || !E.isIdentity(params, false) || params.rotate || params.flip || params.aspect; }
 
   async function cancel() {
     if (dirty()) {
@@ -120,7 +123,7 @@ export async function openEditor(meta, ctx) {
   }
 
   function snapshot() {
-    history.push({ params: { ...params }, autoOn });
+    history.push({ params: { ...params }, autoOn, image, auto });
     if (history.length > 40) history.shift();
     undoBtn.disabled = false;
   }
@@ -128,9 +131,11 @@ export async function openEditor(meta, ctx) {
   function undo() {
     const last = history.pop();
     if (!last) return;
-    const geoChanged = last.params.rotate !== params.rotate || last.params.flip !== params.flip || last.params.aspect !== params.aspect;
+    const geoChanged = last.image !== image || last.params.rotate !== params.rotate || last.params.flip !== params.flip || last.params.aspect !== params.aspect;
     params = last.params;
     autoOn = last.autoOn;
+    image = last.image;
+    auto = last.auto;
     undoBtn.disabled = history.length === 0;
     if (geoChanged) rebuildBase(); else schedule();
     paintPanel();
@@ -284,9 +289,10 @@ export async function openEditor(meta, ctx) {
       if (closed || !V.isUnlocked()) return;
       p.set(0.9, 'Applying');
       const next = await decode(result);
-      if (image) image.close();
+      if (closed) { next.close(); return; }
+      images.add(next);
+      snapshot(); // remember the photo before the fix, so Undo brings it back
       image = next;
-      snapshot();
       params = { ...E.DEFAULTS };
       autoOn = false;
       auto = E.analyze(sampleOf(image));
@@ -343,16 +349,18 @@ export async function openEditor(meta, ctx) {
     return g.getContext('2d').getImageData(0, 0, g.width, g.height);
   }
 
-  // ---- start ----
-  paintTabs();
+  // ---- start ---- (tools appear only once the photo is ready)
   try {
     const blob = await V.itemBlob(meta);
     if (closed) return;
     image = await decode(blob);
     if (closed) { image.close(); return; }
+    original = image;
+    images.add(image);
     auto = E.analyze(sampleOf(image));
     stage.replaceChildren(canvas, hint);
     rebuildBase();
+    paintTabs();
     paintPanel();
   } catch (e) {
     stage.replaceChildren(h('p', { class: 'muted pad', text: 'Could not open this photo: ' + e.message }));

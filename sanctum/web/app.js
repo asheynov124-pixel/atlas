@@ -696,17 +696,27 @@ async function importFlow(targetAlbum) {
 
 // ---------- private camera & editor ----------
 
-async function storeHeld(file, extra) {
-  state.suspendLock++; // finish sealing even if the phone is put down
-  try { return await storeFile(file, extra); } finally { state.suspendLock--; }
+// Saves may finish while the phone is put down; once the last one is done, lock if the user left.
+async function held(fn) {
+  state.suspendLock++;
+  try { return await fn(); } finally {
+    state.suspendLock--;
+    setTimeout(lockIfLeft, 250); // short grace so a save-then-replace pair counts as one
+  }
 }
 
-async function removeQuiet(m) {
+function lockIfLeft() {
+  if (state.suspendLock === 0 && V.isUnlocked() && document.hidden && !state.showingKey && state.settings.autoLock === 0) doLock();
+}
+
+const storeHeld = (file, extra) => held(() => storeFile(file, extra));
+
+const removeQuiet = (m) => held(async () => {
   await V.deleteItem(m);
   const url = thumbURLs.get(m.id);
   if (url) { URL.revokeObjectURL(url); thumbURLs.delete(m.id); }
   state.items = state.items.filter((x) => x.id !== m.id);
-}
+});
 
 function cameraFlow() {
   openCamera({
@@ -727,7 +737,9 @@ function editFlow(m) {
       if (!V.isUnlocked()) return;
       renderMain();
       if (saved) {
-        const sorted = sortedNewestFirst(state.items);
+        // reopen where the photo came from: the album being browsed, or the whole library
+        const source = state.tab === 'albums' && state.album ? albumItems(state.album) : state.items;
+        const sorted = sortedNewestFirst(source);
         const i = sorted.findIndex((x) => x.id === saved.id);
         if (i >= 0) openViewer(sorted, i);
       }
@@ -1666,7 +1678,7 @@ function keySheet(id) {
   const input = h('input', { class: 'field mono', type: 'password', placeholder: p.keyHint, autocomplete: 'off', spellcheck: 'false', value: state.settings.keys[id] || '' });
   const close = sheet(h('div', { class: 'sheet-body' },
     h('h3', { text: `${p.name} key` }),
-    h('p', { class: 'muted small', text: 'Stored inside your encrypted vault. Sent only to ' + p.name + ' when you generate.' }),
+    h('p', { class: 'muted small', text: 'Stored inside your encrypted vault. Sent only to ' + p.name + ' when you generate or use AI Fix.' }),
     input,
     h('button', {
       class: 'btn primary wide', text: 'Save', onclick: async () => {

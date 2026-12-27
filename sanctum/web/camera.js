@@ -31,6 +31,8 @@ export async function openCamera(ctx) {
   let closed = false;
   let count = 0;
   let lastURL = null;
+  let startGen = 0;          // only the newest camera start may keep its stream
+  const pending = new Set(); // saves still running, so closing waits for them
 
   const video = h('video', { class: 'cam-video', playsinline: true, muted: true, autoplay: true });
   video.muted = true;
@@ -84,29 +86,39 @@ export async function openCamera(ctx) {
   }
 
   async function start() {
+    const gen = ++startGen;
     stop();
     msg.textContent = '';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fallback('This browser can’t open the camera inside Sanctum.'); return; }
+    let got = null;
+    const keep = (s0) => {
+      if (closed || gen !== startGen) { s0.getTracks().forEach((t) => t.stop()); return false; } // a newer start or a close won
+      stream = s0;
+      return true;
+    };
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      got = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: facing }, width: { ideal: 4032 }, height: { ideal: 3024 } },
         audio: mode === 'video',
       });
     } catch (e) {
+      if (gen !== startGen || closed) return;
       if (mode === 'video') {
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
-          toast('No microphone access, so videos will be silent.');
+          got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
+          if (gen === startGen && !closed) toast('No microphone access, so videos will be silent.');
         } catch { /* fall through */ }
       }
-      if (!stream) {
+      if (!got) {
+        if (gen !== startGen || closed) return;
         fallback(e && e.name === 'NotAllowedError'
           ? 'Camera access is off for Sanctum. Turn it on in Settings → Safari → Camera, or use the system camera below.'
           : 'The camera could not start.');
         return;
       }
     }
-    if (closed) { stop(); return; }
+    if (!keep(got)) return;
+    zoom = 0;
     video.srcObject = stream;
     video.classList.toggle('mirror', facing === 'user');
     try { await video.play(); } catch { /* autoplay will start it */ }
@@ -118,6 +130,7 @@ export async function openCamera(ctx) {
     const track = stream && stream.getVideoTracks()[0];
     const caps = track && track.getCapabilities ? track.getCapabilities() : {};
     if (!caps.zoom) return;
+    if (!zoom) zoom = (track.getSettings && track.getSettings().zoom) || caps.zoom.min; // a fresh stream starts at its own zoom
     const options = [caps.zoom.min, 2, 3].filter((z, i, a) => z >= caps.zoom.min && z <= caps.zoom.max && a.indexOf(z) === i);
     zoomRow.replaceChildren(...options.map((z) => h('button', {
       class: zoom === z ? 'on' : '', text: `${Math.round(z * 10) / 10}×`,
@@ -143,7 +156,14 @@ export async function openCamera(ctx) {
     await start();
   }
 
-  async function seal(blob, type) {
+  function seal(blob, type) {
+    const job = sealNow(blob, type);
+    pending.add(job);
+    job.finally(() => pending.delete(job));
+    return job;
+  }
+
+  async function sealNow(blob, type) {
     const isVideo = type.startsWith('video/');
     const ext = isVideo ? (type.includes('mp4') ? 'mp4' : 'webm') : 'jpg';
     const file = new File([blob], `Sanctum ${stamp()}.${ext}`, { type: type.split(';')[0], lastModified: Date.now() });
@@ -209,7 +229,12 @@ export async function openCamera(ctx) {
       return;
     }
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    let finished;
+    const done = new Promise((r) => { finished = r; });
+    pending.add(done);
+    done.then(() => pending.delete(done));
     recorder.onstop = async () => {
+      try {
       const type = recorder.mimeType || mime || 'video/mp4';
       recorder = null;
       clearInterval(recTick);
@@ -217,6 +242,7 @@ export async function openCamera(ctx) {
       shutter.classList.remove('recording');
       paintModes();
       if (chunks.length) await seal(new Blob(chunks, { type }), type); // also finishes when the camera was just closed
+      } finally { finished(); }
     };
     recorder.start(1000);
     recStart = Date.now();
@@ -240,13 +266,13 @@ export async function openCamera(ctx) {
     closed = true;
     offLock();
     if (recorder && !locked) stopRec();
-    if (recorder && locked) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; }
+    if (recorder && locked) { try { recorder.ondataavailable = null; recorder.onstop = null; recorder.stop(); } catch { /* ignore */ } recorder = null; pending.clear(); }
     clearInterval(recTick);
     stop();
     if (lastURL) setTimeout(() => URL.revokeObjectURL(lastURL), 1000);
     root.classList.remove('open');
     setTimeout(() => root.remove(), 220);
-    if (!locked) ctx.onDone(count);
+    if (!locked) Promise.allSettled([...pending]).then(() => ctx.onDone(count)); // report only once every shot is sealed
   }
 
   paintModes();
