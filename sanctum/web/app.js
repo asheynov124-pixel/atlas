@@ -1,7 +1,7 @@
 // Sanctum Web: the interface. No frameworks, no network calls except the AI providers you add keys for.
 import * as V from './vault.js';
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const app = document.getElementById('app');
 
 // ---------- tiny DOM helper ----------
@@ -454,6 +454,7 @@ function renderNewPinAfterRecovery() {
       await V.changePin(pin);
       toast('New PIN saved.');
       renderMain();
+      showPendingReminder();
     },
   });
   screen(view);
@@ -465,14 +466,17 @@ async function afterUnlock() {
   state.settings = Object.assign({ autoLock: 0, keys: {} }, await V.loadRecord('settings', {}));
 }
 
+function showPendingReminder() {
+  if (!state.pendingReminder) return;
+  const n = state.pendingReminder;
+  state.pendingReminder = 0;
+  deleteOriginalsSheet(n);
+}
+
 async function enterVault() {
   await afterUnlock();
   renderMain();
-  if (state.pendingReminder) {
-    const n = state.pendingReminder;
-    state.pendingReminder = 0;
-    deleteOriginalsSheet(n);
-  }
+  showPendingReminder();
 }
 
 function doLock() {
