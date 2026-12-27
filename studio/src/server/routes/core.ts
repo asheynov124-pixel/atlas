@@ -16,6 +16,7 @@ import { budgetStatus, chosenModel, monthSpend, providerStatus, refreshModels, r
 import { all, get } from '../db.js';
 import { backupStatus, runBackup } from '../backup.js';
 import { cancelRun, getRun, listRuns } from '../hub.js';
+import { library } from '../library.js';
 import { sseRun } from './sse.js';
 import { engineStatus } from '../research/search.js';
 import { engineAvailability } from '../agent/engines/external.js';
@@ -127,6 +128,9 @@ core.post('/providers/:id/refresh', async (c) => {
 
 core.get('/search-engines', (c) => c.json(engineStatus()));
 core.get('/tool-catalog', (c) => c.json({ groups: TOOL_CATALOG, skills: listSkills() }));
+
+// ——— everything made, and what it cost ———
+core.get('/library', (c) => c.json(library()));
 
 // ——— usage ———
 core.get('/usage', (c) => {

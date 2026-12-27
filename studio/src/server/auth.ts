@@ -117,10 +117,13 @@ export function noteFailedLogin(ip: string) {
 const PUBLIC_API = [/^\/api\/auth\//, /^\/api\/health$/, /^\/api\/app-runtime\//, /^\/api\/public\//];
 
 /** Gate for /api/*. */
+/** Tells the page this 401 is Atlas's own. Others, like a refusal passed on from GitHub, don't mean you are signed out. */
+export const SIGNED_OUT = 'x-atlas-signed-out';
+
 export const requireAuth: MiddlewareHandler = async (c, next) => {
   const p = c.req.path;
   if (PUBLIC_API.some((r) => r.test(p))) return next();
-  if (!hasSession(c)) return c.json({ error: 'unauthorized' }, 401);
+  if (!hasSession(c)) return c.json({ error: 'unauthorized' }, 401, { [SIGNED_OUT]: '1' });
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('x-atlas') !== '1') {
     return c.json({ error: 'missing x-atlas header' }, 403);
   }

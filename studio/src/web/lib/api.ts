@@ -1,6 +1,6 @@
 /**
  * Tiny API client. Every request carries `x-atlas: 1` (the server's CSRF guard) and the
- * session cookie. 401s bounce to the login screen.
+ * session cookie. A 401 from Atlas's own sign-in check bounces to the login screen.
  */
 export class ApiError extends Error {
   constructor(
@@ -21,7 +21,7 @@ async function request<T>(method: string, url: string, body?: unknown, opts: { r
     },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   });
-  if (res.status === 401 && !url.includes('/auth/')) {
+  if (res.status === 401 && res.headers.get('x-atlas-signed-out')) {
     window.dispatchEvent(new CustomEvent('atlas:unauthorized'));
   }
   if (!res.ok) {
@@ -77,6 +77,13 @@ export function money(n: number | null | undefined) {
   if (n === 0) return '$0';
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(2)}`;
+}
+
+/** "75", "$1,000" or "99.50" as a number above 0, or null. */
+export function readDollars(s: string): number | null {
+  const t = s.replace(/[\s,$]/g, '');
+  const n = /^\d*\.?\d+$|^\d+\.$/.test(t) ? Math.round(Number(t) * 100) / 100 : 0;
+  return n > 0 && n <= 100_000 ? n : null;
 }
 
 /** A round amount without cents: $50, $49.50. */

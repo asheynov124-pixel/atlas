@@ -8,6 +8,7 @@ import { Spinner, Toaster } from './components/ui';
 import Login from './pages/Login';
 
 const Home = lazy(() => import('./pages/Home'));
+const Made = lazy(() => import('./pages/Made'));
 const Settings = lazy(() => import('./pages/Settings'));
 const BuildList = lazy(() => import('./pages/BuildList'));
 const Builder = lazy(() => import('./pages/Builder'));
@@ -67,6 +68,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={page(<Home />)} />
+        <Route path="/made" element={page(<Made />)} />
         <Route path="/build" element={page(<BuildList />)} />
         <Route path="/build/:id" element={page(<Builder />, true)} />
         <Route path="/research" element={page(<Research />, true)} />
