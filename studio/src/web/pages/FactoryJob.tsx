@@ -357,6 +357,9 @@ function Winner({ job, side, busy, publicUrl, onOpen, onFinish, onChange }: Winn
             Open your app
           </Button>
         )}
+        <Link to={`/build/${v.projectId}?tab=test`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-5 text-[15px] font-medium hover:border-faint">
+          Test every button
+        </Link>
         <Link to={`/build/${v.projectId}?view=app`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-5 text-[15px] font-medium hover:border-faint">
           <Hammer className="size-4" /> Open in Builder
         </Link>

@@ -14,7 +14,8 @@
     "build": "vite build",
     "start": "node --disable-warning=ExperimentalWarning --import tsx src/server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts",
+    "install-browser": "node scripts/install-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

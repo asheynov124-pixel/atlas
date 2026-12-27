@@ -82,7 +82,7 @@ export function library(): LibraryResponse {
   for (const p of all<any>('SELECT id, name, description, created_at, updated_at FROM projects')) {
     const race = fromRace.get(p.id);
     add(
-      { key: `app:${p.id}`, kind: 'app', what: 'App', name: p.name, detail: race ? `From your ${race} race. Its cost is counted there.` : short(p.description) ?? short(asked.get(p.id)), to: `/build/${p.id}`, projectId: p.id, createdAt: p.created_at, at: p.updated_at, state: building.has(p.id) ? 'working' : null },
+      { key: `app:${p.id}`, kind: 'app', what: 'App', name: p.name, detail: race ? `From your ${race} race. Its cost is counted there.` : short(p.description) ?? short(asked.get(p.id)), to: `/build/${p.id}?view=app`, projectId: p.id, createdAt: p.created_at, at: p.updated_at, state: building.has(p.id) ? 'working' : null },
       take('build', p.id),
       take('test', p.id),
     );

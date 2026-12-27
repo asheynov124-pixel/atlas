@@ -20,6 +20,7 @@ import { router as lab } from './routes/lab.js';
 import { router as factory, resumeFactoryJobs } from './routes/factory.js';
 import { router as duel, startDuels } from './routes/duel.js';
 import { router as house, resumeHouseJobs } from './routes/house.js';
+import { router as tests, endCutOffTests } from './routes/tests.js';
 import { router as trade, resumeTradeJobs, startTrades } from './routes/trade.js';
 import { router as appRuntime } from './routes/appRuntime.js';
 import { previewRouter } from './builder/serve.js';
@@ -29,6 +30,7 @@ import { HttpError } from './util.js';
 ensureDirs();
 db();
 markInterruptedRuns();
+endCutOffTests();
 
 export const app = new Hono();
 
@@ -62,6 +64,7 @@ api.route('/factory', factory);
 api.route('/duel', duel);
 api.route('/house', house);
 api.route('/trade', trade);
+api.route('/tests', tests);
 api.route('/app-runtime', appRuntime);
 api.route('/public', publicAgents);
 api.all('*', (c) => c.json({ error: 'not found' }, 404));

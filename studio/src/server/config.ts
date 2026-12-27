@@ -32,6 +32,7 @@ export const paths = {
   skills: path.join(config.dataDir, 'skills'),
   scratch: path.join(config.dataDir, 'scratch'),
   exports: path.join(config.dataDir, 'exports'),
+  tests: path.join(config.dataDir, 'tests'),
 };
 
 export function ensureDirs() {

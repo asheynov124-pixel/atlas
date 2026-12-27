@@ -48,7 +48,7 @@ test('every dollar is on something: apps, races, tests and things since deleted'
   assert.equal(by('app').spentUsd, 16);
   assert.equal(by('app').monthUsd, 11);
   assert.equal(by('app').detail, 'An app that finds open source projects');
-  assert.equal(by('app').to, `/build/${p.id}`);
+  assert.equal(by('app').to, `/build/${p.id}?view=app`);
   assert.equal(by('race').spentUsd, 4);
   assert.equal(by('race').what, 'Clone and beat');
   assert.equal(by('lab').spentUsd, 2.5);

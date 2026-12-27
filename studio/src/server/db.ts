@@ -94,6 +94,8 @@ const MIGRATIONS: string[] = [
     source TEXT, created_at INTEGER NOT NULL
   );
   `,
+  `CREATE TABLE app_tests (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE INDEX app_tests_project ON app_tests (project_id, created_at);`,
 ];
 
 export function db(): DatabaseSync {

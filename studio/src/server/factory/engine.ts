@@ -17,9 +17,11 @@ import { lookupApp, mainName, readReviews, searchApps } from './apple.js';
 import { findComplaints, material, readable, webReviews, writeBrief } from './plan.js';
 import { phoneBugs, readReport } from './probe.js';
 import { showWork } from './watch.js';
+import { browserPath } from '../tester/browser.js';
+import { phoneTestHere } from '../tester/engine.js';
 import { line as oneLine, printOf, reviewVersion } from './review.js';
 import { createJob, deleteEvents, deleteJob, forgetJobs, getJob, isSettled, listJobs, newSides, saveJob, type Job, type Undo } from './store.js';
-import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type Finish, type FinishEnd, type JobKind, type JobSummary, type Question, type Side, type Step, type Version } from './types.js';
+import { canFinish, canPick, FINISH, isCutShort, isFinishing, LIMIT_USD, MAX_INTERRUPTIONS, type AppMatch, type Brief, type Bug, type FactoryEvent, type FactoryJob, type Finish, type FinishEnd, type JobKind, type JobSummary, type ProbeReport, type Question, type Side, type Step, type Version } from './types.js';
 
 /**
  * App factory and Clone and beat are one job: (study what people hate) → write a brief → two
@@ -82,12 +84,12 @@ function tell(w: Work, message?: string) {
 }
 
 /** Waits for something other than an AI, and says so, so the page never shows one at work meanwhile. */
-async function idling(w: Work, what: 'waiting' | 'testing', message: string, wait: () => Promise<unknown>) {
+async function idling<T>(w: Work, what: 'waiting' | 'testing', message: string, wait: () => Promise<T>): Promise<T> {
   const f = isFinishing(w.job) ? w.job.finish! : null;
   if (f) f.idle = what;
   tell(w, message);
   try {
-    await wait();
+    return await wait();
   } finally {
     if (f) f.idle = null;
   }
@@ -608,10 +610,33 @@ async function awaitPhoneTest(w: Work, side: Side) {
   const v = w.job.sides[side];
   const lastSeen = Math.max(0, ...Object.values(w.job.sides).map((s) => s.probe?.at ?? 0));
   const pageOpen = isWatched(w.run.id) || Date.now() - lastSeen < 15 * 60_000;
-  if (!isSettled(v) || v.probe?.build === v.build || !pageOpen) return;
+  if (!isSettled(v) || v.probe?.build === v.build) return;
+  if (!pageOpen) return testHere(w, side);
   const enough = new AbortController();
   const arrived = once(phoneTests, `${w.job.id}:${side}`, { signal: enough.signal }).catch(() => {});
   await idling(w, 'testing', `Testing ${v.builderName}’s version at phone size on your screen.`, () => Promise.race([arrived, pause(timing.probeWaitMs, w.signal)])).finally(() => enough.abort());
+  if (v.probe?.build !== v.build) await testHere(w, side);
+}
+
+/** The same phone test, in Atlas's own browser, so it happens whether or not anyone is watching. */
+async function testHere(w: Work, side: Side) {
+  const v = w.job.sides[side];
+  const build = v.build;
+  if (!browserPath()) return;
+  const report = await idling(w, 'testing', `Testing ${v.builderName}’s version at phone size.`, () => phoneTestHere(v.projectId!, build, w.signal));
+  // His own screen may have got there first.
+  if (!report || v.build !== build || v.probe?.build === build) return;
+  recordPhoneTest(w.job, side, report);
+  tell(w);
+}
+
+function recordPhoneTest(job: Job, side: Side, report: ProbeReport) {
+  const v = job.sides[side];
+  const bugs = phoneBugs(report);
+  v.probe = { build: v.build, at: Date.now(), passed: !bugs.length, report };
+  setBugs(v, 'phone', bugs);
+  phoneTestInFinish(job, side);
+  saveJob(job);
 }
 
 /** One round of fixes, and a second only if the version still doesn't open. */
@@ -1449,11 +1474,7 @@ export async function savePhoneTest(id: string, body: any): Promise<FactoryJob> 
   const report = readReport(body?.report);
   if (FINISHED.includes(job.status)) await noticeBuild(job, side);
   if (body.build !== v.build || !isSettled(v) || isBeingWorkedOn(v.projectId!) || isOutOfDate(job, side)) throw new HttpError(409, 'This version has changed since that test. The new one needs its own.');
-  const bugs = phoneBugs(report);
-  v.probe = { build: v.build, at: Date.now(), passed: !bugs.length, report };
-  setBugs(v, 'phone', bugs);
-  phoneTestInFinish(job, side);
-  saveJob(job);
+  recordPhoneTest(job, side, report);
   const live = working.get(id);
   live?.run.emit({ type: 'job', step: job.step, message: job.message } satisfies FactoryEvent);
   phoneTests.emit(`${id}:${side}`);

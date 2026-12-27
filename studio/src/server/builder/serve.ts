@@ -21,7 +21,7 @@ import { isCurrentBuild } from '../factory/store.js';
  */
 export const previewRouter = new Hono();
 
-const SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads';
+export const SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads';
 
 function esc(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -71,15 +71,19 @@ function errorPage(r: BundleResult, report: boolean) {
 <script>${report ? `try{parent.postMessage({type:'atlas-preview',kind:'build',message:${JSON.stringify(msg.slice(0, 4000))}},'*')}catch(e){}` : ''}</script></body></html>`;
 }
 
-/** `probe` adds the app factory's phone test: the app then runs on pretend data, with no pass to its real storage. */
-export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string; probe?: number }) {
+/**
+ * `probe` adds the app factory's phone test: the app then runs on pretend data, with no pass to its real storage.
+ * `pretend` is the same without the test, for the tester in ../tester, which answers the app's requests itself.
+ */
+export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string; probe?: number; pretend?: boolean }) {
   const dir = projectDir(projectId);
   if (!fs.existsSync(dir)) return null;
   const r = await bundleProject(dir, { env: { VITE_ATLAS_APP: projectId } });
   if (!r.ok) return errorPage(r, opts.report);
 
   const probing = opts.probe !== undefined;
-  const ls = probing ? undefined : get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', projectId, '__localStorage');
+  const pretend = probing || !!opts.pretend;
+  const ls = pretend ? undefined : get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', projectId, '__localStorage');
   let snapshot: Record<string, string> = {};
   try {
     snapshot = ls ? JSON.parse(ls.value) ?? {} : {};
@@ -97,7 +101,7 @@ export async function renderApp(projectId: string, opts: { report: boolean; runt
   const head = [
     `<base href="${opts.basePath}">`,
     probing ? probeScript(projectId, opts.probe!) : '',
-    bootScript({ base: opts.runtimeBase, token: probing ? '' : runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
+    bootScript({ base: opts.runtimeBase, token: pretend ? '' : runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
     `<script type="importmap">${JSON.stringify(r.importMap).replace(/</g, '\\u003c')}</script>`,
     ...r.cssLinks.map((l) => `<link rel="stylesheet" href="${esc(l)}">`),
     r.tailwind ? `<script src="${TAILWIND_BROWSER}"></script>` : '',
@@ -135,7 +139,7 @@ const MIME: Record<string, string> = {
 };
 
 /** Static files: public/<path> first (Vite convention), then the project root. Never source files. */
-function staticFile(c: Context, projectId: string, rel: string) {
+export function staticFor(projectId: string, rel: string): { type: string; body: Buffer } | null {
   const dir = projectDir(projectId);
   for (const base of [path.join(dir, 'public'), dir]) {
     try {
@@ -143,15 +147,21 @@ function staticFile(c: Context, projectId: string, rel: string) {
       const abs = resolveInside(base, rel);
       const ext = path.extname(abs).toLowerCase();
       if (!MIME[ext] || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
-      c.header('Content-Type', MIME[ext]);
-      c.header('Access-Control-Allow-Origin', '*');
-      c.header('Content-Security-Policy', SANDBOX_CSP);
-      return c.body(fs.readFileSync(abs));
+      return { type: MIME[ext], body: fs.readFileSync(abs) };
     } catch {
       /* try next */
     }
   }
-  return c.text('Not found', 404);
+  return null;
+}
+
+function staticFile(c: Context, projectId: string, rel: string) {
+  const f = staticFor(projectId, rel);
+  if (!f) return c.text('Not found', 404);
+  c.header('Content-Type', f.type);
+  c.header('Access-Control-Allow-Origin', '*');
+  c.header('Content-Security-Policy', SANDBOX_CSP);
+  return c.body(new Uint8Array(f.body));
 }
 
 function runtimeBase(c: Context, projectId: string) {

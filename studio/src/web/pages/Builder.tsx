@@ -34,8 +34,8 @@ import {
   Trash2,
   Copy,
   RotateCcw,
-  ChevronDown,
-} from 'lucide-react';
+  ChevronDown, Hand } from 'lucide-react';
+import { TestPane } from '../components/tester/TestPane';
 import { api, download, money, timeAgo } from '../lib/api';
 import { useRun, type RunEvent } from '../lib/useRun';
 import { useShared } from '../lib/store';
@@ -62,9 +62,9 @@ export default function Builder() {
   const { engines } = useShared();
   const [data, setData] = useState<{ project: any; messages: Msg[]; activeRunId: string | null; publicUrl: string | null } | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'preview' | 'code' | 'data' | 'history' | 'settings'>('preview');
   const [params] = useSearchParams();
-  const [mobileView, setMobileView] = useState<'chat' | 'work'>(params.get('view') === 'app' ? 'work' : 'chat');
+  const [tab, setTab] = useState<'preview' | 'test' | 'code' | 'data' | 'history' | 'settings'>(params.get('tab') === 'test' ? 'test' : 'preview');
+  const [mobileView, setMobileView] = useState<'chat' | 'work'>(params.get('view') === 'app' || params.get('tab') ? 'work' : 'chat');
   const [previewKey, setPreviewKey] = useState(0);
   const [device, setDevice] = useState<keyof typeof DEVICES>('desktop');
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -171,6 +171,7 @@ export default function Builder() {
           onChange={setTab}
           tabs={[
             { id: 'preview', label: 'Preview', icon: <Eye className="size-3.5" /> },
+            { id: 'test', label: 'Test', icon: <Hand className="size-3.5" /> },
             { id: 'code', label: 'Code', icon: <Code2 className="size-3.5" /> },
             { id: 'data', label: 'Data', icon: <Database className="size-3.5" /> },
             { id: 'history', label: 'History', icon: <History className="size-3.5" /> },
@@ -225,6 +226,16 @@ export default function Builder() {
               />
             </div>
           </div>
+        )}
+        {tab === 'test' && (
+          <TestPane
+            pid={pid}
+            busy={running}
+            onFix={(request) => {
+              setMobileView('chat');
+              send(request, { mode: 'build' });
+            }}
+          />
         )}
         {tab === 'code' && <CodePane pid={pid} refreshKey={previewKey} onSaved={() => reloadPreview(200)} />}
         {tab === 'data' && <DataPane pid={pid} />}
