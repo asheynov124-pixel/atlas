@@ -37,7 +37,11 @@ router.post('/race', async (c) => {
   placeBet(id, side, bet);
   return c.json({ id });
 });
-router.get('/race/:id', (c) => c.json(raceBet(c.req.param('id')) satisfies RaceBet));
+router.get('/race/:id', (c) => {
+  // An older race opened straight from its link may not have its result written down yet.
+  catchUp();
+  return c.json(raceBet(c.req.param('id')) satisfies RaceBet);
+});
 router.post('/practice', async (c) => {
   const b = await c.req.json().catch(() => ({}));
   return c.json(practice(readSide(b?.side), readBet(b?.chips)) satisfies PracticeResponse);

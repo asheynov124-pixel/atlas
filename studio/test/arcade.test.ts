@@ -55,6 +55,7 @@ test('the version that passes more checks wins, then the one with fewer serious 
   assert.equal(judge(job({ bugs: [{ text: 'A typo', serious: false }] }, {})).winner, 'tie', 'small things don’t decide it');
   assert.equal(judge(job({ status: 'failed' }, worse)).winner, 'b', 'a version that didn’t work out can’t win');
   assert.equal(judge(job({ status: 'failed' }, { status: 'failed' })).winner, 'none');
+  assert.equal(judge(job({ status: 'failed' }, { checks: checks('not_checked') })).winner, 'none', 'the last one standing still has to be checked');
   assert.equal(judge(job({ checks: checks('not_checked', 'not_checked') }, {})).winner, 'none', 'an unchecked version isn’t a losing one');
 });
 
@@ -183,6 +184,16 @@ test('a real race from the Arcade is an App factory race with a bet on it, settl
   await call('POST', `/factory/${id}/pick`, { side: 'b' });
   const { cards } = await call('GET', '/arcade');
   assert.deepEqual(cards.map((c: any) => [c.projectId, c.jobId, c.name]), [[j.sides.b.projectId, id, 'Sprout']], 'the kept one, and not the other');
+  assert.notEqual(cards[0].metal, 'plain');
+
+  const file = path.join(projectDir(j.sides.b.projectId), 'src/App.tsx');
+  const was = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, was.replace('Hi', 'Changed'));
+  assert.equal((await call('GET', '/arcade')).cards[0].metal, 'plain', 'changed in Build since it was checked');
+  fs.writeFileSync(file, was);
+
+  run('DELETE FROM arcade_races');
+  assert.deepEqual((await call('GET', `/arcade/race/${id}`)).result, bet.result, 'an older race has its result as soon as it is opened');
 });
 
 test('the garage and the price name the same AIs a race would take, in the same order', async () => {

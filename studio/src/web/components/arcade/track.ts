@@ -62,7 +62,7 @@ export function headline(r: Result): string {
 /** Why, in a sentence. */
 export function whyText(r: Result): string {
   const { a, b, winner } = r;
-  if (winner === 'none') return a && b ? 'The two couldn’t both be checked, so it wouldn’t be fair to call it.' : 'It didn’t get to the finish, so nobody won.';
+  if (winner === 'none') return a || b ? 'They couldn’t both be checked, so it wouldn’t be fair to call it.' : 'It didn’t get to the finish, so nobody won.';
   if (!a || !b) return 'The other version didn’t work out.';
   if (winner === 'tie') return `Both passed ${some(a.passed, 'check')}, with the same number of serious problems.`;
   const [w, l] = winner === 'a' ? [a, b] : [b, a];

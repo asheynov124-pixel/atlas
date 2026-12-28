@@ -55,11 +55,12 @@ function scoreOf(job: FactoryJob, v: Version): Score | null {
   return { name: v.builderName, passed: v.checks.filter((c) => c.result === 'passed').length, of: job.brief?.checklist.length ?? 0, serious: v.bugs.filter((b) => b.serious).length };
 }
 
-/** The one that passes more checks wins, then the one with fewer serious problems. The AI that checked them built neither, whenever a third company could do it. */
+/** The one that passes more checks wins, then the one with fewer serious problems. Nobody wins without having been checked. The AI that checked them built neither, whenever a third company could do it. */
 export function judge(job: FactoryJob): Result {
   const [a, b] = [scoreOf(job, job.sides.a), scoreOf(job, job.sides.b)];
   const checked = (v: Version) => v.checks.some((c) => c.result !== 'not_checked');
-  const winner = !a && !b ? 'none' : !b ? 'a' : !a ? 'b' : !checked(job.sides.a) || !checked(job.sides.b) ? 'none' : a.passed !== b.passed ? (a.passed > b.passed ? 'a' : 'b') : a.serious !== b.serious ? (a.serious < b.serious ? 'a' : 'b') : 'tie';
+  const unfair = (!a && !b) || (a && !checked(job.sides.a)) || (b && !checked(job.sides.b));
+  const winner = unfair ? 'none' : !b ? 'a' : !a ? 'b' : a.passed !== b.passed ? (a.passed > b.passed ? 'a' : 'b') : a.serious !== b.serious ? (a.serious < b.serious ? 'a' : 'b') : 'tie';
   return { winner, a, b };
 }
 

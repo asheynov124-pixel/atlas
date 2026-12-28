@@ -13,6 +13,9 @@ const some = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function gradeRace(job: Job, side: Side): Graded | null {
   const v = job.sides[side];
   if (!v.opens || !v.checks.some((c) => c.result !== 'not_checked')) return null;
+  // Changed in Build since: the race itself only finds that out when its page is opened.
+  const known = job.hidden?.code?.[side];
+  if (known && v.projectId && printOf(v.projectId) !== known) return null;
   const of = job.brief?.checklist.length ?? v.checks.length;
   const passed = v.checks.filter((c) => c.result === 'passed').length;
   const serious = job.finish?.side === side ? job.finish.problems.filter((p) => p.serious && p.state !== 'fixed') : v.bugs.filter((b) => b.serious);
