@@ -15,7 +15,7 @@ const { get, run } = await import('../src/server/db.ts');
 const { app } = await import('../src/server/index.ts');
 const { updateSettings } = await import('../src/server/settings.ts');
 const { runtimeToken } = await import('../src/server/auth.ts');
-const { createProject, deleteProject, projectDir } = await import('../src/server/builder/projects.ts');
+const { createProject, deleteProject, projectDir, updateProject } = await import('../src/server/builder/projects.ts');
 const { newPasscode, AI_PER_DAY, GUEST_BYTES } = await import('../src/server/builder/shares.ts');
 
 const DAY = 864e5;
@@ -194,6 +194,28 @@ test('AI is off for a guest unless it was switched on, and then only so often', 
   for (let i = 0; i < AI_PER_DAY; i++) assert.equal((await asApp(p.id, on.token, 'POST', '/ai', { prompt: 'hi' })).status, 200);
   assert.equal((await asApp(p.id, on.token, 'POST', '/ai', { prompt: 'hi' })).status, 429);
   assert.equal((await asApp(p.id, runtimeToken(p.id), 'POST', '/ai', { prompt: 'hi' })).status, 200, 'the owner still can');
+  // Guests never use up the owner's hour, and an app with AI off has it off for everyone.
+  const q = createProject('Hourly');
+  updateProject(q.id, { settings: { aiPerHour: 1 } });
+  const g = await enter(await share(q.id, { ai: true }));
+  for (let i = 0; i < 3; i++) assert.equal((await asApp(q.id, g.token, 'POST', '/ai', { prompt: 'hi' })).status, 200);
+  assert.equal((await asApp(q.id, runtimeToken(q.id), 'POST', '/ai', { prompt: 'hi' })).status, 200);
+  assert.equal((await asApp(q.id, runtimeToken(q.id), 'POST', '/ai', { prompt: 'hi' })).status, 429);
+  updateProject(q.id, { settings: { aiPerHour: 0 } });
+  assert.equal((await asApp(q.id, g.token, 'POST', '/ai', { prompt: 'hi' })).status, 429);
+});
+
+test('the door names the same last day as the owner sees, wherever the server is', async () => {
+  const p = createProject('Zones');
+  // The last second of a day in Los Angeles is already the next day in London.
+  const end = new Date(Date.now() + 5 * DAY);
+  end.setUTCHours(7, 59, 59, 0);
+  const said = async (tz?: string) => (await (await app.request((await share(p.id, { endsAt: end.getTime(), tz })).path)).text()).match(/until ([^.]+)\./)![1];
+  const day = (timeZone: string) => end.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone });
+  assert.equal(await said('America/Los_Angeles'), day('America/Los_Angeles'));
+  assert.equal(await said('Europe/London'), day('Europe/London'));
+  assert.notEqual(day('America/Los_Angeles'), day('Europe/London'));
+  assert.ok(await said('Not/AZone'));
 });
 
 test('wrong tries run out for the link, wherever they come from, and never lock the owner out', async () => {

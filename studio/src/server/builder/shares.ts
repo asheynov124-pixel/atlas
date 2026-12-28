@@ -32,6 +32,8 @@ export interface Share {
   opens: number;
   last_opened_at: number | null;
   created_at: number;
+  /** The owner's time zone, for naming the last day. */
+  tz: string | null;
 }
 
 /** What the owner sees. */
@@ -95,6 +97,15 @@ function readEnd(v: unknown) {
   if (t > Date.now() + LONGEST_DAYS * DAY) throw new HttpError(400, 'A link can last up to a year.');
   return t;
 }
+function readZone(v: unknown) {
+  try {
+    return typeof v === 'string' && v.length < 60 && new Intl.DateTimeFormat('en', { timeZone: v }) ? v : null;
+  } catch {
+    return null;
+  }
+}
+/** The last day in words, as the owner sees it. */
+export const lastDay = (s: Share) => new Date(s.ends_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: s.tz ?? undefined });
 function readPasscode(v: unknown) {
   const p = String(v ?? '').trim();
   if (p.length < PASS_MIN) throw new HttpError(400, `Use at least ${PASS_MIN} characters for the passcode.`);
@@ -109,8 +120,8 @@ export function createShare(pid: string, b: any): ShareView {
   if (n >= MAX_SHARES) throw new HttpError(400, 'That’s a lot of links for one app. Delete some old ones first.');
   const sid = id('shr_');
   run(
-    'INSERT INTO app_shares (id, project_id, link, name, passcode, own_data, ai_per_day, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    sid, pid, crypto.randomBytes(12).toString('base64url'), name, encrypt(pass), b?.ownData === false ? 0 : 1, b?.ai === true ? AI_PER_DAY : 0, ends, Date.now(),
+    'INSERT INTO app_shares (id, project_id, link, name, passcode, own_data, ai_per_day, ends_at, created_at, tz) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    sid, pid, crypto.randomBytes(12).toString('base64url'), name, encrypt(pass), b?.ownData === false ? 0 : 1, b?.ai === true ? AI_PER_DAY : 0, ends, Date.now(), readZone(b?.tz),
   );
   return viewOf(getShare(pid, sid));
 }
@@ -125,7 +136,7 @@ export function updateShare(pid: string, sid: string, b: any): ShareView {
   // A new passcode, and coming back from "off", both ask everybody to unlock it again.
   const pass = b?.passcode === undefined ? null : b.passcode === '' ? newPasscode() : readPasscode(b.passcode);
   const again = pass !== null || (s.off_at !== null && off === null);
-  run('UPDATE app_shares SET name = ?, ends_at = ?, off_at = ?, ai_per_day = ?, passcode = ?, version = ? WHERE id = ?', name, ends, off, ai, pass === null ? s.passcode : encrypt(pass), s.version + (again ? 1 : 0), sid);
+  run('UPDATE app_shares SET name = ?, ends_at = ?, off_at = ?, ai_per_day = ?, passcode = ?, version = ?, tz = ? WHERE id = ?', name, ends, off, ai, pass === null ? s.passcode : encrypt(pass), s.version + (again ? 1 : 0), readZone(b?.tz) ?? s.tz, sid);
   if (again) wrong.delete(sid);
   return viewOf(getShare(pid, sid));
 }

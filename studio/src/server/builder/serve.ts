@@ -8,7 +8,7 @@ import { config } from '../config.js';
 import { resolveInside } from '../util.js';
 import { bundleProject, formatErrors, TAILWIND_BROWSER, type BundleResult } from './bundler.js';
 import { getProject, projectDir } from './projects.js';
-import { appPass, doorOpen, doorPass, filesOpen, filesPass, liveShare, noteOpened, spaceOf, tryPasscode, type Share } from './shares.js';
+import { appPass, doorOpen, doorPass, filesOpen, filesPass, lastDay, liveShare, noteOpened, spaceOf, tryPasscode, type Share } from './shares.js';
 import { closedPage, DOOR_CSP, doorPage } from './door.js';
 import { probeScript, PROBE_CSP } from '../factory/probe.js';
 import { isCurrentBuild } from '../factory/store.js';
@@ -223,7 +223,7 @@ function door(c: Context, html: string, status: 200 | 401 | 404 | 429) {
   return c.html(html, status);
 }
 const doorFor = (c: Context, s: Share, problem?: 'no' | 'wait') =>
-  door(c, doorPage({ app: getProject(s.project_id).name, until: new Date(s.ends_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), problem }), problem === 'wait' ? 429 : problem ? 401 : 200);
+  door(c, doorPage({ app: getProject(s.project_id).name, until: lastDay(s), problem }), problem === 'wait' ? 429 : problem ? 401 : 200);
 
 previewRouter.get('/s/:link', (c) => c.redirect(`/s/${encodeURIComponent(c.req.param('link'))}/`));
 previewRouter.get('/s/:link/', (c) => {

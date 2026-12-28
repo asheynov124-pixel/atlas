@@ -102,6 +102,7 @@ const MIGRATIONS: string[] = [
      ends_at INTEGER NOT NULL, off_at INTEGER, opens INTEGER NOT NULL DEFAULT 0, last_opened_at INTEGER, created_at INTEGER NOT NULL
    );
    CREATE INDEX app_shares_project ON app_shares (project_id, created_at);`,
+  `ALTER TABLE app_shares ADD COLUMN tz TEXT;`,
 ];
 
 export function db(): DatabaseSync {

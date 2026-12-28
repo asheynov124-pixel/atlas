@@ -133,7 +133,7 @@ core.get('/tool-catalog', (c) => c.json({ groups: TOOL_CATALOG, skills: listSkil
 // ——— everything made, and what it cost ———
 core.get('/estimate', (c) => {
   const q = c.req.query();
-  return c.json(estimate({ what: q.what as EstimateKind, model: q.model || undefined, mode: q.mode, type: q.type, agent: q.agent, limitUsd: Number(q.limit) || undefined }));
+  return c.json(estimate({ what: q.what as EstimateKind, model: q.model || undefined, mode: q.mode, type: q.type, app: q.app, agent: q.agent, limitUsd: Number(q.limit) || undefined }));
 });
 
 core.get('/library', (c) => c.json(library()));

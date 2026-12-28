@@ -60,7 +60,8 @@ export default function BuildList() {
             </Button>
           </div>
         </div>
-        <CostHint className="mt-2 px-1" what="build" />
+        <CostHint className="mt-2 px-1" what="build" label="Build" />
+        <CostHint className="px-1" what="plan" label="Plan first" />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {IDEAS.map((i) => (
             <button key={i} onClick={() => setPrompt(i)} className="rounded-full border border-line px-2.5 py-1 text-left text-xs text-mute hover:text-ink">
