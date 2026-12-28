@@ -2,6 +2,7 @@
 
 import type { Verdict } from "./verdict";
 import { uid } from "./store";
+import { noMarks } from "./work";
 
 // Kept questions: a Research answer saved on this device, plus what later checks found.
 
@@ -49,8 +50,8 @@ export async function runCheck(k: Kept, onStatus: (s: string) => void, signal: A
       body: JSON.stringify({
         question: k.question,
         earlier: k.earlier ?? [],
-        answer: k.answer,
-        updates: [...k.updates].reverse().map((u) => `${new Date(u.at).toDateString()}: ${u.body}`),
+        answer: noMarks(k.answer),
+        updates: [...k.updates].reverse().map((u) => `${new Date(u.at).toDateString()}: ${noMarks(u.body)}`),
         since: k.checkedAt ?? k.answeredAt,
       }),
       signal,

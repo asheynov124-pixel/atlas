@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { claudeErrorMessage, collectSources, kept, makeClient, modelId, webSearchTools } from "./claude-server";
+import { claudeErrorMessage, collectSources, kept, linkedPages, makeClient, modelId, webSearchTools } from "./claude-server";
 import { AGENTS, CREW, MODELS, THINKING, costUSD, type ModelKey } from "./crew";
 import { meter } from "./meter";
 import { readPlan, roleLine, type End, type Launch, type TripEvent } from "./trips";
@@ -126,8 +126,9 @@ export async function doStop(job: Job, tell: (e: TripEvent) => Promise<void>, si
   };
   const finish = async (end: End, more: { said?: string; soon?: boolean } = {}): Promise<Piece> => {
     if (text.length > sent) await tell({ k: "t", t: text.slice(sent), cost: bill.total() });
-    const list = cited.size ? cited : end === "done" ? found : new Map<string, string>();
-    const sources = [...list].slice(0, cited.size ? 12 : 6).map(([url, title]) => ({ url, title }));
+    const named = cited.size ? cited : linkedPages(text, found);
+    const list = named.size ? named : end === "done" ? found : new Map<string, string>();
+    const sources = [...list].slice(0, named.size ? 12 : 6).map(([url, title]) => ({ url, title }));
     // A hiccup that will be tried again shortly isn't something to stop for.
     await tell({ k: "end", i, end: more.soon ? "more" : end, cost: bill.total(), ...(more.said && !more.soon ? { said: more.said } : {}), ...(sources.length ? { sources } : {}) });
     return { end, text, cost: bill.total(), ...more };

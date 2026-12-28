@@ -34,6 +34,9 @@ export type Now =
 /** What an answer built: the files as they were when it finished. */
 export type Build = { files: AppFile[]; rough?: boolean }; // rough: cut off before it was finished or checked
 
+/** An address as it goes in a Markdown link: a space or a bracket in it would end the link early. */
+export const inLink = (url: string) => url.replace(/\s/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29");
+
 /** An answer without the numbered links to its sources, for places where they would show as a stray "1". Code such as list[0](x) stays. */
 export const noMarks = (text: string) => text.replace(/ ?\[\d{1,2}\]\(https?:\/\/[^()\s]*\)/g, "");
 

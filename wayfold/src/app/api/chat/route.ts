@@ -4,7 +4,7 @@ import { BUILD_LOOP } from "@/lib/build-prompt";
 import { buildTurn } from "@/lib/build-turn";
 import { noon, readBuild } from "@/lib/build-wire";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
-import { DIRECT, citeLine, claudeErrorMessage, followSearches, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
+import { CITE_LINE, DIRECT, claudeErrorMessage, followReply, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
@@ -60,7 +60,10 @@ function readYou(x: unknown): You {
   return { name: name.replace(/\s+/g, " ").trim().slice(0, 40), notes: typeof v.notes === "string" ? v.notes.trim().slice(0, 2000) : "" };
 }
 
-function skillBlock(skillId: string, building: boolean): string {
+/** Three takes and the verdict on them stay short and fast, so they skip web search. */
+const canSearch = (method: ThinkKey, mode: string | undefined) => !!THINKING[method].web && mode !== "council" && mode !== "verdict";
+
+function skillBlock(skillId: string, has: { build: boolean; web: boolean }): string {
   const pack = skillsPack();
   const info = pack.index.find((k) => k.id === skillId);
   const body = pack.bodies[skillId];
@@ -68,7 +71,7 @@ function skillBlock(skillId: string, building: boolean): string {
   return [
     `## Skill in use: ${info.name}`,
     "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
-    `${building ? "You have only the four build tools here." : "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here."} Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.`,
+    `${has.build ? "You have only the four build tools here." : `Wayfold is a chat app: ${has.web ? "you can search the web, but you can't run scripts, open files or call other tools or connectors here." : "you can't run scripts, open files, browse, or call tools or connectors here."}`} Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.`,
     "If the skill needs material the user hasn't given yet (a draft, facts, a record), ask for it before you start.",
     "",
     `<skill name="${skillId}">`,
@@ -126,7 +129,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   }
   const methodPrompt = buildDay ? BUILD_LOOP : method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
-  if (method === "research" && mode !== "council") lines.push(citeLine());
+  if (method && canSearch(method, mode)) lines.push(CITE_LINE);
   if (mode === "reroll") {
     lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
@@ -219,7 +222,7 @@ export async function POST(request: Request) {
   const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? (building ? "medium" : methodOpt?.effort) ?? model.effort;
   const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : building?.again || effort === "max" || effort === "xhigh" ? 64000 : 32000;
   const sys = systemPrompt(agentId, mode, method, readYou(body.you), building?.day);
-  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId, !!building) : "";
+  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId, { build: !!building, web: !!method && canSearch(method, mode) }) : "";
   // A skill is large and the same from message to message, and a build sends everything again each turn, so those are cached.
   const system: BetaTextBlockParam[] = [{ type: "text", text: sys }, ...(skill ? [{ type: "text" as const, text: skill }] : [])];
   if (skill || building) system[system.length - 1].cache_control = { type: "ephemeral" };
@@ -235,11 +238,10 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      let searches: ReturnType<typeof followSearches> | undefined;
+      let reply: ReturnType<typeof followReply> | undefined;
       try {
         const convo: BetaMessageParam[] = messages.map((m, i) => toBlocks(m, i === lastFiles));
-        // Three-takes answers stay short and fast, so they skip web search.
-        let useWeb = !!methodOpt?.web && mode !== "council" && mode !== "verdict";
+        let useWeb = !!method && canSearch(method, mode);
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
         if (building) {
           await buildTurn({
@@ -261,7 +263,7 @@ export async function POST(request: Request) {
         let inTok = 0;
         let outTok = 0;
         let note: string | undefined;
-        searches = followSearches((line) => send(controller, line));
+        reply = followReply((line) => send(controller, line), !DIRECT && useWeb);
         const runTurn = (tools: BetaToolUnion[] | undefined) =>
           client.beta.messages.stream(
             {
@@ -287,15 +289,7 @@ export async function POST(request: Request) {
             s = runTurn(useWeb ? [webTools[webStep]] : undefined);
             for await (const event of s) {
               bill.see(event);
-              if (event.type === "content_block_delta") {
-                if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
-              } else if (event.type === "content_block_start") {
-                if (event.content_block.type === "server_tool_use") send(controller, { st: "Searching the web" });
-                else if (event.content_block.type === "web_search_tool_result") send(controller, { st: "Reading sources" });
-                else if (event.content_block.type === "thinking") send(controller, { st: "Thinking" });
-                else if (event.content_block.type === "text") send(controller, { st: "" });
-              }
-              searches.see(event);
+              reply.see(event);
             }
           } catch (err) {
             // If the route to Claude can't run web search, answer without it rather than fail.
@@ -324,6 +318,7 @@ export async function POST(request: Request) {
           note = noteFor(final.stop_reason) ?? note;
           break;
         }
+        reply.end();
         send(controller, {
           done: true,
           cost: bill.total(),
@@ -331,13 +326,13 @@ export async function POST(request: Request) {
           outTok,
           model: modelKey,
           note,
-          sources: searches.sources(),
+          sources: reply.sources(),
         });
       } catch (err) {
         const message = claudeErrorMessage(err);
         // The browser may already be gone if the owner pressed Stop.
         if (!request.signal.aborted) {
-          searches?.cutOff();
+          reply?.end();
           send(controller, { error: message, cost: bill.total() });
         }
       } finally {

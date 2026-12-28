@@ -7,6 +7,7 @@ import { whenShort } from "@/lib/lists";
 import { money } from "@/lib/spend";
 import type { Msg } from "@/lib/store";
 import { latestOf, type Trip } from "@/lib/trips";
+import { inLink } from "@/lib/work";
 import { pagesOf } from "@/lib/work-log";
 import { Figure, I, Icon } from "./Figures";
 import { hostOf, Markdown, Sources, type OnSource } from "./Markdown";
@@ -137,7 +138,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
   const name = says || (a?.name ?? (m.trip ? "A bigger job" : "Wayfold"));
   const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const beside = wide && !!m.sources?.length;
-  const rests = m.sources?.some((s) => s.quote || m.content.includes(`](${s.url}`)) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
+  const rests = m.sources?.some((s) => s.quote || m.content.includes(`](${inLink(s.url)}`)) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
   const room = beside || (wide && watched && a?.method === "research"); // kept from the start, so nothing moves over when the sources arrive
   const found = wide && m.streaming && a?.method === "research" ? pagesOf(m.did).slice(0, 10) : [];
   const answer = (

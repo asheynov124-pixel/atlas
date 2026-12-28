@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
 import type { BetaCitationsWebSearchResultLocation, BetaContentBlock, BetaMessageParam, BetaRawMessageStreamEvent, BetaToolUnion, BetaWebSearchToolResultBlock } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { Source } from "./kept";
-import type { Did, Page } from "./work";
+import { inLink, type Did, type Page } from "./work";
 
 // How Wayfold's server reaches Claude. Shared by chat replies and by checks on kept questions.
 
@@ -52,13 +52,12 @@ export function kept(convo: BetaMessageParam[]): BetaMessageParam[] {
 const pageOf = (p: { url: string; title: string | null }): Page => ({ url: p.url, title: p.title || (URL.parse(p.url)?.hostname ?? p.url) });
 
 /**
- * What a researcher is told about sources. The Anthropic API says which page each claim rests on. The Gateway passes the
- * pages on but not that, so there Claude writes it down itself, and `linker` makes numbers of it.
+ * The Anthropic API says which page each claim rests on. The Gateway passes the pages on but not that, so there Claude
+ * marks them itself, in a way that nothing else in an answer looks like: `[[address]]`.
  */
-export const citeLine = (direct = DIRECT) =>
-  direct
-    ? "The user sees a numbered link after each claim you cite, so don't write links or source numbers yourself."
-    : "Right after each claim that rests on a page you found, write [source](address), with that page's exact address from the search results. The app turns each one into a small number, so every sentence must read well without it. Link only pages the search returned, and don't list the sources again at the end.";
+export const CITE_LINE = DIRECT
+  ? "The user sees a numbered link after each claim you cite, so don't write links or source numbers yourself."
+  : "Right after each claim that rests on a page you found, put that page's address in double square brackets, like this: Rents rose 4% last year [[https://example.com/report]]. Use the exact address from the search results; for two pages, write two such marks in a row. The user sees each one as a small number, so every sentence must read well without it. Never number sources yourself, mark a page the search didn't return, put a mark inside code, or list the pages again at the end. If you didn't search, use no marks.";
 
 /** Gather cited pages; also keep every page the search returned, as a fallback when nothing is cited. */
 export function collectSources(content: BetaContentBlock[], cited: Map<string, string>, found: Map<string, string>) {
@@ -76,50 +75,48 @@ export function collectSources(content: BetaContentBlock[], cited: Map<string, s
 }
 
 /** The page's address as the search gave it, or undefined when the search never returned this one. */
-function pageFor(url: string, found: ReadonlyMap<string, unknown>): string | undefined {
-  if (found.has(url)) return url;
+function pageFor(address: string, found: ReadonlyMap<string, unknown>): string | undefined {
+  if (found.has(address)) return address;
   const plain = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, "").replace(/#.*$/, "").replace(/%28/g, "(").replace(/%29/g, ")").replace(/\/$/, "").toLowerCase();
-  return [...found.keys()].find((u) => plain(u) === plain(url));
+  return [...found.keys()].find((u) => plain(u) === plain(address));
 }
 
-const LINK = / ?\[([^\]\n]{0,120})\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g;
-const PART = /(?: ?\[[^\]\n]{0,120}(?:\](?:\((?:[^\s()]|\([^\s()]*\))*(?:\([^\s()]*)?)?)?| )$/; // the end may be the start of one
+/** The pages a text links to, in the order it does, of those the search returned. */
+export function linkedPages(text: string, found: ReadonlyMap<string, string>): Map<string, string> {
+  const linked = new Map<string, string>();
+  for (const [, address] of text.matchAll(/\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g)) {
+    const url = pageFor(address, found);
+    if (url) linked.set(url, found.get(url)!);
+  }
+  return linked;
+}
 
-/**
- * Makes numbers of the links Claude writes to pages it found, as the text comes in. `number` gives the mark for a page.
- * A source the search never returned is left out, and any other link stays as it was.
- */
-export function linker(found: ReadonlyMap<string, unknown>, number: (url: string) => string) {
+const MARK = / {0,3}\[\[(https?:\/\/[^[\]\n]{1,2000})\]\]/;
+const OPEN = / {0,3}(?:\[(?:\[([^[\]\n]*)\]?)?)?$/; // the end of a text that may be the start of a mark
+const startsMark = (s: string) => s.length < 2010 && (/^https?:\/\//.test(s) || "https://".startsWith(s) || "http://".startsWith(s));
+
+/** Reads a text as it comes in and takes out the marks. What may still become one is held back until it's clear. */
+function readMarks(words: (text: string) => void, page: (address: string) => void) {
   let held = "";
-  const settle = (text: string) =>
-    text.replace(LINK, (all: string, label: string, url: string) => {
-      const page = pageFor(url, found);
-      const bare = /^\s*(sources?|\d{1,2})\s*$/i.test(label); // says nothing by itself
-      if (!page) return bare ? "" : all;
-      return `${bare ? "" : `${all.startsWith(" ") ? " " : ""}${label}`}${number(page)}`;
-    });
   return {
-    add(text: string): string {
-      if (!found.size) return text;
-      const t = settle(held + text);
-      held = PART.exec(t)?.[0] ?? "";
-      return held ? t.slice(0, -held.length) : t;
+    add(text: string) {
+      held += text;
+      for (let m = MARK.exec(held); m; m = MARK.exec(held)) {
+        if (m.index) words(held.slice(0, m.index));
+        for (const address of m[1].split(/[\s,;|]+(?=https?:\/\/)/)) page(address.trim());
+        held = held.slice(m.index + m[0].length);
+      }
+      const open = OPEN.exec(held)!;
+      const at = startsMark(open[1] ?? "") ? open.index : held.length;
+      if (at) words(held.slice(0, at));
+      held = held.slice(at);
     },
-    end(): string {
-      const t = held;
+    /** Nothing more comes: half a mark is dropped, and any other words were only words. */
+    end() {
+      if (held && !/^ *\[\[http/.test(held)) words(held);
       held = "";
-      return t;
     },
   };
-}
-
-/** The same for a text that is all there. The pages it goes by are added to `cited`. */
-export function numberLinks(text: string, found: ReadonlyMap<string, string>, cited: Map<string, string>): string {
-  const links = linker(found, (url) => {
-    if (!cited.has(url)) cited.set(url, found.get(url)!);
-    return linkTo([...cited.keys()].indexOf(url) + 1, url);
-  });
-  return links.add(text) + links.end();
 }
 
 const MOST_NUMBERED = 20;
@@ -133,21 +130,72 @@ function short(text: string, most: number): string {
   return t.slice(0, end > 0 ? end : most - 1) + "…";
 }
 
-// A space or a bracket in an address would end the link early.
-const linkTo = (n: number, url: string) => ` [${n}](${url.replace(/\s/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+/** Gives each page a number when it is first named, up to `most`. A page named twice with nothing `between` gets one mark. */
+function numbering<P>(cited: Map<string, P>, most: number, between: RegExp) {
+  let last = 0; // the number given last
+  return {
+    words(text: string) {
+      if (between.test(text)) last = 0;
+    },
+    mark(url: string, page: P): string {
+      if (!cited.has(url)) {
+        if (cited.size >= most) return "";
+        cited.set(url, page);
+      }
+      const n = [...cited.keys()].indexOf(url) + 1;
+      if (n === last) return "";
+      last = n;
+      return ` [${n}](${inLink(url)})`;
+    },
+  };
+}
+
+/** A text that is all there, with numbers for its marks. The pages it goes by are added to `cited`. */
+export function numberMarks(text: string, found: ReadonlyMap<string, string>, cited: Map<string, string>, most: number): string {
+  const numbers = numbering(cited, most, /\S/);
+  let out = "";
+  const marks = readMarks(
+    (words) => {
+      numbers.words(words);
+      out += words;
+    },
+    (address) => {
+      const url = pageFor(address, found);
+      if (url) out += numbers.mark(url, found.get(url)!);
+    },
+  );
+  marks.add(text);
+  marks.end();
+  return out;
+}
 
 /**
- * Follows a reply as it streams and sends on its words. It tells the browser what each web search asked and brought back,
- * and puts a numbered link after the words that rest on a page. Pages are numbered in the order they are first cited.
+ * Follows a reply as it streams and tells the browser: its words, its thinking, what it is busy with, and what each web
+ * search asked and brought back. After words that rest on a page it puts a numbered link. Pages are numbered in the order
+ * they are first cited. `marked`: Claude marks those pages itself, as `CITE_LINE` asks.
  */
-export function followSearches(send: (line: { t: string } | { q: string } | { did: Omit<Extract<Did, { k: "search" }>, "at"> }) => void) {
+export function followReply(send: (line: { t: string } | { th: string } | { st: string } | { q: string } | { did: Omit<Extract<Did, { k: "search" }>, "at"> }) => void, marked: boolean) {
   const asked = new Map<string, string>(); // each search's words, by its id
   const cited = new Map<string, Source>();
   const found = new Map<string, Source>();
   let search: { id: string; input: unknown; json: string } | null = null; // the one being written
   let cites: BetaCitationsWebSearchResultLocation[] = []; // what the text being written rests on
-  let last = 0; // the number sent last
   const kinds: Record<string, number> = {}; // what the stream was made of, by the names of its parts and never their words
+  // Claude puts a mark where it wants one. The API cites every few words, so there a page is numbered once a line.
+  const numbers = numbering(cited, MOST_NUMBERED, marked ? /\S/ : /\n/);
+
+  function say(t: string) {
+    numbers.words(t);
+    send({ t });
+  }
+  function cite(url: string, page: Source) {
+    const t = numbers.mark(url, page);
+    if (t) send({ t });
+  }
+  const marks = readMarks(say, (address) => {
+    const url = pageFor(address, found);
+    if (url) cite(url, found.get(url)!);
+  });
 
   function askedFor({ id, input, json }: NonNullable<typeof search>) {
     let words: unknown;
@@ -164,44 +212,39 @@ export function followSearches(send: (line: { t: string } | { q: string } | { di
     for (const p of pages) if (!found.has(p.url)) found.set(p.url, p);
     send({ did: { k: "search", q: asked.get(tool_use_id) ?? "", found: pages.length, pages: pages.slice(0, 6) } });
   }
-  /** The mark for a page, unless it is the one just given. */
-  function mark(url: string, page: Source): string {
-    if (!cited.has(url)) cited.set(url, page);
-    const n = [...cited.keys()].indexOf(url) + 1;
-    if (n === last || n > MOST_NUMBERED) return "";
-    last = n;
-    return linkTo(n, url);
-  }
-  const say = (t: string) => void (t && send({ t }));
-  const links = linker(found, (url) => mark(url, found.get(url)!));
 
   return {
     see(e: BetaRawMessageStreamEvent) {
       const kind = e.type === "content_block_start" ? e.content_block.type : e.type === "content_block_delta" ? e.delta.type : e.type;
       kinds[kind] = (kinds[kind] ?? 0) + 1;
-      if (e.type === "message_stop" || (e.type === "content_block_start" && e.content_block.type !== "text")) say(links.end());
       if (e.type === "content_block_start") {
         const b = e.content_block;
+        if (b.type !== "text") marks.end(); // the words so far come before what it does next
+        if (b.type === "server_tool_use") send({ st: "Searching the web" });
+        else if (b.type === "web_search_tool_result") send({ st: "Reading sources" });
+        else if (b.type === "thinking") send({ st: "Thinking" });
+        else if (b.type === "text") send({ st: "" });
         // Whoever passes the stream on can hand over what the words rest on at once, and not piece by piece.
         cites = b.type === "text" ? (b.citations ?? []).filter((c) => c.type === "web_search_result_location") : [];
         search = b.type === "server_tool_use" && b.name === "web_search" ? { id: b.id, input: b.input, json: "" } : null;
         if (b.type === "web_search_tool_result") cameBack(b);
       } else if (e.type === "content_block_delta") {
-        if (e.delta.type === "text_delta") say(links.add(e.delta.text));
+        if (e.delta.type === "text_delta") (marked ? marks.add : say)(e.delta.text);
+        else if (e.delta.type === "thinking_delta") send({ th: e.delta.thinking });
         else if (e.delta.type === "input_json_delta" && search) search.json += e.delta.partial_json;
         else if (e.delta.type === "citations_delta" && e.delta.citation.type === "web_search_result_location") cites.push(e.delta.citation);
       } else if (e.type === "content_block_stop") {
         if (search) askedFor(search);
-        if (cites.length) say(links.end());
-        for (const c of cites) say(mark(c.url, { ...pageOf(c), ...(c.cited_text.trim() && { quote: short(c.cited_text, MOST_QUOTE) }) }));
+        if (cites.length) marks.end();
+        for (const c of cites) cite(c.url, { ...pageOf(c), ...(c.cited_text.trim() && { quote: short(c.cited_text, MOST_QUOTE) }) });
       }
     },
-    /** What was held back, when the reply breaks off. */
-    cutOff: () => say(links.end()),
+    /** The reply is over, or broke off: send on what was held back. */
+    end: marks.end,
     /** The pages cited, in the order of their numbers. When none were, the first few that were found. */
     sources: (): Source[] => {
       if (found.size && !cited.size) console.warn("searched, and nothing was cited", JSON.stringify(kinds));
-      return cited.size ? [...cited.values()].slice(0, MOST_NUMBERED) : [...found.values()].slice(0, 6);
+      return cited.size ? [...cited.values()] : [...found.values()].slice(0, 6);
     },
   };
 }
