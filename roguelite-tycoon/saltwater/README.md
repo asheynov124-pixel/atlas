@@ -9,3 +9,7 @@ An idle tycoon: tap, buy, hire, hit milestones, sell up for investors, open new 
 - Four lasting worlds sit in slots 0 to 3 of a save; the festival is in the slot after them. Saves are version 2, and version 1 is moved over on load
 - The Volcano builds pressure for ten minutes, then the player can set off a minute of five times earnings
 - `tales.js` holds the crew stories: a hello for each of the 38 crew and 19 bigger scenes, with one mystery running through all four worlds. A story stays unlocked after selling up and pays pearls once
+
+## Where a game is saved
+
+Browser storage can be cleared between visits, above all inside a phone app, so it is only the quick copy. `cloud.js` keeps the lasting one in the page's database at `data/users/<viewer>/saltwater`, private to each player. The page must declare `user: {}` and `db` with the rules `{path: "", write: "owner"}` and `{path: "data/users/{self}", write: "interact"}`. Visitors from outside the owner's organization cannot write there, so they get browser storage and a note in Settings. `node saves.mjs` tests all of it against a stand-in database.

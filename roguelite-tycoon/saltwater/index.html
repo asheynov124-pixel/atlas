@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Saltwater</title>
-<meta name="claude:search" content="Saltwater is an idle tycoon and incremental clicker game set on a sunny coast, in flat coral, sand and sea-green pictures. Tap an ice pop cart to earn, buy more businesses, hire a crew to run them, hit milestones, sell up for investors and open new worlds under the sea and in the sky. It earns while you are away and saves itself.">
+<meta name="claude:search" content="Saltwater is an idle tycoon and incremental clicker game set on a sunny coast, in flat coral, sand and sea-green pictures. Tap an ice pop cart to earn, buy more businesses, hire a crew to run them, hit milestones, sell up for investors and open new worlds under the sea and in the sky. It earns while you are away and saves itself, to the player's own account where it can.">
 <meta name="theme-color" content="#FF9C82">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700;800&display=swap">
 <style>:root{color-scheme:light;--ink:#0F3A40;--coral:#EF5B3F;--red:#B83219;--cream:#FFF7EA;--teal:#1E8C8A;--mint:#A6E3D6;--sand:#FFD2A1;--sun:#FFC24B}
@@ -83,12 +83,13 @@ dialog.tale{width:min(430px,calc(100vw - 24px));padding:22px 18px 12px}.talk{dis
 .mug{width:52px;height:52px;border-radius:17px;overflow:hidden}.line p{margin:0;padding:10px 14px 12px;border-radius:18px 18px 18px 5px;background:#fff;font-size:17px;line-height:1.3}.line.far p{border-radius:18px 18px 5px 18px;background:var(--mint)}.line b{display:block;font-size:14px;font-weight:800;color:#17605E;margin-bottom:1px}
 .skip{min-height:44px;width:100%;text-align:center;font-weight:700;color:#4B666B;margin-top:2px}@keyframes line{from{transform:translateY(12px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.psst,.line{animation:none!important}}
+#find{position:fixed;inset:0;display:grid;place-items:center;background:#FFD2A1;color:var(--ink);font-size:24px;font-weight:700;z-index:8}#find[hidden]{display:none}#where{font-weight:600}
 </style></head>
 <body><div id="app">
 <header><div class="top"><button class="chip" id="world" data-act="tab" data-v="more"></button><button class="fair" id="fair" data-act="fair" hidden></button><button class="chip push" id="boost" data-act="boost"></button><button class="chip dark" id="gold" data-act="shop" aria-label="Pearls"></button></div>
 <div class="hd"><div><h1 id="cash"></h1><div class="rate"><span id="rate"></span><button class="chip dark" id="mode" data-act="mode"></button></div></div><button id="goal" data-act="goal"></button></div></header>
 <main id="town" aria-label="Your businesses"></main><section id="panel" hidden></section><nav id="nav" aria-label="Sections"></nav></div>
-<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<div id="find" role="status" hidden>Looking for your game…</div><dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script>// Saltwater: the rules and the money. No drawing in here, so it can be tested and simulated on its own.
 const Core = (() => {
   const biz = (id, name, cost, coef, time, rev, crew, who) => ({ id, name, cost, coef, time, rev, crew, who });
@@ -233,6 +234,9 @@ const Core = (() => {
   });
   function claim(S) { const got = GOALS.filter(g => !S.ach[g.id] && g.get(S) >= g.need); for (const g of got) { S.ach[g.id] = 1; S.gold += g.gold } return got }
   /** Mend a loaded save: fill anything missing, refuse nonsense. */
+  /** Is save a better to keep than save b? A restart or a loaded save beats what came before it; the same game goes by time; two different games go by earnings. */
+  const worth = S => S.worlds.slice(0, FEST).reduce((t, w) => t + (w ? w.life : 0), 0);
+  const better = (a, b) => (a.turn || 0) !== (b.turn || 0) ? (a.turn || 0) > (b.turn || 0) : a.born === b.born ? a.now > b.now : worth(a) > worth(b);
   function load(text, now) { const q = JSON.parse(text); if (!q || !(q.v === 1 || q.v === 2) || !Array.isArray(q.worlds)) throw Error('not a Saltwater save'); if (q.v === 1) { /* the festival used to sit where the Volcano is now */ q.v = 2; if (q.worlds.length > 3) q.worlds.splice(3, 0, null); if (q.cur === 3) q.cur = 4 } if (q.fare !== 2) q.fare = 1; const S = Object.assign(fresh(now), q), list = WORLDS.slice(0, FEST); if (q.worlds[FEST] && q.fest >= 0) list.push(WORLDS[FEST] = themeOf(q.fest)); S.worlds = list.map((w, i) => { const f = newWorld(w), a = Object.assign({}, f, q.worlds[i]); for (const k of ['own', 'p', 'crew']) a[k] = f[k].map((d, j) => a[k] && a[k][j] !== undefined && a[k][j] !== null ? a[k][j] : d); for (const k of ['cash', 'life', 'run', 'inv', 'got', 'resets']) if (!Number.isFinite(a[k]) || a[k] < 0) a[k] = 0; return a }); if (!S.worlds[S.cur] || !S.worlds[S.cur].open) S.cur = 0; for (const k of ['now', 'heat']) if (!Number.isFinite(S[k])) S[k] = now; if (!Number.isFinite(S.hot)) S.hot = 0; if (!S.tales || typeof S.tales !== 'object') S.tales = {}; return S }
 
   const U = ['', 'un', 'duo', 'tre', 'quattuor', 'quin', 'sex', 'septen', 'octo', 'novem'], TENS = ['', 'dec', 'vigint', 'trigint', 'quadragint', 'quinquagint', 'sexagint', 'septuagint', 'octogint', 'nonagint'], LOW = ['', 'thousand', 'million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion'];
@@ -241,7 +245,7 @@ const Core = (() => {
   function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
   const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
   const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
-  return { WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+  return { better, WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
 })();
 
 // Crew stories: what people say, and when they say it. A speaker is a number: world times ten, plus their place in it.
@@ -401,6 +405,46 @@ const Art = (() => {
   return { pic: id => `<svg viewBox="0 0 96 96" aria-hidden="true">${A[id]()}</svg>`, face, ids: Object.keys(A), nav: k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${nav[k]}" fill="currentColor"/></svg>`, pearl: `<svg class="pearl" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#A6E3D6"/><circle cx="10" cy="10" r="7" fill="#fff"/><circle cx="7.500" cy="7.500" r="2" fill="#A6E3D6"/></svg>` };
 })();
 
+// The account save. A phone app may clear the browser's own storage between visits, so the lasting copy
+// lives in the viewer's private part of the page's database. Browser storage is only the quick copy.
+// Rule: nothing is written until the account copy has been read, so a new game can never cover an old one.
+const Cloud = (() => {
+  let doc = null, state = 'looking', settled = false, busy = false, dirty = false, timer = 0, wait = 4000, api = null;
+  const DEAD = /invalid_argument|revoked|not_granted|capability|transform|quota/;
+  const set = s => { if (state !== s) { state = s; api.changed(s) } };
+  const off = () => { doc = null; clearTimeout(timer); set('device') };
+  const failed = e => { if (DEAD.test(e && e.code || '')) off(); else { set('waiting'); wait = Math.min(wait * 2, 60000) } };
+
+  /** Read the account copy, and let the game take it if it is the better one. */
+  async function pull() {
+    if (!doc) return; settled = false; clearTimeout(timer);
+    try {
+      const s = await doc.get(); if (s.metadata && s.metadata.fromCache) throw { code: 'unavailable' };
+      const took = s.exists ? api.offer(s.data().save) : false; settled = true; wait = 4000; set('account'); if (!took) dirty = true; if (dirty) later(took ? wait : 0);
+    } catch (e) { failed(e); if (doc) timer = setTimeout(pull, wait) }
+  }
+  async function push() {
+    clearTimeout(timer); timer = 0; if (!doc || !settled || busy || !dirty) return; busy = true; dirty = false;
+    try { await doc.set({ save: api.text() }); wait = 4000; set('account') } catch (e) { dirty = true; failed(e) }
+    busy = false; if (dirty && doc) later(wait);
+  }
+  const later = ms => { if (!timer) timer = setTimeout(push, ms) };
+  return {
+    get state() { return state },
+    /** Something worth keeping changed. Bursts of taps become one write. */
+    touch() { dirty = true; if (doc && settled) later(wait) },
+    /** The page is being put away: write now. */
+    leave() { dirty = true; push() },
+    /** The page is back: another device may have played since. */
+    back() { if (doc) pull() },
+    async open(a) {
+      api = a; if (!(window.claude && window.claude.use)) return off();
+      try { const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]), id = user && await user.id(); if (!db || !id) return off(); doc = db.doc('data/users/' + id + '/saltwater') } catch { return off() }
+      await pull();
+    },
+  };
+})();
+
 // Saltwater: the screens. Reads the state, draws it, passes taps on to Core.
 {
   const $ = id => document.getElementById(id), C = Core, { WORLDS, FEST, FIRE, say, num, clock } = C, ICONS = ['pops', 'sub', 'balloon', 'peak'], MODES = ['1', '10', '100', 'next', 'max'], MODE = { next: 'Next step', max: 'Max' };
@@ -417,6 +461,8 @@ const Art = (() => {
 
   // ---------- saving: two copies, the newest good one wins
   function save() { try { localStorage.setItem(KEY + (saveN++ % 2 ? 'a' : 'b'), JSON.stringify(S)); canSave = true } catch { if (canSave) toast('This browser is not letting the game save.'); canSave = false } }
+  const WHERE = { looking: 'Looking for your saved game', account: 'Saved to your Claude account', waiting: 'Saved on this device. Your account copy will catch up', device: 'Saved on this device only. Copy your save to keep it safe' };
+  function swap(q) { if ($('dlg').open) $('dlg').close(); mark = q.now; S = q; home = 0; build(); ph = ''; const r = C.advance(S, Date.now()); save(); paint(); panel(true); away(r) }
   function read() { let best = null; for (const k of 'ab') try { const q = localStorage.getItem(KEY + k); if (q) { const s = C.load(q, Date.now()); if (!best || s.now > best.now) best = s } } catch { /* try the other copy */ } return best }
 
   // ---------- sound, made here
@@ -508,7 +554,7 @@ const Art = (() => {
       <div class="row two"><span><b>Bigger profits, forever</b><small>Everywhere earns ×${S.mult + 2}. Now ×${S.mult + 1}.</small></span>${act('mult', '', S.gold >= C.multCost(S), C.multCost(S) + ' pearls')}</div>
       ${C.OUTFITS.map(o => `<div class="row two"><span><b>${o.name}</b><small>${o.text}. One outfit at a time.</small></span>${S.have[o.id] ? act('wear', o.id, S.wear !== o.id, S.wear === o.id ? 'Wearing' : 'Wear') : act('wear', o.id, S.gold >= o.cost, o.cost + ' pearls')}</div>`).join('')}
       <h3>Closest goals</h3><p>${Object.keys(S.ach).length} of ${G.length} done.</p>${left.map(g => `<div class="row two"><span><b>${g.name}</b>${bar(g.get(S) / g.need)}</span><span class="done">${g.gold} ${Art.pearl}</span></div>`).join('')}
-      <h3>Settings</h3><div class="tools">${act('mute', '', 0, S.mute ? 'Sound is off' : 'Sound is on')}${act('calm', '', 0, S.calm ? 'Sea is quiet' : 'Sea is on')}${act('export', '', 0, 'Copy my save')}${act('import', '', 0, 'Load a save')}</div><textarea id="code" aria-label="Save text" placeholder="Paste a copied save here, then press Load a save" spellcheck="false"></textarea><h3>Your numbers</h3>${S.worlds.slice(0, FEST).map((q, i) => q.open ? `<div class="row two"><b>Earned on ${WORLDS[i].name}</b><span class="done">${money(q.life)}</span></div>` : '').join('')}<div class="row two"><b>Taps</b><span class="done">${S.taps.toLocaleString('en-US')}</span></div><div class="row two"><b>Playing since</b><span class="done">${new Date(S.born).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></div>${act('wipe', '', 0, 'Erase and restart', 'wide')}`;
+      <h3>Settings</h3><p id="where">${WHERE[Cloud.state]}.</p><div class="tools">${act('mute', '', 0, S.mute ? 'Sound is off' : 'Sound is on')}${act('calm', '', 0, S.calm ? 'Sea is quiet' : 'Sea is on')}${act('export', '', 0, 'Copy my save')}${act('import', '', 0, 'Load a save')}</div><textarea id="code" aria-label="Save text" placeholder="Paste a copied save here, then press Load a save" spellcheck="false"></textarea><h3>Your numbers</h3>${S.worlds.slice(0, FEST).map((q, i) => q.open ? `<div class="row two"><b>Earned on ${WORLDS[i].name}</b><span class="done">${money(q.life)}</span></div>` : '').join('')}<div class="row two"><b>Taps</b><span class="done">${S.taps.toLocaleString('en-US')}</span></div><div class="row two"><b>Playing since</b><span class="done">${new Date(S.born).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></div>${act('wipe', '', 0, 'Erase and restart', 'wide')}`;
     },
   };
   const prizeRow = s => { const n = C.prizeList()[S.prize]; return n ? `<p><b>Prize ${S.prize + 1} of ${C.prizeList().length}:</b> earn ${money(n[0])} for ${n[1]} pearls${S.prize === C.prizeList().length - 1 ? ' and a keepsake' : ''}.</p>${bar(Math.log10(1 + s.life) / Math.log10(n[0]))}<p>The last prize is a keepsake: 10% more from everything, for good.</p>` : '<p>You won every prize. Well played.</p>' };
@@ -532,12 +578,12 @@ const Art = (() => {
     world(i) { i = +i; if (S.worlds[i].open) { if (i === FEST && S.cur !== FEST) home = S.cur; S.cur = i; build(); go(wide.matches ? tab : 'town') } else if (C.openWorld(S, i)) { S.cur = i; build(); go('town'); snd.big(); ask(`<div class="pix">${Art.pic(ICONS[i])}</div><h2>${WORLDS[i].name} is open</h2><p>New businesses, a new crew and its own investors. Your other worlds keep earning.</p><button class="act can wide" value="no">Go in</button>`) } else { const q = WORLDS[i], a = WORLDS[i - 1], s = S.worlds[i - 1]; ask(`<div class="pix">${Art.pic(ICONS[i])}</div><h2>${q.name}</h2><p>${q.biz.length} new businesses, a new crew and its own investors.${i === FIRE ? ' The mountain builds up pressure, and you choose when it erupts.' : ''}</p><div class="peek">${q.biz.map(b => `<span title="${b.name}">${Art.pic(b.id)}</span>`).join('')}</div><p>Opens for ${money(C.price(S, i))} earned on ${a.name}.${s.open ? ` You have ${money(s.cash)}.` : ''}</p><button class="act can wide" value="no">Back</button>`) } },
     warp(i) { const v = C.warp(S, +i); if (v) { snd.big(); toast('+' + money(v)) } else snd.no() }, mult() { if (C.buyMult(S)) { snd.big(); toast('Everything earns ×' + (S.mult + 1) + ' forever') } else snd.no() }, wear(v) { if (C.wear(S, v)) snd.big(); else snd.no() }, mute() { S.mute = !S.mute; hush() },
     export() { const t = JSON.stringify(S), b = $('code'); b.value = t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Save copied'), () => { b.select(); toast('Select the text below and copy it') }) },
-    import() { try { S = C.load($('code').value, Date.now()); home = 0; $('code').value = ''; save(); build(); toast('Save loaded') } catch { toast('That is not a Saltwater save') } },
-    wipe() { ask(`<h2>Erase everything?</h2><p>All worlds, investors and pearls go. This cannot be undone.</p><button class="act can wide" value="yes">Erase and restart</button><button class="act wide" value="no">Keep playing</button>`, () => { S = C.fresh(Date.now()); save(); save(); build(); go('town') }) },
+    import() { try { const turn = (S.turn || 0) + 1; S = C.load($('code').value, Date.now()); S.turn = turn; home = 0; $('code').value = ''; save(); build(); toast('Save loaded') } catch { toast('That is not a Saltwater save') } },
+    wipe() { ask(`<h2>Erase everything?</h2><p>All worlds, investors and pearls go. This cannot be undone.</p><button class="act can wide" value="yes">Erase and restart</button><button class="act wide" value="no">Keep playing</button>`, () => { const turn = (S.turn || 0) + 1; S = C.fresh(Date.now()); S.turn = turn; save(); save(); Cloud.touch(); build(); go('town') }) },
   };
   let rep = 0, held = false; const stop = () => { clearTimeout(rep); rep = 0; down = false };
-  document.addEventListener('pointerdown', e => { down = true; held = false; const b = e.target.closest('.buy'); if (!b) return; clearTimeout(rep); const again = () => { held = true; if (DO.buy(+b.dataset.v)) { paint(); rep = setTimeout(again, 110) } }; rep = setTimeout(again, 450) }); for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, stop); $('town').addEventListener('scroll', () => clearTimeout(rep), { passive: true });
-  $('app').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (held && b.classList.contains('buy')) { held = false; return } const v = b.dataset.v; DO[b.dataset.act](/^(go|buy)$/.test(b.dataset.act) ? +v : v); paint(); panel(true) });
+  document.addEventListener('pointerdown', e => { down = true; held = false; const b = e.target.closest('.buy'); if (!b) return; clearTimeout(rep); const again = () => { held = true; if (DO.buy(+b.dataset.v)) { Cloud.touch(); paint(); rep = setTimeout(again, 110) } }; rep = setTimeout(again, 450) }); for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, stop); $('town').addEventListener('scroll', () => clearTimeout(rep), { passive: true });
+  $('app').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (held && b.classList.contains('buy')) { held = false; return } const v = b.dataset.v; Cloud.touch(); DO[b.dataset.act](/^(go|buy)$/.test(b.dataset.act) ? +v : v); paint(); panel(true) });
 
   // ---------- time
   let lastF = 0, lastP = 0, lastQ = 0, lastS = 0;
@@ -550,10 +596,14 @@ const Art = (() => {
     requestAnimationFrame(frame); if (ms - lastF < 30) return; lastF = ms; const r = C.advance(S, Date.now()); if (!$('dlg').open) fairs(); if (S.cur === FEST && !S.worlds[FEST].open) return; if (r.t > 120) away(r);
     if (r.last && (wide.matches || tab === 'town')) r.last.forEach((v, i) => { if (v > 0 && !(w().crew[i] && C.stats(S, S.cur).list[i].time < 1)) { if (!w().crew[i]) snd.coin(); const e = document.createElement('span'); e.className = 'up'; e.textContent = '+' + money(v); bands[i].el.append(e); setTimeout(() => e.remove(), 900) } });
     bands.forEach((b, i) => { const p = w().p[i], t = b.el.classList.contains('fast') ? '' : p >= 0 && w().own[i] ? `translateX(${(-100 + p * 100).toFixed(2)}%)` : 'translateX(-101%)'; if (b.t !== t) b.tide.style.transform = b.t = t });
-    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); toast(`${g.name}: +${g.gold} pearls`) } news(); panel() } if (ms - lastS > 5000) { lastS = ms; save() }
+    if (ms - lastP > 120) { lastP = ms; paint() } if (ms - lastQ > 600) { lastQ = ms; for (const g of C.claim(S)) { snd.big(); Cloud.touch(); toast(`${g.name}: +${g.gold} pearls`) } news(); panel() } if (ms - lastS > 5000) { lastS = ms; save() }
   }
-  const old = read(); S = old || C.fresh(Date.now()); if (S.cur === FEST && !(S.worlds[FEST] && S.worlds[FEST].open)) S.cur = 0; build(); if (old) away(C.advance(S, Date.now())); paint(); panel(); requestAnimationFrame(frame);
-  document.addEventListener('visibilitychange', () => { hush(); if (document.hidden) save() }); addEventListener('pagehide', save); wide.addEventListener('change', () => { ph = ''; panel(true) });
+  // When this copy was last really played: catching up on time away must not make a stale copy look new.
+  const old = read(); let mark = old ? old.now : 0, since = Date.now(); addEventListener('pointerdown', () => { if (Date.now() - since > 15000) mark = Date.now() }, true); S = old || C.fresh(Date.now()); if (S.cur === FEST && !(S.worlds[FEST] && S.worlds[FEST].open)) S.cur = 0; build(); if (old) away(C.advance(S, Date.now())); paint(); panel(); requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', () => { hush(); if (document.hidden) { mark = S.now; save(); Cloud.leave() } else { since = Date.now(); Cloud.back() } }); addEventListener('pagehide', () => { save(); Cloud.leave() }); wide.addEventListener('change', () => { ph = ''; panel(true) });
+  // Someone with nothing on this device may still have a game in their account: look before showing an empty beach.
+  let veil = !old && !!(window.claude && window.claude.use); const lift = () => { veil = false; $('find').hidden = true }; $('find').hidden = !veil; if (veil) setTimeout(lift, 8000);
+  Cloud.open({ text: () => JSON.stringify(S), offer(t) { let q; try { q = C.load(t, Date.now()) } catch { return false } if (!C.better(q, Object.assign({}, S, { now: mark }))) return false; swap(q); return true }, changed(s) { if (s !== 'looking') lift(); if (s === 'device' && window.claude) toast('This game is saved on this device only'); ph = ''; panel(true) } });
   window.__salt = { get S() { return S }, set S(v) { S = v; build(); ph = ''; paint(); panel(true) }, save };
 }
 </script></body></html>
