@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
-import { baseOf, filesAt, filesOf, savedKey, titleOf, versionsOf } from "@/lib/apps";
+import { appOf, baseOf, filesAt, filesOf, savedKey, titleOf, versionsOf, type Made } from "@/lib/apps";
 import { buildReply } from "@/lib/builder";
 import { ACCEPT, MOST, attach, fits, readFile, saveData, type FileRef } from "@/lib/files";
 import { ago, changeOf, gist, type Face } from "@/lib/front";
@@ -19,9 +19,11 @@ import { DEFAULT_CAP, GOAL_MAX, again, away as isAway, latestOf, type Trip } fro
 import type { Trips } from "./useTrips";
 import * as vault from "@/lib/vault";
 import type { Next } from "@/lib/waiting";
-import { noMarks } from "@/lib/work";
+import { WORD, wordOf } from "@/lib/word";
+import { fileName, noMarks } from "@/lib/work";
 import { stillRough } from "@/lib/work-log";
 import { withNote, type You } from "@/lib/you";
+import { AppsView, OneApp } from "./AppsView";
 import { Bench, type Version } from "./Bench";
 import { Composer, type BoxProps, type Menu } from "./Composer";
 import { I, Icon, Mark } from "./Figures";
@@ -109,6 +111,7 @@ type View = { n: number; newest?: string };
 /** What every screen shares. */
 export type Shared = {
   chats: Chat[];
+  apps: Made[];
   kept: Kept[];
   loaded: boolean;
   skills: SkillInfo[];
@@ -873,7 +876,10 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       keepCursor();
     }
     else if (what === "copy") void copy(m.id, noMarks(m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content));
-    else if (what === "open-app") showApp(apps.get(m.id));
+    else if (what === "word") {
+      const text = m.council ? [m.verdict?.content, ...m.council.map((p) => p.content && `## ${AGENTS[p.agentId].name}\n\n${p.content}`)].filter(Boolean).join("\n\n") : m.content;
+      void sh.hand(new File([wordOf(text, m.sources)], `${fileName(active.title, "Answer")}.docx`, { type: WORD }));
+    } else if (what === "open-app") showApp(apps.get(m.id));
     else if (keptIds.has(m.id)) go({ view: "kept" });
     else {
       keep(active, id);
@@ -907,6 +913,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }
 
   const page = route.view === "chat" && !active && sh.loaded ? "home" : route.view;
+  const madeIn = route.view === "app" ? chats.find((c) => c.id === route.id) : undefined;
+  const app = madeIn && appOf(madeIn);
 
   // The chat that was here is gone, or was never on this device. Say so, and keep what you were writing.
   useEffect(() => {
@@ -1127,14 +1135,14 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         onPointerDownCapture={onFocus}
         onFocusCapture={onFocus}
         onDragOver={(e) => {
-          if (page === "kept" || !e.dataTransfer.types.includes("Files")) return;
+          if ((page !== "chat" && page !== "home") || !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           setOver(true);
         }}
         onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
         onDrop={(e) => {
           setOver(false);
-          if (page === "kept" || !e.dataTransfer.files.length) return;
+          if ((page !== "chat" && page !== "home") || !e.dataTransfer.files.length) return;
           e.preventDefault();
           void addFiles([...e.dataTransfer.files]);
         }}
@@ -1160,7 +1168,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           <>
             <div className="chat-side">
               <header className="bar">
-                <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to Kept" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
+                <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to Kept" : screen.from === "apps" ? "Back to your apps" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
                   <Icon d={I.back} />
                 </button>
                 <h1 className="chat-title">{active?.title}</h1>
@@ -1261,6 +1269,29 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               </div>
             </div>
             {beside && bench}
+          </>
+        ) : page === "app" && app ? (
+          <OneApp key={app.chatId} app={app} onBack={() => go({ view: "apps" })} onChange={() => openChat(app.chatId)} onSave={(f) => void sh.hand(f)}>
+            {screenButtons}
+          </OneApp>
+        ) : page === "apps" || page === "app" ? (
+          <>
+            <header className="bar">
+              <h1>Your apps</h1>
+              {screenButtons}
+            </header>
+            <div className="scroll" ref={scrollRef}>
+              {sh.loaded && (
+                <AppsView
+                  apps={sh.apps}
+                  onOpen={(id) => go({ view: "app", id })}
+                  onBuild={() => {
+                    setAgent("chassis");
+                    go({ view: "home" });
+                  }}
+                />
+              )}
+            </div>
           </>
         ) : page === "kept" ? (
           <>

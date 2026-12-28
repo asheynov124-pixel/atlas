@@ -130,6 +130,7 @@ pre.said { white-space: pre-wrap; }
 /* What you can do with it */
 .reply .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 12px 0 0 -10px; }
 .reply .acts > .bare { padding: 0 10px; gap: 7px; font-size: 14.5px; } .acts > .bare.on { background: var(--tint); margin-inline: 2px; }
+@media (max-width: 480px) { .reply .acts:has(> .bare:nth-of-type(5)) > .bare svg { display: none; } } /* five of them only just fit */
 .acts.older > .bare { font-weight: 500; color: var(--soft); } .acts.older > .bare.on { color: var(--c); }
 @media (max-width: 859px) { .pages a { display: grid; gap: 0; align-content: center; } .pages small { max-width: none; } .reply .acts { gap: 0; margin-left: -8px; } .reply .acts > .bare { padding: 0 8px; } }
 .cost { margin-left: auto; padding-left: 10px; font-size: 14px; color: var(--soft); }

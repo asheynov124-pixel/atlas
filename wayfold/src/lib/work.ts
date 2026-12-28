@@ -34,6 +34,9 @@ export type Now =
 /** What an answer built: the files as they were when it finished. */
 export type Build = { files: AppFile[]; rough?: boolean }; // rough: cut off before it was finished or checked
 
+/** A title as the name of a file. */
+export const fileName = (title: string, without: string) => title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim() || without;
+
 /** An address as it goes in a Markdown link: a space or a bracket in it would end the link early. */
 export const inLink = (url: string) => url.replace(/\s/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29");
 

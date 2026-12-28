@@ -16,7 +16,7 @@ import { Takes } from "./Takes";
 import { TripCard, isStuck, type TripActs } from "./TripCard";
 import { Doing, NowStep, Pages, Work } from "./Work";
 
-export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | "open-app";
+export type ReplyAct = "copy" | "word" | "keep" | "portal" | "retry" | "remember" | "forget" | "open-app";
 
 type Props = {
   m: Msg;
@@ -65,7 +65,7 @@ function SourceSheet({ n, url, m, onClose }: { n: number; url: string; m: Msg; o
 const costOf = (m: Msg) => m.cost ?? (m.council && !m.streaming ? [...m.council, ...(m.verdict ? [m.verdict] : [])].reduce((n, p) => n + (p.cost ?? 0), 0) : 0);
 
 /** What you can do with an answer. */
-function Acts({ m, last, busy, kept, copied, act }: Pick<Props, "m" | "last" | "busy" | "kept" | "copied" | "act">) {
+function Acts({ m, app, last, busy, kept, copied, act }: Pick<Props, "m" | "app" | "last" | "busy" | "kept" | "copied" | "act">) {
   if (m.streaming) return null;
   const cost = m.trip ? 0 : costOf(m); // a job's card has its own
   const again = last && !m.trip?.stops.length && (
@@ -81,6 +81,12 @@ function Acts({ m, last, busy, kept, copied, act }: Pick<Props, "m" | "last" | "
         <button className="btn bare" onClick={() => act("copy", m.id)}>
           <Icon d={copied ? I.check : I.copy} size={17} />
           {copied ? "Copied" : "Copy"}
+        </button>
+      )}
+      {(m.content || m.council?.some((p) => p.content)) && !app && !m.build && (
+        <button className="btn bare" onClick={() => act("word", m.id)} aria-label="Save as a Word document" title="Save as a Word document">
+          <Icon d={I.file} size={17} />
+          Word
         </button>
       )}
       {again}
@@ -120,7 +126,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
     const old = app && !m.build && !m.streaming ? findApp(m.content) : null;
     return old?.done ? [old.before, old.after].filter(Boolean).join("\n\n") : m.content;
   }, [m.content, m.build, m.streaming, app]);
-  const acts = !past && <Acts {...{ m, last, busy, kept, copied, act }} />;
+  const acts = !past && <Acts {...{ m, app, last, busy, kept, copied, act }} />;
 
   if (m.council)
     return (

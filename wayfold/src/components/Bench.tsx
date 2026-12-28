@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isWeb, onePage, plainly } from "@/lib/apps";
+import { fileOf, isWeb, plainly } from "@/lib/apps";
 import { setRoom, useKept } from "@/lib/build-run";
 import { changes, linesOf, marks } from "@/lib/diff";
 import { ago } from "@/lib/front";
@@ -68,8 +68,7 @@ export function Bench({ chatId, making, versions, at, store, inline, busy, onAt,
     if (covered) setBackIn(making.id);
   }
   function save() {
-    const name = shown!.title.replace(/[^\p{L}\p{N} _-]+/gu, " ").trim().slice(0, 60) || "App";
-    if (web) onSave(new File([onePage(shown!.files).html], `${name}.html`, { type: "text/html" }));
+    if (web) onSave(fileOf(shown!.title, shown!.files));
     else if (file) onSave(new File([file.text], file.path.split("/").pop()!, { type: "text/plain" }));
   }
   const name = (

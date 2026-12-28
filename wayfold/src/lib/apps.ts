@@ -1,7 +1,7 @@
 // Apps the crew builds run right in Wayfold, in a locked frame.
 
-import { current, type Msg } from "./store";
-import type { AppFile } from "./work";
+import { current, type Chat, type Msg } from "./store";
+import { fileName, type AppFile } from "./work";
 
 export type AppCode = { code: string; title: string; before: string; after: string; done: boolean };
 
@@ -24,9 +24,13 @@ export function findApp(text: string): AppCode | null {
 export function filesOf(m: Msg): AppFile[] | null {
   if (m.role !== "assistant" || m.council) return null;
   if (m.build) return m.build.files.length ? m.build.files : null;
-  const old = findApp(m.content);
-  return old?.done ? [{ path: "index.html", text: old.code }] : null;
+  if (!older.has(m)) {
+    const old = findApp(m.content);
+    older.set(m, old?.done ? [{ path: "index.html", text: old.code }] : null);
+  }
+  return older.get(m)!;
 }
+const older = new WeakMap<Msg, AppFile[] | null>(); // your apps are counted on every change, so each answer is read once
 
 const sameFiles = (a: AppFile[], b: AppFile[]) => a.length === b.length && a.every((f) => b.some((g) => g.path === f.path && g.text === f.text));
 
@@ -56,6 +60,71 @@ export const isWeb = (files: AppFile[]) => files.some((f) => f.path === "index.h
 export function titleOf(files: AppFile[]): string {
   const page = files.find((f) => f.path === "index.html");
   return page ? titleIn(page.text) : (files[0]?.path ?? "Your app");
+}
+
+/* ---------- all of them together ---------- */
+
+/** An app as one file that opens in any browser. */
+export const fileOf = (title: string, files: AppFile[]) => new File([onePage(files).html], `${fileName(title, "App")}.html`, { type: "text/html" });
+
+export type Made = { chatId: string; rootId: string; title: string; files: AppFile[]; rough?: boolean; at: number }; // at: when it last changed
+
+const known = new WeakMap<Msg[], Omit<Made, "chatId" | "rootId" | "at"> & { at?: number } | null>();
+
+/** The app a chat has made, as it is now. Null when it made none, or only files that don't run here. */
+export function appOf(chat: Chat): Made | null {
+  let app = known.get(chat.messages);
+  if (app === undefined) {
+    const done = chat.messages.filter((m) => !m.streaming);
+    const last = versions(done).at(-1);
+    app = last && isWeb(last.files) ? { title: titleOf(last.files), files: last.files, rough: baseOf(done).rough, at: done.find((m) => m.id === last.id)?.at } : null;
+    known.set(chat.messages, app);
+  }
+  return app && { ...app, chatId: chat.id, rootId: chat.rootId, at: app.at ?? chat.updatedAt };
+}
+
+/** Every app you've made, the one that changed last first. A copy of a chat only counts once it has changed the app. */
+export function allApps(chats: Chat[]): Made[] {
+  const out: Made[] = [];
+  for (const c of [...chats].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    const app = appOf(c);
+    if (app && !out.some((x) => x.rootId === app.rootId && sameFiles(x.files, app.files))) out.push(app);
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** The colour an app uses most, dark enough for white on it. Undefined when it is all greys. */
+export function colorOf(files: AppFile[]): string | undefined {
+  const text = files.filter((f) => /\.(css|html)$/.test(f.path)).map((f) => f.text).join("\n");
+  const seen = new Map<string, { h: number; s: number; l: number; n: number }>();
+  for (const [all, hex, rgb, hsl] of text.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b|rgba?\(([^)]*)\)|hsla?\(([^)]*)\)/gi)) {
+    let [h, s, l] = [0, 0, 0];
+    if (hsl) [h, s, l] = [...(hsl.match(/[\d.]+/g) ?? []).map(Number), 0, 0, 0];
+    else {
+      const [r, g, b] = (hex ? (hex.length === 3 ? [...hex].map((x) => x + x) : hex.match(/../g)!).map((x) => parseInt(x, 16)) : [...(rgb.match(/[\d.]+/g) ?? []).map(Number), 0, 0, 0]).map((x) => x / 255);
+      const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+      const d = max - min;
+      l = ((max + min) / 2) * 100;
+      s = d && (d / (1 - Math.abs(max + min - 1))) * 100;
+      h = d && 60 * (max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) % 360;
+    }
+    if (!(s >= 30 && l >= 18 && l <= 68)) continue;
+    const key = all.toLowerCase();
+    seen.set(key, { h, s, l, n: (seen.get(key)?.n ?? 0) + 1 });
+  }
+  const top = [...seen.values()].sort((a, b) => b.n - a.n)[0];
+  if (!top) return;
+  const light = (l: number) => {
+    const f = (n: number) => {
+      const k = (n + top.h / 30) % 12;
+      const v = l / 100 - (top.s / 100) * Math.min(l / 100, 1 - l / 100) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(0) + 0.7152 * f(8) + 0.0722 * f(4);
+  };
+  let l = top.l;
+  while (1.05 / (light(l) + 0.05) < 4.5) l -= 2;
+  return `hsl(${Math.round(top.h)} ${Math.round(top.s)}% ${Math.round(l)}%)`;
 }
 
 /* ---------- files to one page ---------- */

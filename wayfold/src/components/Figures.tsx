@@ -64,6 +64,7 @@ export const I = {
   ask: "M4 20h16M6 15.500 16.500 5l2.500 2.500L8.500 18H6z",
   chats: "M4 5h16v11H10l-5 4v-4H4z",
   kept: "M7 4h10v16l-5-4-5 4z",
+  apps: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   copy: "M9 9h10v11H9zM5 15V4h10",
   check: "M5 12l5 5 9-10",
   road: "M7 21v-9M7 12c0-4 10-3 10-9M7 12V3",

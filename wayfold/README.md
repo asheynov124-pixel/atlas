@@ -117,6 +117,8 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
+- `src/components/AppsView.tsx`, `src/lib/apps.ts`: Your apps: every app you've made, and one by itself. It saves to the same place as in its chat (tested)
+- `src/lib/word.ts`: an answer as a Word document, written on your device. Source numbers become footnotes (tested)
 - `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: bigger jobs. `TripCard` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)

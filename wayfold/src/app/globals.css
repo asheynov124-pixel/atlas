@@ -84,7 +84,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .screens { flex: 1; display: flex; min-height: 0; }
 .rail, .at-chats .body { display: none; }
 .at-chats .rail { display: flex; }
-.on-kept, .chat-side { background: var(--panel); }
+.on-kept, .on-apps, .on-app, .chat-side { background: var(--panel); }
 .main.on-chat { flex-direction: row; } .chat-side { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 .elsewhere .on-home { visibility: hidden; } /* the address is a chat's: see page.tsx */
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
@@ -94,7 +94,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .on-chat .bar h1 { font-size: 16.5px; letter-spacing: -.005em; }
 .brand { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
 .bar h1.brand { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
-.tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px 8px max(4px, env(safe-area-inset-bottom)); background: var(--bench); }
+.tabs { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 8px max(4px, env(safe-area-inset-bottom)); background: var(--bench); }
 .tabs button { position: relative; min-height: 50px; display: grid; justify-items: center; align-content: center; gap: 3px; border-radius: 10px; font-size: 13px; line-height: 1.2; font-weight: 500; color: var(--soft); }
 .tabs [aria-current] { color: var(--ink); font-weight: 700; }
 .tabs em { position: absolute; top: 3px; left: calc(50% + 9px); min-width: 18px; padding: 1px 5px; border-radius: 6px; background: #1f5c94; color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
@@ -260,7 +260,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 @media (max-width: 1359px) { .has-3 > .main:nth-child(3):not(.on), .has-3:has(> .main:nth-child(3).on) > .main:nth-child(2) { display: none; } }
 
 @media (max-height: 420px) {
-  html:not(.typing) .at-chat .tabs { display: none; } /* Back is in the header */
+  html:not(.typing) :is(.at-chat, .at-app) .tabs { display: none; } /* Back is in the header */
   .main > .bar { min-height: 44px; padding-block: 0; }
   .rail { overflow-y: auto; } .rail > * { flex: none; } .rail .chats { overflow: visible; }
 }

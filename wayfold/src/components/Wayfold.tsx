@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { savedKey } from "@/lib/apps";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { allApps, savedKey } from "@/lib/apps";
 import { loadAside, saveAside } from "@/lib/aside";
 import { filesIn, loadData, saveData, tidy } from "@/lib/files";
 import { changedCount } from "@/lib/front";
@@ -177,7 +177,7 @@ export default function Wayfold() {
     if (awake) document.documentElement.classList.remove("elsewhere");
   }, [awake]);
 
-  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route, from: s.route.view === "chat" ? s.from : s.route.view } : s)), live.current.at), [show]);
+  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route, from: s.route.view === "chat" ? s.from : s.route.view === "app" ? "apps" : s.route.view } : s)), live.current.at), [show]);
   const leave = useCallback((key: number) => {
     const from = live.current.screens.find((s) => s.key === key);
     setSheet((s) => (s?.is === "menu" && from && s.id === showing(from) ? null : s)); // its menu would open again if the chat came back
@@ -484,10 +484,12 @@ export default function Wayfold() {
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
   const changed = changedCount(kept, aside);
+  const apps = useMemo(() => allApps(chats), [chats]);
   const page = using.route.view === "chat" && loaded && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
   const sh: Shared = {
     chats,
+    apps,
     kept,
     loaded,
     skills,
@@ -544,6 +546,11 @@ export default function Wayfold() {
             <Icon d={I.kept} size={18} />
             <span>Kept answers</span>
             {(changed > 0 || kept.length > 0) && <span className={changed ? "count" : "plain"}>{changed ? `${changed} changed` : kept.length}</span>}
+          </button>
+          <button onClick={() => sh.go(at, { view: "apps" })} aria-current={page === "apps" || page === "app" ? "page" : undefined}>
+            <Icon d={I.apps} size={18} />
+            <span>Your apps</span>
+            {apps.length > 0 && <span className="plain">{apps.length}</span>}
           </button>
         </nav>
         <ChatList chats={chats} running={running} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
@@ -624,6 +631,10 @@ export default function Wayfold() {
           <Icon d={I.kept} size={22} />
           Kept
           {changed > 0 && <em aria-label={`${changed} changed`}>{changed}</em>}
+        </button>
+        <button onClick={() => sh.go(at, { view: "apps" })} aria-current={page === "apps" || page === "app" ? "page" : undefined}>
+          <Icon d={I.apps} size={22} />
+          Apps
         </button>
       </nav>
 
