@@ -34,8 +34,8 @@ const showing = (s: Screen) => (s.route.view === "chat" ? s.route.id : undefined
 
 const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
   low: "Storage on this device is almost full. Back up your chats, then delete a few old ones.",
-  full: "There's no room left on this device, so your newest messages aren't saved. Back them up, then delete a few old chats.",
-  off: "This browser isn't saving your chats right now. Back them up before you close this page.",
+  full: "There’s no room left on this device, so your newest messages aren’t saved. Back them up, then delete a few old chats.",
+  off: "This browser isn’t saving your chats right now. Back them up before you close this page.",
 };
 
 type Open = { is: "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
@@ -216,7 +216,7 @@ export default function Wayfold() {
     const added: Screen = { ...kept, key: ++keys.current, fresh: 0 };
     const spare = (s: Screen) => !hasWords(unsent.current.get(s.key));
     const swap = now.length < roomFor(window.innerWidth) ? undefined : (now.find((s) => s.route.view === "home" && spare(s)) ?? now.find(spare));
-    if (!swap && now.length >= roomFor(window.innerWidth)) return setToast({ text: "There's no room for that screen. Close another one first.", undo: () => reopen(kept, place) });
+    if (!swap && now.length >= roomFor(window.innerWidth)) return setToast({ text: "There’s no room for that screen. Close another one first.", undo: () => reopen(kept, place) });
     shut.current = shut.current.filter((x) => x !== kept);
     show(swap ? now.map((s) => (s === swap ? added : s)) : now.toSpliced(place, 0, added), added.key);
     toBox();
@@ -322,7 +322,7 @@ export default function Wayfold() {
     if (r.ok) {
       setKept((list) => list.map((x) => (x.id === k.id ? applyCheck(x, r, startedAt) : x)));
       if (r.verdict !== "changed") {
-        const text = r.verdict === "none" ? "I didn't find anything new." : "Only minor news. It's under Details.";
+        const text = r.verdict === "none" ? "I didn’t find anything new." : "Only minor news. It’s under Details.";
         setCheckNotes((n) => ({ ...n, [k.id]: { text } }));
       }
     } else if (r.error) {
@@ -391,12 +391,12 @@ export default function Wayfold() {
 
   async function restoreFrom(file: File) {
     const b = readBackup(await file.text().catch(() => ""));
-    if (!b) return setToast({ text: "That file isn't a Wayfold backup." });
+    if (!b) return setToast({ text: "That file isn’t a Wayfold backup." });
     let full = false;
     for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data))) full = true;
     if (b.you && you.name === undefined && !you.notes) changeYou(b.you);
     const n = vault.restoreBackup(b);
-    if (full) return setToast({ text: "Your chats are back, but there wasn't room for every photo and file in them." });
+    if (full) return setToast({ text: "Your chats are back, but there wasn’t room for every photo and file in them." });
     const parts = [n.chats && count(n.chats, "chat"), n.kept && count(n.kept, "kept question")].filter(Boolean);
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
@@ -423,7 +423,8 @@ export default function Wayfold() {
   function onBack(trip: string, chatId: string) {
     // The front page needs a moment to show it, and a short screen may not have room to.
     setTimeout(() => {
-      if (live.current.screens.some((s) => showing(s) === chatId) || document.querySelector(`.desk.rest [data-chat="${CSS.escape(chatId)}"]`)) return;
+      const told = [...document.querySelectorAll(`.home [data-chat="${CSS.escape(chatId)}"]`)].some((el) => ((r) => r.height > 0 && r.top < window.innerHeight - 90)(el.getBoundingClientRect()));
+      if (told || live.current.screens.some((s) => showing(s) === chatId)) return;
       setToast({ text: `The crew is back from “${trip}”.`, open: () => openChat(chatId) });
     }, 150);
   }
@@ -432,7 +433,7 @@ export default function Wayfold() {
     const next = { ...notes, at: Date.now() };
     setYou(next);
     sync.changedYou();
-    if (!saveYou(next)) setToast({ text: "This browser didn't save your notes. They'll last until you close Wayfold." });
+    if (!saveYou(next)) setToast({ text: "This browser didn’t save your notes. They’ll last until you close Wayfold." });
   }
 
   const name = you.name ?? owner;
@@ -489,16 +490,18 @@ export default function Wayfold() {
             Wayfold
           </button>
           <button className="btn go" onClick={newChat}>
+            <Icon d={I.plus} size={17} />
             New chat
           </button>
         </div>
         <nav className="links wide-only" aria-label="Places">
           <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-            Kept
-            {(changed > 0 || kept.length > 0) && <span>{changed ? `${changed} changed` : kept.length}</span>}
+            <Icon d={I.kept} size={18} />
+            <span>Kept answers</span>
+            {(changed > 0 || kept.length > 0) && <span className={changed ? "count" : "plain"}>{changed ? `${changed} changed` : kept.length}</span>}
           </button>
         </nav>
-        <ChatList chats={chats} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
+        <ChatList chats={chats} running={running} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
         <div className="rail-foot">
           <button className="btn" onClick={() => setSheet({ is: "you" })}>
             <Icon d={I.you} size={17} />
@@ -575,7 +578,7 @@ export default function Wayfold() {
         <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
           <Icon d={I.kept} size={22} />
           Kept
-          {changed > 0 && <span className="badge" aria-label={`${changed} changed`}>{changed}</span>}
+          {changed > 0 && <em aria-label={`${changed} changed`}>{changed}</em>}
         </button>
       </nav>
 

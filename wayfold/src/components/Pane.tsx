@@ -3,34 +3,39 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
-import { findApp, savedKey, versionsOf } from "@/lib/apps";
+import { baseOf, filesAt, filesOf, savedKey, titleOf, versionsOf } from "@/lib/apps";
+import { buildReply } from "@/lib/builder";
 import { ACCEPT, MOST, attach, fits, readFile, saveData, type FileRef } from "@/lib/files";
 import { ago, changeOf, gist, type Face } from "@/lib/front";
+import { setNow, useNowSay } from "@/lib/now";
 import type { Kept } from "@/lib/kept";
 import { roadsOf } from "@/lib/lists";
 import type { Route, Screen } from "@/lib/route";
 import { suggestSkill, type SkillInfo } from "@/lib/skills";
-import { money, roomToday } from "@/lib/spend";
+import { leftToday, money, roomToday } from "@/lib/spend";
 import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
 import { streamReply } from "@/lib/stream";
 import { DEFAULT_CAP, again, away as isAway, latestOf, type Trip } from "@/lib/trips";
 import type { Trips } from "./useTrips";
 import * as vault from "@/lib/vault";
+import { noMarks } from "@/lib/work";
 import { withNote, type You } from "@/lib/you";
-import { Figure, I, Icon, Mark } from "./Figures";
+import { Bench, type Version } from "./Bench";
+import { Composer, type BoxProps, type Menu } from "./Composer";
+import { I, Icon, Mark } from "./Figures";
 import { BigPicture, FileCard } from "./Files";
 import { Home } from "./Home";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Question } from "./Question";
 import { Reply, type ReplyAct } from "./Reply";
 import { Sheet } from "./Sheet";
-import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, WhoSheet, roleOf } from "./Sheets";
+import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, ThinkSheet, WhoSheet } from "./Sheets";
 import { CapChoice, TripAsks, dollars, isStuck, type TripActs } from "./TripCard";
-import { Turn } from "./Turn";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
-const FOLD_MS = 250; // the page folding over to a copy
-const ROOMY = 860; // wide enough for two pages side by side
+const FOLD_MS = 250; // the page making way for a copy
+const BESIDE = 880; // wide enough for the workspace next to the chat
+const ROOMY = 860; // wide enough for something beside the answer
 
 /** Where the last message of yours is, at or before `upto`, or -1. */
 function lastQuestion(messages: Msg[], upto = messages.length - 1): number {
@@ -38,7 +43,7 @@ function lastQuestion(messages: Msg[], upto = messages.length - 1): number {
 }
 
 const notSent = (names: string[]) =>
-  names.length ? `This answer couldn't see ${names.map((n) => `“${n}”`).join(", ")}. ${names.length > 1 ? "They're" : "It's"} too big to send along again, or no longer on this device.` : undefined;
+  names.length ? `This answer couldn’t see ${names.map((n) => `“${n}”`).join(", ")}. ${names.length > 1 ? "They’re" : "It’s"} too big to send along again, or no longer on this device.` : undefined;
 
 export const touch = () => window.matchMedia("(pointer: coarse)").matches;
 
@@ -54,7 +59,7 @@ function patchMsg(chatId: string, msgId: string, fn: (m: Msg) => Msg) {
 
 export type Toast = { text: string; undo?: () => void; open?: () => void };
 
-/** Do this, and let what's on both pages glide from where it was. A plain cut where that isn't wanted or can't be done. */
+/** Do this, and let the message box glide from where it was to its new place. A plain cut where that isn't wanted or can't be done. */
 function glide(fn: () => void) {
   if (!document.startViewTransition || touch() || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return fn();
   const root = document.documentElement;
@@ -65,7 +70,7 @@ function glide(fn: () => void) {
   t.ready.catch(() => {}); // skipped, such as when the window is resized: the page is right either way
 }
 
-type Open = { is: "plus" | "who" | "roads" | "cap" } | { is: "picture"; file: FileRef } | { is: "skills"; typed?: string } | { is: "portal" | "else"; msg: string };
+type Open = { is: Exclude<Menu, "skills"> | "roads" | "cap" } | { is: "picture"; file: FileRef } | { is: "skills"; typed?: string } | { is: "portal" | "else"; msg: string };
 
 /** What every screen shares. */
 export type Shared = {
@@ -119,13 +124,13 @@ type Props = {
 function Earlier({ name, messages, open, busy, onToggle, onUse, onPicture, act }: { name: string; messages: Msg[]; open: boolean; busy: boolean; onToggle: () => void; onUse: () => void; onPicture: (f: FileRef) => void; act: (what: ReplyAct, id: string) => void }) {
   return (
     <div className="earlier">
-      <button className="thought-tog" onClick={onToggle} aria-expanded={open}>
+      <button className="fold" onClick={onToggle} aria-expanded={open}>
         <Icon d={I.past} size={16} />
         {open ? `Hide ${name.toLowerCase()}` : name}
       </button>
       {open && (
         <>
-          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy kept={false} copied={false} act={act} />))}
+          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy wide={false} kept={false} copied={false} act={act} />))}
           <button className="btn" onClick={onUse} disabled={busy}>
             Go back to this version
           </button>
@@ -172,7 +177,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const [over, setOver] = useState(false); // a file is being dragged over this screen
   const [openPast, setOpenPast] = useState<number | null>(null); // the earlier version being looked at
   const [width, setWidth] = useState(0);
-  const [here, setHere] = useState({ top: 0, band: true, foot: 0 }); // which turns the header and the message box are beside, and whether a question is under the header
+  const [seen, setSeen] = useState<{ chat: string; n?: number; shut?: boolean }>({ chat: "" }); // the workspace: which version you chose to look at, and whether you closed it
+  const [nexts, setNexts] = useState<Record<string, { text: string; files: FileRef[]; held?: boolean }>>({}); // by chat, what you wrote while a reply was on its way: it goes when that's done
   const mainRef = useRef<HTMLElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const foldRef = useRef(false);
@@ -182,6 +188,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const sending = useRef(false);
   const refocus = useRef(false); // you sent from the front page: the next letters are for the chat
   const typingIn = useRef(false);
+  const broke = useRef(new Set<string>()); // chats whose last reply was stopped or cut off
   const lastOn = useRef(""); // the chat that was here
   const route = screen.route;
   const go = (to: Route) => sh.go(screen.key, to);
@@ -257,6 +264,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const finished = shown.findLast((m) => m.role === "assistant" && !m.streaming);
   const lastDone = `${finished?.id}:${shown.filter((m) => m.trip?.state === "done").length}`; // a trip's result arrives in a message that was already there
   const apps = useMemo(() => versionsOf(shown.filter((m) => !m.streaming)), [lastDone, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const versions = useMemo(() => [...apps].map(([id, n]): Version => ((m) => ({ id, n, at: m.at, rough: m.build?.rough, files: filesOf(m) ?? [], title: titleOf(filesOf(m) ?? []) }))(shown.find((m) => m.id === id)!)), [apps]); // eslint-disable-line react-hooks/exhaustive-deps
   const out = shown.some((m) => isAway(m.trip)); // a trip from this chat is under way
   const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
   const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
@@ -301,23 +309,15 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     }
     // A verdict or an app is read from its top, not its end.
     const answers = el.querySelectorAll("article.reply");
-    const top = answers[answers.length - 1]?.querySelector(".takes, .app-card");
+    const top = answers[answers.length - 1]?.querySelector(".takes, [data-top]");
     if (takes && (!moved || (last?.verdict?.content && top?.querySelector(".answer:not([hidden])")))) return;
-    const inChat = top && getComputedStyle(top).position !== "fixed";
-    el.scrollTop = inChat ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
+    el.scrollTop = top && !last?.streaming ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
   }, [active]);
 
   // Every other page opens at the top.
   useEffect(() => {
     if (scrollRef.current && route.view !== "chat") scrollRef.current.scrollTop = 0;
   }, [route]);
-
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta || !active) return; // on the front page the page itself makes room
-    ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
-  }, [draft, active]);
 
   /** One thing at a time in a chat: a reply, or a copy opening. Refs, so it's right even before the next render. */
   function occupied() {
@@ -339,7 +339,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       const on = document.activeElement as HTMLButtonElement | null;
       if ((on && on !== document.body && !on.disabled) || document.querySelector("dialog[open]")) return;
       const box = taRef.current;
-      (box?.offsetParent ? box : mainRef.current?.querySelector<HTMLElement>(".turn:last-child .tripping h3"))?.focus({ preventScroll: true });
+      (box?.offsetParent ? box : mainRef.current?.querySelector<HTMLElement>(".turn:last-child .tripping [tabindex]"))?.focus({ preventScroll: true });
     }, 60);
   }
 
@@ -348,10 +348,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (active) patchChat(active.id, (c) => (id === "auto" ? { ...c, autoPick: true } : { ...c, agentId: id, autoPick: false, model: AGENTS[id].model }));
     else {
       setNewAgent(id);
-      if (id === "auto") return;
-      setNewModel(AGENTS[id].model);
-      setTripping(false); // you'd rather ask one person
+      setTripping(false); // you'd rather ask one person, or pressed what was lit to put it out
       setThree(false);
+      if (id !== "auto") setNewModel(AGENTS[id].model);
     }
   }
 
@@ -408,11 +407,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         continue;
       }
       if (!fits([...have, got.ref])) {
-        said.push(`${got.ref.name} doesn't fit in this message with the rest. Send it on its own.`);
+        said.push(`${got.ref.name} doesn’t fit in this message with the rest. Send it on its own.`);
         continue;
       }
       const ref = { ...got.ref, id: uid() };
-      if (!(await saveData(ref.id, got.data))) said.push(`${ref.name} is here until you close Wayfold: this device wouldn't store it.`);
+      if (!(await saveData(ref.id, got.data))) said.push(`${ref.name} is here until you close Wayfold: this device wouldn’t store it.`);
       if (got.say) said.push(got.say);
       have = [...have, ref];
       setAdding((now) => [...now, ref]);
@@ -457,27 +456,57 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   async function runReply(chat: Chat, mode?: string) {
     const msgId = uid();
     const auto = !!chat.autoPick;
-    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, status: auto ? "Picking who answers" : "Thinking" };
+    const from = Date.now();
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = sh.begin(chat.id);
+    setNow(chat.id, msgId, { k: auto ? "picking" : "thinking" }, from);
     stick.current = true;
-    const { messages, left } = await attach(toApiMessages(chat.messages, NAMES));
-    const r = await streamReply(
-      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages, mode, skillId: chat.skillId, thinking: chat.think, you: { ...you, name } },
-      (live) => {
-        if (live.agent) {
-          const who = live.agent;
-          const m2 = live.model ?? AGENTS[who].model;
-          patchChat(chat.id, (c) => ({ ...c, agentId: who, model: m2, autoPick: false }));
-          patchMsg(chat.id, msgId, (m) => ({ ...m, agentId: who, model: m2, picked: true, status: "Thinking" }));
-          return;
-        }
-        patchMsg(chat.id, msgId, (m) => ({ ...m, content: live.text, thinking: live.thinking, status: live.status }));
+    // Whoever builds gets the app this chat has made so far, and needs room for it beside your attachments.
+    const builds = auto || chat.think === "build" || AGENTS[chat.agentId].method === "build";
+    const { messages, left } = await attach(toApiMessages(chat.messages, NAMES), undefined, builds);
+    let charged = 0;
+    const charge = (total: number) => {
+      if (total <= charged) return;
+      sh.charge(total - charged);
+      charged = total;
+    };
+    const r = await buildReply(
+      { agentId: auto ? "auto" : chat.agentId, model: chat.model, messages, mode, skillId: chat.skillId, thinking: chat.think, you: { ...you, name }, base: baseOf(chat.messages), older: (n) => filesAt(chat.messages, n), left: leftToday, chatId: chat.id, store: savedKey(chat.rootId) },
+      {
+        now: (n) => setNow(chat.id, msgId, n, from),
+        spent: charge,
+        keep: (part) => {
+          if (part.agent) {
+            const who = part.agent;
+            const m2 = part.model ?? AGENTS[who].model;
+            patchChat(chat.id, (c) => ({ ...c, agentId: who, model: m2, autoPick: false }));
+            patchMsg(chat.id, msgId, (m) => ({ ...m, agentId: who, model: m2, picked: true }));
+          }
+          patchMsg(chat.id, msgId, (m) => ({ ...m, content: part.text, thinking: part.thinking || undefined, did: part.did.length ? part.did : undefined, build: part.build ?? m.build }));
+        },
       },
       ctrl.signal,
     );
-    patchMsg(chat.id, msgId, (m) => ({ ...m, content: r.text, streaming: false, status: undefined, cost: r.cost, note: [r.note, notSent(left)].filter(Boolean).join(" ") || undefined, error: r.error, thinking: r.thinking, sources: r.sources, remember: r.remember, at: Date.now() }));
-    sh.charge(r.cost);
+    setNow(chat.id, msgId, null);
+    patchMsg(chat.id, msgId, (m) => ({
+      ...m,
+      content: r.text,
+      streaming: false,
+      cost: r.cost,
+      note: [r.note, notSent(left)].filter(Boolean).join(" ") || undefined,
+      error: r.error,
+      thinking: r.thinking,
+      sources: r.sources,
+      remember: r.remember,
+      did: r.did.length ? r.did : undefined,
+      took: r.took,
+      build: r.build,
+      at: Date.now(),
+    }));
+    charge(r.cost);
+    if (r.broke) broke.current.add(chat.id);
+    else broke.current.delete(chat.id);
     sh.end(chat.id, ctrl);
   }
 
@@ -488,6 +517,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const blank: Trip = { id: uid(), leg: 1, name: "", goal, stops: [], cap: DEFAULT_CAP, paid: 0, now: 0, state: "plan", read: 0, at: Date.now() };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, status: "Planning the route", trip: blank }] }));
     const ctrl = sh.begin(chat.id);
+    setNow(chat.id, msgId, { k: "thinking" });
     stick.current = true;
     let r: { name?: string; stops?: { who: AgentId; task: string }[]; cost?: number; error?: string };
     try {
@@ -495,11 +525,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       if (res.status === 401) window.location.href = "/login";
       r = (await res.json()) as typeof r;
     } catch {
-      r = { error: ctrl.signal.aborted ? "Stopped." : "Couldn't reach Wayfold. Check your connection." };
+      r = { error: ctrl.signal.aborted ? "Stopped." : "Couldn’t reach Wayfold. Check your connection." };
     }
     const name = r.name || "Your trip";
     const stops = r.stops?.map((s) => ({ id: uid(), ...s }));
-    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, status: undefined, cost: r.cost, at: Date.now(), ...(stops ? { trip: { ...blank, name, stops, at: Date.now() } } : { error: r.error ?? "The plan didn't come through. Try again." }) }));
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, status: undefined, cost: r.cost, at: Date.now(), ...(stops ? { trip: { ...blank, name, stops, at: Date.now() } } : { error: r.error ?? "The plan didn’t come through. Try again." }) }));
+    setNow(chat.id, msgId, null);
     if (stops) patchChat(chat.id, (c) => ({ ...c, title: name }));
     sh.charge(r.cost ?? 0);
     sh.end(chat.id, ctrl);
@@ -544,6 +575,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const council: CouncilPart[] = COUNCIL.map((id) => ({ agentId: id, content: "", done: false }));
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, { id: msgId, role: "assistant", content: "", streaming: true, council }] }));
     const ctrl = sh.begin(chat.id);
+    const from = Date.now();
+    setNow(chat.id, msgId, { k: "answering" }, from);
     stick.current = true;
     const live = current(chat.messages);
     const { messages: history, left } = await attach(toApiMessages(live.slice(0, lastQuestion(live) + 1), NAMES));
@@ -579,15 +612,25 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       setVerdict({ content: r.text, done: true, ...(r.text ? { note: r.error ?? r.note } : { error: r.error ?? r.note }), cost: r.cost });
       sh.charge(r.cost);
     }
-    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, note: notSent(left) }));
+    setNow(chat.id, msgId, null);
+    patchMsg(chat.id, msgId, (m) => ({ ...m, streaming: false, took: Date.now() - from, note: notSent(left) }));
     sh.end(chat.id, ctrl);
   }
 
   /** Send what's in the box. `as` is who the front page said would answer. */
   function send(as?: AgentId, marks?: Msg["marks"]) {
     const text = draft.trim();
-    if (sending.current || (!text && !adding.length) || reading || (route.view === "chat" && !active) || !clear()) return;
-    if (tripping && !active && adding.length) return sh.setToast({ text: "Trips can't take photos or files yet. Remove them, or put what matters in words." });
+    if (sending.current || (!text && !adding.length) || reading || (route.view === "chat" && !active)) return;
+    if (active && busy) {
+      // A reply is on its way: this goes when it's done. Written twice, it goes as one message.
+      const was = nexts[active.id];
+      setNexts({ ...nexts, [active.id]: { text: [was?.text, text].filter(Boolean).join("\n\n"), files: [...(was?.files ?? []), ...adding].slice(0, MOST) } });
+      setDraft("");
+      setAdding([]);
+      return;
+    }
+    if (!clear()) return;
+    if (tripping && !active && adding.length) return sh.setToast({ text: "Trips can’t take photos or files yet. Remove them, or put what matters in words." });
     const trip = tripping && !active;
     const who = trip || three ? undefined : as;
     const cut = draft.length - draft.trimStart().length;
@@ -602,7 +645,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       void (trip ? planTrip(chat) : three ? runCouncil(chat) : runReply(chat));
     };
     if (active && !touch()) taRef.current?.focus();
-    if (active || !who || !roomy || many) return set();
+    if (active || !roomy || many) return set();
     sending.current = true; // the page changes on the next frame: a second press before then mustn't send twice
     glide(set);
   }
@@ -611,6 +654,35 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     if (active) sh.stop(active.id);
     keepCursor();
   }
+
+  /** Take back what was waiting to go, into the box. */
+  function takeBack(id: string) {
+    const was = nexts[id];
+    if (!was) return;
+    setNexts(({ [id]: _gone, ...rest }) => rest);
+    setDraft((d) => [was.text, d].filter((t) => t.trim()).join("\n\n"));
+    setAdding((list) => [...was.files, ...list].slice(0, MOST));
+    keepCursor();
+  }
+
+  // A reply is done: what you wrote meanwhile goes now, whichever chat you're looking at. If it was stopped or went
+  // wrong, that may have changed what you want to say, so it goes back in the box instead.
+  useEffect(() => {
+    for (const [id, was] of Object.entries(nexts)) {
+      if (was.held) {
+        if (id === active?.id) takeBack(id);
+        continue;
+      }
+      if (sh.isRunning(id)) continue;
+      const chat = vault.chats.get(id);
+      if (!chat || broke.current.has(id) || !roomToday()) {
+        setNexts((all) => ({ ...all, [id]: { ...was, held: true } }));
+        continue;
+      }
+      setNexts(({ [id]: _gone, ...rest }) => rest);
+      void runReply(commitUser(was.text, chat, undefined, was.files));
+    }
+  }, [sh.running, nexts, active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Copy a chat, up to and including its message number `upto`, into a new one, and carry on there. */
   function branch(from: Chat, upto: number, then?: (c: Chat) => void) {
@@ -701,11 +773,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       setCopied(id);
       setTimeout(() => setCopied(null), 1400);
     } catch {
-      sh.setToast({ text: "This browser didn't allow copying." });
+      sh.setToast({ text: "This browser didn’t allow copying." });
     }
   }
 
-  function onReply(what: ReplyAct, id: string, extra = "") {
+  function onReply(what: ReplyAct, id: string) {
     const m = active?.messages.find((x) => x.id === id);
     if (!active || !m) return;
     if (what === "portal") setSheet({ is: "portal", msg: id });
@@ -717,14 +789,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
       keepCursor();
     }
-    else if (what === "copy") void copy(m.id, m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content);
-    else if (what === "copy-app") void copy(m.id, findApp(m.content)?.code ?? "");
-    else if (what === "save-app") {
-      const app = findApp(m.content);
-      if (app) void sh.hand(new File([app.code], `${app.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "app"}.html`, { type: "text/html" }));
-    } else if (what === "fix-app") {
-      if (clear()) void runReply(commitUser(`The app shows this error: ${extra}\n\nPlease fix it.`, active, { agentId: "chassis", autoPick: false, model: AGENTS.chassis.model }));
-    }
+    else if (what === "copy") void copy(m.id, noMarks(m.council ? [m.verdict?.content, ...m.council.map((p) => `${AGENTS[p.agentId].name}\n${p.content}`)].filter(Boolean).join("\n\n") : m.content));
+    else if (what === "open-app") showApp(apps.get(m.id));
     else if (keptIds.has(m.id)) go({ view: "kept" });
     else {
       keep(active, id);
@@ -733,7 +799,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }
   const replyRef = useRef(onReply);
   replyRef.current = onReply;
-  const act = useCallback((what: ReplyAct, id: string, extra?: string) => replyRef.current(what, id, extra), []);
+  const act = useCallback((what: ReplyAct, id: string) => replyRef.current(what, id), []);
   const redoRef = useRef(redo);
   redoRef.current = redo;
   const onEdit = useCallback((id: string, text: string) => redoRef.current(id, text), []);
@@ -766,7 +832,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const words = draft.trim() ? " Your words are still here." : "";
     sh.leave(screen.key);
     if (sh.mine(route.id)) return; // you know: you deleted it, and Undo is still showing
-    sh.setToast({ text: (lastOn.current === route.id ? "This chat was deleted somewhere else." : "That chat isn't on this device.") + words });
+    sh.setToast({ text: (lastOn.current === route.id ? "This chat was deleted somewhere else." : "That chat isn’t on this device.") + words });
     if (typingIn.current && !document.querySelector("dialog[open]")) taRef.current?.focus();
   }, [active, route, sh.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -812,17 +878,37 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
   const ready = !!draft.trim() || !!adding.length;
   const canThree = !busy && (ready || !!lastSaid);
-  const appProps = useRef(new Map<string, { n: number; newest: boolean; store: string }>());
-  /** How an answer's app should run. The same object each time, so a running app isn't redrawn for nothing. */
-  const appOf = (id: string) => {
-    const n = apps.get(id);
-    if (!n || !active) return undefined;
-    const now = { n, newest: n === apps.size, store: savedKey(active.rootId) };
-    const was = appProps.current.get(id);
-    if (was && was.n === now.n && was.newest === now.newest && was.store === now.store) return was;
-    appProps.current.set(id, now);
-    return now;
-  };
+  // The workspace: the app or files this chat has made, beside it where there's room, otherwise under the newest answer.
+  const newestReply = shown.findLast((m) => m.role === "assistant");
+  const writingFiles = !!useNowSay(active?.id ?? "", (n) => (n.k === "writing" || n.k === "running" ? "yes" : ""));
+  const making = busy && newestReply?.streaming && (writingFiles || newestReply.build) ? newestReply : undefined;
+  const mySeen = active && seen.chat === active.id ? seen : undefined;
+  const showing = Math.min(mySeen?.n ?? versions.length, versions.length);
+  const hasBench = !!active && (versions.length > 0 || !!making);
+  const beside = hasBench && width >= BESIDE && !mySeen?.shut;
+  function showApp(n?: number) {
+    if (!active) return;
+    setSeen({ chat: active.id, n: n === versions.length ? undefined : n });
+    if (width < BESIDE) requestAnimationFrame(() => mainRef.current?.querySelector(".bench")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }
+  const bench = hasBench && (
+    <Bench
+      key={active.rootId}
+      chatId={active.id}
+      making={making && { id: making.id, files: making.build?.files ?? [] }}
+      versions={versions}
+      at={showing}
+      store={savedKey(active.rootId)}
+      inline={!beside}
+      busy={busy || folding || out}
+      onAt={(n) => setSeen({ chat: active.id, n: n === versions.length ? undefined : n })}
+      onFix={(problem) => clear() && void runReply(commitUser(`The app shows this error: ${problem}\n\nPlease fix it.`, active, { agentId: "chassis", autoPick: false, model: AGENTS.chassis.model }))}
+      onSave={(f) => void sh.hand(f)}
+      onSay={(text) => sh.setToast({ text })}
+      onClose={() => setSeen({ chat: active.id, shut: true })}
+    />
+  );
+  const benchAt = beside ? undefined : (making?.id ?? versions.at(-1)?.id); // the answer it sits under
   /** What was said here before an edit or a retry, folded away. */
   const earlier = (after: string) =>
     active &&
@@ -873,79 +959,46 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   useEffect(() => {
     if (focused && (plan || stuck)) keepCursor(); // not while you're using another screen
   }, [plan?.id, stuck?.id]);
-  const sameAsTitle = !!active && (turns[0]?.q?.content ?? "").startsWith(active.title.replace(/…$/, ""));
-  const chips = (
-    <>
-      {skill && (
-        <div className="skill-on">
-          <Icon d={I.bolt} size={16} />
-          <span>
-            Using <b>{skill.name}</b>
-          </span>
-          <button className="ib" onClick={() => setSkill(undefined)} aria-label={`Turn off ${skill.name}`}>
-            <Icon d={I.close} size={16} />
-          </button>
-        </div>
+  const chip = (icon: string, words: ReactNode, off: string, onOff: () => void) => (
+    <span className="chip">
+      <Icon d={icon} size={16} />
+      <span>{words}</span>
+      <button className="ib" onClick={onOff} aria-label={off}>
+        <Icon d={I.close} size={16} />
+      </button>
+    </span>
+  );
+  const waitsNext = active && nexts[active.id];
+  const chips = (waitsNext || skill || (tripping && !active) || three || adding.length > 0 || reading > 0) && (
+    <div className="chips">
+      {waitsNext && chip(I.right, <>Goes next: “{waitsNext.text || waitsNext.files[0]?.name}”</>, "Take it back", () => takeBack(active!.id))}
+      {skill && chip(I.skill, <>Using <b>{skill.name}</b></>, `Turn off ${skill.name}`, () => setSkill(undefined))}
+      {tripping && !active && chip(I.trip, <><b>A trip.</b> You see the plan first.</>, "Never mind the trip", () => (setTripping(false), keepCursor()))}
+      {three && chip(I.three, <><b>Three takes</b> on your next question</>, "Turn off three takes", () => (setThree(false), keepCursor()))}
+      {adding.map((f) => (
+        <FileCard key={f.id} f={f} onRemove={() => (setAdding((list) => list.filter((x) => x.id !== f.id)), keepCursor())} />
+      ))}
+      {reading > 0 && (
+        <span className="chip" role="status">
+          <span className="ring" />
+          <span>Reading…</span>
+        </span>
       )}
-      {tripping && !active && (
-        <div className="skill-on">
-          <Icon d={I.trip} size={16} />
-          <span>
-            <b>A trip.</b> You see the plan first.
-          </span>
-          <button className="ib" onClick={() => (setTripping(false), keepCursor())} aria-label="Never mind the trip">
-            <Icon d={I.close} size={16} />
-          </button>
-        </div>
-      )}
-      {three && (
-        <div className="skill-on">
-          <Icon d={I.three} size={16} />
-          <span>
-            <b>Three takes</b> on your next question
-          </span>
-          <button className="ib" onClick={() => (setThree(false), keepCursor())} aria-label="Turn off three takes">
-            <Icon d={I.close} size={16} />
-          </button>
-        </div>
-      )}
-      {(adding.length > 0 || reading > 0) && (
-        <div className="adding">
-          {adding.map((f) => (
-            <FileCard key={f.id} f={f} onRemove={() => (setAdding((list) => list.filter((x) => x.id !== f.id)), keepCursor())} />
-          ))}
-          {reading > 0 && (
-            <span className="live-inline" role="status">
-              Reading…
-            </span>
-          )}
-        </div>
-      )}
-    </>
+    </div>
   );
   function onScroll(e: React.UIEvent<HTMLDivElement>) {
     const el = e.currentTarget;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    look();
   }
-  /** Match the header and the message box to the turns they're beside. */
-  function look() {
-    const el = scrollRef.current;
-    if (!el || route.view !== "chat") return;
-    const all = [...el.querySelectorAll<HTMLElement>(".turn")];
-    const at = (y: number) => Math.max(0, all.findLastIndex((t) => t.offsetTop <= y));
-    const top = at(el.scrollTop + 1);
-    const q = all[top]?.querySelector<HTMLElement>(".turn-q");
-    const next = { top, band: !!q && el.scrollTop >= all[top].offsetTop - 1 && el.scrollTop < all[top].offsetTop + q.offsetHeight - 40, foot: at(el.scrollTop + el.clientHeight - 2) };
-    setHere((was) => (was.top === next.top && was.band === next.band && was.foot === next.foot ? was : next));
-  }
-  useEffect(look, [turns, width, route]); // eslint-disable-line react-hooks/exhaustive-deps
+  const menuOf = (is: Menu) => () => setSheet({ is });
+  const boxProps: BoxProps = { draft, onDraft: onType, box: taRef, onKey, onPaste, chips, think, skill, hasSkills: skills.length > 0, menu: sheet && ["plus", "who", "think", "skills"].includes(sheet.is) ? (sheet.is as Menu) : undefined, onMenu: (is) => menuOf(is)() };
 
   const screenButtons = (
     <>
       {onSplit && (
-        <button className="ib" onClick={onSplit} aria-label="Add a screen" title="Add a screen">
-          <Icon d={I.split} />
+        <button className={roomy && !beside ? "btn bare" : "ib"} onClick={onSplit} aria-label="Side by side" title="Side by side">
+          <Icon d={I.split} size={roomy && !beside ? 18 : 20} />
+          {roomy && !beside && "Side by side"}
         </button>
       )}
       {many && (
@@ -960,7 +1013,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       <section
         ref={mainRef}
         suppressHydrationWarning
-        className={`main on-${page}${roomy ? " wide" : width >= 600 ? " mid" : ""}${focused ? " on" : ""}`}
+        className={`main on-${page}${roomy ? " wide" : width >= 600 ? " mid" : ""}${page === "chat" && beside ? " has-bench" : ""}${focused ? " on" : ""}`}
         aria-label={many ? `Screen ${place}` : undefined}
         onPointerDownCapture={onFocus}
         onFocusCapture={onFocus}
@@ -996,106 +1049,111 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         </p>
         {page === "chat" ? (
           <>
-            <header className={`bar chat-bar c-${turns[here.top]?.face ?? "none"}${here.band ? " on-band" : ""}`} data-same={(sameAsTitle && here.top === 0) || undefined}>
-              <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to Kept" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
-                <Icon d={I.back} />
-              </button>
-              <h1 className="chat-title">{active?.title}</h1>
-              {roads.length > 1 && (
-                <button className="pill" onClick={() => setSheet({ is: "roads" })}>
-                  <Icon d={I.road} size={15} />
-                  {roads.length} copies
+            <div className="chat-side">
+              <header className="bar">
+                <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to Kept" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
+                  <Icon d={I.back} />
                 </button>
-              )}
-              <button className="ib" aria-label="Rename, pin or delete" onClick={() => active && sh.openMenu(active.id)}>
-                <Icon d={I.more} />
-              </button>
-              {screenButtons}
-            </header>
-            <div className="scroll" ref={scrollRef} onScroll={onScroll}>
-              <div key={active?.id} className={`thread${folding ? " folding" : ""}`}>
-                {active && (active.dim > 1 || versionsAfter(active.messages, "").length > 0) && (
-                  <div className="thread-top">
-                    {active.dim > 1 && <p className="road-note">Copy {active.dim}. The original is still there.</p>}
-                    {earlier("")}
-                  </div>
-                )}
-                {turns.map((t, i) => (
-                  <Turn
-                    key={t.key}
-                    face={t.face}
-                    wide={roomy}
-                    fresh={i === turns.length - 1 && !!t.replies.at(-1)?.streaming}
-                    question={t.q && <Question m={t.q} first={i === 0} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />}
-                  >
-                    {t.q && earlier(t.q.id)}
-                    {t.replies.map((m) => (
-                      <Fragment key={m.id}>
-                        <Reply
-                          m={m}
-                          since={sinceOf.has(m.id) && <Since k={sinceOf.get(m.id)} at={m.at} onOpen={() => go({ view: "kept" })} />}
-                          bar={m === plan || m === stuck}
-                          app={appOf(m.id)}
-                          last={m.id === shown[shown.length - 1]?.id}
-                          busy={busy || folding || out}
-                          trips={tripActs}
-                          live={sh.trips.live[m.id]}
-                          trouble={sh.trips.trouble[m.id]}
-                          kept={keptIds.has(m.id)}
-                          copied={copied === m.id}
-                          skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
-                          act={act}
-                        />
-                        {earlier(m.id)}
-                      </Fragment>
-                    ))}
-                  </Turn>
-                ))}
-              </div>
-            </div>
-            <div className={`foot c-${(turns[here.foot] ?? turns.at(-1))?.face ?? "none"}`}>
-              {plan?.trip ? (
-                <div className="trip-bar">
-                  {plan.trip.said && <div className="err">{plan.trip.said}</div>}
-                  <p className="fineprint">Wayfold&apos;s server can read a trip while it runs. Leave out client names and anything confidential.</p>
-                  <div>
-                    <button className="btn" onClick={() => setSheet({ is: "cap" })} aria-label={`The most it can spend: ${dollars(plan.trip.cap)}. Change it`}>
-                      Up to {dollars(plan.trip.cap)}
-                    </button>
-                    <button className="btn go" onClick={() => tripActs.start(plan.id)}>
-                      Start the trip
-                    </button>
-                  </div>
-                </div>
-              ) : (
-              <>
-              {stuck && crew && (
-                <div className="trip-bar needs">
-                  <TripAsks key={stuck.id} msgId={stuck.id} trip={crew} trouble={sh.trips.trouble[stuck.id]} acts={tripActs} />
-                </div>
-              )}
-              {(!stuck || ready) && chips}
-              <div className="ask" hidden={!!stuck && !ready}>
-                <button className="ib" aria-label="Add to your message" onClick={() => setSheet({ is: "plus" })}>
-                  <Icon d={I.plus} size={22} />
-                </button>
-                <textarea ref={taRef} rows={1} value={draft} onChange={(e) => onType(e.target.value)} onKeyDown={(e) => onKey(e)} onFocus={() => (typingIn.current = true)} onBlur={() => (typingIn.current = false)} onPaste={onPaste} placeholder={three ? "Ask all three" : agent ? `Ask ${agent.name} a follow-up` : "Ask a follow-up"} aria-label="Message" />
-                <button className="ib" aria-label={`Who answers: ${roleOf(pick)}`} onClick={() => setSheet({ is: "who" })}>
-                  <Figure who={pick} size={30} />
-                </button>
-                {busy ? (
-                  <button className="ib stop-it" onClick={stop} aria-label="Stop">
-                    <Icon d={I.stop} size={22} />
+                <h1 className="chat-title">{active?.title}</h1>
+                {roads.length > 1 && (
+                  <button className="pill" onClick={() => setSheet({ is: "roads" })}>
+                    <Icon d={I.road} size={15} />
+                    {roads.length} copies
                   </button>
+                )}
+                {hasBench && width >= BESIDE && !beside && (
+                  <button className="btn bare" onClick={() => showApp()}>
+                    <Icon d={I.play} size={16} />
+                    {versions.at(-1)?.title ?? "Your app"}
+                  </button>
+                )}
+                {!(beside && !many) && screenButtons}
+                <button className="ib" aria-label="Rename, pin or delete" onClick={() => active && sh.openMenu(active.id)}>
+                  <Icon d={I.more} />
+                </button>
+              </header>
+              <div className="scroll" ref={scrollRef} onScroll={onScroll}>
+                <div key={active?.id} className={`thread${folding ? " folding" : ""}`}>
+                  {active && (active.dim > 1 || versionsAfter(active.messages, "").length > 0) && (
+                    <div className="thread-top">
+                      {active.dim > 1 && <p className="fine">Copy {active.dim}. The original is still there.</p>}
+                      {earlier("")}
+                    </div>
+                  )}
+                  {turns.map((t) => (
+                    <section key={t.key} className="turn">
+                      {t.q && <Question m={t.q} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />}
+                      {t.q && earlier(t.q.id)}
+                      {t.replies.map((m) => (
+                        <Fragment key={m.id}>
+                          <Reply
+                            m={m}
+                            chatId={active?.id}
+                            wide={roomy && !beside}
+                            since={sinceOf.has(m.id) && <Since k={sinceOf.get(m.id)} at={m.at} onOpen={() => go({ view: "kept" })} />}
+                            bar={m === plan || m === stuck}
+                            app={apps.get(m.id)}
+                            appOpen={(beside && !making && versions[showing - 1]?.id === m.id) || benchAt === m.id}
+                            bench={benchAt === m.id && bench}
+                            last={m.id === shown[shown.length - 1]?.id}
+                            busy={busy || folding || out}
+                            trips={tripActs}
+                            live={sh.trips.live[m.id]}
+                            trouble={sh.trips.trouble[m.id]}
+                            kept={keptIds.has(m.id)}
+                            copied={copied === m.id}
+                            skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
+                            act={act}
+                          />
+                          {earlier(m.id)}
+                        </Fragment>
+                      ))}
+                    </section>
+                  ))}
+                </div>
+              </div>
+              <div className="foot">
+                {plan?.trip ? (
+                  <div className="trip-bar">
+                    {plan.trip.said && <div className="err">{plan.trip.said}</div>}
+                    <p className="fine">Wayfold&apos;s server can read a trip while it runs. Leave out client names and anything confidential.</p>
+                    <div className="acts">
+                      <button className="btn" onClick={() => setSheet({ is: "cap" })} aria-label={`The most it can spend: ${dollars(plan.trip.cap)}. Change it`}>
+                        Up to {dollars(plan.trip.cap)}
+                      </button>
+                      <button className="btn go" onClick={() => tripActs.start(plan.id)}>
+                        Start the trip
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <button className="ib go" onClick={() => send()} aria-label="Send" disabled={!ready || !!reading || folding || !active}>
-                    <Icon d={I.send} size={22} />
-                  </button>
+                  <>
+                    {stuck && crew && (
+                      <div className="trip-bar needs">
+                        <TripAsks key={stuck.id} msgId={stuck.id} trip={crew} trouble={sh.trips.trouble[stuck.id]} acts={tripActs} />
+                      </div>
+                    )}
+                    <div hidden={!!stuck && !ready}>
+                      <Composer
+                        {...boxProps}
+                        docked
+                        face={pick}
+                        who={pick}
+                        holder={busy ? "Add what comes next" : three ? "Ask all three" : versions.length && pick === "chassis" ? "Say what to change" : agent ? `Ask ${agent.name} a follow-up` : "Ask a follow-up"}
+                        say={busy ? "Next" : "Send"}
+                        ready={ready && !reading && !folding && !!active}
+                        busy={busy}
+                        onSend={() => send()}
+                        onStop={stop}
+                        onFocus={() => (typingIn.current = true)}
+                        onBlur={() => (typingIn.current = false)}
+                      />
+                    </div>
+                  </>
                 )}
               </div>
-              </>
-              )}
             </div>
+            {beside && bench}
           </>
         ) : page === "kept" ? (
           <>
@@ -1107,7 +1165,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             <div className="scroll" ref={scrollRef}>
               <KeptView
                 kept={kept}
-                wide={roomy}
                 checking={sh.checking}
                 notes={sh.checkNotes}
                 chatIds={new Set(chats.map((c) => c.id))}
@@ -1129,21 +1186,17 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                   <span className="phone-only">
                     <Mark size={26} />
                   </span>
-                  <span className={roomy ? "sr" : undefined}>Wayfold</span>
+                  <span className="phone-only">Wayfold</span>
+                  <span className="sr wide-only">Wayfold</span>
                 </h1>
                 {spendButton}
                 {screenButtons}
               </header>
             }
-            chips={chips}
+            box={boxProps}
             roomy={roomy}
             width={width}
             waiting={!sh.loaded}
-            draft={draft}
-            onDraft={onType}
-            box={taRef}
-            onKey={onKey}
-            onPaste={onPaste}
             pick={newAgent}
             onPick={setAgent}
             tripping={tripping}
@@ -1152,10 +1205,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               setTripping(true);
             }}
             three={three}
+            onThree={() => {
+              setTripping(false);
+              setThree(true);
+            }}
             files={adding.length > 0}
-            added={adding.length > 0 || reading > 0 || !!skill}
             ready={ready && !reading && !folding}
-            onPlus={() => setSheet({ is: "plus" })}
             onFile={() => addRef.current?.click()}
             onSend={send}
             onOpen={openChat}
@@ -1178,19 +1233,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         <PlusSheet
           skill={skill}
           suggested={suggestSkill(skills, draft || lastSaid)}
-          skillCount={skills.length}
-          think={think}
-          model={model}
-          auto={pick === "auto"}
           canThree={canThree}
           onFiles={() => {
             setSheet(null);
             addRef.current?.click();
           }}
-          onSkills={() => setSheet({ is: "skills" })}
           onSkill={setSkill}
-          onThink={setThink}
-          onModel={setModel}
           onThree={threeTakes}
           onTrip={active || tripping ? undefined : () => {
             setSheet(null);
@@ -1200,6 +1248,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           onClose={() => setSheet(null)}
         />
       )}
+      {sheet?.is === "think" && <ThinkSheet think={think} model={model} auto={pick === "auto"} onThink={setThink} onModel={setModel} onClose={() => setSheet(null)} />}
       {sheet?.is === "skills" && <SkillsSheet skills={skills} chosen={skillId} typed={sheet.typed} onPick={setSkill} onClose={() => setSheet(null)} />}
       {sheet?.is === "cap" && plan?.trip && (
         <Sheet title="The most it can spend" onClose={() => setSheet(null)}>

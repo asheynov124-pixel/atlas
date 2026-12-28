@@ -4,7 +4,7 @@ import { BUILD_LOOP } from "@/lib/build-prompt";
 import { buildTurn } from "@/lib/build-turn";
 import { noon, readBuild } from "@/lib/build-wire";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
-import { DIRECT, claudeErrorMessage, followSearches, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
+import { DIRECT, claudeErrorMessage, followSearches, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
@@ -269,14 +269,14 @@ export async function POST(request: Request) {
               system,
               thinking: { type: "adaptive", display: "summarized" },
               output_config: { effort },
-              messages: convo,
+              messages: tools ? kept(convo) : convo,
               ...(tools ? { tools } : {}),
               ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
             },
             { signal: request.signal },
           );
 
-        const webTools = webSearchTools();
+        const webTools = webSearchTools().map((t) => (effort === "low" ? ({ ...t, max_uses: 2 } as BetaToolUnion) : t)); // Quick: each search adds a lot to read
         let webStep = 0;
 
         // Web search can pause a long turn (stop_reason "pause_turn"); continue it a few times.

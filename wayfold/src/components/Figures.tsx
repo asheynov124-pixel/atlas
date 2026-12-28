@@ -8,28 +8,31 @@ const MARK = "M3 6.500 8 18 12 8.500 16 18 21 6.500";
 const TRIP = "M5 20a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M7.500 17.500H16a4 4 0 0 0 0-8H9.500a3.250 3.250 0 0 1 0-6.500H19";
 const THREE = "M4.500 19 7 5M12 19V5M19.500 19 17 5";
 
-/** A person's symbol by itself, in their own colour. The line runs into it, so it carries their name for the drawing. */
-export function Glyph({ who, className = "" }: { who: AgentId; className?: string }) {
+const shape = (who: Face) => (who in AGENTS ? GLYPH[who as AgentId] : who === "trip" ? TRIP : who === "three" ? THREE : MARK);
+
+/** A person as a badge on their own colour. Decorative: whoever uses it says the name in words too. */
+export function Figure({ who, size = 36 }: { who: Face; size?: number }) {
   return (
-    <svg className={`slot ${className}`} data-who={who} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={GLYPH[who]} pathLength={100} />
-    </svg>
+    <span className={`badge c-${who}`} data-who={who} style={{ "--size": `${size}px` } as React.CSSProperties} aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <path d={shape(who)} />
+      </svg>
+    </span>
   );
 }
 
-/** A person as a badge. Decorative: whoever uses it says the name in words too, or hides it for screen readers only. */
-export function Figure({ who, size = 40, thinking }: { who: Face; size?: number; thinking?: boolean }) {
-  const own = who in AGENTS;
+/** Their symbol by itself, in their colour. */
+export function Glyph({ who, size = 22 }: { who: Face; size?: number }) {
   return (
-    <svg className={`fig ${own ? `c-${who}` : "plain"}${thinking ? " thinking" : ""}`} data-who={who} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="32" fill={own ? AGENTS[who as AgentId].color : undefined} />
-      <path d={own ? GLYPH[who as AgentId] : who === "trip" ? TRIP : who === "three" ? THREE : MARK} transform="translate(15 15) scale(1.42)" fill="none" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" />
-      {thinking && <circle className="sweep" cx="32" cy="32" r="29" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeDasharray="42 141" />}
-    </svg>
+    <span className={`sym c-${who}`} data-who={who} style={{ "--size": `${size}px` } as React.CSSProperties} aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <path d={shape(who)} />
+      </svg>
+    </span>
   );
 }
 
-/** The app's mark: a sheet folded in four, and one line across it. */
+/** The app's mark. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg className="mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
@@ -44,7 +47,7 @@ export function Mark({ size = 28 }: { size?: number }) {
 
 export function Icon({ d, size = 20 }: { d: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={d === I.more ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
@@ -82,5 +85,11 @@ export const I = {
   past: "M4 12a8 8 0 1 0 2.500-5.800M4 4v5h5M12 8v5l3 2",
   open: "M12 16V5M7 9l5-5 5 5M5 20h14",
   trip: "M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 19h9a4 4 0 0 0 0-8H9a3.500 3.500 0 0 1 0-7h5M14 2v7l6-3.500z",
+  down: "M6 9l6 6 6-6",
+  right: "M5 12h14M13 6l6 6-6 6",
+  skill: "M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6",
+  warn: "M12 4 2.500 20h19zM12 10v4M12 17h.01",
+  play: "M8 5v14l11-7z",
+  code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
   sync: "M4 11a8 8 0 0 1 14-4.500l2 2M20 4v4.500h-4.500M20 13a8 8 0 0 1-14 4.500l-2-2M4 20v-4.500h4.500",
 } as const;

@@ -274,6 +274,32 @@ test("reading from the cache costs what each model charges for it", () => {
   near(cost("haiku"), 0.01);
 });
 
+test("what searches add is counted as they come back, and gives way to the real count", () => {
+  const pages = (n) => ({ type: "content_block_start", content_block: { type: "web_search_tool_result", content: Array.from({ length: n }, () => ({ type: "web_search_result" })) } });
+  const start = (type) => ({ type: "content_block_start", content_block: { type } });
+  const run = (usage) => {
+    const bill = meter("sonnet");
+    bill.see({ type: "message_start", message: { usage: { input_tokens: 2000, output_tokens: 0, ...usage } } });
+    for (const e of [start("server_tool_use"), pages(10), start("server_tool_use"), pages(10), start("text")]) bill.see(e);
+    return bill;
+  };
+  const fees = 2 * 0.01;
+  // 10 pages are 16,500 tokens. It read the 2,000 three times, the first ten pages twice and the second ten once.
+  near(run({}).total(), fees + ((2000 * 3 + 16_500 * 3) * 2) / 1e6);
+  const cheap = run({ input_tokens: 0, cache_creation_input_tokens: 2000 });
+  near(cheap.total(), fees + ((2000 * 1.25 + 33_000 * 1.25 + (2000 + 2000 + 16_500) * 0.05) * 2) / 1e6);
+  cheap.see({ type: "message_delta", usage: { input_tokens: 50_000, cache_creation_input_tokens: 0, output_tokens: 100, server_tool_use: { web_search_requests: 2 } } });
+  near(cheap.total(), fees + (50_000 * 2 + 100 * 10) / 1e6);
+});
+
+test("a search that failed adds nothing to read", () => {
+  const bill = meter("sonnet");
+  bill.see({ type: "message_start", message: { usage: { input_tokens: 1000, output_tokens: 0 } } });
+  bill.see({ type: "content_block_start", content_block: { type: "web_search_tool_result", content: { type: "web_search_tool_result_error", error_code: "unavailable" } } });
+  bill.see({ type: "content_block_start", content_block: { type: "text" } });
+  near(bill.total(), (1000 * 2) / 1e6);
+});
+
 // Source numbers
 
 test("source numbers are left out wherever they'd read as a stray number", () => {

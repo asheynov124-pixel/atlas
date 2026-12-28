@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
+import { claudeErrorMessage, collectSources, kept, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
 import { MODELS, type ModelKey } from "@/lib/crew";
 import { meter } from "@/lib/meter";
 import { parseVerdict } from "@/lib/verdict";
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
                 system: SYSTEM,
                 thinking: { type: "adaptive" },
                 output_config: { effort: "medium" },
-                messages: convo,
+                messages: kept(convo),
                 tools: [webTools[webStep]],
               },
               { signal: request.signal },

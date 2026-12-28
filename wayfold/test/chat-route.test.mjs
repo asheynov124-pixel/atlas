@@ -253,6 +253,52 @@ test("claims are numbered in the order pages are first cited, and the sources fo
   assert.ok(sources[2].quote.length <= 220);
 });
 
+test("what words rest on is understood when it comes with them all at once", async () => {
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "rate");
+    s.back("s1", [{ url: "https://a.com/x", title: "A" }]);
+    s.open({ type: "text", text: "", citations: [{ type: "web_search_result_location", url: "https://a.com/x", title: "A", cited_text: "It is 5.", encrypted_index: "x" }] });
+    s.add({ type: "text_delta", text: "Five" });
+    s.close();
+    s.end("end_turn", { input_tokens: 10, output_tokens: 5 });
+  });
+  const out = await events(await post(chat, ask("rate?", { agentId: "voss" })));
+  assert.equal(out.map((l) => l.t ?? "").join(""), "Five [1](https://a.com/x)");
+  assert.deepEqual(out.at(-1).sources, [{ url: "https://a.com/x", title: "A", quote: "It is 5." }]);
+});
+
+test("a search with nothing cited is noted in the log, without a word of what was asked or said", async (t) => {
+  const lines = [];
+  t.mock.method(console, "warn", (...a) => lines.push(a.join(" ")));
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "private words");
+    s.back("s1", [{ url: "https://a.com/x", title: "Secret title" }]);
+    s.text("An answer.");
+    s.end("end_turn", { input_tokens: 10, output_tokens: 5 });
+  });
+  await events(await post(chat, ask("private question", { agentId: "voss" })));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /nothing was cited.*web_search_tool_result/);
+  assert.doesNotMatch(lines[0], /private|Secret|answer\.|a\.com/i);
+});
+
+test("whoever searches marks the end of the question, so going back over it is cheap. Quick searches less", async () => {
+  const before = claude.seen.length;
+  claude.script.push(reply("Yes.", 10, 5), reply("Yes.", 10, 5), reply("Yes.", 10, 5));
+  await events(await post(chat, ask("rate?", { agentId: "voss" })));
+  await events(await post(chat, ask("rate?", { agentId: "voss", thinking: "quick" })));
+  await events(await post(chat, ask("rate?", { agentId: "quill" })));
+  const [usual, quick, none] = claude.seen.slice(before);
+  assert.deepEqual(usual.messages.at(-1).content, [{ type: "text", text: "rate?", cache_control: { type: "ephemeral" } }]);
+  assert.ok(usual.tools[0].max_uses > 2);
+  assert.equal(quick.tools[0].max_uses, 2);
+  assert.equal(none.messages.at(-1).content, "rate?");
+});
+
 test("numbers carry on after a pause, and none points at a source that isn't listed", async () => {
   const some = (from, to) => (s) => {
     for (let n = from; n <= to; n++) s.text(`Claim ${n}`, [cite(n)]);

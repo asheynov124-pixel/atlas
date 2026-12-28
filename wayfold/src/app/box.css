@@ -1,0 +1,69 @@
+/* The message box: your words, and under them everything that shapes the answer. */
+.box { container: box / inline-size; flex: none; display: flex; flex-direction: column; border-radius: var(--r); background: var(--panel); box-shadow: 0 0 0 1.5px var(--edge), var(--lift); transition: box-shadow var(--t); overflow: hidden; }
+.box:focus-within { box-shadow: 0 0 0 2px var(--c), var(--lift); } .box.c-auto:focus-within { box-shadow: 0 0 0 1.5px var(--soft), var(--lift); }
+.box-words { flex: none; display: grid; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 6px; max-height: 40dvh; cursor: text; scrollbar-width: thin; }
+.box-words > * { grid-area: 1 / 1; font: 400 17px/1.45 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mirror { visibility: hidden; pointer-events: none; }
+.box-words textarea { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; resize: none; overflow: hidden; position: relative; }
+.mirror mark { visibility: visible; color: transparent; border-radius: 4px; background: color-mix(in oklab, var(--c) 22%, transparent); box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--c) 22%, transparent); }
+.box-rail { display: flex; align-items: center; gap: 2px; padding: 5px 6px; transition: background-color var(--t), color var(--t); }
+.box-gap { flex: 1; } .box-rail > * { flex-shrink: 0; } .box-rail > .box-note { flex-shrink: 1; }
+.tool { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 9px; border-radius: 9px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: background-color var(--t); }
+.who-btn { padding: 0 9px 0 6px; font-weight: 600; background: var(--tint); }
+.who-btn > svg { opacity: .7; margin-left: -3px; }
+.tool.set { background: var(--tint); color: var(--c); font-weight: 600; }
+.box .send { margin-left: 4px; padding: 0 13px 0 15px; background: var(--ink); color: var(--panel); }
+.box .send:disabled { opacity: 1; background: var(--quiet); color: var(--soft); }
+.box .stop-it { margin-left: 4px; } .stop-it svg { fill: currentColor; }
+.box-note { flex: 1; padding: 0 10px; font-size: 14.5px; line-height: 1.35; }
+/* You know who will answer: the row under your words is theirs */
+.box.lit { box-shadow: 0 0 0 2px var(--c), var(--lift); }
+.lit .box-rail { background: var(--c); color: var(--on); }
+.lit .badge { background: var(--on); color: var(--c); }
+.lit .who-btn { background: color-mix(in oklab, var(--on) 12%, var(--c)); }
+.lit .send { background: var(--on); color: var(--c); } .lit .send:disabled { background: color-mix(in oklab, var(--on) 20%, var(--c)); color: var(--on); }
+.lit .box-rail :focus-visible { outline-color: var(--on); outline-offset: -3px; }
+.docked { box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--c) 45%, var(--edge)); }
+.docked .box-words { padding: 12px 15px 2px; max-height: 30dvh; }
+@media (hover: hover) {
+  .tool:hover, .box-rail .ib:hover { background: var(--quiet); } .who-btn:hover { background: color-mix(in oklab, var(--c) 18%, var(--panel)); }
+  .lit .tool:hover, .lit .box-rail .ib:hover { background: color-mix(in oklab, var(--on) 26%, var(--c)); }
+  .box .send:not(:disabled):hover { background: color-mix(in oklab, var(--ink) 86%, var(--panel)); } .lit .send:not(:disabled):hover { background: color-mix(in oklab, var(--on) 88%, var(--c)); }
+}
+@media (hover: hover) and (pointer: fine) { .box-rail :is(.tool, .btn, .ib) { min-height: 38px; } .box-rail .ib { width: 38px; height: 38px; } }
+
+/* What you've added, over your words */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 0; max-height: 26dvh; overflow-y: auto; }
+.chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px; padding-left: 11px; border-radius: 9px; background: var(--quiet); font-size: 14.5px; }
+.chip > span:not(.ring) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 4px 0; } .chip:not(:has(button)) { padding-right: 12px; }
+.file { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 12px 6px 6px; border-radius: 10px; background: var(--quiet); font-size: 14.5px; position: relative; }
+.file-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 7px; background: var(--panel); color: var(--soft); }
+.file .row-text { max-width: 230px; } .file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file small { font-size: 13px; }
+.file.pic:has(img) { padding: 0; background: none; }
+.file img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 9px; }
+.file .drop { margin: -6px -12px -6px 0; } .file.pic .drop { position: absolute; top: 0; right: 0; margin: 0; }
+.file.pic .drop svg { padding: 3px; width: 22px; height: 22px; border-radius: 6px; background: var(--ink); color: var(--panel); }
+img.big { display: block; max-width: 100%; max-height: 70dvh; margin: 0 auto 8px; border-radius: 10px; }
+
+/* Less room, on a phone or beside the workspace: every control keeps its word, and the arrow is enough for sending. */
+@container box (max-width: 560px) {
+  .box-rail { padding: 5px; gap: 0; }
+  .tool { gap: 7px; padding: 0 8px; font-size: 15px; } .who-btn { padding: 0 9px 0 6px; } .who-btn > svg { display: none; }
+  .tool:not(.who-btn) > svg { display: none; }
+  .send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .box-rail .send { width: 46px; padding: 0; margin-left: 3px; }
+  .box-rail .stop-it { padding: 0 11px; gap: 7px; margin-left: 3px; }
+  .busy .send { width: auto; padding: 0 12px; } .busy .send > span { all: unset; } .busy .send svg { display: none; }
+  .box-rail:has(.box-note) { flex-wrap: wrap; } .box-note { order: -1; flex: 0 0 100%; padding: 7px 10px 6px; font-size: 15px; }
+  .box-rail:has(.box-note) .who-btn { margin-right: auto; }
+}
+@container box (max-width: 385px) { .box-rail:has(.stop-it) .levels { display: none; } .box-rail:has(.stop-it):has(.send) .tool:has(.levels) { display: none; } }
+@container box (max-width: 355px) { .levels { display: none; } .tool { padding: 0 7px; } .box-rail .stop-it svg { display: none; } }
+@container box (max-width: 312px) { .box-rail .badge { display: none; } .who-btn { padding: 0 9px; } .box-rail .ib { width: 38px; } .box-rail .send { width: 42px; } .box-rail:has(.stop-it) .tool:has(.levels) { display: none; } }
+
+/* Sending from the front page on a computer: the box moves to its place in the chat. */
+.sending .main.on .box { view-transition-name: box; }
+::view-transition-group(box) { animation-duration: .28s; animation-timing-function: cubic-bezier(.3, .7, .2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+::view-transition-old(box) { display: none; }
+::view-transition-new(box) { animation: none; width: 100%; height: 100%; object-fit: none; object-position: 0 100%; overflow: clip; }

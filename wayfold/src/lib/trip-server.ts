@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "./claude-server";
+import { claudeErrorMessage, collectSources, kept, makeClient, modelId, webSearchTools } from "./claude-server";
 import { AGENTS, CREW, MODELS, THINKING, costUSD, type ModelKey } from "./crew";
 import { meter } from "./meter";
 import { readPlan, roleLine, type End, type Launch, type TripEvent } from "./trips";
@@ -167,7 +167,7 @@ export async function doStop(job: Job, tell: (e: TripEvent) => Promise<void>, si
             system,
             thinking: { type: "adaptive" },
             output_config: { effort: "medium" },
-            messages: convo,
+            messages: tools[at] ? kept(convo) : convo,
             ...(tools[at] ? { tools: [tools[at]] } : {}),
           },
           { signal: ctl.signal },

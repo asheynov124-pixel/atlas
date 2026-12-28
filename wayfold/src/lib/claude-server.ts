@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
-import type { BetaCitationsWebSearchResultLocation, BetaContentBlock, BetaRawMessageStreamEvent, BetaToolUnion, BetaWebSearchToolResultBlock } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { BetaCitationsWebSearchResultLocation, BetaContentBlock, BetaMessageParam, BetaRawMessageStreamEvent, BetaToolUnion, BetaWebSearchToolResultBlock } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { Source } from "./kept";
 import type { Did, Page } from "./work";
 
@@ -34,6 +34,18 @@ export function webSearchTools(): BetaToolUnion[] {
         { type: "web_search_20250305", name: "web_search", max_uses: 5 },
         { type: "web_search_20250305", name: "web_search", max_uses: 1 },
       ];
+}
+
+/**
+ * The conversation, marked where it ends for now. Each time Claude searches again it reads everything so far once more:
+ * marked, that costs a small part of the price. Without a mark the API keeps none of it.
+ */
+export function kept(convo: BetaMessageParam[]): BetaMessageParam[] {
+  const last = convo.at(-1);
+  const blocks = typeof last?.content === "string" ? [{ type: "text" as const, text: last.content }] : [...(last?.content ?? [])];
+  const end = blocks.pop();
+  if (!last || last.role !== "user" || !end || (end.type !== "text" && end.type !== "image" && end.type !== "document")) return convo;
+  return [...convo.slice(0, -1), { ...last, content: [...blocks, { ...end, cache_control: { type: "ephemeral" } }] }];
 }
 
 // A page without a title goes by its site.
@@ -79,6 +91,7 @@ export function followSearches(send: (line: { t: string } | { q: string } | { di
   let search: { id: string; input: unknown; json: string } | null = null; // the one being written
   let cites: BetaCitationsWebSearchResultLocation[] = []; // what the text being written rests on
   let last = 0; // the number sent last
+  const kinds: Record<string, number> = {}; // what the stream was made of, by the names of its parts and never their words
 
   function askedFor({ id, input, json }: NonNullable<typeof search>) {
     let words: unknown;
@@ -105,9 +118,12 @@ export function followSearches(send: (line: { t: string } | { q: string } | { di
 
   return {
     see(e: BetaRawMessageStreamEvent) {
+      const kind = e.type === "content_block_start" ? e.content_block.type : e.type === "content_block_delta" ? e.delta.type : e.type;
+      kinds[kind] = (kinds[kind] ?? 0) + 1;
       if (e.type === "content_block_start") {
         const b = e.content_block;
-        cites = [];
+        // Whoever passes the stream on can hand over what the words rest on at once, and not piece by piece.
+        cites = b.type === "text" ? (b.citations ?? []).filter((c) => c.type === "web_search_result_location") : [];
         search = b.type === "server_tool_use" && b.name === "web_search" ? { id: b.id, input: b.input, json: "" } : null;
         if (b.type === "web_search_tool_result") cameBack(b);
       } else if (e.type === "content_block_delta") {
@@ -119,7 +135,10 @@ export function followSearches(send: (line: { t: string } | { q: string } | { di
       }
     },
     /** The pages cited, in the order of their numbers. When none were, the first few that were found. */
-    sources: (): Source[] => (cited.size ? [...cited.values()].slice(0, MOST_NUMBERED) : [...found.values()].slice(0, 6)),
+    sources: (): Source[] => {
+      if (found.size && !cited.size) console.warn("searched, and nothing was cited", JSON.stringify(kinds));
+      return cited.size ? [...cited.values()].slice(0, MOST_NUMBERED) : [...found.values()].slice(0, 6);
+    },
   };
 }
 

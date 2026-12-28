@@ -32,7 +32,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
 
   async function copy() {
     const ok = await navigator.clipboard?.writeText(showCode(info.code)).then(() => true, () => false);
-    onToast(ok ? "Sync code copied." : "This browser didn't allow copying. Type the code instead.");
+    onToast(ok ? "Sync code copied." : "This browser didn’t allow copying. Type the code instead.");
   }
 
   if (!info.on) {
@@ -120,7 +120,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
                 disabled={info.busy}
                 onClick={async () => {
                   if (asking === "off") await sync.turnOff();
-                  else if (!(await sync.deleteAll())) return onToast("That didn't work. Check your connection and try again.");
+                  else if (!(await sync.deleteAll())) return onToast("That didn’t work. Check your connection and try again.");
                   onToast(asking === "off" ? "Sync is off on this device." : "The synced copy is deleted.");
                   onClose();
                 }}

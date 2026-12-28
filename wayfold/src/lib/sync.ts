@@ -605,9 +605,9 @@ export const changedYou = () => nudge();
 
 /** Start syncing. Without a code, this device makes one. Returns what to say if it didn't work. */
 export async function turnOn(typed?: string): Promise<string | null> {
-  if (!crypto.subtle) return "This browser can't encrypt, so syncing isn't possible here.";
+  if (!crypto.subtle) return "This browser can’t encrypt, so syncing isn’t possible here.";
   const code = typed === undefined ? await newCode() : await readCode(typed);
-  if (!code) return "That isn't a whole sync code. Check it for a missing or mistyped letter.";
+  if (!code) return "That isn’t a whole sync code. Check it for a missing or mistyped letter.";
   keys = await keysOf(code);
   head = null;
   tag = "";
@@ -669,13 +669,13 @@ async function forget() {
 const OFF: Partial<Info> = { on: false, code: "", at: 0, trouble: undefined, devices: [], busy: false };
 
 export const SAY: Record<Trouble, string> = {
-  offline: "Couldn't reach Wayfold. Changes will sync when you're back online.",
+  offline: "Couldn’t reach Wayfold. Changes will sync when you’re back online.",
   locked: "Your passcode is needed again. Reload Wayfold and sign in to keep syncing.",
-  month: "Syncing has used up this month's free storage allowance. It picks up again as the month moves on. Your chats are safe on this device.",
-  room: "This device is out of room, so it can't take in chats from your others.",
+  month: "Syncing has used up this month’s free storage allowance. It picks up again as the month moves on. Your chats are safe on this device.",
+  room: "This device is out of room, so it can’t take in chats from your others.",
   newer: "Another device has a newer Wayfold. Reload this one to keep syncing.",
-  unread: "The synced copy couldn't be read, so nothing was changed. Try again, or start over with a new code.",
-  server: "Syncing didn't work just now. Wayfold will try again.",
+  unread: "The synced copy couldn’t be read, so nothing was changed. Try again, or start over with a new code.",
+  server: "Syncing didn’t work just now. Wayfold will try again.",
   big: "One of your chats is too big to sync. It stays on this device.",
 };
 

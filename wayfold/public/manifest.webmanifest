@@ -1,12 +1,12 @@
 {
   "name": "Wayfold",
   "short_name": "Wayfold",
-  "description": "Say what you need, and the right one answers.",
+  "description": "Your own AI crew. Ask, research, write and build.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#eff2f5",
-  "theme_color": "#eff2f5",
+  "background_color": "#dfe5ec",
+  "theme_color": "#dfe5ec",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },

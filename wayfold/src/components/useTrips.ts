@@ -57,7 +57,7 @@ export type Trips = {
   end: (chat: Chat) => void; // its chat was deleted
 };
 
-const LOST = "Wayfold can't be reached right now. The trip carries on without it.";
+const lost = (t?: Trip) => `Wayfold can’t be reached right now. ${t?.state === "paused" ? "What they’ve done is safe." : "The trip carries on without it."}`;
 export const GONE = "gone";
 
 export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[]; ready: boolean; you: Launch["you"]; charge: (usd: number) => void; onBack: (name: string, chatId: string) => void }): Trips {
@@ -106,7 +106,7 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         if (!trip.run) {
           const r = await ask<{ run?: string }>("/api/trips", launchOf(trip, now.current.you));
           if (r.run) save({ ...trip, run: r.run });
-          else save({ ...trip, state: trip.stops.some((s) => s.state) ? "stopped" : "plan", said: r.error ?? "The trip couldn't set off. Try again in a moment." });
+          else save({ ...trip, state: trip.stops.some((s) => s.state) ? "stopped" : "plan", said: r.error ?? "The trip couldn’t set off. Try again in a moment." });
           say(msgId);
           return;
         }
@@ -114,7 +114,7 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         const from = same(seen, trip) && seen.read >= trip.read ? seen : trip;
         const r = await ask<{ events?: TripEvent[] }>(`/api/trips/${trip.run}?from=${from.read}`);
         if (r.gone) return say(msgId, GONE);
-        if (!r.events) return say(msgId, r.error ?? LOST);
+        if (!r.events) return say(msgId, r.error ?? lost(trip));
         say(msgId);
         if (!r.events.length) return;
         const got = follow(from, r.events);
@@ -127,7 +127,7 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         showLive(msgId, over ? null : got.live);
         if (got.live.state === "done") now.current.onBack(got.live.name, chat.id);
       } catch {
-        say(msgId, LOST);
+        say(msgId, lost(trip));
       } finally {
         looking.current.delete(msgId);
       }
@@ -199,9 +199,9 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         .then((r) => {
           if (r.gone) say(msgId, GONE);
           else if (r.error) say(msgId, r.error);
-          else setTimeout(() => void look(msgId), 600);
+          else for (const ms of [600, 3_000]) setTimeout(() => void look(msgId), ms); // it can take the server a moment to act on it
         })
-        .catch(() => say(msgId, "That didn't get through. Check your connection and try again."));
+        .catch(() => say(msgId, "That didn’t get through. Check your connection and try again."));
     },
     [look, say],
   );
