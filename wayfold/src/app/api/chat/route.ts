@@ -4,7 +4,7 @@ import { BUILD_LOOP } from "@/lib/build-prompt";
 import { buildTurn } from "@/lib/build-turn";
 import { noon, readBuild } from "@/lib/build-wire";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
-import { DIRECT, claudeErrorMessage, followSearches, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
+import { DIRECT, citeLine, claudeErrorMessage, followSearches, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
@@ -126,7 +126,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   }
   const methodPrompt = buildDay ? BUILD_LOOP : method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
-  if (method === "research" && mode !== "council") lines.push("The user sees a numbered link after each claim you cite, so don't write links or source numbers yourself.");
+  if (method === "research" && mode !== "council") lines.push(citeLine());
   if (mode === "reroll") {
     lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
@@ -235,6 +235,7 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream({
     async start(controller) {
+      let searches: ReturnType<typeof followSearches> | undefined;
       try {
         const convo: BetaMessageParam[] = messages.map((m, i) => toBlocks(m, i === lastFiles));
         // Three-takes answers stay short and fast, so they skip web search.
@@ -260,7 +261,7 @@ export async function POST(request: Request) {
         let inTok = 0;
         let outTok = 0;
         let note: string | undefined;
-        const searches = followSearches((line) => send(controller, line));
+        searches = followSearches((line) => send(controller, line));
         const runTurn = (tools: BetaToolUnion[] | undefined) =>
           client.beta.messages.stream(
             {
@@ -287,8 +288,7 @@ export async function POST(request: Request) {
             for await (const event of s) {
               bill.see(event);
               if (event.type === "content_block_delta") {
-                if (event.delta.type === "text_delta") send(controller, { t: event.delta.text });
-                else if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
+                if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
               } else if (event.type === "content_block_start") {
                 if (event.content_block.type === "server_tool_use") send(controller, { st: "Searching the web" });
                 else if (event.content_block.type === "web_search_tool_result") send(controller, { st: "Reading sources" });
@@ -336,7 +336,10 @@ export async function POST(request: Request) {
       } catch (err) {
         const message = claudeErrorMessage(err);
         // The browser may already be gone if the owner pressed Stop.
-        if (!request.signal.aborted) send(controller, { error: message, cost: bill.total() });
+        if (!request.signal.aborted) {
+          searches?.cutOff();
+          send(controller, { error: message, cost: bill.total() });
+        }
       } finally {
         if (!request.signal.aborted) controller.close();
       }

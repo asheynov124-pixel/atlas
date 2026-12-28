@@ -9,6 +9,7 @@ const { POST: chat } = await import("../src/app/api/chat/route.ts");
 const { POST: check } = await import("../src/app/api/check/route.ts");
 const { skillsPack } = await import("../src/lib/skills-server.ts");
 const { doStop } = await import("../src/lib/trip-server.ts");
+const { citeLine, numberLinks } = await import("../src/lib/claude-server.ts");
 after(claude.close);
 
 const post = (route, body, signal) => route(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body), signal }));
@@ -253,6 +254,54 @@ test("claims are numbered in the order pages are first cited, and the sources fo
   assert.ok(sources[2].quote.length <= 220);
 });
 
+// The Gateway says which pages a search found, but not which one a claim rests on, so there Claude writes that down itself.
+const wrote = (pieces, pages = [{ url: "https://nj.gov/wage?a=1", title: "Labor Department" }, { url: "https://en.wikipedia.org/wiki/Wage_(law)", title: "Wage" }]) => (res) => {
+  const s = sse(res);
+  s.start(10);
+  s.look("s1", "wage");
+  s.back("s1", pages);
+  s.open({ type: "text", text: "" });
+  for (const text of pieces) s.add({ type: "text_delta", text });
+  s.close();
+  s.end("end_turn", { input_tokens: 10, output_tokens: 5 });
+};
+
+test("a page Claude names becomes a number, however the words are cut up on the way", async () => {
+  const text =
+    "It rises to $16.48 [source](https://www.nj.gov/wage?a=1). By law [source](https://en.wikipedia.org/wiki/Wage_(law)) it follows prices [source](https://nj.gov/wage?a=1). Invented [source](https://made-up.com/x). See [the form](https://made-up.com/form), list[0] and [a note].";
+  const want =
+    "It rises to $16.48 [1](https://nj.gov/wage?a=1). By law [2](https://en.wikipedia.org/wiki/Wage_%28law%29) it follows prices [1](https://nj.gov/wage?a=1). Invented. See [the form](https://made-up.com/form), list[0] and [a note].";
+  for (const size of [1, 2, 3, 7, 31, 1000]) {
+    claude.script.push(wrote(text.match(new RegExp(`[^]{1,${size}}`, "g"))));
+    const out = await events(await post(chat, ask("wage?", { agentId: "voss" })));
+    assert.equal(said(out), want, `in pieces of ${size}`);
+    assert.deepEqual(out.at(-1).sources, [{ url: "https://nj.gov/wage?a=1", title: "Labor Department" }, { url: "https://en.wikipedia.org/wiki/Wage_(law)", title: "Wage" }]);
+  }
+});
+
+test("words that only look like the start of a link still arrive, also when the reply breaks off", async (t) => {
+  claude.script.push(wrote(["It ends on [source](https://nj.g"]));
+  assert.equal(said(await events(await post(chat, ask("wage?", { agentId: "voss" })))), "It ends on [source](https://nj.g");
+  quietly(t);
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "wage");
+    s.back("s1", [{ url: "https://nj.gov/wage", title: "Wage" }]);
+    s.open({ type: "text", text: "" });
+    s.add({ type: "text_delta", text: "So far [see" });
+    setTimeout(() => res.destroy(), 30);
+  });
+  const out = await events(await post(chat, ask("wage?", { agentId: "voss" })));
+  assert.equal(said(out), "So far [see");
+  assert.ok(out.at(-1).error);
+});
+
+test("through the Gateway a researcher is asked to name the page, and otherwise not to", () => {
+  assert.match(citeLine(false), /\[source\]\(address\)/);
+  assert.match(citeLine(true), /don't write links/);
+});
+
 test("what words rest on is understood when it comes with them all at once", async () => {
   claude.script.push((res) => {
     const s = sse(res);
@@ -443,4 +492,11 @@ test("a skill knows whether it has the build tools", async () => {
   await events(await post(chat, ask("Build me an app", { agentId: "chassis", skillId: "made-up", build: build() })));
   assert.match(system(claude.seen.at(-1)), /You have only the four build tools here\. Do every step[\s\S]*Do it neatly\./);
   assert.doesNotMatch(system(claude.seen.at(-1)), /can't run scripts/);
+});
+
+test("a check on a kept question numbers the pages it names", () => {
+  const found = new Map([["https://a.com/x", "A"], ["https://b.com/y/", "B"]]);
+  const cited = new Map();
+  assert.equal(numberLinks("It moved [source](https://b.com/y). Then again [source](https://a.com/x).", found, cited), "It moved [1](https://b.com/y/). Then again [2](https://a.com/x).");
+  assert.deepEqual([...cited], [["https://b.com/y/", "B"], ["https://a.com/x", "A"]]);
 });
