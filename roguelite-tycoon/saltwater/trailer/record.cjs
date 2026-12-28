@@ -1,0 +1,16 @@
+// Slow the game's clock to a quarter, film it, then play it back at full speed: smooth at 1080 x 1920.
+const {chromium}=require('playwright'),fs=require('fs'),R=.25;(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:1080,height:1920}});
+const hook=`<script>{const n=Date.now.bind(Date),a=n(),st=setTimeout;Date.now=()=>a+(n()-a)*${R};window.setTimeout=(f,t,...x)=>st(f,(t||0)/${R},...x)}</script>`;
+const html=fs.readFileSync(process.argv[2],'utf8').replace('<head>',()=>'<head>'+hook);await p.route('http://t.test/**',r=>r.fulfill({contentType:'text/html',body:r.request().url().endsWith('/g')?html:'<body style="margin:0;overflow:hidden"><iframe src="/g" style="border:0;width:400px;height:711.2px;transform:scale(2.7);transform-origin:0 0"></iframe>'}));
+await p.goto('http://t.test/');const f=p.frames()[1];await f.waitForFunction(()=>window.__salt);await f.evaluate(()=>document.fonts.ready);await f.addStyleTag({content:'#toast{display:none!important}'});
+const cd=await p.context().newCDPSession(p);await cd.send('Animation.enable');await cd.send('Animation.setPlaybackRate',{playbackRate:R});let list=[],clip='',on=false;cd.on('Page.screencastFrame',e=>{cd.send('Page.screencastFrameAck',{sessionId:e.sessionId}).catch(()=>{});if(on){const n=`fr/${clip}-${String(list.length).padStart(4,'0')}.jpg`;fs.writeFileSync(n,Buffer.from(e.data,'base64'));list.push([n,e.metadata.timestamp])}});await cd.send('Page.startScreencast',{format:'jpeg',quality:92});
+const W=s=>p.waitForTimeout(s*1000/R),go=async(n,fn)=>{list=[];clip=n;on=true;await fn();on=false;let o='';list.forEach((q,i)=>{const d=i+1<list.length?(list[i+1][1]-q[1])*R:.05;o+=`file '${process.cwd()}/${q[0]}'\nduration ${d.toFixed(4)}\n`});fs.writeFileSync(n+'.txt',o);console.log(n,list.length,'frames')};
+const tap=async s=>f.evaluate(s=>document.querySelector(s).click(),s);
+const prep=fn=>f.evaluate(fn);
+await prep(()=>{const S=__salt.S;S.told=1e9;S.tales={pops:2,cards:2};Core.festival=()=>false;S.ach={};Core.GOALS.forEach(g=>S.ach[g.id]=1);Tales.LIST.forEach(t=>S.tales[t.id]=2);S.gold=0;S.taps=0;__salt.S=S});await p.waitForTimeout(600);
+await go('a',async()=>{for(let i=0;i<4;i++){await tap('.go');await W(.72)}await tap('.buy');await W(.35)});
+await prep(()=>{const S=__salt.S,s=S.worlds[0];s.own=[120,72,54,41,24,12,4,1,0,0];s.crew=s.own.map((v,i)=>i<6);s.p=s.own.map((v,i)=>v?[.2,.3,.6,.35,.1,.55,.28,.1][i]:-1);s.cash=6e8;s.up={5:1};S.taps=99;S.gold=64;S.buy='1';__salt.S=S});await p.waitForTimeout(500);
+await go('b',async()=>{await W(1);for(const i of [4,1,2]){await f.evaluate(i=>document.querySelectorAll('.buy')[i].click(),i);await W(.7)}await W(.5)});
+await prep(()=>{const S=__salt.S;S.worlds.forEach(s=>s.open=true);const s=S.worlds[3];s.own=[70,46,31,18,12,8,5,3,2,1];s.crew=s.own.map(()=>true);s.p=s.own.map((v,i)=>(i*.37+.2)%1);s.cash=3e13;S.cur=3;S.gold=212;S.heat=S.now-Core.HEAT;__salt.S=S});await p.waitForTimeout(500);
+await go('c',async()=>{await W(.9);await tap('.vent');await W(2);await f.evaluate(()=>{const t=document.querySelector('#town'),a=performance.now();const k=()=>{const q=Math.min(1,(performance.now()-a)/7000);t.scrollTop=(q*q*(3-2*q))*520;if(q<1)requestAnimationFrame(k)};k()});await W(2.2)});
+await b.close()})()
