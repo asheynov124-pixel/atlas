@@ -1,5 +1,5 @@
 import { getAgent } from './agents/store.js';
-import { all } from './db.js';
+import { all, get } from './db.js';
 import { listJobs } from './factory/store.js';
 import { budgetRemaining, budgetStatus } from './llm/budget.js';
 import { aiName, modelFor, pricePer, resolveModel, usableProviders } from './llm/index.js';
@@ -26,6 +26,8 @@ export interface Estimate {
   fits: 'yes' | 'maybe' | 'no';
   /** Its own spending limit is lower than such work usually costs, so it will probably stop partway. */
   cutShort?: boolean;
+  /** Build: a change to an app that has been built before, not a new one. */
+  changing?: boolean;
   /** When the month's count starts again, in words. */
   resetsOn: string;
 }
@@ -86,6 +88,8 @@ export interface EstimateRequest {
   mode?: string;
   /** Document: "memo", "slides"… */
   type?: string;
+  /** Build: the app being changed. Left out for a new one. */
+  app?: string;
   /** Agent run: which agent. */
   agent?: string;
   /** Race: where it stops. */
@@ -120,9 +124,14 @@ export function estimate(q: EstimateRequest): Estimate {
   };
 
   switch (q.what) {
-    case 'build':
+    case 'build': {
+      // A new app is a bigger job than a change to one, so each is only compared with its own kind.
+      const first = `(SELECT id FROM runs f WHERE f.kind = 'build' AND f.ref_id = runs.ref_id AND f.status = 'done' AND f.cost > 0 AND json_extract(f.input, '$.mode') = 'build' ORDER BY f.started_at, f.rowid LIMIT 1)`;
+      const changing = !!q.app && !!get("SELECT 1 FROM runs WHERE kind = 'build' AND ref_id = ? AND status = 'done' AND cost > 0 AND json_extract(input, '$.mode') = 'build'", q.app);
+      return { ...fromPast(ran('build', `AND json_extract(input, '$.mode') = 'build' AND id ${changing ? '!=' : '='} ${first}`), TYPICAL.build, resolveModel(q.model, 'build')), changing };
+    }
     case 'plan':
-      return fromPast(ran('build', "AND json_extract(input, '$.mode') = ?", q.what), TYPICAL[q.what], resolveModel(q.model, q.what));
+      return fromPast(ran('build', "AND json_extract(input, '$.mode') = 'plan'"), TYPICAL.plan, resolveModel(q.model, 'plan'));
     case 'research': {
       const mode = q.mode === 'quick' ? 'quick' : 'deep';
       return fromPast(ran('research', "AND json_extract(input, '$.mode') = ?", mode), TYPICAL[`research:${mode}`], resolveModel(q.model, 'research'));

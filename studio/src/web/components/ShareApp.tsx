@@ -5,6 +5,8 @@ import { api, timeAgo } from '../lib/api';
 import { Badge, Button, Input, Select, Spinner, Toggle, cx, toast } from './ui';
 
 const DAY = 864e5;
+/** So the guest's page names the same last day as yours does. */
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const LENGTHS = [
   { id: '1', label: '1 day' },
   { id: '7', label: '1 week' },
@@ -39,7 +41,8 @@ export function ShareApp({ projectId, appName, isPublic }: { projectId: string; 
     api.get<{ shares: ShareView[]; suggested: string }>(base).then(
       (r) => {
         setShares(r.shares);
-        setPass(r.suggested);
+        // Never over a passcode being typed: the list also reloads when another link changes.
+        setPass((p) => p || r.suggested);
         setFailed(false);
       },
       () => setFailed(true),
@@ -50,10 +53,11 @@ export function ShareApp({ projectId, appName, isPublic }: { projectId: string; 
     e.preventDefault();
     setBusy(true);
     try {
-      const s = await api.post<ShareView>(base, { name, passcode: pass, ownData, ai, endsAt: length === 'date' ? endOf(date) : Date.now() + Number(length) * DAY });
+      const s = await api.post<ShareView>(base, { name, passcode: pass, ownData, ai, tz: ZONE, endsAt: length === 'date' ? endOf(date) : Date.now() + Number(length) * DAY });
       setFresh(s.id);
       setAdding(false);
       setName('');
+      setPass('');
       await load();
     } catch (e) {
       toast((e as Error).message, 'bad');
@@ -256,7 +260,7 @@ function Row({ share: s, appName, base, fresh, onChange }: { share: ShareView; a
                 </Button>
               </>
             ) : (
-              <Button size="lg" disabled={busy} onClick={() => change(() => api.patch(`${base}/${s.id}`, { on: true, endsAt: Math.max(s.endsAt, month) }), 'Turned back on')}>
+              <Button size="lg" disabled={busy} onClick={() => change(() => api.patch(`${base}/${s.id}`, { on: true, tz: ZONE, endsAt: Math.max(s.endsAt, month) }), 'Turned back on')}>
                 Turn on again until {dayWords(Math.max(s.endsAt, month))}
               </Button>
             )}

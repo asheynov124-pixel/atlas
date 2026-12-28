@@ -324,6 +324,7 @@ export default function Builder() {
         <div className={cx('min-h-0 w-full flex-col border-r border-line lg:flex lg:w-[460px] lg:shrink-0', mobileView === 'chat' ? 'flex' : 'hidden')}>
           <ChatLog messages={data.messages} live={live} running={running} onApprove={(m, extra) => send(extra, { planMessageId: m.id, mode: 'build' })} onRevise={() => setMode('plan')} />
           <Composer
+            pid={pid!}
             running={running}
             mode={mode}
             setMode={setMode}
@@ -496,6 +497,7 @@ function PlanCard({ plan, actionable, onApprove, onRevise }: { plan: Plan; actio
 }
 
 function Composer({
+  pid,
   running,
   mode,
   setMode,
@@ -508,6 +510,7 @@ function Composer({
   onStop,
   cost,
 }: {
+  pid: string;
   running: boolean;
   mode: 'build' | 'plan';
   setMode: (m: 'build' | 'plan') => void;
@@ -575,7 +578,7 @@ function Composer({
           placeholder={mode === 'plan' ? 'Describe the change — Atlas will propose a plan first…' : 'Describe what to build or change…'}
           className="w-full resize-none bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-faint"
         />
-        {!running && <CostHint className="px-3 pb-2" what={mode} model={model} />}
+        {!running && <CostHint className="px-3 pb-2" what={mode} app={pid} model={model} />}
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
           <Tabs value={mode} onChange={setMode} tabs={[{ id: 'plan', label: 'Plan' }, { id: 'build', label: 'Build' }]} />
           <ModelPicker value={model} onChange={setModel} allowRoles compact />

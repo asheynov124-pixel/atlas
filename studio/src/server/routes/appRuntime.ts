@@ -146,15 +146,15 @@ router.post('/:pid/ai', async (c) => {
   const now = Date.now();
   const recent = (aiCalls.get(pid) ?? []).filter((t) => now - t < 3600_000);
   if (perHour <= 0) return c.json({ error: 'AI is switched off for this app. An app from the factory gets it once you pick it, or you can set it in the app’s Settings tab in Builder.' }, 429);
-  if (recent.length >= perHour) return c.json({ error: `AI limit reached (${perHour}/hour for this app)` }, 429);
   const guest = c.get('guest');
+  // Guests have their own daily number, so they can't use up the owner's hour.
+  if (!guest && recent.length >= perHour) return c.json({ error: `AI limit reached (${perHour}/hour for this app)` }, 429);
   if (guest && !guest.ai_per_day) return c.json({ error: 'AI is switched off for this link. The person who shared the app can turn it on.' }, 429);
   const { prompt, system, json } = await c.req.json();
   if (typeof prompt !== 'string' || !prompt.trim()) return c.json({ error: 'prompt required' }, 400);
   if (prompt.length > 40_000) return c.json({ error: 'prompt too long' }, 413);
   if (guest && !mayAsk(guest)) return c.json({ error: `That’s all the AI requests for today (${guest.ai_per_day}). Try again tomorrow.` }, 429);
-  recent.push(now);
-  aiCalls.set(pid, recent);
+  if (!guest) aiCalls.set(pid, [...recent, now]);
   const r = await complete({
     model: resolveModel(p.settings.appModel ?? 'fast'),
     system: (system ? String(system).slice(0, 8000) : 'You are a helpful assistant inside a web app.') + (json ? '\nReply with JSON only.' : ''),

@@ -15,11 +15,11 @@ export function costWords(e: Pick<Estimate, 'low' | 'high'>): string {
   return low === high ? `Probably costs about ${dollars(low)}` : `Probably costs ${dollars(low)} to ${dollars(high)}`;
 }
 
-const JOBS: Record<EstimateKind, string> = { build: 'builds', plan: 'plans', research: 'searches of this kind', doc: 'documents of this kind', draft: 'agents', agent: 'runs', race: 'races' };
+const JOBS: Record<EstimateKind, string> = { build: 'new apps', plan: 'plans', research: 'searches of this kind', doc: 'documents of this kind', draft: 'agents', agent: 'runs', race: 'races' };
 
-export function basisWords(what: EstimateKind, e: Pick<Estimate, 'from' | 'high'>): string {
+export function basisWords(what: EstimateKind, e: Pick<Estimate, 'from' | 'high' | 'changing'>): string {
   if (e.high <= 0) return '';
-  return e.from ? `based on your last ${e.from} ${JOBS[what]}` : 'a typical figure, not from your own work yet';
+  return e.from ? `based on your last ${e.from} ${e.changing ? 'changes to your apps' : JOBS[what]}` : 'a typical figure, not from your own work yet';
 }
 
 /** What to know before starting, or null when there is enough for it. `raise` is about the month's limit. */

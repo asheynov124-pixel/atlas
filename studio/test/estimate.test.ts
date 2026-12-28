@@ -39,21 +39,37 @@ test('with no history it says so, and dearer AIs cost more', () => {
 });
 
 test('your own finished work decides once there is enough, in the prices of the AI chosen now', () => {
-  for (const c of [1.84, 1.94]) past('build', c, { mode: 'build', model: OPUS });
+  let a = 0;
+  const first = (c: number, model = OPUS) => past('build', c, { mode: 'build', model }, `app${++a}`);
+  for (const c of [1.84, 1.94]) first(c);
   assert.equal(estimate({ what: 'build', model: OPUS }).from, 0, 'two say too little');
-  for (const c of [3.34, 2.11, 3.11, 1.66, 2.71]) past('build', c, { mode: 'build', model: OPUS });
-  past('build', 0.009, { mode: 'build', model: SONNET }); // hardly started
+  for (const c of [3.34, 2.11, 3.11, 1.66, 2.71]) first(c);
+  first(0.009, SONNET); // hardly started
   past('build', 40, { mode: 'build', model: OPUS }, 'x', 'error');
   past('build', 0.17, { mode: 'plan', model: OPUS });
   const e = estimate({ what: 'build', model: OPUS });
   assert.equal(e.from, 7);
   assert.equal(costWords(e), 'Probably costs $1.50 to $3');
-  assert.equal(basisWords('build', e), 'based on your last 7 builds');
+  assert.equal(basisWords('build', e), 'based on your last 7 new apps');
   // Sonnet is half the price of Opus, both ways.
   const s = estimate({ what: 'build', model: SONNET });
   near(s.low, e.low / 2);
   near(s.high, e.high / 2);
   assert.equal(estimate({ what: 'plan', model: OPUS }).from, 0);
+});
+
+test('a new app and a change to one are priced apart', () => {
+  const before = estimate({ what: 'build', model: OPUS });
+  for (const c of [0.2, 0.25, 0.3, 0.22]) past('build', c, { mode: 'build', model: OPUS }, 'app1');
+  const fresh = estimate({ what: 'build', model: OPUS });
+  assert.deepEqual([fresh.low, fresh.high, fresh.from], [before.low, before.high, 7], 'small changes don’t make a new app look cheap');
+  const change = estimate({ what: 'build', model: OPUS, app: 'app1' });
+  assert.equal(change.from, 4);
+  assert.ok(change.high < 0.35);
+  assert.equal(basisWords('build', change), 'based on your last 4 changes to your apps');
+  // An app that has only been planned so far is still a new one.
+  past('build', 0.17, { mode: 'plan', model: OPUS }, 'planned');
+  assert.equal(estimate({ what: 'build', model: OPUS, app: 'planned' }).from, 7);
 });
 
 test('an AI on your own computer is free', () => {
