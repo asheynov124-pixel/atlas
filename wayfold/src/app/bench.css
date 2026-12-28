@@ -53,6 +53,7 @@
 .app-say { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; overflow: auto; }
 .app-say p { max-width: 30ch; font-size: 17px; line-height: 1.4; text-wrap: balance; }
 .app-say div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.app-full { position: absolute; inset: 0 0 auto; padding: 8px 12px; background: var(--deep); color: var(--deep-ink); font-size: 14px; line-height: 1.35; }
 
 .bench-problem { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 10px 10px 14px; border-radius: 10px; background: var(--panel); color: var(--ink); }
 .bench-problem > svg, .bench-problem b { color: var(--bad); }
@@ -87,11 +88,14 @@
 .bench-files > .btn { flex: none; }
 .bench-note { flex: none; padding: 4px 16px 8px; font-size: 14px; color: var(--dim); }
 .bench-note:first-child { padding-top: 13px; }
+.bench-note + .bench-note { padding-top: 0; }
+.bench-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #fff; overflow-wrap: anywhere; }
 
 .bench-code { flex: 1; min-height: 0; overflow: auto; overscroll-behavior-x: contain; padding: 2px 0 12px; font: 400 13px/21px var(--mono); tab-size: 2; color: var(--code); scrollbar-width: thin; scrollbar-color: var(--up) transparent; }
 .bench-code code { font: inherit; white-space: pre; padding-right: 16px; }
 .bench-code :is(.piece, .line) { display: grid; min-width: 100%; width: max-content; }
-.bench-code .piece { grid-template-columns: auto 1fr; }
+.bench-code .piece { position: relative; grid-template-columns: auto 1fr; }
+.bench-code .mark { position: absolute; inset: 0 0 auto; height: 21px; background: var(--plus); } .bench-code .piece > code { position: relative; }
 .bench-code :is(.piece, .line) > span { position: sticky; left: 0; min-width: calc(4ch + 16px); padding: 0 14px 0 2px; text-align: right; white-space: pre; background: var(--dip); color: var(--rule); user-select: none; -webkit-user-select: none; }
 .bench-code .caret { width: 7px; height: 15px; margin: 0 0 0 1px; border-radius: 1px; vertical-align: -3px; }
 .bench-code code i:not(.caret) { font-style: normal; }
@@ -103,7 +107,8 @@
 .bench-code .line b { font-weight: 600; user-select: none; -webkit-user-select: none; }
 .bench-code ins, .bench-code ins.line > span { background: var(--plus); color: #fff; } .bench-code del, .bench-code del.line > span { background: var(--minus); color: #fff; }
 .bench-code hr { width: 100%; height: 0; margin: 9px 0; border: 0; border-top: 1px solid var(--up); }
-.bench-versions .row-icon { display: none; }
+.bench-versions .row-icon { display: none; } .bench-versions .row-text { grid-template-columns: minmax(0, 1fr); }
+.bench-versions small span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- where it sits ---------- */
 

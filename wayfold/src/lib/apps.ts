@@ -137,13 +137,15 @@ const RULES =
 // to Wayfold, which keeps it with the chat. It also reports what goes wrong, and stops a loop that never ends.
 const HELPER = `
   const tell = (m) => parent.postMessage({ wayfold: "app", ...m }, "*");
+  let byHand = false; // for a browser that can't say itself. An app's own made-up events aren't trusted
+  for (const k of ["keydown", "pointerup", "click", "input", "drop"]) addEventListener(k, (e) => { byHand ||= e.isTrusted; }, true);
   const box = (start, saves) => {
     const data = new Map(Object.entries(start));
     let due = false;
     const changed = () => {
       if (!saves || due) return;
       due = true;
-      setTimeout(() => { due = false; tell({ saved: Object.fromEntries(data) }); }, 50);
+      setTimeout(() => { due = false; tell({ saved: Object.fromEntries(data), touched: byHand || !!window.navigator?.userActivation?.hasBeenActive }); }, 50);
     };
     const own = {
       getItem: (k) => data.get(String(k)) ?? null,
@@ -234,6 +236,7 @@ export function plainly(problem: string): string {
 /* ---------- an app that froze ---------- */
 
 const MARK = "wf_start:";
+const WINDOW = "wf_window";
 const begun = new Set<string>(); // started since Wayfold opened, so a note about one of these isn't from last time
 
 /**
@@ -252,18 +255,48 @@ export function starting(key: string): () => void {
   window.addEventListener("pagehide", clear); // closing Wayfold isn't a freeze
   begun.add(key);
   try {
-    localStorage.setItem(MARK + key, "1");
+    localStorage.setItem(MARK + key, JSON.stringify({ at: Date.now(), by: thisWindow() }));
   } catch {}
   return clear;
+}
+
+/** A name for this window, which it keeps when it's reloaded. */
+function thisWindow(): string {
+  try {
+    const id = sessionStorage.getItem(WINDOW) ?? Math.random().toString(36).slice(2);
+    sessionStorage.setItem(WINDOW, id);
+    return id;
+  } catch {
+    return "";
+  }
 }
 
 /** Whether Wayfold went down while this was starting, so it shouldn't start by itself. */
 export function frozeLast(key: string): boolean {
   try {
-    return !begun.has(key) && localStorage.getItem(MARK + key) !== null;
+    const note = localStorage.getItem(MARK + key);
+    return !begun.has(key) && note !== null && !elsewhere(note, thisWindow(), Date.now());
   } catch {
     return false;
   }
+}
+
+/** Whether a note only means that another window is starting the app right now. Older notes hold no time and no window. */
+export function elsewhere(note: string, here: string, now: number): boolean {
+  const { at, by } = (JSON.parse(note) ?? {}) as { at?: number; by?: string };
+  return !!by && by !== here && Math.abs(now - at!) < 5000;
+}
+
+/* ---------- what it saves ---------- */
+
+/**
+ * What to store of what an app saves, or nothing. `had` is what it was started with, or what was last stored of it.
+ * Storing dates it now, and the latest date wins on every device. So what an app saves by itself, before anyone has touched
+ * it, isn't stored, nor is what it already had. Its first save after a touch holds everything.
+ */
+export function toStore({ saved, touched }: { saved?: unknown; touched?: unknown }, had: string): string | undefined {
+  const text = JSON.stringify(saved);
+  return touched !== false && text !== had ? text : undefined;
 }
 
 export function readSaved(text: string | null): Record<string, string> {

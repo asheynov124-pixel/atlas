@@ -72,6 +72,18 @@ export function changes(before: AppFile[], after: AppFile[]): Change[] {
   });
 }
 
+/** Which lines of the newer text are new, and the last place that changed, 0 when nothing did. */
+export function marks(before: string, after: string): { lines: number[]; at: number } {
+  const lines: number[] = [];
+  let [n, at] = [0, 0];
+  for (const l of compare(linesOf(before), linesOf(after))) {
+    n = l.n ?? n;
+    if (l.t === "+") lines.push(n);
+    if (l.t !== " ") at = Math.max(1, n);
+  }
+  return { lines, at };
+}
+
 /** One edit in short: how many lines, and up to 8 of them from where the most changed. */
 export function inShort(before: string, after: string): { add: number; del: number; diff: string } {
   const all = compare(linesOf(before), linesOf(after));

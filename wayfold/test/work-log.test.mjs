@@ -6,7 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./helpers/load.mjs";
 
-const { blocksOf, counted, doing, kindOf, lastLine, linesOf, nowLine, sumUp, triedSay, pagesOf } = await import("../src/lib/work-log.ts");
+const { blocksOf, doing, kindOf, lastLine, linesOf, nowLine, partOf, stillRough, sumUp, triedSay, pagesOf } = await import("../src/lib/work-log.ts");
 
 const at = 1000;
 const wrote = (path) => ({ at, k: "wrote", path, lines: 10 });
@@ -38,6 +38,31 @@ test("the work is summed up in plain words, and never claims a fix that wasn't c
   assert.equal(sumUp([thought(9000)]), "");
 });
 
+test("a second test that passes with nothing changed in between fixed nothing", () => {
+  assert.equal(sumUp([wrote("a.js"), fail("No"), pass]), "Wrote 1 file, ran it twice");
+  assert.equal(sumUp([wrote("a.js"), fail("No"), thought(3000), fail("No"), pass]), "Wrote 1 file, ran it 3 times");
+  assert.equal(sumUp([wrote("a.js"), fail("One"), fail("Two"), edited("a.js"), pass]), "Wrote 1 file, ran it 3 times, fixed 1 problem");
+});
+
+test("each file is named by what it is for, and only in a web app", () => {
+  const app = ["index.html", "styles.css", "app.js"];
+  assert.deepEqual(app.map((p) => partOf(p, app)), ["the page", "the look", "how it works"]);
+  const more = [...app, "data.js", "about.html", "notes.md"];
+  assert.deepEqual(more.map((p) => partOf(p, more)), ["the page", "the look", "part of how it works", "part of how it works", "another page", ""]);
+  assert.equal(partOf("sort.js", ["sort.js"]), "");
+});
+
+test("a version is finished once anything made of it came out whole", () => {
+  const files = [];
+  const rough = { build: { files, rough: true } };
+  assert.equal(stillRough([rough]), true);
+  assert.equal(stillRough([rough, {}]), true, "an answer that tested nothing changes nothing");
+  assert.equal(stillRough([rough, {}, { build: { files } }]), false);
+  assert.equal(stillRough([rough, rough]), true);
+  assert.equal(stillRough([{ build: { files } }, rough]), false);
+  assert.equal(stillRough([{}]), false, "one from before builds were saved");
+});
+
 test("a moment's thought leaves nothing to look at, a longer one does, and old messages keep theirs", () => {
   assert.equal(kindOf({ thinking: "Hm", took: 900 }), "");
   assert.equal(kindOf({ thinking: "Hm", took: 2000, did: [thought(1500)] }), "");
@@ -56,11 +81,10 @@ test("a moment's thought leaves nothing to look at, a longer one does, and old m
 
 test("the current step is said as it is", () => {
   assert.deepEqual(nowLine({ k: "writing", path: "app.js", text: "a\nb\n" }), { verb: "Writing", path: "app.js", side: "2 lines" });
-  assert.equal(nowLine({ k: "running", n: 3, of: 7, say: "Tapped “Add”" }).side, "3 of 7");
+  assert.deepEqual(nowLine({ k: "running", n: 3, of: 7, say: "Tapped “Add”" }), { verb: "Testing it, step 3 of 7", small: "Tapped “Add”" });
   assert.equal(nowLine({ k: "running", n: 0, of: 0, say: "" }).verb, "Starting the app");
   assert.equal(nowLine({ k: "searching", q: "heat pumps" }).about, "“heat pumps”");
   assert.equal(doing({ k: "writing", path: "a", text: "" }), "Working");
-  assert.deepEqual([counted(12_900), counted(72_000)], ["12 s", "1 min 12 s"]);
   assert.equal(triedSay([{ say: "Typed “Milk”", ok: true }, { say: "Tapped “Add”", ok: true }]), "Typed “Milk”, tapped “Add”");
   assert.equal(triedSay([1, 2, 3].map((n) => ({ say: `Tapped ${n}`, ok: true })), 2), "Tapped 1, tapped 2, and 1 more");
   assert.equal(lastLine("One\n\n**Two** `three`\n"), "Two three");

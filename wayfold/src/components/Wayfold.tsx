@@ -19,7 +19,7 @@ import { ChatList } from "./ChatList";
 import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
 import type { CheckNote, Checking } from "./KeptView";
-import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
+import { Pane, patchChat, touch, type Next, type Shared, type Toast } from "./Pane";
 import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
 import { SyncSheet } from "./SyncSheet";
 
@@ -50,6 +50,7 @@ export default function Wayfold() {
   const [at, setAt] = useState(1); // the key of the screen you're using
   const [most, setMost] = useState(1); // how many fit side by side
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const [nexts, setNexts] = useState<Readonly<Record<string, Next>>>({});
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const [spent, setSpent] = useState(0);
@@ -65,6 +66,8 @@ export default function Wayfold() {
   const fileRef = useRef<HTMLInputElement>(null);
   const checkAbort = useRef<AbortController | null>(null);
   const runs = useRef(new Map<string, AbortController>());
+  const broke = useRef(new Set<string>()); // chats whose last reply was stopped or went wrong
+  const waiting = useRef(nexts); // what waits to go, right even before the next render
   const keys = useRef(1);
   const unsent = useRef(new Map<number, Pick<Screen, "draft" | "files">>()); // what each screen has in its box
   const shut = useRef<Shut[]>([]); // screens closed with something still in the box, newest last
@@ -252,10 +255,18 @@ export default function Wayfold() {
     setRunning(new Set(runs.current.keys()));
     return ctrl;
   }, []);
-  const end = useCallback((chatId: string, ctrl: AbortController) => {
+  const end = useCallback((chatId: string, ctrl: AbortController, wrong: boolean) => {
     if (runs.current.get(chatId) !== ctrl) return;
     runs.current.delete(chatId);
+    if (wrong) broke.current.add(chatId);
+    else broke.current.delete(chatId);
     setRunning(new Set(runs.current.keys()));
+  }, []);
+  const setNext = useCallback((chatId: string, next?: Next) => {
+    const { [chatId]: was, ...rest } = waiting.current;
+    waiting.current = next ? { ...rest, [chatId]: next } : rest;
+    setNexts(waiting.current);
+    return was;
   }, []);
 
   useEffect(() => {
@@ -419,13 +430,13 @@ export default function Wayfold() {
     });
   }, []);
 
-  /** A trip finished while you were elsewhere. Not worth saying when the front page is already telling you. */
-  function onBack(trip: string, chatId: string) {
+  /** A bigger job finished while you were elsewhere. Not worth saying when the front page is already telling you. */
+  function onBack(job: string, chatId: string) {
     // The front page needs a moment to show it, and a short screen may not have room to.
     setTimeout(() => {
       const told = [...document.querySelectorAll(`.home [data-chat="${CSS.escape(chatId)}"]`)].some((el) => ((r) => r.height > 0 && r.top < window.innerHeight - 90)(el.getBoundingClientRect()));
       if (told || live.current.screens.some((s) => showing(s) === chatId)) return;
-      setToast({ text: `The crew is back from “${trip}”.`, open: () => openChat(chatId) });
+      setToast({ text: `“${job}” is finished.`, open: () => openChat(chatId) });
     }, 150);
   }
 
@@ -460,6 +471,9 @@ export default function Wayfold() {
     begin,
     end,
     stop: (id) => runs.current.get(id)?.abort(),
+    broke: (id) => broke.current.has(id),
+    nexts,
+    setNext,
     go,
     leave,
     mine: (id) => deleted.current.has(id),

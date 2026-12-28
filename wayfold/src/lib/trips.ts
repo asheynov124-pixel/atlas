@@ -134,11 +134,11 @@ export const latestOf = (saved: Trip, live?: Trip): Trip => (live && live.id ===
 export function whereIs(t: Trip): string {
   const n = t.stops.length;
   const at = t.stops.findIndex((s) => s.state !== "done") + 1 || n;
-  if (t.state === "plan") return `A trip with ${n} ${n === 1 ? "stop" : "stops"}, ready to go`;
-  if (t.state === "paused") return t.why === "limit" ? "Paused at your limit" : "Paused. It needs you";
-  if (t.state === "stopped") return "A trip you stopped";
-  if (t.state === "done") return "Back from the trip";
-  return `On a trip: stop ${at} of ${n}`;
+  if (t.state === "plan") return `A plan with ${n} ${n === 1 ? "step" : "steps"}, ready to start`;
+  if (t.state === "paused") return t.why === "limit" ? "Paused at your limit" : "Waiting for you";
+  if (t.state === "stopped") return "Stopped";
+  if (t.state === "done") return "Finished";
+  return `Working on step ${at} of ${n}`;
 }
 
 /** What to send to set off, or to set off again. */
@@ -187,12 +187,13 @@ export function readPlan(text: string): { name: string; stops: { who: AgentId; t
   } catch {
     return null;
   }
-  const stops = (Array.isArray(p.stops) ? p.stops : [])
+  // It's asked for steps under the name "stops", so either name will do.
+  const stops = ([p.stops, p.steps].find(Array.isArray) ?? [])
     .map(obj)
     .map((s) => ({ who: s.who, task: str(s.task, TASK_MAX) }))
     .filter((s): s is { who: AgentId; task: string } => isAgentId(s.who) && !!s.task)
     .slice(0, MOST_STOPS);
-  return stops.length ? { name: str(p.name, 60) || "Your trip", stops } : null;
+  return stops.length ? { name: str(p.name, 60) || "Your job", stops } : null;
 }
 
 const MOST_TEXT = 200_000;
@@ -214,7 +215,7 @@ export function readLaunch(x: unknown): Launch | null {
     cap,
     paid,
     goal,
-    name: str(b.name, 60) || "Your trip",
+    name: str(b.name, 60) || "Your job",
     you: { name: str(you.name, 40).replace(/\s+/g, " "), notes: str(you.notes, 2000) },
     stops: stops.map((s) => {
       const redo = obj(s.redo);

@@ -12,6 +12,7 @@ export type BuildSoFar = {
   day: string; // the user's date when they pressed send
   files: AppFile[]; // as they were before this message
   version: number; // which version those are; 0 for a new app
+  latest?: number; // the newest there is, when the user went back to an older one
   rough: boolean; // the last build was cut off
   steps: Step[];
   spent: number; // dollars
@@ -69,7 +70,7 @@ function readStep(x: unknown, ids: Set<string>): Step | string {
 export function readBuild(x: unknown, now = Date.now()): BuildSoFar | null | string {
   if (x === undefined || x === null) return null;
   if (!isObject(x)) return "not an object";
-  const { id, day, version, spent } = x;
+  const { id, day, version, latest, spent } = x;
   if (!isText(id, 64, 8) || !/^[A-Za-z0-9-]+$/.test(id)) return "id";
   if (!isText(day, 10) || !/^\d{4}-\d\d-\d\d$/.test(day) || !(Math.abs(noon(day).getTime() - now) < 48 * 3600_000)) return "day";
   if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 9999) return "version";
@@ -86,7 +87,8 @@ export function readBuild(x: unknown, now = Date.now()): BuildSoFar | null | str
   }
   // Whatever the browser says, the last turn is for words.
   const wrap = x.wrap === true || steps.length >= LIMITS.turns - 1 || spent >= MOST_SPENT;
-  return { id, day, files, version, steps, spent, wrap, again: x.again === true, rough: x.rough === true };
+  const back = Number.isInteger(latest) && (latest as number) > version && (latest as number) <= 9999 && version > 0;
+  return { id, day, files, version, ...(back ? { latest: latest as number } : {}), steps, spent, wrap, again: x.again === true, rough: x.rough === true };
 }
 
 /** The middle of a day in New York, whatever the clock there. */
@@ -110,7 +112,7 @@ export function toKeep(content: BetaContentBlock[]): BetaContentBlock[] {
 const SHOW = 120_000; // characters of files given in full. Past that the biggest are only listed.
 
 /** The app's files, for Claude to read with the newest message. */
-export function filesText({ files, version, rough }: Pick<BuildSoFar, "files" | "version" | "rough">): string {
+export function filesText({ files, version, latest, rough }: Pick<BuildSoFar, "files" | "version" | "latest" | "rough">): string {
   if (!files.length) return "";
   let room = SHOW;
   const smallestFirst = [...files].sort((a, b) => a.text.length - b.text.length);
@@ -120,7 +122,9 @@ export function filesText({ files, version, rough }: Pick<BuildSoFar, "files" | 
     "<app_files>",
     [
       `These are the files as they are now, version ${Math.max(1, version)}.`,
-      version > 1 && `${kept} kept too: read_file with version opens one, and the user can go back to one with the version picker.`,
+      latest
+        ? `The user went back to this version from version ${latest} and wants this one changed. What was changed after it isn't in these files, whatever was said about it earlier in the chat. Every version is kept: read_file with version opens one. What you change now becomes version ${latest + 1}.`
+        : version > 1 && `${kept} kept too: read_file with version opens one, and the user can go back to one with the version picker.`,
       rough && "The last round of work on them was cut off before it was finished or checked.",
     ]
       .filter(Boolean)

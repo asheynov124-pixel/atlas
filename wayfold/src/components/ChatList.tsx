@@ -66,7 +66,9 @@ export const ChatList = memo(function ChatList({ chats, running, activeId, also 
         <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search every chat" aria-label="Search every chat" enterKeyHint="search" />
       </label>
       <div className="chats">
-        {ready && !groups.length && <p className="quiet-note">{query.trim() ? `No chat mentions “${query.trim()}”.` : "Your chats will show up here."}</p>}
+        {/* Always here: a screen reader only speaks up when words change inside something it already knew. */}
+        <div role="status">{ready && !groups.length && query.trim() && <p className="quiet-note">No chat mentions “{query.trim()}”.</p>}</div>
+        {ready && !groups.length && !query.trim() && <p className="quiet-note">Your chats will show up here.</p>}
         {groups.map((g) => (
           <section key={g.name}>
             <h2 className="cap">{g.name}</h2>

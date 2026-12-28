@@ -23,7 +23,7 @@ export function faceOf(c: Chat): Face {
 }
 
 /** That in words, for beside a title. */
-export const faceName = (f: Face): string => (f === "trip" ? "Trip" : f === "three" ? "Three takes" : f === "auto" ? "" : AGENTS[f].name);
+export const faceName = (f: Face): string => (f === "trip" ? "Bigger job" : f === "three" ? "Three takes" : f === "auto" ? "" : AGENTS[f].name);
 const nameOf = (f: Face) => (faceName(f) ? `${faceName(f)}, ` : "");
 
 /** The first sentence or two of an answer, as plain words. */
@@ -78,9 +78,9 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
     const back = m.at ?? t.at;
     const on = t.stops.find((s) => s.state === "going");
     const had = news.length;
-    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", who: "trip", title: `The crew needs you on “${name}”`, note: t.why === "limit" ? "They’ve come to the spending limit you set." : "One stop couldn’t be finished.", why: "First because they can’t go on without you", to });
-    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", who: "trip", title: `The crew is back from “${name}”`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, why: `First because it finished ${ago(back, now)}`, to });
-    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", who: on?.who ?? "trip", title: on ? `${AGENTS[on.who].name} is working on “${name}”` : `The crew is off on “${name}”`, note: on ? gist(on.task, 110) : "Just setting off.", why: "First because it’s under way now", to });
+    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", who: "trip", title: `“${name}” needs you`, note: t.why === "limit" ? "It has reached the spending limit you set." : "One step couldn’t be finished.", why: "First because it can’t go on without you", to });
+    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", who: "trip", title: `“${name}” is finished`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, why: `First because it finished ${ago(back, now)}`, to });
+    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", who: on?.who ?? "trip", title: on ? `${AGENTS[on.who].name} is working on “${name}”` : `“${name}” is under way`, note: on ? gist(on.task, 110) : "Just starting.", why: "First because it’s under way now", to });
     // Setting it aside mustn't bring it back lower down as a chat to pick up. Going on with it there does.
     if (news.length > had && current(c.messages).at(-1) === m) told.add(c.id);
   }

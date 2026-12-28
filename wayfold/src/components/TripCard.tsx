@@ -36,7 +36,7 @@ export function CapChoice({ trip, onCap, label = "The most it can spend" }: { tr
         ))}
       </div>
       <small>
-        A trip like this usually costs {dollars(usual[0])} to {dollars(usual[1])}. If it reaches your limit, it pauses and asks.
+        A job like this usually costs {dollars(usual[0])} to {dollars(usual[1])}. If it reaches your limit, it pauses and asks.
         {trip.cap < usual[0] && " This limit will probably pause it before it’s done."}
       </small>
     </div>
@@ -74,8 +74,8 @@ export function TripAsks({ msgId, trip, trouble, acts }: { msgId: string; trip: 
   if (trouble === GONE)
     return (
       <div className="trip-ask">
-        <b>Wayfold isn’t holding this trip any more.</b>
-        <span>If another of your devices picked it up, it arrives here with the next sync. Otherwise you can carry on from the last finished stop.</span>
+        <b>Wayfold has lost track of this job.</b>
+        <span>If another of your devices picked it up, it arrives here with the next sync. Otherwise you can carry on from the last finished step.</span>
         <div className="acts">
           <button className="btn go" onClick={() => acts.start(msgId, true)}>
             Carry on from here
@@ -85,14 +85,14 @@ export function TripAsks({ msgId, trip, trouble, acts }: { msgId: string; trip: 
     );
   return (
     <div className="trip-ask">
-      <b>{why === "limit" ? `They’ve come to your ${dollars(cap)} limit.` : at < 0 ? "They need you." : `${AGENTS[stops[at].who].name} couldn’t finish stop ${at + 1}.`}</b>
+      <b>{why === "limit" ? `It has reached your ${dollars(cap)} limit.` : at < 0 ? "It needs you." : `${AGENTS[stops[at].who].name} couldn’t finish step ${at + 1}.`}</b>
       <span>
         {why === "limit" ? `${money(spent)} spent so far.` : trip.said} Everything done is kept.
       </span>
       <div className="acts">
         {why === "limit" ? choice({ do: "go", cap: more, paid: spent }, `Go up to ${dollars(more)}`, "Carrying on…") : choice({ do: "go", cap, paid: spent }, "Try again", "Trying again…")}
-        {why !== "limit" && choice({ do: "skip" }, "Skip this stop", "Skipping…")}
-        {choice({ do: "stop" }, "End the trip", "Ending…")}
+        {why !== "limit" && choice({ do: "skip" }, "Skip this step", "Skipping…")}
+        {choice({ do: "stop" }, "Stop", "Stopping…")}
       </div>
       {trouble && <span role="status">{trouble}</span>}
     </div>
@@ -108,7 +108,7 @@ function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip;
   const [who, setWho] = useState<AgentId>(stop?.who ?? "blip");
   const [task, setTask] = useState(stop?.task ?? "");
   return (
-    <Sheet title={stop ? `Stop ${i + 1}` : "Add a stop"} onClose={onClose}>
+    <Sheet title={stop ? `Step ${i + 1}` : "Add a step"} onClose={onClose}>
       <form
         className="trip-form"
         onSubmit={(e) => {
@@ -149,7 +149,7 @@ function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip;
         </button>
         {onRemove && (
           <button type="button" className="btn wide" onClick={onRemove}>
-            Remove this stop
+            Remove this step
           </button>
         )}
       </form>
@@ -161,7 +161,7 @@ function RedoSheet({ trip, i, first, onNote, onRedo, onClose }: { trip: Trip; i:
   const [note, setNote] = useState(first);
   const after = trip.stops.length - 1 - i;
   return (
-    <Sheet title={`Redo stop ${i + 1}`} onClose={onClose}>
+    <Sheet title={`Redo step ${i + 1}`} onClose={onClose}>
       <form className="trip-form" onSubmit={(e) => e.preventDefault()}>
         <label>
           <b>What should {AGENTS[trip.stops[i].who].name} change?</b>
@@ -172,7 +172,7 @@ function RedoSheet({ trip, i, first, onNote, onRedo, onClose }: { trip: Trip; i:
         </button>
         {after > 1 && (
           <button className="btn wide" onClick={() => onRedo(note.trim(), true)}>
-            Redo it and every stop after it
+            Redo it and every step after it
           </button>
         )}
         <small>
@@ -184,7 +184,7 @@ function RedoSheet({ trip, i, first, onNote, onRedo, onClose }: { trip: Trip; i:
 }
 
 const nameOf = (s: TripStop) => AGENTS[s.who].name;
-const stopsOf = (n: number) => `${n} ${n === 1 ? "stop" : "stops"}`;
+const stopsOf = (n: number) => `${n} ${n === 1 ? "step" : "steps"}`;
 
 /** Where the trip is, what it has cost, and the one thing you can do about it. */
 function Now({ trip, trouble, waiting, onStop, onCarryOn }: { trip: Trip; trouble?: string; waiting: boolean; onStop: () => void; onCarryOn: () => void }) {
@@ -193,19 +193,19 @@ function Now({ trip, trouble, waiting, onStop, onCarryOn }: { trip: Trip; troubl
   const at = stops.findIndex((s) => s.state !== "done");
   const place = `${at + 1 || stops.length} of ${stops.length}`;
   const next = on ?? stops[at];
-  let title = `Stop ${place}`;
+  let title = `Step ${place}`;
   let who = on ? `${nameOf(on)}: ${doing(on)}` : next ? `${nameOf(next)} is next` : "Finishing";
   let note = "You can close Wayfold. They’ll keep going.";
   if (state === "stopped") {
-    title = "You stopped this trip";
+    title = "You stopped this job";
     who = stops.some((s) => s.text) ? "What they did is below." : "Nothing was finished.";
     note = "";
   } else if (state === "paused") {
-    title = `Paused at stop ${place}`;
-    who = trouble === GONE ? "Wayfold lost touch with them here." : "Choose below how to go on.";
+    title = `Paused at step ${place}`;
+    who = trouble === GONE ? "Wayfold lost touch with it here." : "Choose below how to go on.";
     note = "";
   } else if (!trip.run) {
-    title = "Setting off";
+    title = "Starting";
     who = next ? `${nameOf(next)} goes first` : "";
     note = "Keep Wayfold open for a moment.";
   }
@@ -311,7 +311,7 @@ function Stop({ s, i, trip, past, open, onOpen, onRedo }: { s: TripStop; i: numb
           {onRedo && (
             <button className="btn" onClick={onRedo}>
               <Icon d={I.retry} size={17} />
-              Redo this stop
+              Redo this step
             </button>
           )}
         </div>
@@ -339,10 +339,10 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
     };
     return (
       <div className="trip">
-        <ol className="trip-plan" aria-label="The stops on this trip">
+        <ol className="trip-plan" aria-label="The steps of this job">
           {stops.map((s, i) => (
             <li key={s.id}>
-              <button className="trip-stop" onClick={() => setEditing(i)} aria-label={`Change stop ${i + 1}: ${nameOf(s)}, ${AGENTS[s.who].role}. ${s.task}`}>
+              <button className="trip-stop" onClick={() => setEditing(i)} aria-label={`Change step ${i + 1}: ${nameOf(s)}, ${AGENTS[s.who].role}. ${s.task}`}>
                 <i>{i + 1}</i>
                 <Figure who={s.who} size={36} />
                 <span className="row-text">
@@ -360,24 +360,24 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
           {stops.length < MOST_STOPS && (
             <button className="btn" onClick={() => setEditing(stops.length)}>
               <Icon d={I.plus} size={17} />
-              Add a stop
+              Add a step
             </button>
           )}
           <button className="btn" onClick={() => acts.replan(msgId)}>
             <Icon d={I.retry} size={17} />
             Plan again
           </button>
-          <span className="fine">Press a stop to change it.</span>
+          <span className="fine">Press a step to change it.</span>
         </div>
         {/* The newest plan starts from the foot of the screen. An older one keeps its own button. */}
         {!bar && (
           <div className="trip-own">
             <b>The most it can spend</b>
             <CapChoice trip={trip} onCap={(c) => change((t) => ({ ...t, cap: c }))} />
-            <p className="fine">Wayfold’s server can read a trip while it runs. Leave out client names and anything confidential.</p>
+            <p className="fine">Wayfold’s server can read the job while it runs. Leave out client names and anything confidential.</p>
             {trip.said && <div className="err">{trip.said}</div>}
             <button className="btn go" onClick={() => acts.start(msgId)}>
-              Start the trip
+              Start
             </button>
           </div>
         )}
@@ -412,7 +412,7 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
   const skipped = stops.filter((s) => s.skipped).length;
   const spent = money(spentOf(trip));
   const road = (
-    <ol className="trip-road" aria-label="The stops on this trip">
+    <ol className="trip-road" aria-label="The steps of this job">
       {stops.map((s, i) => (
         <Stop key={s.id} s={s} i={i} trip={trip} past={past} open={open.has(s.id)} onOpen={(on) => toggle(s.id, on)} onRedo={!past && state === "done" ? () => setRedoing(i) : undefined} />
       ))}
@@ -425,7 +425,7 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
           <summary>
             <Icon d={I.trip} size={20} />
             <div className="trip-line">
-              <h4>How they got there</h4>
+              <h4>How it was done</h4>
               <span>
                 {stopsOf(stops.length)}
                 {skipped > 0 && `, ${skipped} skipped`}, {spent}
@@ -438,7 +438,7 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
       ) : past ? (
         <>
           {road}
-          <p className="fine">{spent} spent</p>
+          {spentOf(trip) > 0 && <p className="fine">{spent} spent</p>}
         </>
       ) : (
         <>

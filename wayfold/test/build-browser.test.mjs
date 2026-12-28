@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 
 const { work } = await import("../src/lib/build-files.ts");
 const { DRIVER, guard, syntax } = await import("../src/lib/build-page.ts");
-const { runApp } = await import("../src/lib/build-run.ts");
+const { framePage } = await import("../src/lib/apps.ts");
+const { runApp, stays } = await import("../src/lib/build-run.ts");
 const { readBuild } = await import("../src/lib/build-wire.ts");
 const { buildReply, peek } = await import("../src/lib/builder.ts");
-const { changes, inShort } = await import("../src/lib/diff.ts");
+const { changes, inShort, marks } = await import("../src/lib/diff.ts");
 const { attach } = await import("../src/lib/files.ts");
 const { streamReply } = await import("../src/lib/stream.ts");
 
@@ -85,6 +86,8 @@ return [...out, n];`;
 
 test("the hands that use an app are a script the browser can read", () => {
   assert.equal(syntax({ path: "driver.js", text: `(() => {${DRIVER}})();` }), "");
+  const whole = framePage("", {}, DRIVER); // it shares its place with the helper every app gets
+  assert.equal(syntax({ path: "helper.js", text: whole.slice(whole.indexOf("<script>") + 8, whole.lastIndexOf("</script>")) }), "");
 });
 
 /* ---------- what changed ---------- */
@@ -124,6 +127,13 @@ test("one edit in short: at most 8 lines, with both sides of it", () => {
   assert.equal(inShort("a\nb\nc", "a\nB\nc").diff, " a\n-b\n+B\n c");
 });
 
+test("which lines a change made, and where to look", () => {
+  assert.deepEqual(marks("a\nb\nc", "a\nB\nb2\nc"), { lines: [2, 3], at: 3 });
+  assert.deepEqual(marks("a\nb\nc", "a\nc"), { lines: [], at: 1 });
+  assert.deepEqual(marks("a\nb", "b"), { lines: [], at: 1 });
+  assert.deepEqual(marks("a", "a"), { lines: [], at: 0 });
+});
+
 /* ---------- a file on its way ---------- */
 
 test("shows a file while it arrives, wherever the line is cut", () => {
@@ -131,7 +141,8 @@ test("shows a file while it arrives, wherever the line is cut", () => {
   const whole = JSON.stringify({ path: "app.js", content }).replace("é", "\\u00e9");
   for (let i = 0; i <= whole.length; i++) assert.ok(content.startsWith(peek(whole.slice(0, i)).text.replace(/[\ud800-\udbff]$/, "")), whole.slice(0, i));
   assert.deepEqual(peek(whole), { path: "app.js", text: content });
-  assert.deepEqual(peek('{"path":"a.js","edits":[{"find":"q","replace":"one"},{"find":"w","replace":"tw'), { path: "a.js", text: "tw" });
+  assert.deepEqual(peek('{"path":"a.js","edits":[{"find":"q","replace":"one"},{"find":"w","replace":"tw'), { path: "a.js", text: "tw", edits: [{ find: "q", replace: "one" }, { find: "w", replace: "tw" }] });
+  assert.deepEqual(peek('{"path":"a.js","edits":[{"find":"q","replace":"\\"find\\": 1"},{"find":"w'), { path: "a.js", text: '"find": 1', edits: [{ find: "q", replace: '"find": 1' }] });
   assert.deepEqual(peek("nonsense"), { path: "", text: "" });
 });
 
@@ -182,6 +193,13 @@ test("errors, loops and freezes in plain words, with the browser's own kept", as
 
   assert.match((await tryOut([start], { early: "reloaded", at: 0, steps: [] })).problem, /started itself over/);
   assert.equal(await tryOut([start], { early: "stopped", at: 0, steps: [] }), null);
+});
+
+test("a test that has ended stays in view until there is new code to see, or its answer is done", () => {
+  const after = (now, msgId = "m") => stays("m", { msgId, now });
+  assert.deepEqual([after({ k: "running", n: 2, of: 2, say: "" }), after({ k: "thinking" }), after({ k: "answering" })], [true, true, true]);
+  assert.deepEqual([after({ k: "writing", path: "app.js", text: "" }), stays("m", undefined), stays(undefined, undefined)], [false, false, false]);
+  assert.equal(after({ k: "thinking" }, "next"), false); // a waiting message went the moment this answer ended
 });
 
 test("an app that can't start isn't run", async () => {
@@ -357,6 +375,29 @@ test("it always ends", async () => {
   const lost = until(() => turn(E("nowhere", "")));
   assert.deepEqual(await posts(lost, { args: { base: { files: PAGE, version: 1 } } }), [6, undefined], "five edits that didn't fit");
   assert.deepEqual(await posts(until(() => turn(W("x".repeat(110_000)))), {}), [12, true], "more than can be sent");
+});
+
+test("a build cut short by today's limit says so, and one that was tested and works doesn't", async () => {
+  const cut = async (run) => {
+    let left = 2;
+    const calls = [() => turn(W(`x${++made}`), R()), (post) => (post.build.wrap ? DONE : turn(W(`x${++made}`)))];
+    return world(calls, { args: { left: () => --left }, ...(run ? { run } : {}) }).reply;
+  };
+  const bad = async () => ({ text: "x", ok: false, tried: [], problem: "It hit an error", detail: "app.js line 1: no" });
+  assert.match((await cut(bad)).note, /stopped at today’s limit/);
+  const good = await cut();
+  assert.deepEqual([good.note, good.build.rough], [undefined, undefined]);
+  const other = await world([(post) => (post.build.wrap ? DONE : turn(W(`x${++made}`)))], { usd: 0.3 }).reply;
+  assert.equal(other.note, undefined, "the limit for one message is another matter");
+});
+
+test("the log keeps a real error, and not the shorthand for a step that couldn't be done", async () => {
+  const detail = async (text) => {
+    const run = async () => ({ text: "x", ok: false, tried: [], problem: "No", detail: text });
+    return (await world([turn(W(), R()), DONE], { run }).reply).did.find((d) => d.k === "ran").detail;
+  };
+  assert.equal(await detail("app.js line 3: TypeError: x is null"), "app.js line 3: TypeError: x is null");
+  assert.equal(await detail("see Milk: no, it isn't on screen"), undefined);
 });
 
 test("out of turns just after a test that went well isn't unfinished", async () => {

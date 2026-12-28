@@ -58,17 +58,44 @@ async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDB
   }
 }
 
-/** False when it could only be kept until the page closes. */
-export async function saveData(id: string, data: string, at?: number): Promise<boolean> {
-  try {
-    await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id));
-    memory.delete(id); // what couldn't be saved before is older than this
-    if (at === undefined) added?.();
-    return true;
-  } catch {
-    memory.set(id, data);
-    return false;
+/** False when it could only be kept until the page closes. `by`: the running app it came from. */
+export async function saveData(id: string, data: string, at?: number, by?: object): Promise<boolean> {
+  const ok = await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id)).then(() => true, () => false);
+  if (ok) memory.delete(id); // what couldn't be saved before is older than this
+  else memory.set(id, data);
+  if (ok && at === undefined) added?.();
+  if (isApp(id)) {
+    for (const f of saved) f(id, data, by);
+    if (ok) windows()?.postMessage({ id, data });
   }
+  return ok;
+}
+
+/** Whether it only lasts until the page closes: there was no room to store it. */
+export const unsaved = (id: string) => memory.has(id);
+
+const isApp = (id: string) => id.startsWith("app:");
+type Heard = (id: string, data: string, by?: object) => void;
+const saved = new Set<Heard>();
+let channel: BroadcastChannel | undefined;
+/** Wayfold's other windows in this browser. */
+function windows(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel === "undefined") return;
+  if (!channel) {
+    channel = new BroadcastChannel("wayfold-apps");
+    channel.onmessage = ({ data: { id, data } }: MessageEvent<{ id: string; data: string }>) => {
+      memory.delete(id); // what is stored now is newer
+      for (const f of saved) f(id, data);
+    };
+  }
+  return channel;
+}
+
+/** Hears when what an app saved is stored: by an app running here or in another window, from another device, or from a backup. */
+export function onSaved(f: Heard): () => void {
+  saved.add(f);
+  windows();
+  return () => void saved.delete(f);
 }
 
 /** What this device has. */

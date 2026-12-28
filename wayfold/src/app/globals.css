@@ -134,7 +134,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .sheet header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 8px 4px 20px; }
 .sheet h2 { flex: 1; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -.012em; }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 10px max(14px, env(safe-area-inset-bottom)); }
-.sheet-body > :not(.row, .find, .cap, div:has(> .row), dl, form, .sync) { margin-inline: 10px; }
+.sheet-body > :not(.row, .find, .cap, .field, div:has(> .row), dl, form, .sync) { margin-inline: 10px; } .sheet-body > .btn.wide { width: calc(100% - 20px); }
 .sheet.tall, .sheet.tall .sheet-in { height: calc(var(--vvh, 100dvh) * .88); } /* the same size however many match */
 .sheet .find { position: sticky; top: 0; z-index: 1; margin: 4px 8px; background: var(--quiet); }
 .sheet p { margin-block: 6px 14px; }
@@ -226,7 +226,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .rail .chatrow:not(.tells) small, .rail .chatrow time { display: none; } .rail .chatrow small { font-size: 13px; }
   .rail .find:has(input:not(:placeholder-shown)) + .chats small { display: revert; }
   .rail .chatrow .ib { width: 34px; height: 34px; opacity: 0; } .rail .chatrow:is(:hover, :focus-within) .ib { opacity: 1; }
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) { /* the title has the whole row until you point at it */
     .rail .chatrow { position: relative; } .rail .chatrow .ib { position: absolute; right: 2px; }
     .rail .chatrow .open { padding-right: 8px; } .rail .chatrow:is(:hover, :focus-within) .open { padding-right: 38px; }
   }

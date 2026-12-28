@@ -38,7 +38,7 @@ type Props = {
   trouble?: string;
 };
 
-const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
+const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the plan", going: "Working on it", paused: "Waiting for you", done: "Finished", stopped: "Stopped" };
 
 /** One source by itself, where there's no room for them beside the answer. */
 function SourceSheet({ n, url, m, onClose }: { n: number; url: string; m: Msg; onClose: () => void }) {
@@ -66,7 +66,7 @@ const costOf = (m: Msg) => m.cost ?? (m.council && !m.streaming ? [...m.council,
 /** What you can do with an answer. */
 function Acts({ m, last, busy, kept, copied, act }: Pick<Props, "m" | "last" | "busy" | "kept" | "copied" | "act">) {
   if (m.streaming) return null;
-  const cost = m.trip ? 0 : costOf(m); // a trip's card has its own
+  const cost = m.trip ? 0 : costOf(m); // a job's card has its own
   const again = last && !m.trip?.stops.length && (
     <button className="btn bare" onClick={() => act("retry", m.id)} disabled={busy}>
       <Icon d={I.retry} size={17} />
@@ -121,7 +121,9 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
   if (m.council)
     return (
       <article className="reply c-three" aria-label="Three takes">
-        <h3 className="sr">Three takes</h3>
+        <h3 className="sr" tabIndex={-1}>
+          Three takes
+        </h3>
         <Takes m={m} council={m.council} wide={wide} />
         {m.note && <div className="note">{m.note}</div>}
         {acts}
@@ -130,8 +132,9 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
 
   const t = m.trip?.stops.length ? latestOf(m.trip, live) : null;
   const a = m.agentId ? AGENTS[m.agentId] : null;
-  const says = t && (isStuck(t, trouble) && t.state === "going" ? "The crew lost touch" : TRIP_SAYS[t.state]);
-  const name = says || (a?.name ?? (m.trip ? "The crew" : "Wayfold"));
+  // One you've since asked to change, or set aside, is only there to read.
+  const says = t && (t.state === "plan" && (past || !trips) ? "An earlier plan" : TRIP_SAYS[isStuck(t, trouble) ? "paused" : t.state]);
+  const name = says || (a?.name ?? (m.trip ? "A bigger job" : "Wayfold"));
   const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const beside = wide && !!m.sources?.length;
   const rests = m.sources?.some((s) => s.quote || m.content.includes(`](${s.url}`)) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
@@ -182,8 +185,8 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
             <Figure who={a?.id ?? (m.trip ? "trip" : "auto")} />
           )}
           <span className="by-name">
-            <h3 tabIndex={t ? -1 : undefined}>{name}</h3>
-            {!t && <small>{[a?.role, extra].filter(Boolean).join(". ") || (m.trip ? "Trip" : "")}</small>}
+            <h3 tabIndex={-1}>{name}</h3>
+            {!t && <small>{[a?.role, extra].filter(Boolean).join(". ")}</small>}
           </span>
           {m.streaming ? <Doing m={m} chatId={chatId} /> : m.at && <time className="by-time">{whenShort(m.at)}</time>}
         </div>
@@ -196,7 +199,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
                   {acts}
                 </>
               ) : (
-                <div className="note">Every stop was skipped, so there’s nothing to show.</div>
+                <div className="note">Every step was skipped, so there’s nothing to show.</div>
               ))}
             <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} bar={bar} acts={trips!} />
           </>

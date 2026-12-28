@@ -12,9 +12,14 @@ export type Did = { at: number } & (
   | { k: "edited"; path: string; add: number; del: number; diff: string; bad?: string } // diff: a few lines, each starting "+", "-" or " "
   | { k: "missed"; path: string } // a change that didn't fit the file, so nothing was saved
   | { k: "read"; path: string; version?: number }
-  | { k: "ran"; ok: boolean; tried: Tried[]; problem?: string; detail?: string } // problem in plain words; detail is what the browser said
+  | { k: "ran"; ok: boolean; tried: Tried[]; problem?: string; detail?: string } // problem in plain words; detail is the error itself
 );
 export type Tried = { say: string; ok: boolean }; // "Tapped “Add”"
+
+/** Whether that detail is a real error. For a step that couldn't be done it is only the test's own shorthand: "see Milk: no, it isn't on screen". */
+export const exact = (detail?: string) => !!detail && !/^(tap|type|choose|press|wait|see|not_see|silent|slow|reloaded|unreadable) /.test(detail);
+
+export type Edit = { find: string; replace: string };
 
 /** What is happening this moment. Shown, never saved. */
 export type Now =
@@ -23,7 +28,7 @@ export type Now =
   | { k: "searching"; q?: string }
   | { k: "reading"; q?: string }
   | { k: "answering" }
-  | { k: "writing"; path: string; text: string; edit?: boolean } // the file, or the new part of it, so far
+  | { k: "writing"; path: string; text: string; edit?: boolean; edits?: Edit[] } // the file, or the new part of it, so far
   | { k: "running"; n: number; of: number; say: string }; // which step of the test
 
 /** What an answer built: the files as they were when it finished. */

@@ -16,7 +16,7 @@ import { Row, Sheet } from "./Sheet";
 
 export function PortalSheet({ onClose, onAngle, onElse, onThree, onRoad }: { onClose: () => void; onAngle: () => void; onElse: () => void; onThree: () => void; onRoad: () => void }) {
   return (
-    <Sheet title="Take this somewhere else" beside onClose={onClose}>
+    <Sheet title="Try this another way" beside onClose={onClose}>
       <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer in a copy of this chat" onClick={onAngle} />
       <Row icon={<Icon d={I.you} />} title="Ask someone else" note="A second crew member answers too" onClick={onElse} />
       <Row icon={<Figure who="three" size={32} />} title="Three takes" note="Dr. Voss, Quill and Milo, then one verdict" onClick={onThree} />
@@ -54,7 +54,7 @@ export function PlusSheet(p: PlusProps) {
       <Row icon={<Icon d={I.photo} />} title="Photo or file" note="Pictures, PDFs, Word documents, text" onClick={p.onFiles} />
       {p.suggested && !p.skill && <Row icon={<Icon d={I.skill} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
       <Row icon={<Figure who="three" size={32} />} title="Three takes" note={p.canThree ? "Dr. Voss, Quill and Milo answer, then one verdict" : "Dr. Voss, Quill and Milo answer your next question"} onClick={p.onThree} />
-      {p.onTrip && <Row icon={<Figure who="trip" size={32} />} title="A trip" note="A bigger job, done in stops while you’re away" onClick={p.onTrip} />}
+      {p.onTrip && <Row icon={<Figure who="trip" size={32} />} title="A bigger job" note="Several of them work on it in turn. You approve the plan first." onClick={p.onTrip} />}
     </Sheet>
   );
 }
@@ -176,7 +176,7 @@ export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClos
             </button>
           ))}
         </div>
-        <small>New messages pause once today&apos;s total reaches it. A reply that has started always finishes, so a day can end slightly over. Each device keeps its own count.</small>
+        <small>New messages pause once today’s total reaches it. An answer that has started finishes. A build stops at the limit and keeps what it has made. Each device keeps its own count.</small>
       </div>
     </Sheet>
   );
@@ -235,7 +235,7 @@ export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes:
           <b>What they should know</b>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} rows={7} placeholder={"I like short answers.\nI’m vegetarian.\nI’m learning to code."} />
         </label>
-        <small>These go to Claude with every message, so keep client names and facts out. They&apos;re saved on this device, and on your others if you sync. You can also tell anyone on the crew to remember something.</small>
+        <small>These go to Claude with every message, so keep client names and facts out. They’re saved on this device, and on your others if you sync. You can also tell anyone on the crew to remember something.</small>
         <button className="btn go wide" type="submit">
           Save
         </button>

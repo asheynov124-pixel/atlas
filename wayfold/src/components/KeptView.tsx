@@ -28,7 +28,7 @@ function Words({ title, u }: { title?: string; u: Pick<KeptUpdate, "body" | "sou
       <div className="prose">
         <Markdown text={u.body} />
       </div>
-      <Sources list={u.sources} label={u.cited ? "Sources" : "Pages it read"} />
+      <Sources list={u.sources} label={u.cited ? "Sources" : "Pages Dr. Voss read"} />
     </section>
   );
 }
@@ -97,7 +97,7 @@ function Card({ k, checking, note, hasChat, onCheck, onStop, onEdit, onRemove, o
           </div>
         </form>
       )}
-      {!!k.earlier?.length && <p className="kept-when">Asked after: “{k.earlier[k.earlier.length - 1]}”</p>}
+      {!!k.earlier?.length && <p className="kept-when">You had just asked: “{k.earlier[k.earlier.length - 1]}”</p>}
       {latest && <Words u={latest} />}
 
       <div className="kept-foot">
@@ -178,7 +178,7 @@ export function KeptView(props: {
   return (
     <div ref={list} className="kept" tabIndex={-1}>
       {cards.length > 0 ? (
-        <p className="kept-intro">Questions you follow. Press Check for changes and Dr. Voss searches the web again, for about what an answer costs.</p>
+        <p className="kept-intro">Answers you’re following. Press Check for changes and Dr. Voss searches the web again. A check costs about as much as an answer.</p>
       ) : (
         <div className="kept-none">
           <Icon d={I.kept} size={26} />

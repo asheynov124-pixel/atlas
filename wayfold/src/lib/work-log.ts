@@ -2,7 +2,7 @@
 // longer change while the rest of it is being written.
 
 import type { Msg } from "./store";
-import { nowSay, type Did, type Now, type Page, type Tried } from "./work";
+import { nowSay, type Build, type Did, type Now, type Page, type Tried } from "./work";
 
 type Step<K extends Did["k"]> = Extract<Did, { k: K }>;
 /** A problem a test found, with everything done about it, up to the run that passed. */
@@ -29,6 +29,17 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times
 const only = <K extends Did["k"]>(did: Did[], k: K) => did.filter((d): d is Step<K> => d.k === k);
 const paths = (did: { path: string }[]) => new Set(did.map((d) => d.path));
 
+export const isChange = (d: Did) => d.k === "wrote" || d.k === "edited";
+/** The problems something was changed for before the next test. When only the test was wrong, nothing was fixed. */
+const mended = (steps: Did[]) =>
+  new Set(
+    steps.flatMap((d, i) => {
+      const after = steps.slice(i + 1);
+      const next = after.findIndex((x) => x.k === "ran");
+      return d.k === "ran" && !d.ok && after.slice(0, next < 0 ? undefined : next).some(isChange) ? [d.problem] : [];
+    }),
+  ).size;
+
 /** What it came to: "Wrote 3 files, ran it 4 times, fixed 1 problem". Thinking by itself comes to nothing. */
 export function sumUp(did: Did[]): string {
   const searches = only(did, "search");
@@ -38,7 +49,7 @@ export function sumUp(did: Did[]): string {
   const read = paths(only(did, "read")).size;
   const runs = only(did, "ran").length;
   const fixes = linesOf(did).filter((l) => l.k === "fix");
-  const fixed = fixes.filter((f) => f.ok).reduce((n, f) => n + new Set(only(f.steps, "ran").map((r) => r.problem ?? r.ok)).size - 1, 0); // -1: the run that passed
+  const fixed = fixes.filter((f) => f.ok).reduce((n, f) => n + mended(f.steps), 0);
   const out = [
     searches.length && some(searches.length, "search", "searches"),
     searches.length && (found ? `${some(found, "page")} found` : "nothing found"),
@@ -77,18 +88,24 @@ export function triedSay(tried: Tried[], most = 4): string {
 export function nowLine(n: Now): { verb: string; about?: string; path?: string; side?: string; small?: string } {
   if (n.k === "searching" && n.q) return { verb: "Searching", about: `“${n.q}”` };
   if (n.k === "writing" && n.path) return { verb: n.edit ? "Editing" : "Writing", path: n.path, side: n.text ? some(n.text.replace(/\n$/, "").split("\n").length, "line") : "" };
-  if (n.k === "running" && n.of) return { verb: "Testing it", side: `${Math.max(1, n.n)} of ${n.of}`, small: n.say };
-  return { verb: nowSay(n) };
+  return { verb: nowSay(n), ...(n.k === "running" && n.of ? { small: n.say } : {}) };
 }
 
 /** One word for the line beside a name. */
 export const doing = (n?: Now) => (!n || n.k === "thinking" ? "Thinking" : n.k === "searching" ? "Searching" : n.k === "answering" ? "Writing" : "Working");
 
-/** "12 s", "1 min 12 s": short, as it counts. */
-export function counted(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+const PARTS: Record<string, string> = { html: "the page", css: "the look", js: "how it works", mjs: "how it works" };
+/** What a file of a web app is for, in plain words, or nothing when its name has to do. `all`: the names of every file in the app. */
+export function partOf(path: string, all: Iterable<string>): string {
+  const kind = (p: string) => PARTS[/\.(\w+)$/.exec(p)?.[1].toLowerCase() ?? ""];
+  const names = new Set(all);
+  if (!names.has("index.html") || !kind(path)) return "";
+  if (path === "index.html" || ![...names].some((p) => p !== path && kind(p) === kind(path))) return kind(path);
+  return kind(path) === PARTS.html ? "another page" : `part of ${kind(path)}`;
 }
+
+/** Whether a version is still unfinished: nothing made of it since, or tested since, came to a good end. `since`: the answer that made it, and those up to the next version. */
+export const stillRough = (since: { build?: Build }[]) => since.every((m, i) => (i && !m.build) || m.build?.rough);
 
 /** The line thinking has got to, without its Markdown marks. */
 export const lastLine = (t: string) => (t.trim().split(/\n+/).at(-1) ?? "").replace(/[*_#`>]/g, "").trim();

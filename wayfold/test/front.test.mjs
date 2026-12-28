@@ -42,7 +42,7 @@ test("a trip in the news isn't told twice, and the live copy wins", () => {
   const c = chat("Lisbon", "go", { trip: trip("going") }, { updatedAt: NOW });
   const live = { [c.messages[1].id]: { ...c.messages[1].trip, read: 5, state: "paused", why: "trouble" } };
   const got = stories([c, chat("Else", "z")], [], live, none, NOW);
-  assert.deepEqual(got.map((s) => s.title), ["The crew needs you on “Lisbon”", "Else"]);
+  assert.deepEqual(got.map((s) => s.title), ["“Lisbon” needs you", "Else"]);
   // Set aside, it doesn't come straight back lower down. Going on with it in the chat brings it back as one.
   const done = chat("Porto", "go", { trip: trip("done"), at: NOW - H });
   const key = stories([done], [], {}, none, NOW)[0].key;

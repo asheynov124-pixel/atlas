@@ -57,7 +57,7 @@ export type Trips = {
   end: (chat: Chat) => void; // its chat was deleted
 };
 
-const lost = (t?: Trip) => `Wayfold can’t be reached right now. ${t?.state === "paused" ? "What they’ve done is safe." : "The trip carries on without it."}`;
+const lost = (t?: Trip) => `Wayfold can’t be reached right now. ${t?.state === "paused" ? "What they’ve done is safe." : "The job carries on without it."}`;
 export const GONE = "gone";
 
 export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[]; ready: boolean; you: Launch["you"]; charge: (usd: number) => void; onBack: (name: string, chatId: string) => void }): Trips {
@@ -106,7 +106,7 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         if (!trip.run) {
           const r = await ask<{ run?: string }>("/api/trips", launchOf(trip, now.current.you));
           if (r.run) save({ ...trip, run: r.run });
-          else save({ ...trip, state: trip.stops.some((s) => s.state) ? "stopped" : "plan", said: r.error ?? "The trip couldn’t set off. Try again in a moment." });
+          else save({ ...trip, state: trip.stops.some((s) => s.state) ? "stopped" : "plan", said: r.error ?? "The job couldn’t start. Try again in a moment." });
           say(msgId);
           return;
         }

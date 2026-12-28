@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import "./helpers/load.mjs";
 
-const { attach, fits } = await import("../src/lib/files.ts");
+const { attach, fits, loadHere, onSaved, saveData, unsaved } = await import("../src/lib/files.ts");
 const { docxText } = await import("../src/lib/docx.ts");
 
 /** A small zip, the way Word writes one. */
@@ -76,4 +76,65 @@ test("a file that's gone from the device is named, not dropped silently", async 
 test("one message can't take on more than a request can carry", () => {
   assert.ok(fits([ref("a", 1_900_000), ref("b", 1_900_000)]));
   assert.ok(!fits([ref("a", 2_000_000), ref("b", 1_900_000)]));
+});
+
+test("a change to what an app saved is heard here and in other windows, and says which app made it", async (t) => {
+  const posted = [];
+  let other;
+  const real = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class {
+    constructor() {
+      other = this;
+    }
+    postMessage(m) {
+      posted.push(m);
+    }
+  };
+  // Just enough of a database, with or without room.
+  const stored = new Map();
+  let room = true;
+  const later = (f) => queueMicrotask(f);
+  const transaction = () => {
+    const t = { error: new Error("full") };
+    t.objectStore = () => ({ put: (v, k) => void (room && stored.set(k, v)), get: (k) => ({ result: stored.get(k) }) });
+    later(() => (room ? t.oncomplete() : t.onabort()));
+    return t;
+  };
+  globalThis.indexedDB = {
+    open() {
+      const r = { result: { transaction } };
+      later(() => r.onsuccess());
+      return r;
+    },
+  };
+  t.after(() => ((globalThis.BroadcastChannel = real), delete globalThis.indexedDB));
+
+  const heard = [];
+  const quit = onSaved((...what) => heard.push(what));
+  const app = {};
+  assert.equal(await saveData("app:x", "one", undefined, app), true);
+  assert.equal(await saveData("photo", "data"), true); // not an app's
+  assert.equal(await saveData("app:x", "two", 5), true); // from another device
+  assert.deepEqual(heard, [["app:x", "one", app], ["app:x", "two", undefined]]);
+  assert.deepEqual(posted, [{ id: "app:x", data: "one" }, { id: "app:x", data: "two" }]);
+
+  other.onmessage({ data: { id: "app:x", data: "three" } });
+  assert.deepEqual(heard.at(-1), ["app:x", "three"]);
+
+  room = false; // it lasts until this window closes, so the others aren't told
+  assert.equal(await saveData("app:x", "four"), false);
+  assert.deepEqual([heard.length, posted.length, await loadHere("app:x")], [4, 2, "four"]);
+  assert.deepEqual([unsaved("app:x"), unsaved("photo")], [true, false]); // so an app opened now can say it isn't saved
+  room = true;
+  other.onmessage({ data: { id: "app:x", data: "two" } }); // another window stored something since
+  assert.deepEqual([await loadHere("app:x"), unsaved("app:x")], ["two", false]);
+  room = false;
+  await saveData("app:x", "more");
+  room = true;
+  assert.equal(await saveData("app:x", "five"), true);
+  assert.deepEqual([await loadHere("app:x"), unsaved("app:x")], ["five", false]);
+
+  quit();
+  await saveData("app:x", "six");
+  assert.equal(heard.length, 7);
 });

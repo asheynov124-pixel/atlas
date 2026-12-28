@@ -19,6 +19,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
   const [wrong, setWrong] = useState("");
   const [shown, setShown] = useState(false);
   const [asking, setAsking] = useState<"off" | "delete" | null>(null);
+  const [copied, setCopied] = useState<boolean>(); // false when the browser didn't allow it
 
   async function on(code?: string) {
     setWrong("");
@@ -31,8 +32,14 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
   }
 
   async function copy() {
-    const ok = await navigator.clipboard?.writeText(showCode(info.code)).then(() => true, () => false);
-    onToast(ok ? "Sync code copied." : "This browser didn’t allow copying. Type the code instead.");
+    const ok = !!(await navigator.clipboard?.writeText(showCode(info.code)).then(() => true, () => false));
+    setCopied(ok);
+    if (ok) setTimeout(() => setCopied(undefined), 1400);
+    else setShown(true);
+  }
+  function ask(what: typeof asking) {
+    setWrong("");
+    setAsking(what);
   }
 
   if (!info.on) {
@@ -88,9 +95,14 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
               {shown ? "Hide code" : "Show code"}
             </button>
             <button className="btn go" onClick={() => void copy()}>
-              Copy code
+              {copied ? "Copied" : "Copy code"}
             </button>
           </div>
+          {copied === false && (
+            <p className="wrong" role="alert">
+              This browser didn’t allow copying. Type the code instead.
+            </p>
+          )}
           <small>Treat it like a key. With your passcode, it opens your chats. If you lose every device and the code, the synced copy can&apos;t be opened, so keep the code somewhere safe.</small>
         </section>
 
@@ -112,15 +124,16 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
           <section className="sure">
             <p>{asking === "off" ? "This device keeps its chats but stops sending and getting changes. Your other devices carry on." : "This deletes the copy stored online and turns sync off on every device. Each one keeps the chats it has."}</p>
             <div className="pair">
-              <button className="btn" onClick={() => setAsking(null)}>
+              <button className="btn" onClick={() => ask(null)}>
                 Cancel
               </button>
               <button
                 className="btn go"
                 disabled={info.busy}
                 onClick={async () => {
+                  setWrong("");
                   if (asking === "off") await sync.turnOff();
-                  else if (!(await sync.deleteAll())) return onToast("That didn’t work. Check your connection and try again.");
+                  else if (!(await sync.deleteAll())) return setWrong("That didn’t work. Check your connection and try again.");
                   onToast(asking === "off" ? "Sync is off on this device." : "The synced copy is deleted.");
                   onClose();
                 }}
@@ -128,13 +141,18 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
                 {asking === "off" ? "Turn off here" : "Delete it"}
               </button>
             </div>
+            {wrong && (
+              <p className="wrong" role="alert">
+                {wrong}
+              </p>
+            )}
           </section>
         ) : (
           <div className="pair">
-            <button className="btn" onClick={() => setAsking("off")}>
+            <button className="btn" onClick={() => ask("off")}>
               Turn off here
             </button>
-            <button className="btn" onClick={() => setAsking("delete")}>
+            <button className="btn" onClick={() => ask("delete")}>
               Delete synced copy
             </button>
           </div>

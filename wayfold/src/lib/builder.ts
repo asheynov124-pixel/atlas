@@ -9,14 +9,14 @@ import { inShort, linesOf } from "./diff";
 import type { Outgoing } from "./files";
 import { uid } from "./store";
 import { Log, post, type Ask, type Block, type End, type Line, type StreamResult } from "./stream";
-import type { AppFile, Build, Did, Now } from "./work";
+import { exact, type AppFile, type Build, type Did, type Edit, type Now } from "./work";
 import { splitRemember } from "./you";
 
 // A reply that may turn into building something. Claude asks for its tools, they do their work here in the browser, and
 // their answers go back with the next request, until it's done. An ordinary reply is one request, and ends there.
 
 export type BuildArgs = Ask & {
-  base?: { files: AppFile[]; version: number; rough?: boolean }; // what the chat has made so far: baseOf()
+  base?: { files: AppFile[]; version: number; latest?: number; rough?: boolean }; // what the chat has made so far: baseOf(). Or an older version, and the number of the latest
   older(version: number): AppFile[] | null; // filesAt()
   left(): number; // dollars left of today's limit
   chatId: string; // whose workspace shows the tests: setRoom()
@@ -29,6 +29,7 @@ export type Hearing = { now(n: Now): void; keep(part: Part): void; spent(total: 
 const MOST_USD = 0.75; // for one message. After that there is one more turn, for words
 const MOST_STEPS = 1_200_000; // characters. The server takes a little more
 const MOST_SENT = 4_300_000; // bytes. The host refuses a request over 4.5 MB
+const LIMIT = "This stopped at today’s limit. Allow more under Spending to carry on.";
 
 type Result = { id: string; text: string; error?: boolean };
 type Turn = { content: Block[]; results: Result[] };
@@ -44,6 +45,7 @@ export async function buildReply({ base = { files: [], version: 0 }, older, left
   let turns: Turn[] = [];
   let cost = 0;
   let wrap = false; // the next turn is the last, and only for words
+  let spentUp = false; // today's limit is what made it the last
   let again = false; // the last try was cut off for being too long
   let drops = 0; // in a row
   let call: Writing | undefined; // set once Claude uses a tool, so this is a build
@@ -68,10 +70,13 @@ export async function buildReply({ base = { files: [], version: 0 }, older, left
     if (build && !whole) build = { ...build, rough: true };
     // The files were left as they were, but now it's known that they work.
     else if (!build && base.rough && whole && bench.passed) build = { files: fixed.files };
-    return { ...log.result(end, !!build), cost, ...(build ? { build } : {}) };
+    const r = log.result(end, !!build);
+    if (spentUp && end.end === "done" && bench.build && !bench.passed) r.note = [r.note, LIMIT].filter(Boolean).join(" ");
+    return { ...r, cost, ...(build ? { build } : {}) };
   };
 
   for (;;) {
+    spentUp ||= !wrap && turns.length > 0 && left() <= 0;
     wrap ||= bench.stuck || turns.length >= LIMITS.turns - 1 || cost >= MOST_USD || left() <= 0 || (turns.length > 0 && tooBig(turns, [ask, fixed]));
     back = log.mark();
     const end = await post({ ...ask, build: { ...fixed, steps: turns, spent: cost, wrap, again } }, hear, signal);
@@ -161,7 +166,7 @@ class Bench {
     const r = await this.run(this.files, call, (n, say) => this.log.show({ k: "running", n, of, say }));
     if (!r) return null;
     this.passed = r.ok;
-    this.log.add({ k: "ran", ok: r.ok, tried: r.tried, ...(r.problem ? { problem: r.problem, detail: r.detail?.slice(0, 300) } : {}) });
+    this.log.add({ k: "ran", ok: r.ok, tried: r.tried, ...(r.problem ? { problem: r.problem } : {}), ...(r.problem && exact(r.detail) ? { detail: r.detail!.slice(0, 300) } : {}) });
     if (r.detail) {
       const same = r.detail.replace(/\d+/g, "#"); // the line moves as the file changes
       const times = (this.seen.get(same) ?? 0) + 1;
@@ -191,23 +196,32 @@ class Writing {
 }
 
 /** The file being written, from the part of the call that has arrived. Only for showing: it is never saved or run. */
-export function peek(raw: string): { path: string; text: string } {
-  /** The words that start after `from`, as far as they have come. */
+export function peek(raw: string): { path: string; text: string; edits?: Edit[] } {
+  /** The words that start after `from`, as far as they have come, and where they end. */
   const words = (from: number) => {
     const colon = from < 0 ? -1 : raw.indexOf(":", from);
     const start = colon < 0 ? 0 : raw.indexOf('"', colon) + 1;
-    if (!start) return { text: "", whole: false };
+    if (!start) return { text: "", whole: false, end: raw.length };
     let end = start;
     while (end < raw.length && raw[end] !== '"') {
       const step = raw[end] !== "\\" ? 1 : raw[end + 1] === "u" ? 6 : 2;
       if (end + step > raw.length) break; // the rest of this character is still to come
       end += step;
     }
-    return { text: JSON.parse(`"${raw.slice(start, end)}"`) as string, whole: raw[end] === '"' };
+    return { text: JSON.parse(`"${raw.slice(start, end)}"`) as string, whole: raw[end] === '"', end: end + 1 };
   };
   try {
     const path = words(raw.indexOf('"path"'));
-    return { path: path.whole ? path.text : "", text: words(Math.max(raw.lastIndexOf('"content"'), raw.lastIndexOf('"replace"'))).text };
+    const edits: Edit[] = [];
+    for (let at = raw.indexOf('"edits"'); at >= 0; ) {
+      const find = words(raw.indexOf('"find"', at));
+      const put = raw.indexOf('"replace"', find.end);
+      if (!find.whole || put < 0) break;
+      const replace = words(put);
+      edits.push({ find: find.text, replace: replace.text });
+      at = replace.whole ? replace.end : -1;
+    }
+    return { path: path.whole ? path.text : "", text: edits.at(-1)?.replace ?? words(raw.lastIndexOf('"content"')).text, ...(edits.length ? { edits } : {}) };
   } catch {
     return { path: "", text: "" }; // it isn't JSON; the check at the end of the turn says so
   }

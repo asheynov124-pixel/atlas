@@ -1,10 +1,12 @@
 // Tests an app in a frame of its own, where the user can watch, and puts what happened in words: Claude's and plain ones.
 
+import { useSyncExternalStore } from "react";
 import { framePage, onePage, plainly, readSaved } from "./apps";
 import type { Ran } from "./build-page";
 import type { Action } from "./build-tools";
 import { loadData } from "./files";
-import type { AppFile, Tried } from "./work";
+import { nowOf } from "./now";
+import type { AppFile, Now, Tried } from "./work";
 
 type Step = Ran["steps"][number];
 type Early = "silent" | "slow" | "reloaded" | "stopped";
@@ -52,6 +54,48 @@ function place(frame: HTMLElement, chatId: string) {
   Object.assign(frame.style, { transform: `translate(${x}px, ${y}px) scale(${scale})`, opacity: seen ? "1" : "0.001" });
 }
 
+/* ---------- after a test ---------- */
+
+type Kept = { ok?: boolean; drop: () => void };
+const kept = new Map<string, Kept>(); // by chat: the last test, still there to be looked at
+const heard = new Set<() => void>();
+const tell = () => heard.forEach((f) => f());
+
+/** Whether a test that has ended can stay in view: until new code is being written, or its answer is done. A message that was waiting can start the next one at once. */
+export const stays = (answer?: string, doing?: { msgId: string; now: Now }) => !!doing && doing.msgId === answer && doing.now.k !== "writing";
+
+/** Leaves the app as the test left it. Nothing listens to it any more. */
+function keep(frame: HTMLElement, chatId: string) {
+  const answer = nowOf(chatId)?.msgId;
+  let drawing = 0;
+  const drop = () => {
+    cancelAnimationFrame(drawing);
+    document.removeEventListener("visibilitychange", drop);
+    frame.remove();
+    kept.delete(chatId);
+    tell();
+  };
+  const follow = () => {
+    if (!stays(answer, nowOf(chatId))) return drop();
+    place(frame, chatId);
+    drawing = requestAnimationFrame(follow);
+  };
+  document.addEventListener("visibilitychange", drop);
+  kept.set(chatId, { drop });
+  follow();
+}
+
+/** How the test that is still in view went. Empty when there isn't one. */
+export const useKept = (chatId: string) =>
+  useSyncExternalStore(
+    (f) => {
+      heard.add(f);
+      return () => void heard.delete(f);
+    },
+    () => ((k) => (k?.ok === undefined ? "" : k.ok ? "good" : "bad"))(kept.get(chatId)),
+    () => "",
+  );
+
 /* ---------- one test ---------- */
 
 /** Waits until the page can be seen. In the background its timers crawl, and a healthy app would look frozen. */
@@ -71,6 +115,7 @@ function inView(signal: AbortSignal): Promise<void> {
 
 /** Runs a page in a new frame, with a watch on it, and an end to it whatever happens. Null when the page was put in the background. */
 function once(html: string, actions: Action[], chatId: string, onStep: OnStep, signal: AbortSignal): Promise<Outcome | null> {
+  kept.get(chatId)?.drop();
   return new Promise((resolve) => {
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts allow-forms"); // not allow-modals: a real alert would stop the page
@@ -89,7 +134,8 @@ function once(html: string, actions: Action[], chatId: string, onStep: OnStep, s
       window.removeEventListener("message", hear);
       document.removeEventListener("visibilitychange", hide);
       signal.removeEventListener("abort", stop);
-      frame.remove(); // ends whatever is still running in it
+      if (r && "ran" in r) keep(frame, chatId);
+      else frame.remove(); // ends whatever is still running in it
       resolve(r);
     };
     const early = (why: Early) => done({ early: why, at, steps });
@@ -146,14 +192,26 @@ export async function runFrame(html: string, actions: Action[], chatId: string, 
 export async function runApp(files: AppFile[], { actions, saved }: { actions: Action[]; saved: boolean }, { chatId, store }: { chatId: string; store: string }, onStep: OnStep, signal: AbortSignal, run = runFrame): Promise<RunEnd | null> {
   const { DRIVER, guard, report } = await import("./build-page");
   const { html, problem } = onePage(files, { guard });
-  if (problem) return { ok: false, error: true, tried: [], problem: cantStart(problem), detail: problem, text: `The app can’t start. ${problem}` };
+  if (problem) {
+    kept.get(chatId)?.drop(); // what is still in view isn't this one
+    return { ok: false, error: true, tried: [], problem: cantStart(problem), detail: problem, text: `The app can’t start. ${problem}` };
+  }
   const r = await run(framePage(html, saved ? readSaved(await loadData(store)) : {}, DRIVER), actions, chatId, onStep, signal);
   if ("early" in r) return r.early === "stopped" ? null : cutOff(r.early, r.at, r.steps, actions);
 
+  const end = wholeRun(r.ran, actions, (ran) => report(actions, ran, saved));
+  const k = kept.get(chatId);
+  if (k) k.ok = end.ok;
+  tell();
+  return end;
+}
+
+/** For a test the frame could report on. */
+function wholeRun(ran: Ran, actions: Action[], report: (ran: Ran) => string): RunEnd {
   try {
-    const { steps, problems } = r.ran;
+    const { steps, problems } = ran;
     const missed = steps.findIndex((s) => !s.ok);
-    const end = { text: report(actions, r.ran, saved), tried: triedSay(actions, steps) };
+    const end = { text: report(ran), tried: triedSay(actions, steps) };
     if (problems.length) return { ...end, ok: false, problem: plainly(problems[0]), detail: problems[0] };
     if (missed < 0) return { ...end, ok: true };
     return { ...end, ok: false, problem: missSay(actions[missed], steps[missed].say), detail: `${actions[missed].do} ${actions[missed].target ?? actions[missed].text}: ${steps[missed].say}` };

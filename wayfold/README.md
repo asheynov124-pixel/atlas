@@ -1,12 +1,12 @@
 # Wayfold
 
-Your own AI crew. Seven Claude-powered agents, each with a job. Say what you need and the right one answers, or pick one yourself. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or starts a new road: a copy of the chat that goes its own way.
+Your own AI crew: an assistant that answers, researches with sources, and builds working apps. Seven Claude-powered agents, each with a job. Say what you need and the right one answers, or pick one yourself. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or copies the chat from there so you can carry on in the copy.
 
 ## The front page
 
-The crew is one folded strip. As you type, your words tip it: a lean widens one fold, two likely people share it, and when it's sure that fold opens and a line runs from the words that decided it to the person who will answer. When it isn't sure, Send leaves the choice to Auto, as before. "Someone else" is always one tap away.
+A box to write in, and under it who does what. As you type, the box takes the color of whoever will answer and says which of your words decided it. When two people could take it, it names both. When it isn't sure, Send leaves the choice to Auto. "Someone else" is always one press away.
 
-Above the strip is at most three things: a trip that needs you, a kept answer that changed, a trip that came back, or a recent chat. The first one says why it's first, and "Set aside" clears it, with Undo. It comes back only if something new happens there.
+At the top is the one piece of news that matters most: a job that needs you, a kept answer that changed, a job that finished, or one under way. "Set aside" clears it, with Undo, and it comes back only if something new happens there. Below come up to two more, or your latest chats. A second screen opened beside the first has only the question and the box.
 
 If Back closes a screen with words still in its box, Undo brings the screen and the words back. If one screen breaks, the others carry on.
 
@@ -66,7 +66,9 @@ Retry answers again in place, and the pencil changes what you asked. What was th
 
 ## Apps in the chat
 
-Ask Chassis for a small web app and it runs right there: beside the chat on a wide screen, in it on a phone, or full screen. Each change is a new version, and versions share what the app has saved. If the app hits an error, one button sends it to Chassis to fix. Save gives you the app as a single HTML file.
+Ask Chassis for a small web app. It writes the files, tries the app by using it, fixes what it finds, and shows each step as it happens. The app opens beside the chat on a wide screen, under the answer on a phone, or full screen, with its code and what changed between versions. Each change is a new version, and versions share what the app has saved. Save gives you the app as one HTML file.
+
+An answer that has started always finishes, but a build stops at your daily limit and keeps what it has made.
 
 Apps run in a locked frame (`src/lib/apps.ts`): no internet, no other sites, and no way to read Wayfold or your chats.
 
@@ -76,23 +78,23 @@ On a tablet or computer, the button at the top right adds a screen: two on an iP
 
 ## Three takes and a verdict
 
-After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown first, with the takes folded underneath. Choose it before typing and it waits for your next question.
+After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown under the three, which fold away to make room for it. Choose it before typing and it waits for your next question.
 
 ## Kept questions
 
 Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
 
-## Trips
+## Bigger jobs
 
-For a bigger job, tap "Send the crew on a trip" on the home page and say what you want done. Claude plans up to six stops, each one crew member's part of the job. You can change, move, add or remove stops, and set the most the trip can spend. Then they work through it on the server, whether or not Wayfold is open.
+For work that takes several people, choose "A bigger job" on the front page and say what you want done. Claude plans up to six steps, each one crew member's part of it. You can change, move, add or remove steps, and set the most the job can spend. Nothing starts until you press Start. Then they work through it on the server, whether or not Wayfold is open.
 
-- **How it runs.** `src/workflows/trip.ts` is a [Vercel Workflow](https://vercel.com/docs/workflows): one step per stop, each handing its work to the next. A stop that needs longer than a server call allows carries on in another. `src/lib/trip-server.ts` does the work with Claude, and `src/lib/trips.ts` holds the rules both sides share.
-- **The limit.** Before each stop, Wayfold works out how much Claude can write for the money left, and never asks for more. At the limit the trip pauses until you raise it or end it. Reading web pages can take it a few cents over.
-- **When something goes wrong.** A busy Claude is tried again by itself. Anything else pauses the trip and asks. Nothing is paid for twice without you saying so.
-- **Coming back.** The result comes first, then each stop's work. Redo any stop with a note: it and the last stop run again, and the version before folds away in the chat.
-- **What the server knows.** Unlike synced chats, a trip has to be readable on the server while it runs. Vercel stores it encrypted, but Wayfold's server can open it. It is deleted as soon as one of your devices has saved the result, or 14 days after the trip ends. Keep confidential things out.
+- **How it runs.** `src/workflows/trip.ts` is a [Vercel Workflow](https://vercel.com/docs/workflows) in which each step of the job hands its work to the next. One that needs longer than a server call allows carries on in another. `src/lib/trip-server.ts` does the work with Claude, and `src/lib/trips.ts` holds the rules both sides share. In the code a job is a `trip` and its steps are `stops`: saved chats use those names, so they stay.
+- **The limit.** Before each step, Wayfold works out how much Claude can write for the money left, and never asks for more. At the limit the job pauses until you raise it or end the job. Reading web pages can take it a few cents over.
+- **When something goes wrong.** A busy Claude is tried again by itself. Anything else pauses the job and asks. Nothing is paid for twice without you saying so.
+- **When it's finished.** The result comes first, then the work behind it. Redo any step with a note: it and the last step run again, and the version before folds away in the chat.
+- **What the server knows.** Unlike synced chats, a job has to be readable on the server while it runs. Vercel stores it encrypted, but Wayfold's server can open it. It is deleted as soon as one of your devices has saved the result, or 14 days after the job ends. Keep confidential things out.
 
-Trips need no setup on Vercel and fit in its free plan. On your own computer they are kept in a local database, which a new build may clear.
+Bigger jobs need no setup on Vercel and fit in its free plan. On your own computer they are kept in a local database, which a new build may clear.
 
 ## Syncing your devices
 
@@ -115,15 +117,17 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/lib/meter.ts`: adds up what a reply costs as it is written
 - `src/lib/claude-server.ts`: how the server reaches Claude (shared by chat and checks)
 - `src/components/KeptView.tsx`: the Kept list
-- `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: trips. `TripCard`, `Leaves` and `useTrips` in `src/components` show them
+- `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: bigger jobs. `TripCard` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
-- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `Pane` (one screen), `Home` (the front page), `Turn` (a question and its answer), `ChatList`, `Reply`, `Sheets`, `Figures` (the crew's symbols), `Guard` (keeps one broken screen from taking the rest with it)
+- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `Pane` (one screen), `Home` (the front page), `Composer` (the message box), `Question`, `Reply`, `Work` (what was done for an answer), `Takes` (three takes and the verdict), `Bench` and `AppView` (an app, its code and its changes), `ChatList`, `Sheets`, `Figures` (the crew's symbols), `Guard` (keeps one broken screen from taking the rest with it)
+- `src/lib/builder.ts`, `build-*.ts`: how Chassis builds an app: its tools, the files, and trying the app out (tested)
+- `src/lib/work.ts`, `work-log.ts`: what a reply really did, step by step (tested)
 - `src/lib/guess.ts`: who your words point to while you type. A word list on your device: nothing is sent, and it says so when it isn't sure (tested)
-- `src/lib/front.ts`, `aside.ts`: which stories the front page shows, why, and which you set aside (tested)
-- `src/lib/line.ts`, `home-line.ts`, `glyphs.ts`: the line and the symbols it runs through
-- `src/app/globals.css`: colors for day and night, and all the styling
-- `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and roads, skill search, the daily limit, page addresses (tested)
+- `src/lib/front.ts`, `aside.ts`: what news the front page shows, and what you set aside (tested)
+- `src/lib/glyphs.ts`: the crew's symbols
+- `src/app/globals.css`: colors for day and night, and what everything shares. `box`, `home`, `chat`, `bench` and `more` beside it style their own parts
+- `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and copies, skill search, the daily limit, page addresses (tested)
 - `src/app/api/credits/route.ts`: what's left in your Vercel AI Gateway credit
 - `src/proxy.ts`, `src/app/api/login`, `src/lib/auth.ts`, `src/lib/throttle.ts`: the passcode lock
 

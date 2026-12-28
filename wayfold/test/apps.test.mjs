@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import "./helpers/load.mjs";
 
-const { baseOf, filesAt, filesOf, findApp, framePage, frozeLast, isWeb, onePage, ownPage, plainly, readSaved, scriptsIn, starting, titleOf, versionsOf } = await import("../src/lib/apps.ts");
+const { baseOf, elsewhere, filesAt, filesOf, findApp, framePage, frozeLast, isWeb, onePage, ownPage, plainly, readSaved, scriptsIn, starting, titleOf, toStore, versionsOf } = await import("../src/lib/apps.ts");
 const page = (title) => `<!doctype html><html><head><title>${title}</title></head><body>Hi</body></html>`;
 const answer = (title) => `Here it is.\n\n\`\`\`html\n${page(title)}\n\`\`\`\n\nNext: sounds.`;
 
@@ -128,6 +128,31 @@ test("a start that Wayfold didn't live through is remembered, and one that went 
   assert.deepEqual([frozeLast("d"), frozeLast("e")], [true, false]);
 });
 
+test("an app that is only just starting in another window didn't freeze", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const [notes, own] = [new Map(), new Map()];
+  const store = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) });
+  globalThis.localStorage = store(notes);
+  globalThis.sessionStorage = store(own);
+  globalThis.window = new EventTarget();
+  t.after(() => (delete globalThis.localStorage, delete globalThis.sessionStorage, delete globalThis.window));
+
+  starting("f");
+  const note = notes.get("wf_start:f");
+  const here = own.get("wf_window");
+  assert.deepEqual(JSON.parse(note), { at: 1_000_000, by: here });
+  assert.equal(elsewhere(note, "other", 1_004_000), true);
+  assert.equal(elsewhere(note, "other", 1_006_000), false); // long enough: that window went down
+  assert.equal(elsewhere(note, here, 1_001_000), false); // this window, reloaded after a freeze
+  assert.equal(elsewhere("1", here, 1_001_000), false); // a note from before they said when and where
+  assert.equal(elsewhere(JSON.stringify({ at: 1_000_000, by: "" }), here, 1_001_000), false);
+
+  notes.set("wf_start:g", JSON.stringify({ at: 999_000, by: "other" }));
+  assert.equal(frozeLast("g"), false);
+  t.mock.timers.tick(5000);
+  assert.equal(frozeLast("g"), true);
+});
+
 /* ---------- the locked frame ---------- */
 
 test("the rules come before anything the app contains, and saved data can't break out", () => {
@@ -158,6 +183,50 @@ test("the stand-in for storage behaves like the real one and reports what's save
   s.clear();
   assert.equal(s.length, 0);
   assert.equal(window.sessionStorage.getItem("best"), null);
+});
+
+test("each save says whether anyone has touched the app", () => {
+  const start = (navigator) => {
+    const html = framePage(page("X"), {});
+    const [told, hears, window] = [[], {}, { navigator }];
+    vm.runInNewContext(html.slice(html.indexOf("<script>") + 8, html.indexOf("</script>")), { window, parent: { postMessage: (m) => told.push(m) }, setTimeout: (f) => f(), addEventListener: (k, f) => (hears[k] ??= []).push(f) });
+    return { save: () => ((window.localStorage.a = "1"), told.at(-1).touched), press: (isTrusted, k = "keydown") => hears[k][0]({ isTrusted }) };
+  };
+  const userActivation = { hasBeenActive: false };
+  const app = start({ userActivation });
+  assert.equal(app.save(), false);
+  userActivation.hasBeenActive = true;
+  assert.equal(app.save(), true);
+
+  const old = start(undefined); // a browser that can't say
+  old.press(false); // the app pressed a key itself
+  assert.equal(old.save(), false);
+  old.press(true);
+  assert.equal(old.save(), true);
+  const board = start(undefined);
+  board.press(true, "drop"); // a card dragged across: no click comes with it
+  assert.equal(board.save(), true);
+});
+
+test("only what someone changed is stored", () => {
+  const had = JSON.stringify(readSaved('{"items":"eggs"}'));
+  const saved = { items: "eggs, milk", opened: "today" };
+  assert.equal(toStore({ saved: { items: "eggs" }, touched: true }, had), undefined); // what it was started with
+  assert.equal(toStore({ saved, touched: false }, had), undefined); // by itself, as it started
+  assert.equal(toStore({ saved, touched: true }, had), JSON.stringify(saved)); // all of it, once it's touched
+  assert.equal(toStore({ saved: { items: "eggs" }, touched: true }, ""), had); // the last one couldn't be stored
+  assert.equal(toStore({ saved }, had), JSON.stringify(saved));
+});
+
+test("a running app starts over for newer data of its own, and for nothing else", async () => {
+  const { outdated } = await import("../src/components/AppView.tsx");
+  const app = { store: "app:x", had: '{"items":"eggs"}' };
+  assert.equal(outdated(app, "app:x", '{ "items": "eggs" }'), false); // what it has already
+  assert.equal(outdated(app, "app:x", '{"items":"milk"}', app), false); // it saved that itself
+  assert.equal(outdated(app, "app:y", '{"items":"milk"}'), false);
+  assert.equal(outdated(app, "app:x", '{"items":"milk"}', {}), true); // the same app, in another place
+  assert.equal(outdated(app, "app:y", "{}"), false, "another app that saves all the time doesn't hold it up");
+  assert.deepEqual([app.old, outdated(app, "app:x", app.had)], [true, true]); // it's on its way out, whatever comes next
 });
 
 test("what drives a test goes in the same script as the rest, where the app can't reach it", () => {

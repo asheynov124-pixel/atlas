@@ -3,8 +3,8 @@
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { useNow } from "@/lib/now";
 import type { Msg } from "@/lib/store";
-import { clock, lasted, type Did, type Page } from "@/lib/work";
-import { counted, doing, kindOf, lastLine, linesOf, nowLine, sumUp, thoughtFor, triedSay, type Fix } from "@/lib/work-log";
+import { clock, exact, lasted, type AppFile, type Did, type Page } from "@/lib/work";
+import { doing, isChange, kindOf, lastLine, linesOf, nowLine, partOf, sumUp, thoughtFor, triedSay, type Fix } from "@/lib/work-log";
 import { I, Icon } from "./Figures";
 import { hostOf, Markdown } from "./Markdown";
 
@@ -79,14 +79,14 @@ const Diff = ({ text }: { text: string }) => (
   </pre>
 );
 
-/** What one step did. `fix` is the block it belongs to, when it follows a problem. */
-function Step({ d, fix, i = 0 }: { d: Did; fix?: Fix; i?: number }) {
+/** What one step did. `names` are the files of the app. `fix` is the block it belongs to, when it follows a problem. */
+function Step({ d, names, fix, i = 0 }: { d: Did; names: ReadonlySet<string>; fix?: Fix; i?: number }) {
   const at = d.at;
   const broken = "bad" in d && d.bad ? { small: "There’s a mistake in it, so it can’t run yet.", more: <pre className="said">{d.bad}</pre> } : {};
   switch (d.k) {
     case "thought":
       return (
-        <Line at={at} side={counted(d.ms)}>
+        <Line at={at} side={lasted(d.ms)}>
           <b>Thought</b>
         </Line>
       );
@@ -105,14 +105,14 @@ function Step({ d, fix, i = 0 }: { d: Did; fix?: Fix; i?: number }) {
     case "wrote":
       return (
         <Line at={at} side={count(d.lines, "line")} {...broken}>
-          <b>Wrote</b> <Path>{d.path}</Path>
+          <b>Wrote {partOf(d.path, names)}</b> <Path>{d.path}</Path>
         </Line>
       );
     case "edited": {
       const diff = d.diff && <Diff text={d.diff} />;
       return (
         <Line at={at} side={<Count add={d.add} del={d.del} />} {...(fix ? { shown: diff } : { more: diff })} {...broken}>
-          <b>Changed</b> <Path>{d.path}</Path>
+          <b>Changed {partOf(d.path, names)}</b> <Path>{d.path}</Path>
         </Line>
       );
     }
@@ -131,16 +131,17 @@ function Step({ d, fix, i = 0 }: { d: Did; fix?: Fix; i?: number }) {
       );
     case "ran": {
       const tried = triedSay(d.tried);
+      const mended = fix?.steps.some(isChange); // or only the test was wrong
       if (d.ok)
         return (
-          <Line at={at} tone={fix && "good"} side={!fix && "works"} small={tried}>
-            <b>{fix ? "Ran it again, and it works" : "Ran it"}</b>
+          <Line at={at} tone={mended ? "good" : undefined} side={!mended && "works"} small={tried}>
+            <b>{mended ? "Ran it again, and it works" : "Ran it"}</b>
           </Line>
         );
       const before = fix?.steps.slice(0, i).findLast((x) => x.k === "ran");
       const again = before?.k === "ran" && (before.problem === d.problem ? "The problem is still there" : "Found another problem");
       return (
-        <Line at={at} icon={I.warn} tone="bad" shown={d.detail && <Detail text={d.detail} />}>
+        <Line at={at} icon={I.warn} tone="bad" shown={d.detail && exact(d.detail) && <Detail text={d.detail} />}>
           <b>{again || "Found a problem"}</b>
           <span>{d.problem || "It didn’t work as it should."}</span>
         </Line>
@@ -149,30 +150,31 @@ function Step({ d, fix, i = 0 }: { d: Did; fix?: Fix; i?: number }) {
   }
 }
 
-/** The browser's own words, for whoever wants them. */
+/** The error as the browser put it, for whoever wants it. */
 function Detail({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button className="txt" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? "Hide what the browser said" : "What the browser said"}
+        {open ? "Hide the exact error" : "The exact error"}
       </button>
       {open && <pre className="said">{text}</pre>}
     </>
   );
 }
 
-const Log = memo(function Log({ did, live }: { did: Did[]; live: boolean }) {
+const Log = memo(function Log({ did, files = [], live }: { did: Did[]; files?: AppFile[]; live: boolean }) {
+  const names = new Set([...files, ...did].flatMap((x) => ("path" in x ? [x.path] : [])));
   return (
     <ol className="log">
       {linesOf(did).map((l, i) =>
         l.k !== "fix" ? (
-          <Step key={i} d={l} />
+          <Step key={i} d={l} names={names} />
         ) : (
           <li key={i}>
             <ol className="fix">
               {l.steps.map((d, j) => (
-                <Step key={j} d={d} fix={l} i={j} />
+                <Step key={j} d={d} names={names} fix={l} i={j} />
               ))}
               {!l.ok && !live && (
                 <li className="left">{l.steps.at(-1)?.k === "ran" ? "It stopped here, so this isn’t fixed." : "It wasn’t run again after this, so the problem may still be there."}</li>
@@ -231,7 +233,7 @@ export function Work({ m }: { m: Msg }) {
       {open && kind === "work" && (
         <>
           <div onClick={() => live && setUsed(true)} onFocus={() => live && setUsed(true)}>
-            <Log did={did} live={live} />
+            <Log did={did} files={m.build?.files} live={live} />
           </div>
           {thought && !live && (
             <button className="txt" onClick={() => setThinking(!thinking)} aria-expanded={thinking}>
@@ -260,7 +262,7 @@ export function NowStep({ m, chatId }: { m: Msg; chatId?: string }) {
   useSeconds();
   const now = e?.msgId === m.id ? e.now : undefined;
   if (m.content && (!now || now.k === "answering")) return null; // the words speak for themselves
-  const line = now && !m.status ? nowLine(now) : { verb: m.status || "Thinking" }; // a trip being planned says so itself
+  const line = now && !m.status ? nowLine(now) : { verb: m.status || "Thinking" }; // a job being planned says so itself
   const small = line.small ?? (!now || now.k === "thinking" ? m.thinking && lastLine(m.thinking) : "");
   return (
     <div className="step now">
@@ -285,7 +287,11 @@ export function Doing({ m, chatId }: { m: Msg; chatId?: string }) {
   return (
     <span className="by-time" role="timer">
       {m.status ? "Working" : doing(mine?.now)}
-      {mine && [", ", ...counted(Date.now() - mine.since).split(/(\d+)/)].map((t, i) => (/^\d/.test(t) ? <span key={i} className="num">{t}</span> : t))}
+      {mine && (
+        <>
+          , <span className="num">{clock(Date.now() - mine.since)}</span>
+        </>
+      )}
     </span>
   );
 }

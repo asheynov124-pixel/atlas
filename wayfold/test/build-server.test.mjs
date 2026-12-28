@@ -131,6 +131,9 @@ test("Claude is given the app's files, or told they're too long to show", () => 
   assert.match(text(good.files, 1), /as they are now, version 1\.\n<file path="index\.html">\n<p>Hi\n<\/file>/);
   assert.match(text(good.files, 2), /Version 1 is kept too/);
   assert.match(text(good.files, 3, true), /Versions 1 to 2 are kept too.*cut off before it was finished/);
+  const back = filesText(read({ version: 1, latest: 3 }));
+  assert.match(back, /as they are now, version 1\..*went back to this version from version 3.*becomes version 4/);
+  for (const latest of [3, 2, 0, 1.5, "4", 10_000]) assert.equal(read({ latest }).latest, undefined, "only a later version than these files");
   const long = text([{ path: "big.js", text: "x\n".repeat(55_000) }, { path: "small.js", text: "y".repeat(20_000) }], 1);
   assert.match(long, /<file path="big\.js" lines="55001">Too long to show/);
   assert.match(long, /<file path="small\.js">\ny/);

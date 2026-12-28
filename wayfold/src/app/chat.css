@@ -152,6 +152,7 @@ pre.said { white-space: pre-wrap; }
 .three > li { padding: 13px 16px 15px; border-radius: 12px; background: var(--tint); --quiet: color-mix(in oklab, var(--c) 13%, var(--tint)); }
 .three .by { align-items: center; width: 100%; min-height: 44px; } .three button > svg { flex: none; color: var(--c); transition: transform var(--t); } .three [aria-expanded="true"] > svg { transform: rotate(.5turn); }
 .gist { margin-top: 7px; font-size: 17px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
+.takes:has(.verdict h4) .gist { display: none; } /* on a phone the verdict is what you came for: it fits the first screen */
 .answer { margin-top: 9px; } .answer .prose { font-size: 16px; line-height: 1.54; } .answer .prose h1 { font-size: 20px; } .answer .prose h2 { font-size: 18px; }
 .verdict { --ink: var(--deep-ink); --soft: var(--deep-soft); --panel: var(--deep); --line: var(--deep-line); --quiet: color-mix(in oklab, var(--deep-ink) 13%, var(--deep)); --c: var(--deep-ink); --tint: var(--quiet); --on: var(--deep); margin-top: 8px; padding: 17px 18px 20px; border-radius: 12px; background: var(--deep); color: var(--deep-ink); }
 .verdict-top { font-size: 15px; font-weight: 600; color: var(--soft); }

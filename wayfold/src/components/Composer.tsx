@@ -40,6 +40,7 @@ type Props = BoxProps & {
   face: Face; // whose colour it takes
   lit?: boolean; // the controls take it too: you know who will answer
   docked?: boolean;
+  plain?: boolean; // only words: what shapes an answer does nothing for a plan
   holder: string;
   who: Pick; // on the button that says who answers
   marks?: [number, number][]; // the words that decided it
@@ -94,24 +95,30 @@ export function Composer(p: Props) {
         />
       </div>
       <div className="box-rail">
-        <button className="ib" onClick={() => p.onMenu("plus")} aria-label="Add to your message" aria-expanded={p.menu === "plus"} {...more}>
-          <Icon d={I.plus} />
-        </button>
-        <button className="tool who-btn" onClick={() => p.onMenu("who")} aria-label={`Who answers: ${name}`} aria-expanded={p.menu === "who"} {...more}>
-          <Figure who={p.who} size={26} />
-          <span>{name}</span>
-          <Icon d={I.down} size={15} />
-        </button>
-        {p.note ? <p className="box-note">{p.note}</p> : <span className="box-gap" />}
-        <button className="tool" onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} aria-expanded={p.menu === "think"} {...more}>
-          <Levels k={p.think} />
-          <span>{level}</span>
-        </button>
-        {p.hasSkills && (
-          <button className={`tool${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>
-            <Icon d={I.skill} size={18} />
-            <span>Skill</span>
-          </button>
+        {p.plain ? (
+          <span className="box-gap" />
+        ) : (
+          <>
+            <button className="ib" onClick={() => p.onMenu("plus")} aria-label="Add to your message" aria-expanded={p.menu === "plus"} {...more}>
+              <Icon d={I.plus} />
+            </button>
+            <button className="tool who-btn" onClick={() => p.onMenu("who")} aria-label={`Who answers: ${name}`} aria-expanded={p.menu === "who"} {...more}>
+              <Figure who={p.who} size={26} />
+              <span>{name}</span>
+              <Icon d={I.down} size={15} />
+            </button>
+            {p.note ? <p className="box-note">{p.note}</p> : <span className="box-gap" />}
+            <button className="tool" onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} aria-expanded={p.menu === "think"} {...more}>
+              <Levels k={p.think} />
+              <span>{level}</span>
+            </button>
+            {p.hasSkills && (
+              <button className={`tool${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>
+                <Icon d={I.skill} size={18} />
+                <span>Skill</span>
+              </button>
+            )}
+          </>
         )}
         {p.busy && (
           <button className="btn go stop-it" onClick={p.onStop}>
