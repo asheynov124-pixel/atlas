@@ -176,6 +176,7 @@ export function useTrips({ chats, ready, you, charge, onBack }: { chats: Chat[];
         why: undefined,
         said: undefined,
         read: 0,
+        from: spentOf(t),
         paid: spentOf(t),
         now: 0,
         at: Date.now(),

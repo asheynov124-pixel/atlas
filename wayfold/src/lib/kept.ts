@@ -5,7 +5,7 @@ import { uid } from "./store";
 
 // Kept questions: a Research answer saved on this device, plus what later checks found.
 
-export type Source = { url: string; title: string };
+export type Source = { url: string; title: string; quote?: string };
 export type KeptUpdate = { id: string; at: number; verdict: "changed" | "minor"; body: string; sources: Source[]; cited: boolean };
 export type Kept = {
   id: string;

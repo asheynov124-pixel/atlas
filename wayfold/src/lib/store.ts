@@ -3,6 +3,7 @@
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
 import type { FileRef } from "./files";
 import type { Trip } from "./trips";
+import type { Build, Did } from "./work";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -23,7 +24,10 @@ export type Msg = {
   thinking?: string; // summary of Claude's reasoning
   think?: ThinkKey; // depth or mode used
   status?: string; // live: Thinking, Searching the web…
-  sources?: { url: string; title: string }[];
+  sources?: { url: string; title: string; quote?: string }[]; // quote: the words on the page an answer rests on
+  did?: Did[]; // what was done for it, in order
+  took?: number; // how long it took, in milliseconds
+  build?: Build; // the app or files it made
   picked?: boolean; // Auto chose this crew member
   at?: number; // when the reply finished
   files?: FileRef[]; // what you attached

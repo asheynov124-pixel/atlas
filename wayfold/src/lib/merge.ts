@@ -1,7 +1,7 @@
 import { AGENTS, MODELS, type AgentId } from "./crew";
 import type { Chat, Msg } from "./store";
 import type { Kept, KeptUpdate, Source } from "./kept";
-import { DEFAULT_CAP, further, type Trip, type TripStop } from "./trips";
+import { DEFAULT_CAP, away, further, type Trip, type TripStop } from "./trips";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -107,15 +107,18 @@ function mendTrip(t: unknown): Trip | undefined {
       redo: isObj(s.redo) && typeof s.redo.note === "string" && typeof s.redo.text === "string" ? s.redo : undefined,
     }),
   );
+  const [paid, now, leg] = [num(trip.paid) ?? 0, num(trip.now) ?? 0, num(trip.leg) ?? 1];
+  // One under way that lost its place is followed again from where it set off, which adds up what it spent since then again.
+  const before = num(trip.read) === undefined && away(trip) && trip.run && !trip.held ? (num(trip.from) ?? (leg === 1 ? 0 : undefined)) : undefined;
   return right(trip, {
     name: text(trip.name) ?? "",
     goal: text(trip.goal) ?? "",
     stops: fixed.every((s, i) => s === had[i]) ? had : fixed,
     cap: num(trip.cap) ?? DEFAULT_CAP,
-    // With its place lost it's followed again from the start, which adds up what it spent again too.
-    paid: num(trip.read) === undefined ? 0 : (num(trip.paid) ?? 0),
-    now: num(trip.read) === undefined ? 0 : (num(trip.now) ?? 0),
-    leg: num(trip.leg) ?? 1,
+    paid: before ?? paid,
+    now: before === undefined ? now : 0,
+    from: num(trip.from),
+    leg,
     read: num(trip.read) ?? 0,
     at: num(trip.at) ?? 0,
     state: one(trip.state, "plan", "going", "paused", "done", "stopped") ?? "stopped",

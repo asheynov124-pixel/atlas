@@ -24,6 +24,7 @@ export type Trip = {
   stops: TripStop[];
   cap: number; // the most it may spend, in dollars
   paid: number; // spent on finished pieces of work
+  from?: number; // spent before it last set off
   now: number; // spent on the piece under way
   state: "plan" | "going" | "paused" | "done" | "stopped";
   why?: "limit" | "trouble";
@@ -164,6 +165,7 @@ export function again(t: Trip, i: number, note: string, all: boolean, ids: { tri
     run: undefined,
     held: undefined,
     read: 0,
+    from: 0,
     paid: 0,
     now: 0,
     state: "plan",
