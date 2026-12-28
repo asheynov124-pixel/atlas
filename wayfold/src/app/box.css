@@ -24,7 +24,7 @@
 .lit .send { background: var(--on); color: var(--c); } .lit .send:disabled { background: color-mix(in oklab, var(--on) 20%, var(--c)); color: var(--on); }
 .lit .box-rail :focus-visible { outline-color: var(--on); outline-offset: -3px; }
 .docked { box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--c) 45%, var(--edge)); }
-.docked .box-words { padding: 12px 15px 2px; max-height: 30dvh; }
+.docked .box-words { padding: 12px 15px 2px; max-height: 30dvh; } .typing .docked .box-words { max-height: calc(var(--vvh, 100dvh) * .3); }
 @media (hover: hover) {
   .tool:hover, .box-rail .ib:hover { background: var(--quiet); } .who-btn:hover { background: color-mix(in oklab, var(--c) 18%, var(--panel)); }
   .lit .tool:hover, .lit .box-rail .ib:hover { background: color-mix(in oklab, var(--on) 26%, var(--c)); }
@@ -33,7 +33,7 @@
 @media (hover: hover) and (pointer: fine) { .box-rail :is(.tool, .btn, .ib) { min-height: 38px; } .box-rail .ib { width: 38px; height: 38px; } }
 
 /* What you've added, over your words */
-.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 0; max-height: 26dvh; overflow-y: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 8px 0; max-height: 26dvh; overflow-y: auto; } .typing .docked .chips { max-height: calc(var(--vvh, 100dvh) * .2); }
 .chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px; padding-left: 11px; border-radius: 9px; background: var(--quiet); font-size: 14.5px; }
 .chip > span:not(.ring) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 4px 0; } .chip:not(:has(button)) { padding-right: 12px; }
 .file { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 12px 6px 6px; border-radius: 10px; background: var(--quiet); font-size: 14.5px; position: relative; }

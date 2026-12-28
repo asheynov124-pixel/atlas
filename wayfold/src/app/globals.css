@@ -179,7 +179,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 .broke { display: grid; place-content: center; gap: 12px; padding: 28px; }
 .broke h2 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; } .broke p { max-width: 38ch; color: var(--soft); } .broke .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.login { height: 100dvh; display: grid; place-items: center; background: var(--bench); }
+.login { height: 100dvh; overflow-y: auto; display: grid; place-items: center; background: var(--bench); }
 .login form { width: min(380px, 100% - 32px); padding: 26px 22px 22px; display: grid; gap: 10px; border-radius: 18px; background: var(--panel); box-shadow: var(--lift); }
 .login h1 { margin: 6px 0 2px; font-size: 28px; font-weight: 700; letter-spacing: -.025em; } .login p { color: var(--soft); } .login .err { color: var(--bad); }
 .login label { margin-top: 8px; font-weight: 600; } .login input:focus { outline: 2px solid var(--ink); border-color: transparent; }
@@ -215,7 +215,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .rail .bar { justify-content: space-between; gap: 8px; min-height: 0; padding: 14px 12px 10px 16px; }
   .rail .bar .btn { min-height: 40px; padding: 0 13px; }
   .rail .find { min-height: 40px; margin: 0 12px; } .rail .find input { min-height: 40px; font-size: 15px; }
-  .links { padding: 6px 12px 0; }
+  .links { padding: 6px 12px; }
   .links button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 8px; border-radius: 9px; font-size: 15px; }
   .links svg { width: 22px; } .links button > span + span { margin-left: auto; } .links .plain { color: var(--soft); font-size: 14px; }
   .links [aria-current] { background: var(--panel); font-weight: 600; }
@@ -226,6 +226,10 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .rail .chatrow:not(.tells) small, .rail .chatrow time { display: none; } .rail .chatrow small { font-size: 13px; }
   .rail .find:has(input:not(:placeholder-shown)) + .chats small { display: revert; }
   .rail .chatrow .ib { width: 34px; height: 34px; opacity: 0; } .rail .chatrow:is(:hover, :focus-within) .ib { opacity: 1; }
+  @media (hover: hover) {
+    .rail .chatrow { position: relative; } .rail .chatrow .ib { position: absolute; right: 2px; }
+    .rail .chatrow .open { padding-right: 8px; } .rail .chatrow:is(:hover, :focus-within) .open { padding-right: 38px; }
+  }
   .rail .chatrow:not(.on):hover, .links button:not([aria-current]):hover, .rail-foot .btn:hover { background: color-mix(in oklab, var(--panel) 50%, transparent); color: var(--ink); }
   .rail-foot { gap: 0 4px; padding: 6px 12px 12px; } .rail-foot .btn { min-height: 38px; padding: 0 8px; font-size: 14px; }
   .screens { gap: 10px; padding: 10px 10px 10px 0; }
@@ -251,7 +255,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 }
 
 /* Side by side: 2 screens on a tablet, up to 3 on a computer. The widths match roomFor() in route.ts. */
-.split .main:not(.on) { opacity: .82; }
+.split .main:not(.on) { opacity: .92; }
 .split .main { background: color-mix(in oklab, var(--panel) 45%, var(--bench)); overflow: hidden; } .split .main.on { box-shadow: 0 0 0 2px var(--ink); }
 @media (max-width: 743px), (min-width: 860px) and (max-width: 979px) { .split .main:not(.on) { display: none; } } /* not enough room for them all: keep the one in use */
 @media (max-width: 1359px) { .has-3 > .main:nth-child(3):not(.on), .has-3:has(> .main:nth-child(3).on) > .main:nth-child(2) { display: none; } }
@@ -259,7 +263,10 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 @media (max-height: 420px) {
   html:not(.typing) .at-chat .tabs { display: none; } /* Back is in the header */
   .main > .bar { min-height: 44px; padding-block: 0; }
+  .rail { overflow-y: auto; } .rail > * { flex: none; } .rail .chats { overflow: visible; }
 }
+/* Searching with the keyboard up: the room goes to what was found. */
+@media (max-width: 859px) { .typing .rail-foot, .find:has(input:not(:placeholder-shown)) ~ .rail-foot { display: none; } }
 /* Windows high contrast takes backgrounds away */
 @media (forced-colors: active) {
   .btn, .pill, .ib, .seg button, .box { border: 1px solid ButtonText; }

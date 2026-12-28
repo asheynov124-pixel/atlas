@@ -393,7 +393,7 @@ export default function Wayfold() {
     const b = readBackup(await file.text().catch(() => ""));
     if (!b) return setToast({ text: "That file isn’t a Wayfold backup." });
     let full = false;
-    for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data))) full = true;
+    for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data, id.startsWith(savedKey("")) ? b.savedAt : undefined))) full = true; // an app's data keeps the backup's date, so newer data on another device wins
     if (b.you && you.name === undefined && !you.notes) changeYou(b.you);
     const n = vault.restoreBackup(b);
     if (full) return setToast({ text: "Your chats are back, but there wasn’t room for every photo and file in them." });

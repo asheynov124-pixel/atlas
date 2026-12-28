@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   if (wait) return tooManyTries(wait); // without looking at the passcode, so a guess learns nothing
   if (!isPasscode(passcode)) {
     await tries.wrong(address);
-    return NextResponse.json({ error: "That passcode didn't open the portal." }, { status: 401 });
+    return NextResponse.json({ error: "That passcode isn’t right. Try again." }, { status: 401 });
   }
   tries.right(address);
   const res = NextResponse.json({ ok: true });

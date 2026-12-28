@@ -62,6 +62,7 @@ async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDB
 export async function saveData(id: string, data: string, at?: number): Promise<boolean> {
   try {
     await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id));
+    memory.delete(id); // what couldn't be saved before is older than this
     if (at === undefined) added?.();
     return true;
   } catch {

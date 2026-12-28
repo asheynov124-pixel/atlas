@@ -114,7 +114,7 @@ function once(html: string, actions: Action[], chatId: string, onStep: OnStep, s
       } else if (did) {
         steps.push(did);
         expect(8000);
-      } else if (ran) done({ ran });
+      } else if (ran && ready) done({ ran });
     };
     const follow = () => {
       place(frame, chatId);
@@ -150,12 +150,17 @@ export async function runApp(files: AppFile[], { actions, saved }: { actions: Ac
   const r = await run(framePage(html, saved ? readSaved(await loadData(store)) : {}, DRIVER), actions, chatId, onStep, signal);
   if ("early" in r) return r.early === "stopped" ? null : cutOff(r.early, r.at, r.steps, actions);
 
-  const { steps, problems } = r.ran;
-  const missed = steps.findIndex((s) => !s.ok);
-  const end = { text: report(actions, r.ran, saved), tried: triedSay(actions, steps) };
-  if (problems.length) return { ...end, ok: false, problem: plainly(problems[0]), detail: problems[0] };
-  if (missed < 0) return { ...end, ok: true };
-  return { ...end, ok: false, problem: missSay(actions[missed], steps[missed].say), detail: `${actions[missed].do} ${actions[missed].target ?? actions[missed].text}: ${steps[missed].say}` };
+  try {
+    const { steps, problems } = r.ran;
+    const missed = steps.findIndex((s) => !s.ok);
+    const end = { text: report(actions, r.ran, saved), tried: triedSay(actions, steps) };
+    if (problems.length) return { ...end, ok: false, problem: plainly(problems[0]), detail: problems[0] };
+    if (missed < 0) return { ...end, ok: true };
+    return { ...end, ok: false, problem: missSay(actions[missed], steps[missed].say), detail: `${actions[missed].do} ${actions[missed].target ?? actions[missed].text}: ${steps[missed].say}` };
+  } catch {
+    // The app shares the frame with the test, so it can post a result of its own, in any shape.
+    return { ok: false, error: true, tried: [], problem: "The test’s result couldn’t be read", detail: "unreadable result", text: "The test's result couldn't be read. Does the app post messages to its parent window? It shouldn't: nothing here listens to them." };
+  }
 }
 
 /** For a test that ended before the frame could report. */

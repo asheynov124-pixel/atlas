@@ -410,7 +410,8 @@ function stepSay(a: Action): string {
 // What a step or an error says without the part that may quote what the user saved. The browser's own words for these
 // kinds of mistake are only about the code, and Claude needs them.
 const stepOnly = (say: string) => say.replace(/(:| holds) [^]*/, "$1 (not shown)");
-const errorOnly = (p: string) => (/(Type|Reference|Range)Error: |^the loop on|didn't load/.test(p) ? p : `${/^(\S+ line \d+|Blocked)/.exec(p)?.[0] ?? "The app"}: an error whose words aren't shown`);
+// From the first quote mark on, they may name something of the user's.
+const errorOnly = (p: string) => (/(Type|Reference|Range)Error: |^the loop on|didn't load/.test(p) ? p.replace(/(Error: [^'"]*)['"][^]*/, "$1(not shown)") : `${/^(\S+ line \d+|Blocked)/.exec(p)?.[0] ?? "The app"}: an error whose words aren't shown`);
 
 /** What run_app tells Claude. With `saved`, the app holds the user's own data, which hasn't been sent to Claude, so what could show it stays out. */
 export function report(actions: Action[], ran: Ran, saved: boolean): string {
@@ -420,7 +421,7 @@ export function report(actions: Action[], ran: Ran, saved: boolean): string {
   const out = [`Ran the app at ${r.size[0]} by ${r.size[1]}. ${errors}${went}`];
   if (r.problems.length) out.push("Errors:", ...r.problems.map((p) => `- ${p}`));
   actions.forEach((a, i) => out.push(`${i + 1}. ${stepSay(a)}: ${r.steps[i] ? (r.steps[i].ok ? "" : "FAILED, ") + r.steps[i].say : "not reached"}`));
-  if (r.wide) out.push(r.wide);
+  if (r.wide) out.push(saved ? r.wide.replace(/<(\w+)[^>]*>/g, "<$1>") : r.wide);
   if (saved) out.push("The screen isn't shown because it holds the user's own data.");
   else {
     out.push(...r.asked.slice(0, 5));

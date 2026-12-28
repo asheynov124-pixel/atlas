@@ -180,8 +180,20 @@ const HELPER = `
     const why = e.reason, at = /([\\w.-]+\\.(?:js|mjs|html)):(\\d+)/.exec(why?.stack || "");
     problem((at ? where(at[1], at[2]) : "") + (why?.message ? (why.name || "Error") + ": " + why.message : why));
   });
-  addEventListener("securitypolicyviolation", (e) => problem("Blocked: " + e.effectiveDirective + " " + String(e.blockedURI).slice(0, 80) + ". The frame has no network and loads nothing from other sites."));
-  addEventListener("click", (e) => { const a = e.target.closest?.("a[href]"); if (a && !a.getAttribute("href").startsWith("#")) e.preventDefault(); }, true);
+  // A file of the app's own that isn't there is looked for beside Wayfold's page. "Didn't load", above, is what to say about it.
+  const own = (e) => /^(script|style)/.test(e.effectiveDirective) && String(e.blockedURI).startsWith(new URL("/", document.baseURI).href);
+  addEventListener("securitypolicyviolation", (e) => own(e) || problem("Blocked: " + e.effectiveDirective + " " + String(e.blockedURI).slice(0, 80) + ". The frame has no network and loads nothing from other sites."));
+  // Links go nowhere, except to a place in the page. Left to itself even one of those would load Wayfold's address here,
+  // which is refused, and the app would be gone.
+  addEventListener("click", (e) => {
+    const to = e.target.closest?.("a[href]")?.getAttribute("href");
+    if (to === undefined) return;
+    e.preventDefault();
+    let its = false; // the app deals with this one itself
+    e.preventDefault = () => { its = true; };
+    if (/^#./.test(to)) setTimeout(() => { if (!its) location.hash = to; });
+  }, true);
+  for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) Object.defineProperty(window, k, { value: undefined });
 
   // Wayfold puts a call to this at the top of every loop. The message comes back only once the page is free again.
   let free, began = 0, laps = 0;

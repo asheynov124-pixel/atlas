@@ -185,7 +185,7 @@ function useFull(root: React.RefObject<HTMLElement | null>, full: boolean, leave
     if (!full) return;
     const off: Element[] = [];
     for (let el: Element | null = root.current; el && el !== document.body; el = el.parentElement)
-      for (const x of el.parentElement?.children ?? []) if (x !== el && !x.hasAttribute("inert") && !/^(SCRIPT|STYLE|LINK)$/.test(x.tagName)) off.push(x);
+      for (const x of el.parentElement?.children ?? []) if (x !== el && !x.hasAttribute("inert") && !x.matches(".toast-box") && !/^(SCRIPT|STYLE|LINK)$/.test(x.tagName)) off.push(x);
     off.forEach((x) => x.setAttribute("inert", ""));
     const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && leave();
     window.addEventListener("keydown", key);
@@ -219,7 +219,7 @@ function Making({ chatId, files, next, inline, away, children }: { chatId: strin
         <div key="now" className="bench-now">
           <i className="ring" />
           <p>
-            <b>{now.n ? `Trying it: step ${now.n} of ${now.of}` : now.say}</b> {now.n > 0 && <span>{now.say}</span>}
+            <b>{now.n ? `Testing it, step ${now.n} of ${now.of}` : now.say}</b> {now.n > 0 && <span>{now.say}</span>}
           </p>
           {children}
         </div>
