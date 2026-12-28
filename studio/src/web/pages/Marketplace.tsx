@@ -13,7 +13,7 @@ type Tab = ItemType | 'installed';
 const TABS: { id: Tab; label: string; icon: any; blurb: string; placeholder: string }[] = [
   { id: 'template', label: 'Templates & UI', icon: LayoutTemplate, blurb: 'Start an app from a real frontend on GitHub.', placeholder: 'Describe the frontend you want — “dark SaaS dashboard with charts”' },
   { id: 'skill', label: 'Skills', icon: BookOpen, blurb: 'Instructions and scripts that teach agents a craft.', placeholder: 'Search skills — “pdf forms”, “contract review”, “brand guidelines”' },
-  { id: 'mcp', label: 'MCP servers', icon: Plug, blurb: 'Give agents new tools: databases, browsers, SaaS apps.', placeholder: 'Search MCP servers — “postgres”, “court rules”, “google drive”' },
+  { id: 'mcp', label: 'MCP servers', icon: Plug, blurb: 'Give agents new tools: databases, browsers, SaaS apps.', placeholder: 'Search MCP servers — “postgres”, “weather”, “google drive”' },
   { id: 'plugin', label: 'Plugins', icon: Puzzle, blurb: 'Bundles of skills, sub-agents and MCP servers.', placeholder: 'Search plugins — “code review”, “security”, “documents”' },
   { id: 'agent', label: 'Agents', icon: Bot, blurb: 'Ready-made agents and community sub-agents.', placeholder: 'Search agents — “legal research”, “data analyst”' },
   { id: 'installed', label: 'Installed', icon: PackageCheck, blurb: 'Manage what’s installed.', placeholder: '' },

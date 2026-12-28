@@ -1,4 +1,5 @@
 import { deleteTests } from '../tester/store.js';
+import { deleteShares } from './shares.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
@@ -101,6 +102,7 @@ export function deleteProject(pid: string) {
     run('DELETE FROM checkpoints WHERE project_id = ?', pid);
     run('DELETE FROM app_data WHERE project_id = ?', pid);
     run('DELETE FROM app_kv WHERE project_id = ?', pid);
+    deleteShares(pid);
   });
   fs.rmSync(projectDir(pid), { recursive: true, force: true });
   deleteTests(pid);

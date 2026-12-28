@@ -1,3 +1,4 @@
+import { CostHint } from '../components/CostHint';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Hammer, Plus, Store, Globe, Trash2, Copy } from 'lucide-react';
@@ -5,9 +6,9 @@ import { api, timeAgo } from '../lib/api';
 import { Badge, Button, Card, EmptyState, Input, PageHeader, toast } from '../components/ui';
 
 const IDEAS = [
-  'A matter-management dashboard: clients, matters, deadlines with a calendar view and reminders',
+  'A family calendar that keeps birthdays, school dates and chores in one place, with reminders',
   'A personal finance tracker with categories, monthly charts and CSV import',
-  'A landing page for a boutique NJ litigation firm with a contact form that saves leads',
+  'A sign-up page for a neighborhood bake sale that saves who is bringing what',
   'A flashcard app that generates cards from pasted notes with AI',
 ];
 
@@ -59,6 +60,7 @@ export default function BuildList() {
             </Button>
           </div>
         </div>
+        <CostHint className="mt-2 px-1" what="build" />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {IDEAS.map((i) => (
             <button key={i} onClick={() => setPrompt(i)} className="rounded-full border border-line px-2.5 py-1 text-left text-xs text-mute hover:text-ink">

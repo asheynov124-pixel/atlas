@@ -1,3 +1,4 @@
+import { CostHint } from '../components/CostHint';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Factory as FactoryIcon, Swords } from 'lucide-react';
@@ -171,6 +172,7 @@ function FactoryHome({ kind }: { kind: JobKind }) {
               Start the race
             </Button>
           </div>
+          <CostHint className="mt-3" what="race" limit={limit} />
         </form>
       )}
 

@@ -57,7 +57,7 @@ export async function findDates(ids: unknown, tz: string, signal?: AbortSignal):
   if (!wanted.length) throw new HttpError(400, 'Choose an email first.');
   if (wanted.length > MAIL.scan) throw new HttpError(400, `Choose up to ${MAIL.scan} emails at a time.`);
   const emails = await readMail(wanted, true);
-  const most = wanted.length === 1 ? 30_000 : MAIL.scanChars;
+  const most = emails.length === 1 ? 30_000 : MAIL.scanChars;
   return asRun('Find dates', async (addCost) => {
     const { data, usage } = await completeJson({
       model: resolveModel('docs'),

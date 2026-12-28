@@ -394,7 +394,7 @@ function GenerateModal({ open, onClose, suiteId, description, onAdd }: { open: b
     >
       <div className="space-y-3">
         <Field label="What should these cases test?">
-          <Textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="An agent that summarises NJ appellate opinions: correct holding, docket number, published vs unpublished, no hallucinated cases." />
+          <Textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="An agent that turns long recipes into short ones: every ingredient kept, amounts right, steps in order, nothing made up." />
         </Field>
         <div className="flex gap-3">
           <Field label="How many">

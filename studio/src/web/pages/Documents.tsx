@@ -4,6 +4,7 @@ import { ArrowUp, Copy, FileText, MoreHorizontal, Pencil, Plus, Search, Trash2 }
 import { api, timeAgo } from '../lib/api';
 import { Button, Card, EmptyState, Input, Modal, PageHeader, cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
+import { CostHint } from '../components/CostHint';
 import { DOC_META, DOC_TYPES, type DocType } from '../components/docs/meta';
 
 interface DocItem {
@@ -99,6 +100,7 @@ export default function Documents() {
             Create
           </Button>
         </div>
+        <CostHint className="mt-2 px-1" what="doc" model={model} type={type} />
       </Card>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">

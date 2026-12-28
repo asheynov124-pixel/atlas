@@ -34,7 +34,7 @@ import {
   Trash2,
   Copy,
   RotateCcw,
-  ChevronDown, Hand } from 'lucide-react';
+  ChevronDown, Hand, Share2 } from 'lucide-react';
 import { TestPane } from '../components/tester/TestPane';
 import { api, download, money, timeAgo } from '../lib/api';
 import { useRun, type RunEvent } from '../lib/useRun';
@@ -43,6 +43,8 @@ import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, Toggle
 import { Markdown } from '../components/Markdown';
 import { Timeline } from '../components/Timeline';
 import { ModelPicker } from '../components/ModelPicker';
+import { CostHint } from '../components/CostHint';
+import { ShareApp } from '../components/ShareApp';
 
 const CodeEditor = lazy(() => import('../components/CodeEditor'));
 
@@ -275,8 +277,8 @@ export default function Builder() {
               ]}
             />
           </div>
-          <Button size="sm" variant="primary" icon={<Globe className="size-3.5" />} aria-label="Publish" onClick={() => setPublishOpen(true)}>
-            <span className="max-sm:hidden">Publish</span>
+          <Button size="sm" variant="primary" icon={<Share2 className="size-3.5" />} aria-label="Share" onClick={() => setPublishOpen(true)}>
+            <span className="max-sm:hidden">Share</span>
           </Button>
           <div className="relative">
             <Button size="sm" variant="ghost" aria-label="More" onClick={() => setMenuOpen((o) => !o)}>
@@ -573,6 +575,7 @@ function Composer({
           placeholder={mode === 'plan' ? 'Describe the change — Atlas will propose a plan first…' : 'Describe what to build or change…'}
           className="w-full resize-none bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-faint"
         />
+        {!running && <CostHint className="px-3 pb-2" what={mode} model={model} />}
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
           <Tabs value={mode} onChange={setMode} tabs={[{ id: 'plan', label: 'Plan' }, { id: 'build', label: 'Build' }]} />
           <ModelPicker value={model} onChange={setModel} allowRoles compact />
@@ -878,13 +881,14 @@ function PublishModal({ open, onClose, project, publicUrl, onChange }: { open: b
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Publish">
+    <Modal open={open} onClose={onClose} title="Share this app">
       <div className="space-y-5 text-sm">
-        <div>
-          <div className="mb-1 font-medium">Host on this server</div>
-          <p className="mb-2 text-mute">Your app goes live at a public address on your Atlas server (reachable from anywhere through your Cloudflare Tunnel). Its data stays on your machine.</p>
+        <ShareApp projectId={project.id} appName={project.name} isPublic={!!project.published_at} />
+        <div className="border-t border-line pt-4">
+          <div className="mb-1 font-medium">Make it public</div>
+          <p className="mb-2 text-mute">Your app gets an address that anyone can open, with no passcode. Everyone who opens it sees and changes the same information. It all stays on your own server.</p>
           <div className="flex gap-2">
-            <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="address (e.g. intake-portal)" />
+            <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="address (e.g. dinner-planner)" />
             <Button variant="primary" loading={busy} onClick={() => publish(true)}>
               {project.published_at ? 'Update' : 'Publish'}
             </Button>

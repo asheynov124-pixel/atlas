@@ -6,6 +6,7 @@ import { useRun } from '../lib/useRun';
 import { Badge, Button, Card, Spinner, Tabs, cx, toast } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { ModelPicker } from '../components/ModelPicker';
+import { CostHint } from '../components/CostHint';
 
 const PACKS = [
   { id: 'web', label: 'Web', icon: Telescope },
@@ -133,7 +134,7 @@ function NewResearch() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && go()}
-          placeholder="e.g. Under New Jersey law, when does the litigation privilege bar a tortious-interference claim based on pre-suit communications?"
+          placeholder="e.g. Are heat pumps worth it in a cold climate? Compare real running costs, comfort and rebates."
           className="w-full resize-none bg-transparent px-1 text-[15px] leading-relaxed outline-none placeholder:text-faint"
         />
         <div className="flex flex-wrap items-center gap-1.5">
@@ -149,6 +150,7 @@ function NewResearch() {
           </button>
         </div>
       </Card>
+      <CostHint className="mt-2 px-1" what="research" model={model} mode={mode} />
       <div className="mt-4 grid gap-2 text-xs text-mute sm:grid-cols-3">
         <div className="rounded-lg border border-line p-3">
           <b className="text-ink">Quick</b> — ~1 minute, 6–10 sources. Good for “what is…”, “how do I…”.

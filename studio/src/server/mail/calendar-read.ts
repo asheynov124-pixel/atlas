@@ -39,9 +39,10 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
     return { items: [], bad: 1 };
   }
   /** A time with no zone means that time where you are. ical.js would take it as the server's own, which is somewhere else. */
-  const msOf = (t: ICAL.Time, e: ICAL.Event) => {
+  const msOf = (t: ICAL.Time, e: ICAL.Event, from: 'dtstart' | 'dtend' | 'recurrence-id' = 'dtstart') => {
     if (t.zone?.tzid !== 'floating') return t.toJSDate().getTime();
-    const named = e.component.getFirstProperty('dtstart')?.getParameter('tzid');
+    // Each time names its own zone: a flight can end in another one, and a moved repeat can be sent from another one.
+    const named = e.component.getFirstProperty(from)?.getParameter('tzid') ?? e.component.getFirstProperty('dtstart')?.getParameter('tzid');
     const two = (n: number) => String(n).padStart(2, '0');
     return momentOf(`${t.year}-${two(t.month)}-${two(t.day)}`, `${two(t.hour)}:${two(t.minute)}`, isZone(named) ? named : tz);
   };
@@ -55,7 +56,7 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
       if (day <= last && (over > first || day >= first)) out.push({ ...base, date: day < first ? first : day, time: null, end: null });
       return;
     }
-    const a = msOf(start, e), b = msOf(end, e);
+    const a = msOf(start, e), b = msOf(end, e, 'dtend');
     if (a >= to || (b <= from && a < from)) return;
     const s = clockIn(a, tz), f = clockIn(b, tz);
     out.push({ ...base, date: s.date, time: s.time, end: f.date === s.date && f.time !== s.time ? f.time : null });
@@ -69,7 +70,7 @@ export function itemsIn(ics: string, calendar: string, from: number, to: number,
         add(e, e.startDate, e.endDate);
         continue;
       }
-      const elsewhere = new Set(moved.filter((x) => x.uid === e.uid).map((x) => msOf(x.recurrenceId, x)));
+      const elsewhere = new Set(moved.filter((x) => x.uid === e.uid).map((x) => msOf(x.recurrenceId, x, 'recurrence-id')));
       const it = e.iterator();
       for (let n = 0, t = it.next(); t && n < 20_000; n++, t = it.next()) {
         const at = msOf(t, e);

@@ -70,7 +70,7 @@ export function checkPasscode(pass: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function isHttps(c: Context) {
+export function isHttps(c: Context) {
   return c.req.header('x-forwarded-proto') === 'https' || c.req.url.startsWith('https:');
 }
 

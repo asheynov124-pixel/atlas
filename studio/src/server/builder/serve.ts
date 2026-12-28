@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Hono, type Context } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
 import { get } from '../db.js';
-import { hasSession, runtimeToken } from '../auth.js';
+import { hasSession, isHttps, runtimeToken } from '../auth.js';
 import { config } from '../config.js';
 import { resolveInside } from '../util.js';
 import { bundleProject, formatErrors, TAILWIND_BROWSER, type BundleResult } from './bundler.js';
-import { projectDir } from './projects.js';
+import { getProject, projectDir } from './projects.js';
+import { appPass, doorOpen, doorPass, filesOpen, filesPass, liveShare, noteOpened, spaceOf, tryPasscode, type Share } from './shares.js';
+import { closedPage, DOOR_CSP, doorPage } from './door.js';
 import { probeScript, PROBE_CSP } from '../factory/probe.js';
 import { isCurrentBuild } from '../factory/store.js';
 
 /**
- * Serves previews (/preview/:projectId/) and published apps (/apps/:slug/).
+ * Serves previews (/preview/:projectId/), published apps (/apps/:slug/) and private links (/s/:link/).
  *
  * Security model: generated code is untrusted (it may come from a model or an imported
  * GitHub template). Every page is served with `Content-Security-Policy: sandbox`, which gives
@@ -74,8 +77,9 @@ function errorPage(r: BundleResult, report: boolean) {
 /**
  * `probe` adds the app factory's phone test: the app then runs on pretend data, with no pass to its real storage.
  * `pretend` is the same without the test, for the tester in ../tester, which answers the app's requests itself.
+ * `guest` is for a private link: the app gets that link's pass, never the project's own.
  */
-export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string; probe?: number; pretend?: boolean }) {
+export async function renderApp(projectId: string, opts: { report: boolean; runtimeBase: string; basePath: string; probe?: number; pretend?: boolean; guest?: Share }) {
   const dir = projectDir(projectId);
   if (!fs.existsSync(dir)) return null;
   const r = await bundleProject(dir, { env: { VITE_ATLAS_APP: projectId } });
@@ -83,7 +87,7 @@ export async function renderApp(projectId: string, opts: { report: boolean; runt
 
   const probing = opts.probe !== undefined;
   const pretend = probing || !!opts.pretend;
-  const ls = pretend ? undefined : get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', projectId, '__localStorage');
+  const ls = pretend ? undefined : get<{ value: string }>('SELECT value FROM app_kv WHERE project_id = ? AND key = ?', opts.guest ? spaceOf(opts.guest) : projectId, '__localStorage');
   let snapshot: Record<string, string> = {};
   try {
     snapshot = ls ? JSON.parse(ls.value) ?? {} : {};
@@ -101,7 +105,7 @@ export async function renderApp(projectId: string, opts: { report: boolean; runt
   const head = [
     `<base href="${opts.basePath}">`,
     probing ? probeScript(projectId, opts.probe!) : '',
-    bootScript({ base: opts.runtimeBase, token: pretend ? '' : runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
+    bootScript({ base: opts.runtimeBase, token: pretend ? '' : opts.guest ? appPass(opts.guest) : runtimeToken(projectId), projectId, lsSnapshot: snapshot, report: opts.report }),
     `<script type="importmap">${JSON.stringify(r.importMap).replace(/</g, '\\u003c')}</script>`,
     ...r.cssLinks.map((l) => `<link rel="stylesheet" href="${esc(l)}">`),
     r.tailwind ? `<script src="${TAILWIND_BROWSER}"></script>` : '',
@@ -198,3 +202,56 @@ previewRouter.get('/apps/:slug/*', async (c) => {
   return html ? sandboxed(c, html) : c.text('Not found', 404);
 });
 previewRouter.get('/apps/:slug', (c) => c.redirect(`/apps/${c.req.param('slug')}/`));
+
+/**
+ * Private links. /s/:link/ asks for the passcode. The app itself is at /s/:link/:key/, because pictures asked for
+ * from inside the sandbox carry no cookie: the key in the address lets those through, and only those. The page
+ * needs the cookie as well, so an address copied from the browser still asks the next person for the passcode.
+ */
+const DOOR = 'atlas_share';
+
+previewRouter.use('/s/*', async (c, next) => {
+  c.header('Referrer-Policy', 'no-referrer');
+  c.header('X-Robots-Tag', 'noindex, nofollow');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Cache-Control', 'no-store');
+  return next();
+});
+
+function door(c: Context, html: string, status: 200 | 401 | 404 | 429) {
+  c.header('Content-Security-Policy', DOOR_CSP);
+  return c.html(html, status);
+}
+const doorFor = (c: Context, s: Share, problem?: 'no' | 'wait') =>
+  door(c, doorPage({ app: getProject(s.project_id).name, until: new Date(s.ends_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }), problem }), problem === 'wait' ? 429 : problem ? 401 : 200);
+
+previewRouter.get('/s/:link', (c) => c.redirect(`/s/${encodeURIComponent(c.req.param('link'))}/`));
+previewRouter.get('/s/:link/', (c) => {
+  const s = liveShare(c.req.param('link'));
+  if (!s) return door(c, closedPage(), 404);
+  return doorOpen(s, getCookie(c, DOOR)) ? c.redirect(`/s/${s.link}/${filesPass(s)}/`) : doorFor(c, s);
+});
+previewRouter.post('/s/:link/', async (c) => {
+  const s = liveShare(c.req.param('link'));
+  if (!s) return door(c, closedPage(), 404);
+  if (Number(c.req.header('content-length') ?? 0) > 4096) return c.text('Too long', 413);
+  const given = (await c.req.parseBody().catch(() => ({}) as Record<string, unknown>)).passcode;
+  const r = tryPasscode(s, typeof given === 'string' ? given.slice(0, 200) : '');
+  if (r !== 'yes') return doorFor(c, s, r);
+  setCookie(c, DOOR, doorPass(s), { httpOnly: true, sameSite: 'Lax', secure: isHttps(c), path: `/s/${s.link}/`, maxAge: Math.max(1, Math.floor((s.ends_at - Date.now()) / 1000)) });
+  return c.redirect(`/s/${s.link}/${filesPass(s)}/`, 303);
+});
+previewRouter.get('/s/:link/:key', (c) => c.redirect(`/s/${encodeURIComponent(c.req.param('link'))}/`));
+previewRouter.get('/s/:link/:key/*', async (c) => {
+  const { link, key } = c.req.param();
+  const s = liveShare(link);
+  if (!s) return door(c, closedPage(), 404);
+  const base = `/s/${link}/${key}/`;
+  const rest = c.req.path.slice(base.length);
+  const keyed = filesOpen(s, key);
+  if (rest && rest !== 'index.html') return keyed ? staticFile(c, s.project_id, decodeURIComponent(rest)) : c.text('Not found', 404);
+  if (!keyed || !doorOpen(s, getCookie(c, DOOR))) return c.redirect(`/s/${link}/`);
+  const html = await renderApp(s.project_id, { report: false, runtimeBase: runtimeBase(c, s.project_id), basePath: base, guest: s });
+  if (html) noteOpened(s);
+  return html ? sandboxed(c, html) : door(c, closedPage(), 404);
+});

@@ -5,6 +5,7 @@ import { HttpError } from '../util.js';
 import { DOC_TYPES, type DocType, type MemoContent, type SheetContent, type SlidesContent, type AnimationContent } from '../docs/model.js';
 import { createDoc, deleteDoc, duplicateDoc, getDoc, listDocs, listVersions, restoreVersion, saveDoc } from '../docs/store.js';
 import { editDoc, generateDoc } from '../docs/generate.js';
+import { resolveModel } from '../llm/index.js';
 import { memoToDocx, memoToHtml, slidesToHtml, slidesToPptx, sheetToCsv, sheetToXlsx, animationToHtml } from '../docs/export.js';
 
 /** Documents API — mounted at /api/documents. */
@@ -33,7 +34,7 @@ router.post('/generate', async (c) => {
   if (!prompt) throw new HttpError(400, 'Describe what you want to make.');
   const title = prompt.replace(/\s+/g, ' ').slice(0, 70) + (prompt.length > 70 ? '…' : '');
   const doc = createDoc(type, title);
-  const run = startRun('doc', { refId: doc.id, title: `New ${type}: ${title}`, input: { type, prompt, model: b.model } });
+  const run = startRun('doc', { refId: doc.id, title: `New ${type}: ${title}`, input: { type, prompt, model: resolveModel(b.model, 'docs') } });
   void generateDoc(run, doc.id, type, prompt, b.model);
   return c.json({ id: doc.id, runId: run.id });
 });

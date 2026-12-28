@@ -12,6 +12,7 @@ export default defineConfig({
       '/api': { target: 'http://localhost:7777', changeOrigin: false },
       '/preview': 'http://localhost:7777',
       '/apps': 'http://localhost:7777',
+      '/s/': 'http://localhost:7777',
     },
   },
 });
