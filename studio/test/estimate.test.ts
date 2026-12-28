@@ -70,6 +70,14 @@ test('a new app and a change to one are priced apart', () => {
   // An app that has only been planned so far is still a new one.
   past('build', 0.17, { mode: 'plan', model: OPUS }, 'planned');
   assert.equal(estimate({ what: 'build', model: OPUS, app: 'planned' }).from, 7);
+  // One that hardly started leaves it new too, but a free first build doesn't.
+  past('build', 0.001, { mode: 'build', model: OPUS }, 'barely');
+  assert.equal(estimate({ what: 'build', model: OPUS, app: 'barely' }).changing, false);
+  past('build', 0, { mode: 'build', model: OPUS }, 'free');
+  past('build', 0.24, { mode: 'build', model: OPUS }, 'free');
+  assert.equal(estimate({ what: 'build', model: OPUS, app: 'free' }).changing, true);
+  assert.equal(estimate({ what: 'build', model: OPUS, app: 'free' }).from, 5, 'the paid change counts as a change');
+  assert.equal(estimate({ what: 'build', model: OPUS }).from, 7, 'and not as a new app');
 });
 
 test('an AI on your own computer is free', () => {
