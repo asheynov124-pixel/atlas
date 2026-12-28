@@ -112,8 +112,9 @@ function mendTrip(t: unknown): Trip | undefined {
     goal: text(trip.goal) ?? "",
     stops: fixed.every((s, i) => s === had[i]) ? had : fixed,
     cap: num(trip.cap) ?? DEFAULT_CAP,
-    paid: num(trip.paid) ?? 0,
-    now: num(trip.now) ?? 0,
+    // With its place lost it's followed again from the start, which adds up what it spent again too.
+    paid: num(trip.read) === undefined ? 0 : (num(trip.paid) ?? 0),
+    now: num(trip.read) === undefined ? 0 : (num(trip.now) ?? 0),
     leg: num(trip.leg) ?? 1,
     read: num(trip.read) ?? 0,
     at: num(trip.at) ?? 0,
