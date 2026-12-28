@@ -9,6 +9,7 @@ import { ModelPicker } from '../components/ModelPicker';
 import { CostHint } from '../components/CostHint';
 import { useNews } from '../components/home/news';
 import { Waiting } from '../components/home/Waiting';
+import { ArcadeDoor } from '../components/home/ArcadeDoor';
 import { Workflows } from '../components/home/Workflows';
 import { Recent } from '../components/home/Recent';
 
@@ -151,6 +152,7 @@ export default function Home() {
       )}
       {flows && <Waiting news={news} />}
       <Recent library={library} limit={limit} />
+      <ArcadeDoor />
       {flows && <Workflows news={news} />}
     </div>
   );

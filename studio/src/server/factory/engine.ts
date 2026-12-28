@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cancelRun, isWatched, startRun, type RunHandle } from '../hub.js';
+import { callOff, judge, settle } from '../arcade/chips.js';
 import { aiName, companyOf, healthOf, isLimit, LlmError, newPurse, otherCompany, pickRivals, plainError, resolveModel, stopSharing, testProvider, troubleOf, withPurse, type Purse } from '../llm/index.js';
 import { assertBudget, budgetRemaining } from '../llm/budget.js';
 import { canUse } from '../llm/health.js';
@@ -786,6 +787,7 @@ function finish(w: Work) {
   job.status = 'ready';
   const unchecked = good.filter((v) => !wasChecked(v));
   const but = !unchecked.length ? '' : unchecked.length === good.length ? ` No other AI could check ${good.length === 1 ? 'it' : 'either of them'}, so look closely.` : ` No other AI could check version ${unchecked[0].side.toUpperCase()}, so look closely at that one.`;
+  settle(job.id, judge(job));
   tell(w, (bad.length ? `${good[0].builderName}’s version is ready to try. ${bad[0].builderName}’s version didn’t work out: ${bad[0].error}` : 'Both versions are ready. Try each one, then pick your winner.') + but);
 }
 
@@ -1389,7 +1391,10 @@ export async function pickWinner(id: string, body: any): Promise<FactoryJob> {
   }
   Object.assign(job, { status: 'picked', picked: side, message: `You picked ${v.builderName}’s version${early ? ' as it is, before all the checks and fixes were done' : ''}. The other one is kept in Build.` });
   if (early) Object.assign(job, { done: [...job.done, 'ready'], step: null, doing: [], question: null, interruptions: 0, pausedBy: null });
-  if (early) keepRaceStory(job);
+  if (early) {
+    keepRaceStory(job);
+    callOff(job.id);
+  }
   saveJob(job);
   return view(job);
 }

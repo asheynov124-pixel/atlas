@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, ExternalLink, Hammer, Play, Square, Trash2 } from 'lucide-react';
-import { canFinish, canPick, isCutShort, isFinishing, LIMIT_USD, type ContinueJobRequest, type FactoryEvent, type FactoryJob as Job, type JobResponse, type Side } from '../../server/factory/types';
-import { api, ApiError, dollars, money, timeAgo } from '../lib/api';
+import { canFinish, canPick, isCutShort, isFinishing, LIMIT_USD, type ContinueJobRequest, type FactoryJob as Job, type Side } from '../../server/factory/types';
+import { api, dollars, money, timeAgo } from '../lib/api';
 import { useSpendLimit } from '../lib/store';
-import { useRun, type RunEvent } from '../lib/useRun';
 import { Badge, Button, Card, cx, EmptyState, Modal, Select, Spinner, Textarea, toast } from '../components/ui';
 import { FinishOutcome, FinishProgress, FinishReport, StartFinish, usePublicLink } from '../components/factory/Finish';
 import { finishLeads, finishState, lastFinish } from '../components/factory/finishing';
@@ -12,37 +11,16 @@ import { TryMode } from '../components/factory/Phone';
 import { useProbe } from '../components/factory/probe';
 import { Story } from '../components/factory/Story';
 import { AppChooser, StudyPanel } from '../components/factory/Study';
+import { useJob, useLive } from '../components/factory/useJob';
 import { Watch } from '../components/factory/Watch';
 import { VersionCard, VersionReport } from '../components/factory/Versions';
 import { isOver, jobBadge, letter, other } from '../components/factory/words';
 
 export default function FactoryJob() {
   const { id } = useParams();
-  const [job, setJob] = useState<Job | null>(null);
-  const [problem, setProblem] = useState<{ text: string; gone: boolean } | null>(null);
+  const { job, problem, load, take } = useJob(id);
 
-  // Replies can arrive out of order; never go back to an older copy.
-  const take = useCallback((j: Job) => setJob((cur) => (cur && cur.id === j.id && cur.updatedAt > j.updatedAt ? cur : j)), []);
-  const load = useCallback(
-    () =>
-      api
-        .get<JobResponse>(`/factory/${id}`)
-        .then((r) => {
-          take(r.job);
-          setProblem(null);
-        })
-        .catch((e) => setProblem({ text: (e as Error).message, gone: e instanceof ApiError && e.status === 404 })),
-    [id, take],
-  );
-  useEffect(() => {
-    load();
-    // Phones drop the connection in the background, so catch up when he comes back.
-    const back = () => document.visibilityState === 'visible' && load();
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [load]);
-
-  if (job && job.id === id) return <JobView key={job.id} job={job} load={load} take={take} />;
+  if (job) return <JobView key={job.id} job={job} load={load} take={take} />;
   if (!problem)
     return (
       <div className="grid place-items-center py-20">
@@ -71,53 +49,12 @@ export default function FactoryJob() {
 
 function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; take: (j: Job) => void }) {
   const nav = useNavigate();
-  const [latest, setLatest] = useState<Partial<Record<Side, string>>>({});
-  // Each run counts its own money, so what one run said never shows under the next.
-  const [spent, setSpent] = useState<{ runId: string | null; usd: number } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { latest, run, act, busy, setBusy, spentNow: liveSpent } = useLive(job, load, take);
   const [trying, setTrying] = useState<Side | null>(null);
   const [removing, setRemoving] = useState(false);
   const working = job.status === 'working';
   const now = useRef<HTMLDivElement>(null);
 
-  // Progress arrives as events; each burst of them refreshes the job once.
-  const timer = useRef<number | undefined>(undefined);
-  const refresh = () => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(load, 300);
-  };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  // Once it is over, the same run is read back, so how it was built can still be watched.
-  const run = useRun(job.runId, (ev: RunEvent) => {
-    const e = ev as FactoryEvent | { type: 'end' };
-    if (!working) return;
-    if (e.type === 'detail') setLatest((l) => ({ ...l, [e.side]: e.message }));
-    else if (e.type === 'spend') setSpent({ runId: job.runId, usd: e.spentUsd });
-    else if (e.type === 'job' || e.type === 'end') {
-      setLatest({});
-      refresh();
-    }
-  });
-  // The stream has ended but the job still says it is working: the server is starting up again.
-  useEffect(() => {
-    if (!working || run.status === 'running' || run.status === 'idle') return;
-    const t = window.setTimeout(load, 2000);
-    return () => window.clearTimeout(t);
-  }, [working, run.status, load]);
-
-  const act = async (name: string, path: string, body?: unknown) => {
-    setBusy(name);
-    try {
-      take((await api.post<JobResponse>(`/factory/${job.id}/${path}`, body)).job);
-      return true;
-    } catch (e) {
-      toast((e as Error).message, 'bad');
-      load();
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  };
   const carryOn = (body: ContinueJobRequest = {}) => act('continue', 'continue', body);
   const pick = async (side: Side) => {
     if (!(await act(`pick:${side}`, 'pick', { side }))) return;
@@ -147,7 +84,6 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
   const status = jobBadge(job.status, finishState(job));
   const finishing = isFinishing(job);
   const publicUrl = usePublicLink(job.picked && job.sides[job.picked].projectId);
-  const liveSpent = working && spent?.runId === job.runId ? spent!.usd : 0;
   // How the last run ended says it better than the same sentence twice.
   const told = !working && lastFinish(job)?.summary === job.message;
   // The story leads while it is unfolding, and steps back once there is something to try.
@@ -174,6 +110,11 @@ function JobView({ job, load, take }: { job: Job; load: () => Promise<void>; tak
             <Badge tone={status.tone}>{status.label}</Badge>
             {!told && <p className="mt-2 [overflow-wrap:anywhere]">{job.question?.text ?? job.message}</p>}
             {working && !finishing && <p className="mt-1 text-xs text-mute">{!over && `Started ${timeAgo(job.createdAt)}. `}You can close this page. It keeps going.</p>}
+            {working && !over && job.kind === 'factory' && (
+              <Link to={`/arcade/race/${job.id}`} className="tap mt-2 inline-flex text-sm font-medium text-accent">
+                Watch it on the race track
+              </Link>
+            )}
           </div>
           {working && (
             <Button size="lg" variant="outline" loading={busy === 'stop'} icon={<Square className="size-3.5" />} onClick={() => act('stop', 'stop')}>

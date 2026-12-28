@@ -1,8 +1,8 @@
 import { getAgent } from './agents/store.js';
-import { all, get } from './db.js';
+import { all } from './db.js';
 import { listJobs } from './factory/store.js';
 import { budgetRemaining, budgetStatus } from './llm/budget.js';
-import { aiName, modelFor, pricePer, resolveModel, usableProviders } from './llm/index.js';
+import { aiName, likelyRacers, pricePer, resolveModel } from './llm/index.js';
 import { HttpError } from './util.js';
 
 /**
@@ -72,6 +72,9 @@ export function range(costs: number[]): [number, number] {
   return [Math.min(low, mid * 0.8), Math.max(high, mid * 1.2)];
 }
 
+/** Below this share of a typical job's price, the work hardly started. */
+const HARDLY = 0.05;
+
 type Ran = { model: string | null; cost: number };
 
 function ran(kind: string, where = '', ...args: string[]): Ran[] {
@@ -117,7 +120,7 @@ export function estimate(q: EstimateRequest): Estimate {
     const costs = rows.flatMap((r) => {
       if (!r.model?.includes(':')) return [];
       const then = priced(work, pricePer(r.model));
-      return then > 0 && r.cost > then * 0.05 ? [(r.cost * now) / then] : [];
+      return then > 0 && r.cost > then * HARDLY ? [(r.cost * now) / then] : [];
     });
     if (costs.length < ENOUGH) return typical(work, [model]);
     return answer(...range(costs), costs.length, aiName(model));
@@ -126,9 +129,19 @@ export function estimate(q: EstimateRequest): Estimate {
   switch (q.what) {
     case 'build': {
       // A new app is a bigger job than a change to one, so each is only compared with its own kind.
-      const first = `(SELECT id FROM runs f WHERE f.kind = 'build' AND f.ref_id = runs.ref_id AND f.status = 'done' AND f.cost > 0 AND json_extract(f.input, '$.mode') = 'build' ORDER BY f.started_at, f.rowid LIMIT 1)`;
-      const changing = !!q.app && !!get("SELECT 1 FROM runs WHERE kind = 'build' AND ref_id = ? AND status = 'done' AND cost > 0 AND json_extract(input, '$.mode') = 'build'", q.app);
-      return { ...fromPast(ran('build', `AND json_extract(input, '$.mode') = 'build' AND id ${changing ? '!=' : '='} ${first}`), TYPICAL.build, resolveModel(q.model, 'build')), changing };
+      const built = new Set<string>();
+      const fresh: Ran[] = [], changes: Ran[] = [];
+      for (const r of all<Ran & { app: string }>(
+        "SELECT ref_id AS app, json_extract(input, '$.model') AS model, coalesce(cost, 0) AS cost FROM runs WHERE kind = 'build' AND status = 'done' AND json_extract(input, '$.mode') = 'build' ORDER BY started_at, rowid",
+      )) {
+        // One that hardly started leaves the app still to build. A free one doesn't: it built the app without a bill.
+        if (r.cost > 0 && r.model?.includes(':') && r.cost <= priced(TYPICAL.build, pricePer(r.model)) * HARDLY) continue;
+        (built.has(r.app) ? changes : fresh).push(r);
+        built.add(r.app);
+      }
+      const changing = !!q.app && built.has(q.app);
+      const paid = (changing ? changes : fresh).filter((r) => r.cost > 0).slice(-LOOK_BACK);
+      return { ...fromPast(paid, TYPICAL.build, resolveModel(q.model, 'build')), changing };
     }
     case 'plan':
       return fromPast(ran('build', "AND json_extract(input, '$.mode') = 'plan'"), TYPICAL.plan, resolveModel(q.model, 'plan'));
@@ -154,8 +167,7 @@ export function estimate(q: EstimateRequest): Estimate {
     }
     case 'race': {
       const done = listJobs().filter((j) => j.status === 'ready' || j.status === 'picked').slice(0, LOOK_BACK).map((j) => j.spentUsd).filter((c) => c > 0);
-      const makers = usableProviders().map((p) => modelFor(p, 'coding')).filter((m): m is string => !!m).slice(0, 2);
-      const e = done.length >= ENOUGH ? answer(...range(done), done.length, '') : typical(TYPICAL.race, makers.length === 2 ? makers : [resolveModel('build'), resolveModel('build')]);
+      const e = done.length >= ENOUGH ? answer(...range(done), done.length, '') : typical(TYPICAL.race, likelyRacers() ?? [resolveModel('build'), resolveModel('build')]);
       return upTo(e, q.limitUsd && q.limitUsd > 0 ? q.limitUsd : Infinity);
     }
     default:
