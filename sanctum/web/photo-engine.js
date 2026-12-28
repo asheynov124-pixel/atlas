@@ -429,7 +429,7 @@ function completeLevel(L, nnfIn, iterations, rnd) {
 // rgba: Uint8ClampedArray (modified in place), mask: Uint8Array (1 = erase). onStep(fraction) may return a promise.
 export async function inpaint(rgba, w, h, mask, onStep) {
   let seed = 1234567;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x80000000; }; // always below 1, so an index never runs past the end
   const img = new Float32Array(w * h * 3);
   for (let i = 0; i < w * h; i++) { img[i * 3] = rgba[i * 4]; img[i * 3 + 1] = rgba[i * 4 + 1]; img[i * 3 + 2] = rgba[i * 4 + 2]; }
   const levels = [{ img, mask, w, h }];

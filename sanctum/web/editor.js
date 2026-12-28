@@ -137,7 +137,9 @@ export async function openEditor(meta, ctx) {
     if (!silent) ctx.onDone(result || null);
   }
 
-  function dirty() { return (original && image !== original) || autoOn || !E.isIdentity(params, false) || params.rotate || params.flip || params.aspect; }
+  // On the Focus tab the blur shows live before Apply; Save keeps exactly what is on screen.
+  const focusShowing = () => tool === 'focus' && (focus.mode === 'radial' || marked);
+  function dirty() { return (original && image !== original) || autoOn || focusShowing() || !E.isIdentity(params, false) || params.rotate || params.flip || params.aspect; }
 
   async function cancel() {
     if (dirty()) {
@@ -639,10 +641,12 @@ export async function openEditor(meta, ctx) {
 
   async function finalCanvas(maxSide) {
     const g = E.geometry(image.src, image.w, image.h, params, maxSide);
-    if (E.isIdentity(params, autoOn)) return g;
+    const blur = focusShowing();
+    if (E.isIdentity(params, autoOn) && !blur) return g;
     const g2 = g.getContext('2d');
-    const data = g2.getImageData(0, 0, g.width, g.height);
-    const out = E.render(data, params, autoOn ? auto : null);
+    let out = g2.getImageData(0, 0, g.width, g.height);
+    if (!E.isIdentity(params, autoOn)) out = E.render(out, params, autoOn ? auto : null);
+    if (blur) { const keep = keepMask(g.width, g.height); if (keep) out = E.focusBlur(out, keep, focusRadius(g.width, g.height)); }
     g2.putImageData(out, 0, 0);
     return g;
   }

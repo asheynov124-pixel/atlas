@@ -192,10 +192,18 @@ export async function openTrimmer(meta, ctx) {
       let rec;
       try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); } catch (e) { reject(e); return; }
       const chunks = [];
-      let raf = 0, cancelled = false, finished = false;
+      let raf = 0, cancelled = false, finished = false, begun = false, failMsg = '', seekTimer = 0, watch = 0;
+      let lastT = -1, lastMove = Date.now();
+      // Stop cleanly, with a reason, instead of leaving the progress sheet up forever.
+      const fail = (msg) => { if (finished || cancelled) return; failMsg = msg; cancelled = true; try { rec.state !== 'inactive' ? rec.stop() : rec.onstop(); } catch { rec.onstop(); } };
+      const onHide = () => { if (document.hidden) fail('Sanctum left the screen, so trimming stopped. Tap Save to try again.'); };
       rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
       const cleanup = () => {
         cancelAnimationFrame(raf);
+        clearTimeout(seekTimer);
+        clearInterval(watch);
+        document.removeEventListener('visibilitychange', onHide);
+        video.removeEventListener('seeked', begin);
         stream.getVideoTracks().forEach((t) => t.stop());
         dropRig();
         exporting = null;
@@ -204,7 +212,7 @@ export async function openTrimmer(meta, ctx) {
         if (finished) return;
         finished = true;
         cleanup();
-        if (cancelled) { reject(new Error('cancelled')); return; }
+        if (cancelled) { reject(new Error(failMsg || 'cancelled')); return; }
         resolve(new Blob(chunks, { type: rec.mimeType || mime || 'video/mp4' }));
       };
       exporting = { cancel: () => { cancelled = true; try { rec.state !== 'inactive' ? rec.stop() : rec.onstop(); } catch { rec.onstop(); } } };
@@ -216,14 +224,31 @@ export async function openTrimmer(meta, ctx) {
         if (t >= end || video.ended) { try { rec.stop(); } catch { rec.onstop(); } return; }
         raf = requestAnimationFrame(draw);
       };
-      const begin = () => {
+      function begin() {
+        if (begun || cancelled) return;
+        begun = true;
+        clearTimeout(seekTimer);
         video.removeEventListener('seeked', begin);
         g.drawImage(video, 0, 0, c.width, c.height);
         rig.started = true;
         rec.start(500);
-        video.play().then(() => { raf = requestAnimationFrame(draw); }).catch((e) => { cancelled = true; try { rec.stop(); } catch { /* ignore */ } reject(e); });
+        video.play().then(() => { raf = requestAnimationFrame(draw); }).catch((e) => fail(e.message || 'the video would not play'));
+        // Watchdog: nudge a paused clip back to playing; give up if it stops moving for good.
+        watch = setInterval(() => {
+          if (finished || cancelled) return;
+          const t = video.currentTime;
+          if (t !== lastT) { lastT = t; lastMove = Date.now(); return; }
+          if (video.paused && !video.ended) video.play().catch(() => {});
+          if (Date.now() - lastMove > 6000) fail('The video stopped playing, so trimming stopped. Tap Save to try again.');
+        }, 1000);
+      }
+      document.addEventListener('visibilitychange', onHide);
+      const seek = () => {
+        if (Math.abs(video.currentTime - start) < 0.02) { begin(); return; }
+        video.addEventListener('seeked', begin);
+        seekTimer = setTimeout(begin, 2000); // iPhone can drop the seek event; start anyway
+        video.currentTime = start;
       };
-      const seek = () => { video.addEventListener('seeked', begin); video.currentTime = start; };
       if (video.readyState >= 1) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
     });
   }
