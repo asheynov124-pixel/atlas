@@ -96,6 +96,12 @@ const MIGRATIONS: string[] = [
   `,
   `CREATE TABLE app_tests (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL);
    CREATE INDEX app_tests_project ON app_tests (project_id, created_at);`,
+  `CREATE TABLE app_shares (
+     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, link TEXT NOT NULL UNIQUE, name TEXT NOT NULL, passcode TEXT NOT NULL,
+     version INTEGER NOT NULL DEFAULT 1, own_data INTEGER NOT NULL DEFAULT 1, ai_per_day INTEGER NOT NULL DEFAULT 0,
+     ends_at INTEGER NOT NULL, off_at INTEGER, opens INTEGER NOT NULL DEFAULT 0, last_opened_at INTEGER, created_at INTEGER NOT NULL
+   );
+   CREATE INDEX app_shares_project ON app_shares (project_id, created_at);`,
 ];
 
 export function db(): DatabaseSync {

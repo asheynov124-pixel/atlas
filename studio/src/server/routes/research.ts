@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { all, get, run as dbRun } from '../db.js';
 import { startRun, cancelRun } from '../hub.js';
+import { resolveModel } from '../llm/index.js';
 import { id, HttpError, slugify } from '../util.js';
 import { runResearch, type Report } from '../research/pipeline.js';
 import { SOURCE_PACKS } from '../research/search.js';
@@ -19,7 +20,7 @@ function start(query: string, opts: { mode?: string; pack?: string; model?: stri
   const rid = id('res_');
   const mode = opts.mode === 'quick' ? 'quick' : 'deep';
   const pack = opts.pack && SOURCE_PACKS[opts.pack] ? opts.pack : 'web';
-  const runH = startRun('research', { refId: rid, title: query.slice(0, 140), input: { mode, pack } });
+  const runH = startRun('research', { refId: rid, title: query.slice(0, 140), input: { mode, pack, model: resolveModel(opts.model, 'research') } });
   const now = Date.now();
   dbRun(
     'INSERT INTO research (id, query, mode, status, report, run_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

@@ -19,7 +19,7 @@ export { monthSpend, budgetStatus } from './budget.js';
 export { isLimit, plainError, troubleOf } from './errors.js';
 export { healthOf } from './health.js';
 export { newPurse, stopSharing, withPurse, type Purse } from './purse.js';
-export { chosenModel, otherCompany, resolveModel, resolveVerifier, switchNote } from './switch.js';
+export { chosenModel, modelFor, otherCompany, resolveModel, resolveVerifier, switchNote, usableProviders } from './switch.js';
 export { aiName, companyOf } from './providers.js';
 
 const ADAPTERS: Record<string, ProviderAdapter> = {
@@ -52,6 +52,12 @@ function runsLocally(providerId: string) {
 }
 
 const listPrice = (provider: string, model: string): [number, number] => priceFor(provider, model) ?? (runsLocally(provider) ? [0, 0] : UNKNOWN_PRICE);
+
+/** USD per 1M tokens in and out, for the model a reference like "openai:gpt-5.2" names. */
+export function pricePer(ref: string): [number, number] {
+  const { provider, model } = parseModelRef(ref);
+  return listPrice(provider, model);
+}
 
 export function costOf(provider: string, model: string, u: Usage): number | null {
   if (u.costUsd != null) return u.costUsd;

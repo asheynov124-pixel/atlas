@@ -45,9 +45,9 @@ app.onError((err, c) => {
   return c.json({ error: err.message || 'Internal error' }, 500);
 });
 
-// Sandboxed previews and published apps carry their own CSP; everything else gets strict headers.
+// Sandboxed previews, published apps and private links carry their own CSP; everything else gets strict headers.
 app.use('*', async (c, next) => {
-  if (c.req.path.startsWith('/preview/') || c.req.path.startsWith('/apps/')) return next();
+  if (/^\/(preview|apps|s)\//.test(c.req.path)) return next();
   return secureHeaders({ crossOriginEmbedderPolicy: false, contentSecurityPolicy: undefined, xFrameOptions: 'SAMEORIGIN' })(c, next);
 });
 app.use('*', async (c, next) => {

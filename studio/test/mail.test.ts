@@ -263,6 +263,18 @@ test('calendar: a time with no zone is that time where you are, wherever the ser
   assert.deepEqual(at(';TZID=Nowhere:20270115T093000'), ['2027-01-15 09:30']);
 });
 
+test('calendar: every time goes by its own zone, not the one the event starts in', () => {
+  const from = momentOf('2027-01-14', '00:00', NY), to = momentOf('2027-01-28', '00:00', NY);
+  const show = (events: string[]) => itemsIn(['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flatMap((e) => ['BEGIN:VEVENT', ...e.split('\n'), 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n'), 'Home', from, to, NY).items.map((i) => `${i.date} ${i.time}-${i.end} ${i.title}`);
+  // Leaves New York at 9:00 and lands in Chicago at 10:30 there, which is 11:30 here.
+  assert.deepEqual(show(['UID:a\nDTSTART;TZID=America/New_York:20270115T090000\nDTEND;TZID=America/Chicago:20270115T103000\nSUMMARY:Flight']), ['2027-01-15 09:00-11:30 Flight']);
+  // The moved one names its old time in New York and its new one in Chicago. The old one must not show as well.
+  assert.deepEqual(
+    show(['UID:b\nDTSTART;TZID=America/New_York:20270115T090000\nDTEND;TZID=America/New_York:20270115T100000\nRRULE:FREQ=WEEKLY;COUNT=2\nSUMMARY:Class', 'UID:b\nRECURRENCE-ID;TZID=America/New_York:20270122T090000\nDTSTART;TZID=America/Chicago:20270123T090000\nDTEND;TZID=America/Chicago:20270123T100000\nSUMMARY:Class, moved']),
+    ['2027-01-15 09:00-10:00 Class', '2027-01-23 10:00-11:00 Class, moved'],
+  );
+});
+
 test('calendar: an entry that can never be read is left out, and the others still show', async () => {
   const from = momentOf('2027-01-14', '00:00', NY), to = momentOf('2027-01-28', '00:00', NY);
   const file = (n: string, extra = '', start = '20270115T150000Z') => ({ calendar: 'Work', ics: `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:${n}\r\nDTSTART:${start}\r\n${extra}SUMMARY:${n}\r\nEND:VEVENT\r\nEND:VCALENDAR` });

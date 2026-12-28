@@ -27,6 +27,10 @@ Each is on the Home page, starts only when you tap it, and works through to a fi
 - **Buy a house or walk away.** Paste a listing for a two-to-four-family house, or add screenshots. It checks official records and the town's rent rules, then code works out the mortgage, the monthly money and a worst case. You get a yes or no, the highest price to offer, and a spreadsheet with live formulas. Built for New Jersey; elsewhere it says what it couldn't look up.
 - **Kill my trade.** Name a stock you want to buy, how much, why you like it and when you'd get out. It checks each reason against company papers and news, has two rival AIs argue that it loses money, and works out what you could lose from how far that stock has really fallen before. You get one answer: killed, survived or can't tell. Weeks later it shows what the stock really did. It never places a trade.
 
+**The price before you start.** Builds, plans, research, documents, agents and races say what they will probably cost beside the button that starts them. It comes from your own finished work of the same kind, put into the prices of the AI you picked, or from typical figures until there are three finished ones. It warns you when what is left of the month won't cover it.
+
+**Private sharing.** **Share** in an app makes a link for one person, with its own passcode and an end date. They get their own empty copy of the app's information, or share yours. AI is off for them unless you turn it on (then 20 requests a day, paid by you). Turning a link off, changing its passcode or letting it end also stops a page that is already open.
+
 Each race has its own spending limit ($5 unless you change it, $25 at most), and so does each run of Finish it. Each house has one too ($1, $5 at most), as does each trade ($2, $10 at most), and the monthly limit covers everything. A race carries on after a restart from its last finished step. Nothing is published unless you publish it.
 
 #### How "Buy a house or walk away" decides

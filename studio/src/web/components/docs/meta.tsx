@@ -8,7 +8,7 @@ export const DOC_META: Record<DocType, { label: string; plural: string; icon: ty
     plural: 'Documents & memos',
     icon: FileType2,
     color: 'text-sky-400',
-    placeholder: 'A legal memo on whether a NJ LLC member can be held personally liable for the company’s debts…',
+    placeholder: 'A one-page guide to our house for the pet sitter: feeding times, the vet’s number and the tricky back door…',
     blurb: 'Memos, letters, briefs and reports. Exports to Word and PDF.',
   },
   slides: {
@@ -32,7 +32,7 @@ export const DOC_META: Record<DocType, { label: string; plural: string; icon: ty
     plural: 'Whiteboards',
     icon: PenTool,
     color: 'text-violet-400',
-    placeholder: 'A litigation timeline from complaint to trial with discovery deadlines highlighted…',
+    placeholder: 'A timeline of our kitchen renovation from first quote to first dinner, with the payment dates highlighted…',
     blurb: 'Flowcharts, timelines, mind maps and diagrams you can keep drawing on.',
   },
   animation: {

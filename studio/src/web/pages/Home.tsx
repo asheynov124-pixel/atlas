@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { useShared, useSpendLimit } from '../lib/store';
 import { cx, toast } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
+import { CostHint } from '../components/CostHint';
 import { useNews } from '../components/home/news';
 import { Waiting } from '../components/home/Waiting';
 import { Workflows } from '../components/home/Workflows';
@@ -14,11 +15,14 @@ import { Recent } from '../components/home/Recent';
 type Intent = 'build' | 'research' | 'doc' | 'agent';
 
 const INTENTS: { id: Intent; label: string; icon: any; placeholder: string }[] = [
-  { id: 'build', label: 'Build an app', icon: Hammer, placeholder: 'A client-intake portal for a law firm with a conflicts check, document upload and a dashboard…' },
-  { id: 'research', label: 'Deep research', icon: Telescope, placeholder: 'What is the current NJ standard for piercing the corporate veil, and how have courts applied it since 2020?' },
-  { id: 'doc', label: 'Make a document', icon: FileText, placeholder: 'A 10-slide deck explaining our litigation budget for Q1, with a chart of spend by matter…' },
-  { id: 'agent', label: 'Create an agent', icon: Bot, placeholder: 'An agent that checks new NJ Appellate Division opinions every morning and sums up any on spoliation…' },
+  { id: 'build', label: 'Build an app', icon: Hammer, placeholder: 'A family dinner planner that suggests meals, builds the shopping list and remembers who hates mushrooms…' },
+  { id: 'research', label: 'Deep research', icon: Telescope, placeholder: 'Are heat pumps worth it in a cold climate? Compare real running costs, comfort and rebates…' },
+  { id: 'doc', label: 'Make a document', icon: FileText, placeholder: 'A 10-slide deck for our summer road trip, with a day-by-day plan, a map and a budget…' },
+  { id: 'agent', label: 'Create an agent', icon: Bot, placeholder: 'An agent that checks cheap flights to Lisbon every morning and tells me when the price drops…' },
 ];
+
+/** What each button starts, for the price. */
+const COSTS = { build: 'build', research: 'research', doc: 'doc', agent: 'draft' } as const;
 
 const DOC_TYPES = [
   { id: 'memo', label: 'Memo / doc' },
@@ -135,6 +139,7 @@ export default function Home() {
           </button>
         </div>
       </div>
+      <CostHint className="mt-2 px-2.5 md:px-3" what={COSTS[intent]} model={model} mode={depth} type={docType} />
 
       {noKeys && (
         <div className="mt-4 px-2.5 md:px-3 text-sm">

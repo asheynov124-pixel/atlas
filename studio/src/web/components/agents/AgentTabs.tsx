@@ -5,6 +5,7 @@ import { api, money, timeAgo } from '../../lib/api';
 import { useRun } from '../../lib/useRun';
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Tabs, Textarea, Toggle, cx, toast, Spinner } from '../ui';
 import { Markdown } from '../Markdown';
+import { CostHint } from '../CostHint';
 import { ModelPicker } from '../ModelPicker';
 import { Timeline } from '../Timeline';
 import { DiffView, RunViewer, Score, ScoreChart, StatusBadge } from './common';
@@ -64,6 +65,7 @@ export function PlaygroundTab({ agent }: { agent: any }) {
             {researcher ? 'Start research program' : 'Run'}
           </Button>
         </div>
+        <CostHint className="mt-2 px-1" what="agent" agent={agent.id} model={model || undefined} />
       </Card>
 
       {runId && (

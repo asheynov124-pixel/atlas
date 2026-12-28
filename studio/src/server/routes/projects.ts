@@ -26,6 +26,7 @@ import {
 import { activeRunFor, refuseDuringWorkflow, startTurn, type TurnInput } from '../builder/agent.js';
 import { bundleProject, formatErrors } from '../builder/bundler.js';
 import { renderApp } from '../builder/serve.js';
+import { createShare, deleteShare, listShares, newPasscode, updateShare } from '../builder/shares.js';
 import { execIn } from '../agent/tools/shell.js';
 import { runtimeToken } from '../auth.js';
 
@@ -187,6 +188,21 @@ router.post('/:id/publish', async (c) => {
   if (!check.ok) throw new HttpError(400, `Fix the build errors before publishing:\n${formatErrors(check)}`);
   run('UPDATE projects SET publish_slug = ?, published_at = ? WHERE id = ?', s, Date.now(), pid);
   return c.json({ published: true, slug: s, path: `/apps/${s}/`, url: config.publicUrl ? `${config.publicUrl}/apps/${s}/` : null });
+});
+
+// Private links, one for each person.
+router.get('/:id/shares', (c) => c.json({ shares: listShares(getProject(c.req.param('id')).id), suggested: newPasscode() }));
+router.post('/:id/shares', async (c) => {
+  const pid = getProject(c.req.param('id')).id;
+  const body = await c.req.json();
+  const check = await bundleProject(projectDir(pid), { noCache: true });
+  if (!check.ok) throw new HttpError(400, `Fix the build errors before sharing:\n${formatErrors(check)}`);
+  return c.json(createShare(pid, body));
+});
+router.patch('/:id/shares/:sid', async (c) => c.json(updateShare(c.req.param('id'), c.req.param('sid'), await c.req.json())));
+router.delete('/:id/shares/:sid', (c) => {
+  deleteShare(c.req.param('id'), c.req.param('sid'));
+  return c.json({ ok: true });
 });
 
 /**

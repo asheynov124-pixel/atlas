@@ -4,6 +4,7 @@ import { Bot, Brain, Plus, Sparkles, Store, Telescope, Scale, Code2, Sunrise, Ba
 import { api, money, timeAgo } from '../lib/api';
 import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, Textarea, toast, Spinner } from '../components/ui';
 import { ModelPicker } from '../components/ModelPicker';
+import { CostHint } from '../components/CostHint';
 import { KIND_LABEL, StatusBadge } from '../components/agents/common';
 
 const ICONS: Record<string, any> = { telescope: Telescope, scale: Scale, brain: Brain, code: Code2, sunrise: Sunrise, chart: BarChart3, mail: Mail };
@@ -185,12 +186,13 @@ function DraftModal({ open, onClose }: { open: boolean; onClose: () => void }) {
           autoFocus
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Every weekday at 7:30, check for new NJ Appellate Division opinions on spoliation and summary judgment, summarise the holdings and skip anything I've already seen."
+          placeholder="Every weekday at 7:30, check for new open-source tools for home automation, sum up the three best and skip anything I've already seen."
         />
         <Field label="Model that designs the agent">
           <ModelPicker value={model} onChange={setModel} allowRoles />
         </Field>
         <p className="text-xs text-faint">Atlas writes the system prompt, picks the tools and a model, creates starter test cases in the Lab, and suggests a schedule (off until you turn it on).</p>
+        <CostHint what="draft" model={model} after="to design it. Each run costs extra." />
       </div>
     </Modal>
   );
