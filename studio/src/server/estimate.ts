@@ -2,7 +2,7 @@ import { getAgent } from './agents/store.js';
 import { all } from './db.js';
 import { listJobs } from './factory/store.js';
 import { budgetRemaining, budgetStatus } from './llm/budget.js';
-import { aiName, modelFor, pricePer, resolveModel, usableProviders } from './llm/index.js';
+import { aiName, likelyRacers, pricePer, resolveModel } from './llm/index.js';
 import { HttpError } from './util.js';
 
 /**
@@ -167,8 +167,7 @@ export function estimate(q: EstimateRequest): Estimate {
     }
     case 'race': {
       const done = listJobs().filter((j) => j.status === 'ready' || j.status === 'picked').slice(0, LOOK_BACK).map((j) => j.spentUsd).filter((c) => c > 0);
-      const makers = usableProviders().map((p) => modelFor(p, 'coding')).filter((m): m is string => !!m).slice(0, 2);
-      const e = done.length >= ENOUGH ? answer(...range(done), done.length, '') : typical(TYPICAL.race, makers.length === 2 ? makers : [resolveModel('build'), resolveModel('build')]);
+      const e = done.length >= ENOUGH ? answer(...range(done), done.length, '') : typical(TYPICAL.race, likelyRacers() ?? [resolveModel('build'), resolveModel('build')]);
       return upTo(e, q.limitUsd && q.limitUsd > 0 ? q.limitUsd : Infinity);
     }
     default:

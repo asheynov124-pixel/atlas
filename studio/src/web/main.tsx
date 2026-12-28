@@ -20,6 +20,7 @@ const Agents = lazy(() => import('./pages/Agents'));
 const AgentEditor = lazy(() => import('./pages/AgentEditor'));
 const Lab = lazy(() => import('./pages/Lab'));
 const Marketplace = lazy(() => import('./pages/Marketplace'));
+const Arcade = lazy(() => import('./pages/Arcade'));
 const Factory = lazy(() => import('./pages/Factory'));
 const FactoryJob = lazy(() => import('./pages/FactoryJob'));
 const Duel = lazy(() => import('./pages/Duel'));
@@ -82,6 +83,11 @@ function App() {
         <Route path="/lab" element={page(<Lab />)} />
         <Route path="/lab/:id" element={page(<Lab />)} />
         <Route path="/market" element={page(<Marketplace />)} />
+        <Route path="/arcade" element={page(<Arcade room="spin" />, true)} />
+        <Route path="/arcade/race" element={page(<Arcade room="garage" />, true)} />
+        <Route path="/arcade/race/:id" element={page(<Arcade room="race" />, true)} />
+        <Route path="/arcade/practice" element={page(<Arcade room="practice" />, true)} />
+        <Route path="/arcade/shelf" element={page(<Arcade room="shelf" />, true)} />
         <Route path="/factory" element={page(<Factory />)} />
         <Route path="/factory/:id" element={page(<FactoryJob />)} />
         <Route path="/duel" element={page(<Duel />)} />

@@ -22,6 +22,7 @@ The **Test** tab in Build opens the app in a real browser on the server at phone
 Each is on the Home page, starts only when you tap it, and works through to a finished result with the page closed. All five can be switched off in **Settings**.
 
 - **App factory.** One sentence becomes a plan. Two AIs from different companies each build it, a third checks both by reading how they are made, and the problems go back to be fixed. You try both and pick one. Your page also tests each version at iPhone size while it is open. Tap **Finish it** on the one you picked, and one AI fixes what is left while an AI from another company tries to break it, until no serious problems are known or it reaches its limit. You get a list of what was fixed and what wasn't. If you change the app in Build afterwards, it says those results are out of date.
+- **Arcade** (`/arcade`). A playful way into the same races. Spin for an idea, which is free. Put play chips on the car you think will pass more checks, and watch both AIs think and build side by side. Chips start at 100, live on the server so every device agrees, and can't be bought or sold. A practice race costs nothing and builds nothing. A real race spends real money, and shows the price and its limit first. Finished apps become cards on a shelf, and the metal comes from real checks: the race's, or the free app test's.
 - **Clone and beat.** The same race, but the plan comes from what people complain about in an existing app's reviews. The new app has its own name and look.
 - **Forecast duel.** You and three AIs each give a chance for next week's economic numbers before they come out. Code does the scoring, from the published figures. An optional switch starts one every week.
 - **Buy a house or walk away.** Paste a listing for a two-to-four-family house, or add screenshots. It checks official records and the town's rent rules, then code works out the mortgage, the monthly money and a worst case. You get a yes or no, the highest price to offer, and a spreadsheet with live formulas. Built for New Jersey; elsewhere it says what it couldn't look up.
@@ -126,6 +127,7 @@ studio/
     builder/           projects on disk, instant esbuild previews, sandboxed serving, plan/build agent
     research/          search engines, page/PDF reading, passage ranking, verification, case-cite checks
     docs/              document models, AI generators, DOCX/PPTX/XLSX exporters, formula engine
+    arcade/            play chips, race results and card metals for the Arcade
     factory/, duel/, house/, trade/
                        the five workflows: app factory, clone and beat, forecast duel, buy a house, kill my trade
     marketplace/       GitHub / MCP-registry search and install handlers

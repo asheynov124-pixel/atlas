@@ -1,0 +1,192 @@
+@import url('https://fonts.googleapis.com/css2?family=Bowlby+One&display=swap');
+
+/* The Arcade has its own fixed look, day or night, so nothing here uses the app's colours. */
+.arcade {
+  --red: #c8102e;
+  --deep: #7a0a1e;
+  --gold: #ffc400;
+  --night: #22060c;
+  --teal: #0f9d94;
+  --c1: #9c0a22;
+  --c2: #c4122f;
+  --c3: #b10d29;
+  --cell: 62px;
+  height: 100%;
+  overflow: hidden auto;
+  container-type: inline-size;
+  position: relative;
+  color: #fff;
+  color-scheme: only light;
+  font-size: 1rem;
+  line-height: 1.45;
+  background: var(--c3) repeating-linear-gradient(90deg, var(--c1) 0, var(--c2) 26px, var(--c3) 40px, var(--c1) 56px);
+  background-attachment: local;
+}
+.arcade.high { --red: #0b6e4f; --deep: #06392b; --night: #04211a; --c1: #07513b; --c2: #0c7655; --c3: #096247; }
+.arcade :is(h1, h2, .act, .back, .card-face > b) { font-family: 'Bowlby One', Impact, sans-serif; font-weight: 400; line-height: 1.08; }
+.arcade :is(button, a, textarea, select):focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.arcade .wrap { max-width: 35rem; margin: auto; padding: 0 1rem calc(2rem + env(safe-area-inset-bottom)); }
+.arcade .title { font-size: clamp(1.6rem, 7.6cqw, 2.3rem); margin-top: 1.1rem; text-shadow: 0 3px 0 var(--deep); text-wrap: balance; }
+.arcade .note { font-size: 0.9375rem; margin-top: 0.9rem; }
+
+.arcade .top { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem max(0.75rem, calc(50% - 17rem)); background: var(--night); }
+.arcade .room { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.9rem; border-radius: 0.8rem; font-weight: 700; }
+.arcade .room.on { background: var(--gold); color: #22060c; }
+.arcade .chips { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 1.1rem; min-width: 4rem; font-variant-numeric: tabular-nums; }
+.arcade .chips i { width: 24px; height: 24px; border-radius: 50%; background: var(--gold); border: 5px dashed var(--deep); outline: 2px solid var(--gold); }
+
+.arcade .act { display: grid; place-items: center; width: 100%; min-height: 3.6rem; margin-top: 1rem; padding: 0.4rem 1rem; border-radius: 1.1rem; background: linear-gradient(#ffdc52, #ffb700); color: #22060c; font-size: 1.3rem; text-align: center; box-shadow: 0 6px 0 #9a6700; transition: transform 0.08s, box-shadow 0.08s; }
+.arcade .act:active { transform: translateY(4px); box-shadow: 0 2px 0 #9a6700; }
+.arcade .act:disabled { opacity: 0.6; }
+.arcade .act.red { background: linear-gradient(#f0405c, #b80e2a); color: #fff; box-shadow: 0 6px 0 #5b0716; }
+.arcade .act.white { background: #fff; box-shadow: 0 6px 0 #cdb2b8; }
+
+@container (max-width: 359px) {
+  .arcade .top { gap: 0; padding-inline: 0.25rem; }
+  .arcade .room { padding: 0 0.6rem; }
+}
+
+/* the slot machine */
+.arcade .mach { margin-top: 0.9rem; border-radius: 34px 34px 22px 22px; padding: 12px; color: #22060c; background: linear-gradient(#ffd84d, #e89b00); box-shadow: 0 9px 0 #8a5a00, 0 16px 0 rgb(34 6 12 / 0.35); }
+.arcade .sign { position: relative; padding: 24px 20px 22px; border-radius: 24px 24px 8px 8px; background: var(--deep); color: #fff; text-align: center; }
+.arcade .sign h1 { font-size: clamp(1.35rem, 6.6cqw, 2.3rem); color: var(--gold); text-wrap: balance; }
+.arcade .bulbs { --g: radial-gradient(circle, #fff6c8 0 3.5px, #ffc400 4px 5px, transparent 6px); position: absolute; inset: 4px; pointer-events: none; background: var(--g) 9px 0 / 18px 16px repeat-x, var(--g) 9px 100% / 18px 16px repeat-x; animation: arc-blink 0.9s steps(1) infinite; }
+.arcade .bulbs + .bulbs { background-position: 0 0, 0 100%; opacity: 0.35; animation-delay: -0.45s; }
+.arcade .cab { display: grid; grid-template-columns: minmax(0, 1fr) 46px; gap: 10px; margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--deep); }
+.arcade .reels { display: grid; gap: 8px; }
+.arcade .row { display: grid; grid-template-columns: minmax(0, 1fr) 60px; gap: 8px; }
+.arcade .win { position: relative; height: var(--cell); overflow: hidden; border-radius: 12px; background: #fff; }
+.arcade .win::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(34 6 12 / 0.5), transparent 30%, transparent 70%, rgb(34 6 12 / 0.5)); }
+.arcade .cell { display: flex; align-items: center; gap: 8px; height: var(--cell); padding: 0 10px; font-weight: 700; font-size: clamp(0.95rem, 4.4cqw, 1.2rem); line-height: 1.12; }
+.arcade .cell svg { width: 42px; height: 42px; flex: none; padding: 5px; border-radius: 10px; background: var(--red); }
+.arcade .hold { border-radius: 12px; font-size: 0.9375rem; font-weight: 700; color: #fff; background: linear-gradient(#e2314d, #a90c26); box-shadow: 0 4px 0 #3f0410; }
+.arcade .hold[aria-pressed='true'] { background: linear-gradient(#128a82, #0a6d67); transform: translateY(3px); box-shadow: 0 1px 0 #3f0410; }
+.arcade .lever { position: relative; }
+.arcade .lever i { position: absolute; left: 50%; bottom: 12px; width: 12px; height: calc(100% - 52px); margin-left: -6px; border-radius: 6px; background: linear-gradient(90deg, #fff, #a99); transform-origin: bottom; transition: transform 0.25s; }
+.arcade .lever i::before { content: ''; position: absolute; top: -34px; left: -14px; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b8, var(--gold) 45%, #c98a00); }
+.arcade .lever::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 0; height: 26px; border-radius: 8px; background: linear-gradient(#ffd84d, #c98a00); }
+.arcade .lever.down i { transform: scaleY(0.35); }
+.arcade .ticket { --hole: radial-gradient(circle 10px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat; display: grid; grid-template-columns: 60px 1fr; gap: 14px; align-items: center; margin-top: 1.7rem; padding: 14px 24px; background: #fff6da; color: #22060c; -webkit-mask: var(--hole); mask: var(--hole); }
+.arcade .ticket svg { width: 60px; padding: 8px; border-radius: 14px; background: var(--red); }
+.arcade .idea { font-size: 1.15rem; font-weight: 700; line-height: 1.22; }
+.arcade .on-red, .arcade .on-red * { color: #fff; }
+.arcade .on-red { font-size: 0.9375rem; }
+.arcade .on-paper { font-size: 0.9375rem; color: #4d2a31; }
+.arcade .on-paper .text-ink { color: #22060c; }
+.arcade .on-paper .text-warn { color: #8a3d00; }
+
+/* the garage */
+.arcade .going { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; margin-top: 0.5rem; padding: 0.4rem 1rem; border-radius: 0.9rem; background: #0a6d67; }
+.arcade .bays { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 0.9rem; }
+.arcade .bay { position: relative; overflow: hidden; padding-bottom: 0.7rem; border: 5px solid #59424f; border-radius: 22px 22px 14px 14px; font-size: 1.2rem; font-weight: 700; background: linear-gradient(#3b2a35, #221620 62%, #5f4e57 62%, #45353f); }
+.arcade .bay::before { content: ''; position: absolute; left: 8%; right: 8%; top: 0; height: 66%; opacity: 0.25; clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); background: linear-gradient(rgb(255 240 190 / 0.75), rgb(255 240 190 / 0)); }
+.arcade .bay .car { position: relative; display: block; width: 94%; margin: 38px auto 6px; }
+.arcade .bay .wheel { animation: none; }
+.arcade .bay small { font-size: 0.875rem; font-weight: 500; }
+.arcade .bay[aria-pressed='true'] { border-color: var(--gold); }
+.arcade .bay[aria-pressed='true']::before { opacity: 1; }
+.arcade .bay em { position: absolute; z-index: 1; top: 8px; left: 50%; transform: translateX(-50%); padding: 2px 10px; border-radius: 20px; white-space: nowrap; font-size: 0.875rem; font-style: normal; background: var(--gold); color: #22060c; }
+.arcade .bets { display: flex; align-items: center; gap: 9px; margin-top: 1.1rem; }
+.arcade .bets p { flex: 1; min-width: 0; line-height: 1.25; }
+.arcade .bets button { width: 52px; height: 52px; flex: none; border: 5px dashed #fff; border-radius: 50%; font-weight: 700; background: var(--deep); box-shadow: 0 4px 0 var(--night); }
+.arcade .bets button[aria-pressed='true'] { color: #22060c; border-color: #22060c; background: var(--gold); transform: translateY(-3px); box-shadow: 0 7px 0 var(--night); }
+.arcade .bets button:disabled { opacity: 0.45; }
+.arcade .real { margin-top: 1.6rem; padding: 1.1rem; border-radius: 1.2rem; background: #fff6da; color: #22060c; }
+.arcade .real h2 { font-size: 1.35rem; margin-bottom: 0.3rem; }
+.arcade .real label { display: block; font-weight: 700; margin-top: 0.8rem; }
+.arcade .real label.limit { display: flex; align-items: center; gap: 0.75rem; }
+.arcade .real textarea { display: block; width: 100%; margin-top: 0.35rem; padding: 0.65rem 0.8rem; border: 2px solid #22060c; border-radius: 0.8rem; background: #fff; font-size: 1rem; resize: vertical; }
+.arcade .real textarea::placeholder { color: #75545b; }
+.arcade .real select { color: #22060c; background: #fff; border: 2px solid #22060c; }
+
+/* the race */
+.arcade .scene { position: relative; height: 208px; overflow: hidden; background: #5a3242; }
+.arcade :is(.stand, .road, .kerb, .lines) { position: absolute; left: 0; width: calc(100% + 480px); }
+.arcade .stand { top: 24px; height: 92px; background-repeat: repeat-x; animation: arc-roll 9s linear infinite; }
+.arcade .road { top: 112px; height: 96px; background: linear-gradient(#6a5b6a, #3d333f); }
+.arcade .kerb { height: 9px; background: repeating-linear-gradient(90deg, #fff 0 30px, var(--red) 30px 60px); animation: arc-roll 2s linear infinite; }
+.arcade .lines { top: 154px; height: 5px; background: repeating-linear-gradient(90deg, #fff 0 48px, transparent 48px 96px); animation: arc-roll 2s linear infinite; }
+.arcade .racer { --w: min(150px, 38cqw); position: absolute; top: 97px; width: var(--w); transition: left 0.9s ease-in-out; }
+.arcade .racer.car-b { --w: min(158px, 40cqw); top: 145px; }
+.arcade .racer .car { display: block; width: 100%; animation: arc-bump 0.26s infinite alternate; }
+.arcade .wheel { transform-box: fill-box; transform-origin: center; animation: arc-turn 0.4s linear infinite; }
+.arcade .puff { position: absolute; left: -16px; bottom: 12px; width: 16px; height: 16px; border-radius: 50%; background: #fff; animation: arc-puff 0.6s linear infinite; }
+.arcade .puff + .puff { animation-delay: -0.3s; }
+.arcade .idle .puff { display: none; }
+.arcade :is(.halt, .idle) * { animation-play-state: paused; }
+.arcade .gate { position: absolute; top: 50px; bottom: 0; left: 110%; width: 44px; background: repeating-conic-gradient(#fff 0 25%, #22060c 0 50%) 0 0 / 22px 22px; transition: left 0.8s ease-out; }
+.arcade .gate.in { left: 84%; }
+.arcade .call { position: absolute; inset: 0 0 auto; min-height: 36px; padding: 6px 1rem; text-align: center; font-weight: 600; background: var(--night); }
+.arcade .legs { position: relative; height: 44px; margin: 10px 6px 0; }
+.arcade .legs::before { content: ''; position: absolute; inset: 8px 0 auto; height: 10px; border-radius: 5px; background: var(--night); }
+.arcade .legs i { position: absolute; top: 0; width: 26px; height: 26px; margin-left: -13px; border: 4px solid #fff; border-radius: 50%; transition: left 0.9s ease-in-out; }
+.arcade .legs div { position: absolute; inset: 27px 0 auto; display: grid; font-size: 0.875rem; font-weight: 700; text-align: center; }
+.arcade .pits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.arcade .pit { display: flex; flex-direction: column; padding: 7px 9px 10px; border-top: 7px solid; border-radius: 20px; background: var(--night); }
+.arcade .pit header { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; font-size: 1.0625rem; }
+.arcade .pit header b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arcade .pit header span { flex: none; font-size: 0.9375rem; font-weight: 600; }
+.arcade .bubble { position: relative; margin: 6px 0 11px; border-radius: 14px; background: #fff; color: #22060c; }
+.arcade .bubble { height: 112px; padding: 8px 10px; }
+.arcade .bubble p { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.9375rem; font-weight: 500; line-height: 1.28; overflow-wrap: anywhere; }
+.arcade .bubble::after { content: ''; position: absolute; bottom: -9px; left: 50%; margin-left: -9px; border: 9px solid transparent; border-top-color: #fff; border-bottom: 0; }
+.arcade .pit footer { order: 9; margin-top: 7px; font-size: 0.875rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arcade .drawn { display: block; width: 100%; max-width: 150px; margin: auto; }
+.arcade .drawn g { opacity: 0; transform: translateY(8px); transition: 0.35s; }
+.arcade .drawn g.on { opacity: 1; transform: none; }
+.arcade .typing { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding: 10px; background: #1b1216; color: #9fe8b0; }
+.arcade .typing pre { margin-bottom: auto; font: 500 11px/1.4 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.arcade .typing p { margin: auto; text-align: center; font-size: 0.875rem; color: #fff; }
+.arcade :is(.small, .cheer) { width: 100%; min-height: 2.75rem; margin-top: 8px; border-radius: 0.8rem; font-weight: 700; background: #fff; color: #22060c; }
+.arcade .small.gold { background: var(--gold); }
+.arcade .cheer { min-height: 3.3rem; margin-top: 14px; font-size: 1.1rem; color: #fff; background: #0b7d76; box-shadow: 0 6px 0 #075c57; }
+.arcade .cheer:active { transform: translateY(4px); box-shadow: 0 2px 0 #075c57; }
+.arcade :is(.till, .flag, .goal) { margin-top: 14px; padding: 0.9rem 1rem; border-radius: 1.1rem; background: var(--night); font-size: 0.9375rem; }
+.arcade .flag h1 { font-size: 1.3rem; }
+.arcade :is(.till, .goal) div[aria-hidden] { height: 14px; margin-top: 0.55rem; border-radius: 7px; overflow: hidden; background: rgb(255 255 255 / 0.2); }
+.arcade :is(.till, .goal) div[aria-hidden] i { display: block; height: 100%; background: var(--gold); }
+
+/* the cards */
+.arcade .card-face { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 9px; overflow: hidden; border-radius: 20px; text-align: center; color: #22060c; }
+.arcade .card-face .metal { font-weight: 700; margin-bottom: 6px; }
+.arcade .card-face .window { flex: 1; min-height: 0; display: grid; justify-items: center; overflow: hidden; border-radius: 12px; }
+.arcade .card-face .screen { position: relative; display: block; width: 72%; margin-top: 12%; aspect-ratio: 390 / 844; overflow: hidden; border: 4px solid #3a2c35; border-radius: 16px; background: #fff; }
+.arcade .screen iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: top left; pointer-events: none; }
+.arcade .screen img { display: block; width: 100%; }
+.arcade .screen .letter { display: block; height: 100%; padding-top: 14%; font: 400 3.6rem/1 'Bowlby One', Impact, sans-serif; color: #fff; }
+.arcade .card-face > b { margin-top: 9px; font-size: 1.15rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
+.arcade .card-face > small { flex: none; margin-top: 2px; font-size: 0.875rem; font-weight: 500; }
+.arcade .card-face.gold { background: linear-gradient(125deg, #ffe58a, #ffc400 40%, #fff3bd 50%, #eda600 62%, #ffd84d); }
+.arcade .card-face.silver { background: linear-gradient(125deg, #f4f7f8, #b9c4ca 40%, #fff 50%, #a5b2b9 62%, #dfe6e9); }
+.arcade .card-face.bronze { background: linear-gradient(125deg, #f3b889, #d98a4f 40%, #f8d0ad 50%, #cc7a3e 62%, #e59a62); }
+.arcade .card-face.plain { background: #f2e7d5; }
+.arcade .flip { display: block; width: min(262px, 70cqw); aspect-ratio: 0.7; margin: 1.1rem auto 0; perspective: 900px; }
+.arcade .flip > span { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.8s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.arcade .flip:not(.open) > span { animation: arc-rock 1.4s ease-in-out infinite alternate; }
+.arcade .flip.open > span { transform: rotateY(180deg); }
+.arcade :is(.back, .front) { position: absolute; inset: 0; border-radius: 22px; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.arcade .back { display: grid; place-items: center; font-size: 2.3rem; color: var(--gold); border: 9px solid var(--gold); background: repeating-linear-gradient(45deg, var(--deep) 0 16px, var(--c1) 16px 32px); }
+.arcade .front { transform: rotateY(180deg); }
+.arcade .case { margin-top: 1rem; padding: 14px 14px 0; border-radius: 24px 24px 10px 10px; background: linear-gradient(90deg, #8a4a1c, #b96b2e 12px, #4a2210 13px calc(100% - 13px), #b96b2e calc(100% - 12px), #8a4a1c); }
+.arcade .shelf-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 26rem; margin: auto; padding: 16px 14px 0; background: radial-gradient(ellipse at 50% 0, rgb(255 220 130 / 0.5), transparent 70%); }
+.arcade .shelf-row > * { aspect-ratio: 0.7; }
+.arcade .shelf-row .card-face > b { font-size: 0.95rem; }
+.arcade .plank { height: 18px; background: linear-gradient(#e09a55, #8a4a1c); box-shadow: 0 8px 8px rgb(0 0 0 / 0.35); }
+.arcade .empty { display: grid; place-items: center; padding: 12px; text-align: center; border: 3px dashed #d9a878; border-radius: 20px; color: #ffe3c4; }
+
+.arcade .rain { position: fixed; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
+.arcade .rain i { position: absolute; top: -30px; animation: arc-fall 1.9s ease-in both; }
+.arcade .rain .coin { width: 24px; height: 24px; border: 3px solid #d99a00; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b8, var(--gold) 50%); }
+.arcade .rain .paper { width: 10px; height: 16px; border-radius: 3px; }
+
+@keyframes arc-blink { 0% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes arc-roll { to { transform: translateX(-480px); } }
+@keyframes arc-bump { to { transform: translateY(-2px); } }
+@keyframes arc-turn { to { transform: rotate(360deg); } }
+@keyframes arc-puff { to { transform: translate(-34px, -12px) scale(1.7); opacity: 0; } }
+@keyframes arc-rock { from { transform: rotate(-2deg); } to { transform: rotate(2deg); } }
+@keyframes arc-fall { to { transform: translateY(112vh) rotate(540deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .arcade *, .arcade *::before, .arcade *::after { animation: none !important; transition: none !important; }
+  .arcade .rain { display: none; }
+}

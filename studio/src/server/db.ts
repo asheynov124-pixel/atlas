@@ -103,6 +103,8 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX app_shares_project ON app_shares (project_id, created_at);`,
   `ALTER TABLE app_shares ADD COLUMN tz TEXT;`,
+  `CREATE TABLE arcade_chips (id INTEGER PRIMARY KEY, why TEXT NOT NULL, ref TEXT NOT NULL, chips INTEGER NOT NULL, at INTEGER NOT NULL, UNIQUE (why, ref));
+   CREATE TABLE arcade_races (job_id TEXT PRIMARY KEY, side TEXT, chips INTEGER NOT NULL DEFAULT 0, result TEXT, at INTEGER NOT NULL);`,
 ];
 
 export function db(): DatabaseSync {

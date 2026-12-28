@@ -294,6 +294,21 @@ export interface Rivals {
   independent: boolean;
 }
 
+/** The coding AI behind every key, in the order races take them. */
+function raceOrder(): string[] {
+  const order = ['openai', 'google', 'xai', 'anthropic'];
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  // Array.sort is stable, so pretend companies stay last.
+  return usableProviders().sort((x, y) => rank(x) - rank(y)).map((pid) => modelFor(pid, 'coding')).filter((m): m is string => !!m);
+}
+
+/** Who will probably race, before any key has been tried. Null when there aren't two companies. */
+export function likelyRacers(): [string, string] | null {
+  const [a, ...rest] = raceOrder();
+  const b = rest.find((m) => companyOf(m) !== companyOf(a));
+  return b ? [a, b] : null;
+}
+
 /**
  * Two builders from different companies plus a tester, from keys that really work. A key that
  * hasn't been used yet is tried first with a tiny question, so a dead one is never picked.
@@ -302,15 +317,10 @@ export async function pickRivals(): Promise<Rivals> {
   assertBudget();
   const s = getSettings().models;
   const found: string[] = [];
-  const order = ['openai', 'google', 'xai', 'anthropic'];
-  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
-  // Array.sort is stable, so pretend companies stay last.
-  const usable = usableProviders();
-  const candidates = [...usable.filter((id) => rank(id) < order.length).sort((x, y) => rank(x) - rank(y)), ...usable.filter((id) => rank(id) === order.length)];
-  for (const pid of candidates) {
+  for (const m of raceOrder()) {
     if (found.length === 3) break;
-    const m = modelFor(pid, 'coding');
-    if (!m || found.some((f) => companyOf(f) === companyOf(m))) continue;
+    const pid = parseModelRef(m).provider;
+    if (found.some((f) => companyOf(f) === companyOf(m))) continue;
     if (healthOf(pid) === 'works' || (await testProvider(pid)).ok) found.push(m);
   }
   if (found.length < 2)

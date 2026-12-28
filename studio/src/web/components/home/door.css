@@ -1,0 +1,11 @@
+/* Always the Arcade's own red and gold, day or night. */
+.door { display: flex; align-items: center; gap: 1rem; padding: 1.1rem 1.25rem; border-radius: 1.25rem; border: 5px solid #ffc400; color: #fff; background: #b10d29 repeating-linear-gradient(90deg, #9c0a22 0, #c4122f 26px, #b10d29 40px, #9c0a22 56px); }
+.door b { display: block; font-size: 1.25rem; line-height: 1.15; }
+.door b + span { display: block; margin-top: 0.3rem; font-size: 0.9375rem; line-height: 1.4; }
+.door .cars { flex: none; width: 6.5rem; }
+.door .car { display: block; width: 88%; transition: transform 0.5s ease-out; }
+.door .car + .car { margin: 0.3rem 0 0 12%; }
+@media (prefers-reduced-motion: no-preference) {
+  .door:hover .car { transform: translateX(8%); }
+  .door:hover .car + .car { transform: translateX(-10%); }
+}
