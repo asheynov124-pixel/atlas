@@ -118,7 +118,7 @@ export async function POST(request: Request) {
             throw err;
           }
           collectSources(final.content, cited, found);
-          text += final.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+          text += final.content.map((b) => (b.type === "text" ? b.text : "\n")).join(""); // what it says after a search starts a new line
           stop = final.stop_reason;
           if (stop !== "pause_turn") break;
           convo.push({ role: "assistant", content: final.content });

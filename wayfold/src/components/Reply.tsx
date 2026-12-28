@@ -7,7 +7,7 @@ import { whenShort } from "@/lib/lists";
 import { money } from "@/lib/spend";
 import type { Msg } from "@/lib/store";
 import { latestOf, type Trip } from "@/lib/trips";
-import { inLink } from "@/lib/work";
+import { restsOn, samePage } from "@/lib/pages";
 import { pagesOf } from "@/lib/work-log";
 import { Figure, I, Icon } from "./Figures";
 import { hostOf, Markdown, Sources, type OnSource } from "./Markdown";
@@ -43,7 +43,7 @@ const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the plan", go
 
 /** One source by itself, where there's no room for them beside the answer. */
 function SourceSheet({ n, url, m, onClose }: { n: number; url: string; m: Msg; onClose: () => void }) {
-  const s = m.sources?.find((x) => x.url === url) ?? m.sources?.[n - 1];
+  const s = m.sources?.find((x) => samePage(x.url, url));
   const at = s?.url ?? url;
   return (
     <Sheet title={`Source ${n}`} beside onClose={onClose}>
@@ -105,13 +105,16 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
   const [lit, setLit] = useState<number>();
   const [shown, setShown] = useState<{ n: number; url: string }>();
   const [watched] = useState(!!m.streaming); // you saw it being written
+  const { sources } = m;
   const onSource = useCallback<OnSource>((n, url) => {
-    const card = ref.current?.querySelector<HTMLElement>(`.rests [data-n="${n}"]`);
+    // By its address: a number Claude wrote itself can be any number.
+    const at = (sources?.findIndex((s) => samePage(s.url, url)) ?? -1) + 1;
+    const card = ref.current?.querySelector<HTMLElement>(`.rests [data-n="${at}"]`);
     if (!card) return setShown({ n, url });
-    setLit(n);
+    setLit(at);
     card.scrollIntoView({ block: "nearest" });
     card.focus({ preventScroll: true });
-  }, []);
+  }, [sources]);
   // An older answer holds its whole page in its words. The workspace shows that part.
   const words = useMemo(() => {
     const old = app && !m.build && !m.streaming ? findApp(m.content) : null;
@@ -138,7 +141,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
   const name = says || (a?.name ?? (m.trip ? "A bigger job" : "Wayfold"));
   const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const beside = wide && !!m.sources?.length;
-  const rests = m.sources?.some((s) => s.quote || m.content.includes(`](${inLink(s.url)}`)) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
+  const rests = m.sources && restsOn(m.content, m.sources) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
   const room = beside || (wide && watched && a?.method === "research"); // kept from the start, so nothing moves over when the sources arrive
   const found = wide && m.streaming && a?.method === "research" ? pagesOf(m.did).slice(0, 10) : [];
   const answer = (

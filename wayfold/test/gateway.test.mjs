@@ -11,8 +11,8 @@ process.env.AI_GATEWAY_API_KEY = "test-key";
 const { fetch } = globalThis;
 globalThis.fetch = (url, init) => {
   const u = new URL(url.url ?? url);
-  assert.ok(["ai-gateway.vercel.sh", "127.0.0.1"].includes(u.hostname), `${u.hostname} isn't for tests`);
-  return fetch(u.hostname === "127.0.0.1" ? u : new URL(u.pathname + u.search, process.env.ANTHROPIC_BASE_URL), init);
+  assert.equal(u.hostname, "ai-gateway.vercel.sh");
+  return fetch(new URL(u.pathname + u.search, process.env.ANTHROPIC_BASE_URL), init);
 };
 const { POST: chat } = await import("../src/app/api/chat/route.ts");
 const { POST: check } = await import("../src/app/api/check/route.ts");
@@ -155,7 +155,10 @@ test("a long address is held for a while and no longer", async () => {
 
 test("only whoever can search is asked for marks, and others' words are left alone", async () => {
   await answer("Hi.", null);
-  assert.match(system(claude.seen.at(-1)), /double square brackets/);
+  const sent = claude.seen.at(-1);
+  assert.match(system(sent), /double square brackets/);
+  assert.match(sent.model, /^anthropic\//);
+  assert.equal(sent.tools[0].type, "web_search_20250305");
   for (const extra of [{ mode: "council" }, { mode: "verdict" }, { agentId: "quill" }]) {
     const out = await answer("Hi [[https://a.com/x]].", null, extra);
     assert.doesNotMatch(system(claude.seen.at(-1)), /double square brackets/);
@@ -202,4 +205,82 @@ test("a step of a bigger job lists the pages its words link to", async () => {
   };
   assert.deepEqual(await step("Up 5% ([Page 8](https://site8.com/a)). Down 3% ([Page 7](https://site7.com/a/)). [No](https://made-up.com/x)."), ["Page 8", "Page 7"]);
   assert.deepEqual(await step("Up 5%."), [1, 2, 3, 4, 5, 6].map((n) => `Page ${n}`));
+  assert.deepEqual(await step("Up 5% (https://site8.com/a). See <https://site3.com/a>."), ["Page 8", "Page 3"]);
+});
+
+test("a step that is cut off and goes on later keeps the pages of both goes, and only the ones it uses", async () => {
+  const trip = { name: "Wages", goal: "Compare", stops: [{ who: "voss", task: "Look it up" }], you: { name: "", notes: "" } };
+  const go = async (job, ms) => {
+    const told = [];
+    const piece = await doStop({ trip, i: 0, sofar: "", left: 5, ...job }, async (x) => void told.push(x), new AbortController().signal, ms);
+    return { piece, sources: told.findLast((x) => x.k === "end").sources?.map((s) => s.title) };
+  };
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "wage");
+    s.back("s1", [site(1), site(2), site(3)]);
+    s.text("NJ pays $16 ([Labor](https://site2.com/a)). NY pays");
+  });
+  const first = await go({}, 300);
+  assert.equal(first.piece.end, "more");
+  assert.deepEqual(first.sources, ["Page 2"]);
+  claude.script.push(wrote(" $17 ([B](https://site3.com/a)).", null));
+  const next = await go({ sofar: first.piece.text, pages: first.piece.pages });
+  assert.equal(next.piece.end, "done");
+  assert.deepEqual(next.sources, ["Page 2", "Page 3"]);
+});
+
+test("a check can say a line before it searches", async () => {
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.text("I'll look for news.");
+    s.look("s1", "wage");
+    s.back("s1", [LABOR]);
+    s.text("VERDICT: CHANGED\nIt rose.");
+    s.end("end_turn", used);
+  });
+  const done = (await events(await post(check, asked))).at(-1);
+  assert.deepEqual([done.verdict, done.body, done.cited], ["changed", "It rose.", false]);
+});
+
+test("the slips Claude makes in a mark still give a number, and brackets and commas around marks go", async () => {
+  const [a, b] = ["https://nj.gov/wage", "https://data.gov/list?f[]=1"];
+  const [one, two] = [" [1](https://nj.gov/wage)", " [2](https://data.gov/list?f[]=1)"];
+  for (const [text, want] of [
+    [`Up ([[${a}]]).`, `Up${one}.`],
+    [`Up ([[${a}]], [[${b}]]).`, `Up${one}${two}.`],
+    [`Up [[${a}]], [[${b}]], and down.`, `Up${one}${two}, and down.`],
+    [`Up ([[${a}]] and more).`, `Up (${one} and more).`],
+    [`Up ([[https://made-up.com/x]]) and down [[${a}]], [[https://made-up.com/x]].`, `Up and down${one}.`],
+    [`Up [[${a}|Labor Department]].`, `Up${one}.`],
+    [`Up [[${a} - Labor Department]].`, `Up${one}.`],
+    [`Up [[ <${a}> ]].`, `Up${one}.`],
+    [`Up [[${a}, ${b}]].`, `Up${one}${two}.`],
+    [`Up [[${a} and ${b}]].`, `Up${one}${two}.`],
+    [`Up [[${a}]], [[${b}]]`, `Up${one}${two}`],
+    [`Up ([[${b}, ${a}]])`, `Up${two.replace("2", "1")}${one.replace("1", "2")}`],
+    [`Up [[${a}]] [[https://data.gov/list?f%5B%5D=1]].`, `Up${one}${two}.`],
+    [`Up [[${a}]. Down.`, `Up${one}. Down.`],
+    [`Up [[${a}, and that is all.`, `Up${one} and that is all.`],
+    [`Up [[${a}]], [[https://nj`, `Up${one}`],
+  ])
+    for (const size of [1, 4, 1000])
+      assert.equal(said(await answer(text.match(new RegExp(`[^]{1,${size}}`, "g")), [{ url: a, title: "Labor" }, { url: b, title: "Data" }])), want, `${text} in pieces of ${size}`);
+});
+
+test("pages it only links to are listed too, and never ones it didn't use", async () => {
+  const pages = Array.from({ length: 10 }, (_, i) => site(i + 1));
+  const titles = async (text) => (await answer(text, pages)).at(-1).sources.map((s) => s.title);
+  assert.deepEqual(await titles("- [Shop 2](https://site2.com/a)\n- [Shop 8](https://site8.com/a), open late."), ["Page 2", "Page 8"]);
+  assert.deepEqual(await titles("See [Shop 2](https://site2.com/a). It is cheap [[https://site8.com/a]]."), ["Page 8", "Page 2"], "numbers come first, so they stay right");
+});
+
+test("three takes don't tell a researcher to search, because it can't there", async () => {
+  await answer("Hi.", null, { mode: "council" });
+  const sent = claude.seen.at(-1);
+  assert.equal(sent.tools, undefined);
+  assert.doesNotMatch(system(sent), /live web search/);
+  assert.match(system(sent), /can't search the web this time/);
 });

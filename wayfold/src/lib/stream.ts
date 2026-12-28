@@ -3,6 +3,7 @@
 import type { AgentId, ModelKey, Pick, ThinkKey } from "./crew";
 import type { Outgoing } from "./files";
 import type { Source } from "./kept";
+import { numberedPages } from "./pages";
 import type { Did, Now } from "./work";
 import { splitRemember, type You } from "./you";
 
@@ -188,9 +189,11 @@ export class Log {
     const { text, remember = this.remember } = splitRemember(this.text);
     const reply = { text, remember, cost: end.cost, thinking: this.thinking.trim() || undefined, did: this.did, took: Date.now() - this.began };
     if (end.end === "done") return { ...reply, note: end.note, sources: end.sources?.length ? end.sources : undefined };
-    if (end.end === "stopped") return { ...reply, note: "Stopped.", broke: true };
+    const pages = numberedPages(text, this.did);
+    const cut = { ...reply, broke: true, ...(pages.length ? { sources: pages } : {}) };
+    if (end.end === "stopped") return { ...cut, note: "Stopped." };
     const why = end.end === "failed" ? end.why : "That was too much to write in one go. Ask for a smaller first version.";
-    return { ...reply, broke: true, ...(this.text || made ? { note: why } : { error: why }) };
+    return { ...cut, ...(this.text || made ? { note: why } : { error: why }) };
   }
 
   private think() {

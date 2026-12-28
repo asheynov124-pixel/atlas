@@ -1,9 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { claudeErrorMessage, collectSources, kept, linkedPages, makeClient, modelId, webSearchTools } from "./claude-server";
+import { claudeErrorMessage, collectSources, kept, makeClient, modelId, webSearchTools } from "./claude-server";
 import { AGENTS, CREW, MODELS, THINKING, costUSD, type ModelKey } from "./crew";
 import { meter } from "./meter";
+import { linkedPages } from "./pages";
 import { readPlan, roleLine, type End, type Launch, type TripEvent } from "./trips";
+import type { Page } from "./work";
 
 // The work on a trip that needs Claude: planning the stops, and doing one.
 
@@ -54,8 +56,9 @@ export type Job = {
   i: number;
   sofar: string; // what an earlier go wrote before it ran out of time or money
   left: number; // dollars
+  pages?: Page[]; // what earlier goes found
 };
-export type Piece = { end: End; text: string; cost: number; soon?: boolean; said?: string };
+export type Piece = { end: End; text: string; cost: number; soon?: boolean; said?: string; pages?: Page[] };
 
 const PIECE_MS = 200_000; // the server gives a step up to 300 seconds, and it may start late
 const TELL_MS = 1_500; // how often to send on what has been written
@@ -114,7 +117,7 @@ export async function doStop(job: Job, tell: (e: TripEvent) => Promise<void>, si
   const model = MODELS[agent.model];
   const bill = meter(agent.model);
   const cited = new Map<string, string>();
-  const found = new Map<string, string>();
+  const found = new Map((job.pages ?? []).map((p) => [p.url, p.title]));
   let text = "";
   let sent = 0;
   let toldAt = Date.now();
@@ -126,12 +129,12 @@ export async function doStop(job: Job, tell: (e: TripEvent) => Promise<void>, si
   };
   const finish = async (end: End, more: { said?: string; soon?: boolean } = {}): Promise<Piece> => {
     if (text.length > sent) await tell({ k: "t", t: text.slice(sent), cost: bill.total() });
-    const named = cited.size ? cited : linkedPages(text, found);
+    const named = cited.size ? cited : linkedPages(sofar + text, found);
     const list = named.size ? named : end === "done" ? found : new Map<string, string>();
     const sources = [...list].slice(0, named.size ? 12 : 6).map(([url, title]) => ({ url, title }));
     // A hiccup that will be tried again shortly isn't something to stop for.
     await tell({ k: "end", i, end: more.soon ? "more" : end, cost: bill.total(), ...(more.said && !more.soon ? { said: more.said } : {}), ...(sources.length ? { sources } : {}) });
-    return { end, text, cost: bill.total(), ...more };
+    return { end, text, cost: bill.total(), ...more, pages: [...found].slice(0, 100).map(([url, title]) => ({ url, title })) };
   };
 
   const system = systemFor(job);
@@ -179,6 +182,7 @@ export async function doStop(job: Job, tell: (e: TripEvent) => Promise<void>, si
             const b = event.content_block.type;
             if (b === "server_tool_use") await tell({ k: "st", st: "Searching the web" });
             else if (b === "web_search_tool_result") {
+              collectSources([event.content_block], cited, found); // now, in case it is cut off
               if (text && !text.endsWith("\n")) text += "\n\n"; // what it says next is a new thought
               await tell({ k: "st", st: "Reading sources" });
             }

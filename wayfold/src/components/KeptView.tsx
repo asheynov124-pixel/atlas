@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { ago, changeOf } from "@/lib/front";
 import { sortKept, type Kept, type KeptUpdate } from "@/lib/kept";
+import { restsOn } from "@/lib/pages";
 import { Figure, I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 import { atEnd, keepEdit, unsaved } from "./Question";
@@ -129,7 +130,7 @@ function Card({ k, checking, note, hasChat, onCheck, onStop, onEdit, onRemove, o
       {open && (
         <div className="kept-details">
           {k.updates.map((u) => u !== latest && <Words key={u.id} u={u} title={`${u.verdict === "changed" ? "An earlier change" : "Minor news"}, found ${when(u.at)}`} />)}
-          <Words u={{ body: k.answer, sources: k.sources, cited: true }} title={`The answer you kept${k.answeredAt ? `, given ${when(k.answeredAt)}` : ""}`} />
+          <Words u={{ body: k.answer, sources: k.sources, cited: restsOn(k.answer, k.sources) }} title={`The answer you kept${k.answeredAt ? `, given ${when(k.answeredAt)}` : ""}`} />
           <div className="acts">
             <button className="btn" data-edit onClick={() => setEditing(unsaved.get(k.id) ?? k.question)} disabled={mine}>
               <Icon d={I.pencil} size={17} />

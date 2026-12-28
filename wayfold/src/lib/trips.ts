@@ -3,6 +3,7 @@
 
 import { AGENTS, isAgentId, type AgentId } from "./crew";
 import type { Source } from "./kept";
+import { linkedPages } from "./pages";
 
 export type TripStop = {
   id: string;
@@ -116,10 +117,13 @@ export function follow(t: Trip, events: TripEvent[]): { live: Trip; saved?: Trip
   return { live, saved };
 }
 
-/** What the trip was for: the work of the last stop that has any. */
+/** What the trip was for: the work of the last stop that has any. When whoever wrote it didn't search, it can still link to what others found. */
 export function resultOf(t: Trip): { text: string; sources?: Source[] } {
   const s = t.stops.findLast((x) => x.state === "done" && x.text?.trim());
-  return { text: s?.text?.trim() ?? "", sources: s?.sources };
+  const text = s?.text?.trim() ?? "";
+  if (s?.sources) return { text, sources: s.sources };
+  const linked = [...linkedPages(text, new Map(t.stops.flatMap((x) => x.sources ?? []).map((x) => [x.url, x]))).values()];
+  return { text, sources: linked.length ? linked : undefined };
 }
 
 /** Which of two copies is further along. */

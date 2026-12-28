@@ -127,9 +127,11 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
       "Another crew member has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
     );
   }
-  const methodPrompt = buildDay ? BUILD_LOOP : method ? THINKING[method].prompt : undefined;
+  const web = !!method && !!THINKING[method].web;
+  const cantSearch = web && !canSearch(method, mode);
+  const methodPrompt = buildDay ? BUILD_LOOP : cantSearch ? "You can't search the web this time. Answer from what you know, and say in a few words what may have changed or should be looked up." : method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
-  if (method && canSearch(method, mode)) lines.push(CITE_LINE);
+  if (web && !cantSearch) lines.push(CITE_LINE);
   if (mode === "reroll") {
     lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
