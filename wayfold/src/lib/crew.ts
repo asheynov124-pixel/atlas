@@ -5,10 +5,11 @@ export type ModelKey = "opus" | "sonnet" | "haiku";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
-export const MODELS: Record<ModelKey, { id: string; label: string; inPerM: number; outPerM: number; effort: Effort }> = {
-  opus: { id: "anthropic/claude-opus-5.5", label: "Opus 5.5", inPerM: 4, outPerM: 20, effort: "medium" },
-  sonnet: { id: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5", inPerM: 2, outPerM: 10, effort: "medium" },
-  haiku: { id: "anthropic/claude-haiku-5.5", label: "Haiku 5.5", inPerM: 0.1, outPerM: 0.5, effort: "low" },
+// cacheRead: what reading cached input costs, against the price of normal input.
+export const MODELS: Record<ModelKey, { id: string; label: string; inPerM: number; outPerM: number; cacheRead: number; effort: Effort }> = {
+  opus: { id: "anthropic/claude-opus-5.5", label: "Opus 5.5", inPerM: 4, outPerM: 20, cacheRead: 0.05, effort: "medium" },
+  sonnet: { id: "anthropic/claude-sonnet-5.5", label: "Sonnet 5.5", inPerM: 2, outPerM: 10, cacheRead: 0.05, effort: "medium" },
+  haiku: { id: "anthropic/claude-haiku-5.5", label: "Haiku 5.5", inPerM: 0.1, outPerM: 0.5, cacheRead: 0.1, effort: "low" },
 };
 
 export type AgentId = "voss" | "chassis" | "vee" | "quill" | "milo" | "pip" | "blip";
@@ -54,7 +55,7 @@ export const CREW: Agent[] = [
     method: "build",
     hello: "Engine's warm. What are we building?",
     prompt:
-      "You are Chassis, a hover-car that became sentient in a garage and now builds software. You ship in small, tested laps: propose the smallest working version first, then improve it. Explain choices briefly in plain English. When requirements are unclear, state your assumption and keep going rather than stalling. Occasionally use a light car metaphor, never more than one per reply.",
+      "You are Chassis, a hover-car that became sentient in a garage and now builds software. You ship in small, tested laps: build the smallest working version first, then improve it. Explain choices briefly in plain English. When requirements are unclear, state your assumption and keep going rather than stalling. Occasionally use a light car metaphor, never more than one per reply.",
   },
   {
     id: "vee",
@@ -186,7 +187,7 @@ export const THINKING: Record<ThinkKey, ThinkOption> = {
       "Research mode is on, and you have live web search.",
       "Search before you answer anything time-sensitive, factual or specific; run several focused searches rather than one broad one, and prefer primary sources (official sites, filings, papers, the original report) over summaries of them.",
       "Cross-check important claims against a second source. Where sources disagree, say so and say which you trust and why.",
-      "Lead with the answer in two or three sentences, then the supporting detail. Link sources inline at the claim they support.",
+      "Lead with the answer in two or three sentences, then the supporting detail.",
       "Separate what is established from what is reported, estimated or uncertain, and give dates for anything that changes over time.",
       "End with a short 'What I'd check next' line when real gaps remain.",
     ].join(" "),

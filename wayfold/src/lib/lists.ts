@@ -1,12 +1,13 @@
 import { current, type Chat, type Msg } from "./store";
 import { whereIs } from "./trips";
+import { noMarks } from "./work";
 
 // Finding and arranging chats.
 
 const DAY = 24 * 60 * 60 * 1000;
 
 export const plain = (t: string) =>
-  t
+  noMarks(t)
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
@@ -22,7 +23,7 @@ const fold = (t: string) => Array.from(t, (c) => c.normalize("NFD")[0].toLowerCa
 export function snippetOf(c: Chat): string {
   for (const m of current(c.messages).reverse()) {
     if (m.trip?.stops.length && m.trip.state !== "done") return whereIs(m.trip);
-    const t = plain(textOf(m).slice(0, 600));
+    const t = plain(noMarks(textOf(m)).slice(0, 600));
     if (t) return t.slice(0, 120);
     if (m.content.includes("```")) return /```html/i.test(m.content) ? "An app you can open." : "Some code.";
   }

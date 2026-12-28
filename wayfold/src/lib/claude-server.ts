@@ -1,7 +1,9 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { getVercelOidcToken } from "@vercel/oidc";
-import type { BetaContentBlock, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { BetaCitationsWebSearchResultLocation, BetaContentBlock, BetaRawMessageStreamEvent, BetaToolUnion, BetaWebSearchToolResultBlock } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { Source } from "./kept";
+import type { Did, Page } from "./work";
 
 // How Wayfold's server reaches Claude. Shared by chat replies and by checks on kept questions.
 
@@ -34,19 +36,97 @@ export function webSearchTools(): BetaToolUnion[] {
       ];
 }
 
+// A page without a title goes by its site.
+const pageOf = (p: { url: string; title: string | null }): Page => ({ url: p.url, title: p.title || (URL.parse(p.url)?.hostname ?? p.url) });
+
 /** Gather cited pages; also keep every page the search returned, as a fallback when nothing is cited. */
 export function collectSources(content: BetaContentBlock[], cited: Map<string, string>, found: Map<string, string>) {
   for (const block of content) {
     if (block.type === "text" && block.citations) {
       for (const c of block.citations) {
-        if (c.type === "web_search_result_location" && c.url && !cited.has(c.url)) cited.set(c.url, c.title || new URL(c.url).hostname);
+        if (c.type === "web_search_result_location" && c.url && !cited.has(c.url)) cited.set(c.url, pageOf(c).title);
       }
     } else if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
       for (const r of block.content) {
-        if (r.type === "web_search_result" && r.url && !found.has(r.url)) found.set(r.url, r.title || new URL(r.url).hostname);
+        if (r.type === "web_search_result" && r.url && !found.has(r.url)) found.set(r.url, pageOf(r).title);
       }
     }
   }
+}
+
+const MOST_NUMBERED = 20;
+const MOST_QUOTE = 220;
+
+/** Cut at the end of a word, with room for the dots. */
+function short(text: string, most: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= most) return t;
+  const end = t.lastIndexOf(" ", most - 1);
+  return t.slice(0, end > 0 ? end : most - 1) + "…";
+}
+
+// A space or a bracket in an address would end the link early.
+const linkTo = (n: number, url: string) => ` [${n}](${url.replace(/\s/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+
+/**
+ * Follows the web searches in a reply as it streams. It tells the browser what each search asked and brought back, and
+ * puts a numbered link after the words that rest on a page. Pages are numbered in the order they are first cited.
+ */
+export function followSearches(send: (line: { t: string } | { q: string } | { did: Omit<Extract<Did, { k: "search" }>, "at"> }) => void) {
+  const asked = new Map<string, string>(); // each search's words, by its id
+  const cited = new Map<string, Source>();
+  const found = new Map<string, Source>();
+  let search: { id: string; input: unknown; json: string } | null = null; // the one being written
+  let cites: BetaCitationsWebSearchResultLocation[] = []; // what the text being written rests on
+  let last = 0; // the number sent last
+
+  function askedFor({ id, input, json }: NonNullable<typeof search>) {
+    let words: unknown;
+    try {
+      words = (json ? JSON.parse(json) : input)?.query;
+    } catch {} // not JSON: the search goes on without its words
+    if (typeof words !== "string" || !words.trim()) return;
+    const q = short(words, 200);
+    asked.set(id, q);
+    send({ q });
+  }
+  function cameBack({ tool_use_id, content }: BetaWebSearchToolResultBlock) {
+    const pages = Array.isArray(content) ? content.map(pageOf) : []; // not a list: the search failed
+    for (const p of pages) if (!found.has(p.url)) found.set(p.url, p);
+    send({ did: { k: "search", q: asked.get(tool_use_id) ?? "", found: pages.length, pages: pages.slice(0, 6) } });
+  }
+  function number(c: BetaCitationsWebSearchResultLocation) {
+    if (!cited.has(c.url)) cited.set(c.url, { ...pageOf(c), ...(c.cited_text.trim() && { quote: short(c.cited_text, MOST_QUOTE) }) });
+    const n = [...cited.keys()].indexOf(c.url) + 1;
+    if (n === last || n > MOST_NUMBERED) return;
+    last = n;
+    send({ t: linkTo(n, c.url) });
+  }
+
+  return {
+    see(e: BetaRawMessageStreamEvent) {
+      if (e.type === "content_block_start") {
+        const b = e.content_block;
+        cites = [];
+        search = b.type === "server_tool_use" && b.name === "web_search" ? { id: b.id, input: b.input, json: "" } : null;
+        if (b.type === "web_search_tool_result") cameBack(b);
+      } else if (e.type === "content_block_delta") {
+        if (e.delta.type === "input_json_delta" && search) search.json += e.delta.partial_json;
+        else if (e.delta.type === "citations_delta" && e.delta.citation.type === "web_search_result_location") cites.push(e.delta.citation);
+      } else if (e.type === "content_block_stop") {
+        if (search) askedFor(search);
+        cites.forEach(number);
+      }
+    },
+    /** The pages cited, in the order of their numbers. When none were, the first few that were found. */
+    sources: (): Source[] => (cited.size ? [...cited.values()].slice(0, MOST_NUMBERED) : [...found.values()].slice(0, 6)),
+  };
+}
+
+/** Why an answer stopped early, in words for the user. */
+export function noteFor(stop: string | null): string | undefined {
+  if (stop === "refusal") return "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
+  if (stop === "max_tokens") return "The reply hit its length limit. Ask to continue.";
 }
 
 /** Say what went wrong in plain English, and log the detail on the server. */
@@ -64,7 +144,7 @@ export function claudeErrorMessage(err: unknown): string {
     else if (err.status && err.status >= 500) message = "Claude is having trouble right now. Try again in a moment.";
     else message = `Request failed (${err.status ?? "network"}).`;
   } else {
-    console.error("chat error", err instanceof Error ? err.message : String(err));
+    console.error("chat error", (err instanceof Error ? err.message : String(err)).slice(0, 500));
   }
   return message;
 }

@@ -1,7 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { BetaContentBlockParam, BetaMessageParam, BetaTextBlockParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { BUILD_LOOP } from "@/lib/build-prompt";
+import { buildTurn } from "@/lib/build-turn";
+import { noon, readBuild } from "@/lib/build-wire";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
-import { DIRECT, claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
+import { DIRECT, claudeErrorMessage, followSearches, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
@@ -40,7 +43,7 @@ function toBlocks(m: InMsg, cache: boolean): BetaMessageParam {
     else blocks.push({ type: "image", source: { type: "base64", media_type: f.type as "image/jpeg", data: f.data } });
   }
   if (m.content.trim()) blocks.push({ type: "text", text: m.content });
-  // Files are sent again with every message in the chat. Cached, that costs a tenth as much.
+  // Files are sent again with every message in the chat. Cached, that costs a small part as much.
   if (cache) {
     const last = blocks[blocks.length - 1];
     if (last.type === "text" || last.type === "image" || last.type === "document") last.cache_control = { type: "ephemeral" };
@@ -57,7 +60,7 @@ function readYou(x: unknown): You {
   return { name: name.replace(/\s+/g, " ").trim().slice(0, 40), notes: typeof v.notes === "string" ? v.notes.trim().slice(0, 2000) : "" };
 }
 
-function skillBlock(skillId: string): string {
+function skillBlock(skillId: string, building: boolean): string {
   const pack = skillsPack();
   const info = pack.index.find((k) => k.id === skillId);
   const body = pack.bodies[skillId];
@@ -65,7 +68,7 @@ function skillBlock(skillId: string): string {
   return [
     `## Skill in use: ${info.name}`,
     "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
-    "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here. Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.",
+    `${building ? "You have only the four build tools here." : "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here."} Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.`,
     "If the skill needs material the user hasn't given yet (a draft, facts, a record), ask for it before you start.",
     "",
     `<skill name="${skillId}">`,
@@ -74,9 +77,10 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You): string {
+/** `buildDay` is set when Chassis has the build tools. The prompt can't change during a build, not even at midnight. */
+function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You, buildDay?: string): string {
   const agent = AGENTS[agentId];
-  const today = new Date().toLocaleDateString("en-US", {
+  const today = (buildDay ? noon(buildDay) : new Date()).toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
     month: "long",
@@ -120,8 +124,9 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
       "Another crew member has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
     );
   }
-  const methodPrompt = method ? THINKING[method].prompt : undefined;
+  const methodPrompt = buildDay ? BUILD_LOOP : method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
+  if (method === "research" && mode !== "council") lines.push("The user sees a numbered link after each claim you cite, so don't write links or source numbers yourself.");
   if (mode === "reroll") {
     lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
@@ -129,7 +134,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
 }
 
 export async function POST(request: Request) {
-  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown; you?: unknown };
+  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown; you?: unknown; build?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -140,7 +145,6 @@ export async function POST(request: Request) {
   let agentId: AgentId = isAgentId(body.agentId) ? body.agentId : "blip";
   const askedModel: ModelKey | undefined = isModelKey(body.model) ? body.model : undefined;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
-  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
   const think: ThinkKey = isThinkKey(body.thinking) ? body.thinking : "auto";
 
   const raw = Array.isArray(body.messages) ? body.messages : [];
@@ -157,6 +161,12 @@ export async function POST(request: Request) {
   const fileText = messages.reduce((n, m) => n + (m.files ?? []).reduce((k, f) => k + (f.kind === "text" ? f.data.length : 0), 0), 0);
   if (total > MAX_CHARS || fileText > MAX_FILE_TEXT) {
     return Response.json({ error: "This chat is too long to go on. Start a new one." }, { status: 413 });
+  }
+
+  const build = readBuild(body.build);
+  if (typeof build === "string") {
+    console.error("build refused", build);
+    return Response.json({ error: "This build got out of step. Send your message again." }, { status: 400 });
   }
 
   let client: Anthropic;
@@ -199,30 +209,29 @@ export async function POST(request: Request) {
 
   const model = MODELS[modelKey];
   const encoder = new TextEncoder();
-  const bill = meter(modelKey, routeCost);
-  // Every line carries what the reply has cost so far, in case it is the last one the browser sees.
-  const send = (controller: ReadableStreamDefaultController, obj: object) =>
-    controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: bill.total() }) + "\n"));
-
   // Depth comes from the thinking picker; the method (web search, build plan…) comes from the
   // crew member, unless an older chat saved a specialist mode in its thinking setting.
   const opt = THINKING[think];
   const method: ThinkKey | undefined = opt.kind === "mode" ? think : agent.method;
   const methodOpt = method ? THINKING[method] : undefined;
-  const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
-  const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
-  // The skill block is large and identical turn to turn, so it's cached.
-  const sys = systemPrompt(agentId, mode, method, readYou(body.you));
-  const system = skill
-    ? [
-        { type: "text" as const, text: sys },
-        { type: "text" as const, text: skill, cache_control: { type: "ephemeral" as const } },
-      ]
-    : sys;
+  // A build goes a turn at a time: the browser runs the tools and posts again. Without one, Chassis answers in one go.
+  const building = method === "build" && mode !== "council" && mode !== "verdict" ? build : null;
+  const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? (building ? "medium" : methodOpt?.effort) ?? model.effort;
+  const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : building?.again || effort === "max" || effort === "xhigh" ? 64000 : 32000;
+  const sys = systemPrompt(agentId, mode, method, readYou(body.you), building?.day);
+  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId, !!building) : "";
+  // A skill is large and the same from message to message, and a build sends everything again each turn, so those are cached.
+  const system: BetaTextBlockParam[] = [{ type: "text", text: sys }, ...(skill ? [{ type: "text" as const, text: skill }] : [])];
+  if (skill || building) system[system.length - 1].cache_control = { type: "ephemeral" };
   // Server-side refusal fallback is a beta of the Anthropic API itself; use it when calling Anthropic directly.
   const fallback = DIRECT && modelKey !== "haiku";
 
   const lastFiles = messages.findLastIndex((m) => m.files?.length);
+
+  const bill = meter(modelKey, routeCost + (building?.spent ?? 0));
+  // Every line carries what the reply has cost so far, in case it is the last one the browser sees.
+  const send = (controller: ReadableStreamDefaultController, obj: object) =>
+    controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: bill.total() }) + "\n"));
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -231,11 +240,27 @@ export async function POST(request: Request) {
         // Three-takes answers stay short and fast, so they skip web search.
         let useWeb = !!methodOpt?.web && mode !== "council" && mode !== "verdict";
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
+        if (building) {
+          await buildTurn({
+            client,
+            model: modelId(model.id),
+            system,
+            history: convo,
+            build: building,
+            effort,
+            maxTokens,
+            fallback,
+            direct: DIRECT,
+            signal: request.signal,
+            see: bill.see,
+            send: (line) => send(controller, "done" in line ? { ...line, cost: bill.total(), model: modelKey } : line),
+          });
+          return;
+        }
         let inTok = 0;
         let outTok = 0;
         let note: string | undefined;
-        const sources = new Map<string, string>();
-        const found = new Map<string, string>();
+        const searches = followSearches((line) => send(controller, line));
         const runTurn = (tools: BetaToolUnion[] | undefined) =>
           client.beta.messages.stream(
             {
@@ -270,6 +295,7 @@ export async function POST(request: Request) {
                 else if (event.content_block.type === "thinking") send(controller, { st: "Thinking" });
                 else if (event.content_block.type === "text") send(controller, { st: "" });
               }
+              searches.see(event);
             }
           } catch (err) {
             // If the route to Claude can't run web search, answer without it rather than fail.
@@ -291,13 +317,11 @@ export async function POST(request: Request) {
           inTok += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
           outTok += u.output_tokens;
           send(controller, {});
-          collectSources(final.content, sources, found);
           if (final.stop_reason === "pause_turn") {
             convo.push({ role: "assistant", content: final.content });
             continue;
           }
-          if (final.stop_reason === "refusal") note = "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
-          if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
+          note = noteFor(final.stop_reason) ?? note;
           break;
         }
         send(controller, {
@@ -307,7 +331,7 @@ export async function POST(request: Request) {
           outTok,
           model: modelKey,
           note,
-          sources: [...(sources.size ? sources : found)].slice(0, sources.size ? 12 : 6).map(([url, title]) => ({ url, title })),
+          sources: searches.sources(),
         });
       } catch (err) {
         const message = claudeErrorMessage(err);

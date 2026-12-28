@@ -3,7 +3,7 @@
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
 import type { FileRef } from "./files";
 import type { Trip } from "./trips";
-import type { Build, Did } from "./work";
+import { noMarks, type Build, type Did } from "./work";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -112,6 +112,7 @@ export function toApiMessages(messages: Msg[], names: Record<string, string>): A
         .concat(m.verdict?.content ? `**Verdict:** ${m.verdict.content}` : [])
         .join("\n\n");
     }
+    if (m.role === "assistant") content = noMarks(content); // or Claude starts writing them itself
     if ((!content.trim() && !m.files?.length) || m.error) continue;
     const last = out[out.length - 1];
     if (last && last.role === m.role) {

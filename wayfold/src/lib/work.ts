@@ -29,6 +29,9 @@ export type Now =
 /** What an answer built: the files as they were when it finished. */
 export type Build = { files: AppFile[]; rough?: boolean }; // rough: cut off before it was finished or checked
 
+/** An answer without the numbered links to its sources, for places where they would show as a stray "1". Code such as list[0](x) stays. */
+export const noMarks = (text: string) => text.replace(/ ?\[\d{1,2}\]\(https?:\/\/[^()\s]*\)/g, "");
+
 /** "42 seconds", "3 min 5 s". */
 export function lasted(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000));

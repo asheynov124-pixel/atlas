@@ -66,10 +66,11 @@ const CHARS_PER_TOKEN = 3;
 function systemFor({ trip, i }: Job): string {
   const a = AGENTS[trip.stops[i].who];
   const last = i === trip.stops.length - 1;
-  const method = a.method && THINKING[a.method].prompt;
+  const method = a.method && THINKING[a.method];
   return [
     a.prompt,
-    method,
+    method?.prompt,
+    method?.web && "Link sources inline at the claim they support.", // a stop's work has no numbered links, as an answer in a chat does
     `You are on a trip: a job the crew does in stops while the user is away. ${trip.you.name ? `The user is ${trip.you.name}. ` : ""}Today is ${day()}.`,
     "Nobody can answer you while you work, so never ask a question. Make a sensible choice and say in a line what you assumed.",
     "Do your own stop only. Use the work from earlier stops: don't repeat it, and trust its sources, but correct it when it is wrong. Never invent facts, prices or links.",
