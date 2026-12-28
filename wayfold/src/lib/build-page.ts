@@ -407,11 +407,16 @@ function stepSay(a: Action): string {
   return `${a.do}${a.target ? ` "${a.target}"` : ""}${text}${a.near ? ` near "${a.near}"` : ""}${a.do === "wait" ? ` ${a.ms ?? 500} ms` : ""}`;
 }
 
-// What a step or an error says without the part that may quote what the user saved. The browser's own words for these
-// kinds of mistake are only about the code, and Claude needs them.
+// What a step or an error says without the part that may quote what the user saved.
 const stepOnly = (say: string) => say.replace(/(:| holds) [^]*/, "$1 (not shown)");
-// From the first quote mark on, they may name something of the user's.
-const errorOnly = (p: string) => (/(Type|Reference|Range)Error: |^the loop on|didn't load/.test(p) ? p.replace(/(Error: [^'"]*)['"][^]*/, "$1(not shown)") : `${/^(\S+ line \d+|Blocked)/.exec(p)?.[0] ?? "The app"}: an error whose words aren't shown`);
+// The browser's words for a few common mistakes are only about the code, and Claude needs them.
+const ABOUT_CODE = /Error: (Cannot (read|set) properties of (undefined|null)|[\w$.()]+ is not (a function|defined|a constructor|iterable)|Assignment to constant variable|Maximum call stack size exceeded|Cannot access '[\w$]+' before initialization)/;
+const errorOnly = (p: string) => {
+  if (/^the loop on|^A \w+ didn't load/.test(p)) return p;
+  const code = ABOUT_CODE.exec(p);
+  if (code) return p.slice(0, code.index + code[0].length);
+  return `${/^(\S+ line \d+: )?\w*Error(?=: )/.exec(p)?.[0] ?? /^(\S+ line \d+|Blocked)/.exec(p)?.[0] ?? "The app"}: an error whose words aren't shown`;
+};
 
 /** What run_app tells Claude. With `saved`, the app holds the user's own data, which hasn't been sent to Claude, so what could show it stays out. */
 export function report(actions: Action[], ran: Ran, saved: boolean): string {

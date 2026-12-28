@@ -62,7 +62,7 @@
 .crew .pick:focus-visible { outline-offset: -2px; }
 .crew .badge { --size: 36px !important; transition: opacity var(--t); }
 .crew .name { min-width: 0; } .crew b { display: block; font-size: 15px; } .crew small { display: block; font-size: 13.5px; color: var(--soft); }
-.crew :is(.does, .try), .crew li > svg { display: none; }
+.crew .does { display: none; }
 .crew li:nth-child(9):last-child { grid-column: 1 / -1; }
 .crew .one { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
 .one :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -80,29 +80,18 @@
   .app-card .card-head:hover { background: rgb(255 255 255 / .12); }
 }
 
-/* With more room the tiles become a list, with what each does and something to try */
+/* With more room each tile also says what it does */
 .main:is(.wide, .mid) .home-in { width: min(1080px, 100% - 48px); margin: 0 auto; padding: 14px 0 32px; gap: 22px; }
 .main:is(.wide, .mid) .hello { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; padding: 0 2px; }
-.main:is(.wide, .mid) .hello h1 { font-size: 29px; line-height: 1.18; } .main:is(.wide, .mid) .hello p { font-size: 16px; }
+.main:is(.wide, .mid) .hello h1 { font-size: 32px; line-height: 1.15; } .main:is(.wide, .mid) .hello p { font-size: 16px; }
 .main:is(.wide, .mid) .hello .acts { flex: none; margin: 0; }
-.main:is(.wide, .mid) .starters { display: none; } /* the list has them */
+.main:is(.wide, .mid) .starters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -10px; } .main:is(.wide, .mid) .starters button { padding-right: 14px; }
 .main.mid .home .box-note { min-height: 40px; } .main.mid .home .box:has(.box-note) .box-words { min-height: 84px; }
-.main:is(.wide, .mid) .crew { display: block; }
-.main:is(.wide, .mid) .crew li { display: grid; grid-template-columns: minmax(0, 1fr) 30%; align-items: center; background: none; }
-.main:is(.wide, .mid) .crew .pick { display: grid; grid-template-columns: 40px 112px minmax(0, 1fr); gap: 0 12px; min-height: 50px; padding: 4px 10px 4px 6px; }
-.main:is(.wide, .mid) .pick::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* the whole row presses */
-.main:is(.wide, .mid) .crew .badge { --size: 40px !important; }
-.main:is(.wide, .mid) .crew .does { display: block; font-size: 15px; line-height: 1.3; text-wrap: balance; }
-.main:is(.wide, .mid) .crew .try { display: block; position: relative; z-index: 1; align-self: stretch; margin: 4px 6px 4px 0; padding: 1px 12px; border-radius: 8px; background: color-mix(in oklab, var(--panel) 45%, var(--bench)); font-size: 14.5px; line-height: 1.3; color: var(--soft); text-wrap: balance; }
-.main:is(.wide, .mid) .crew li > svg { display: block; position: absolute; right: 14px; }
-.main:is(.wide, .mid) .crew li:has(.pick:only-of-type):not(:has(.name small)) .pick { grid-column: 1 / -1; }
-.main.mid .crew .one .pick { grid-column: 1 / -1; grid-template-columns: 40px minmax(0, 1fr); }
-.main:is(.wide, .mid) .judged li:not(.on, .could, .one):not(:hover, :focus-within) { background: none; }
-.main:is(.wide, .mid) .crew .on { background: var(--c); } .main:is(.wide, .mid) .crew .could { background: color-mix(in oklab, var(--c) 10%, var(--panel)); }
-.main:is(.wide, .mid) .crew > :is(.c-three, .one) { margin-top: 8px; }
-@media (prefers-color-scheme: dark) { .main .crew .try { background: color-mix(in oklab, var(--panel) 90%, var(--bench)); } }
-@media (pointer: coarse) { .main:is(.wide, .mid) .crew .try { min-height: 44px; margin-block: 3px; } }
-@media (hover: hover) { .main .crew .try:hover { background: var(--panel); color: var(--ink); } .main:is(.wide, .mid) .crew li:not(.on, .could):hover { background: color-mix(in oklab, var(--panel) 55%, var(--bench)); } }
+.main:is(.wide, .mid) .crew { gap: 8px; } .main.wide .home-in:not(.has-side) .crew { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.main:is(.wide, .mid) .crew .pick { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-content: center; gap: 1px 12px; min-height: 68px; padding: 9px 12px 9px 10px; }
+.main:is(.wide, .mid) .crew .badge { --size: 40px !important; grid-row: 1 / 3; }
+.main:is(.wide, .mid) .crew .name { display: flex; align-items: baseline; gap: 7px; align-self: end; } .main:is(.wide, .mid) .crew .one .name { display: block; grid-row: 1 / 3; align-self: center; }
+.main:is(.wide, .mid) .crew .does { display: block; grid-column: 2; font-size: 14px; line-height: 1.32; color: var(--soft); text-wrap: pretty; } .main .crew .on .does { color: inherit; }
 
 .main.wide .home-in { grid-template-rows: auto auto auto 1fr; }
 .wide .home-in > * { grid-column: 1 / -1; }
@@ -111,9 +100,10 @@
 .wide .has-side > .who { grid-area: 3 / 1 / span 2; }
 .wide .has-side > .also { grid-area: 4 / 2; margin: 0; }
 .wide :is(.trip-card, .app-card):not([hidden]) { display: block; }
+.main.wide .has-side .crew > .c-trip:not(.one) { grid-column: 1 / -1; } /* the ninth of two in a row */
 .wide .home :is(.one, .past) { display: none !important; } /* the card or the chats beside it have them */
-@container (max-width: 600px) { .main.wide .crew li { grid-template-columns: minmax(0, 1fr); } .main.wide .crew .try { display: none; } } /* no room for both */
-/* Nothing beside the list: it takes the width, and a slip shares the line of its heading */
+@container (max-width: 600px) { .main.wide .home-in:not(.has-side) .crew { grid-template-columns: 1fr 1fr; } .main.wide .has-side .crew { grid-template-columns: minmax(0, 1fr); } } /* no room for more */
+/* Nothing beside them: they take the width, and a slip shares the line of its heading */
 .wide .home-in:not(.has-side) > .side { grid-area: 3 / 1 / auto / -1; justify-self: end; align-self: start; z-index: 1; margin-top: -9px; }
 .wide .home-in:not(.has-side) > .who { grid-area: 3 / 1 / auto / -1; }
 .wide .home-in:not(.has-side) .slip { min-height: 38px; padding-block: 2px; }

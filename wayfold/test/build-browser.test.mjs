@@ -213,11 +213,13 @@ test("an app that can't start isn't run", async () => {
 test("what the user saved isn't sent to Claude, but what's wrong with the code is", async () => {
   const says = ['done, but the field now holds "secret"', "done; then an error: a.js line 2: Error: secret", "it has no such option. It has: secret, other"];
   const steps = says.map((say, i) => ({ ok: i < 2, say }));
-  const problems = ["a.js line 2: Error: secret", 'SyntaxError: "secret" is not valid JSON', "a.js line 9: TypeError: x.map is not a function"];
+  const problems = ["a.js line 2: Error: secret", 'SyntaxError: "secret" is not valid JSON', "a.js line 9: TypeError: x.map is not a function", "TypeError: Iterator value secret is not an entry object", "a.js line 4: RangeError: Invalid time zone specified: secret", "TypeError: No rate for secret", "TypeError: Cannot set properties of undefined (setting 'secret')"];
   const actions = [{ do: "type", target: "Name", text: "x" }, { do: "tap", target: "Add" }, { do: "choose", target: "Sort", text: "Old" }];
   const { text } = await tryOut(actions, { ran: { ...ran, steps, problems, screen: "secret", console: ["secret"], asked: ["secret"] } }, PAGE, true);
   assert.doesNotMatch(text, /secret/);
-  assert.match(text, /- a\.js line 2: an error whose words aren't shown\n/);
+  assert.match(text, /- a\.js line 2: Error: an error whose words aren't shown\n/);
+  assert.match(text, /- a\.js line 4: RangeError: an error whose words aren't shown\n/);
+  assert.match(text, /Cannot set properties of undefined\n/);
   assert.match(text, /x\.map is not a function/);
   assert.match(text, /3\. choose "Sort" with "Old": FAILED, it has no such option\. It has: \(not shown\)/);
 });

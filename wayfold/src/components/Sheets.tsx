@@ -16,9 +16,9 @@ import { Row, Sheet } from "./Sheet";
 
 export function PortalSheet({ onClose, onAngle, onElse, onThree, onRoad }: { onClose: () => void; onAngle: () => void; onElse: () => void; onThree: () => void; onRoad: () => void }) {
   return (
-    <Sheet title="Try this another way" beside onClose={onClose}>
+    <Sheet title="Portal: try this another way" beside onClose={onClose}>
       <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer in a copy of this chat" onClick={onAngle} />
-      <Row icon={<Icon d={I.you} />} title="Ask someone else" note="A second crew member answers too" onClick={onElse} />
+      <Row icon={<Icon d={I.you} />} title="Ask someone else" note="Another of the crew answers too" onClick={onElse} />
       <Row icon={<Figure who="three" size={32} />} title="Three takes" note="Dr. Voss, Quill and Milo, then one verdict" onClick={onThree} />
       <Row icon={<Icon d={I.road} />} title="Copy this chat from here" note="Carry on in the copy. This one stays as it is." onClick={onRoad} />
     </Sheet>

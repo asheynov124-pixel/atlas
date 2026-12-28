@@ -67,7 +67,7 @@ export async function buildReply({ base = { files: [], version: 0 }, older, left
     // Out of turns or money just after a test that went well isn't cut off: that is as good as it would have been.
     const whole = end.end === "done" && !end.note && (!wrap || bench.passed);
     let { build } = bench;
-    if (build && !whole) build = { ...build, rough: true };
+    if (build && !whole && !bench.passed) build = { ...build, rough: true };
     // The files were left as they were, but now it's known that they work.
     else if (!build && base.rough && whole && bench.passed) build = { files: fixed.files };
     const r = log.result(end, !!build);

@@ -139,13 +139,14 @@ const HELPER = `
   const tell = (m) => parent.postMessage({ wayfold: "app", ...m }, "*");
   let byHand = false; // for a browser that can't say itself. An app's own made-up events aren't trusted
   for (const k of ["keydown", "pointerup", "click", "input", "drop"]) addEventListener(k, (e) => { byHand ||= e.isTrusted; }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && e.isTrusted && !e.defaultPrevented) tell({ leave: true }); });
   const box = (start, saves) => {
     const data = new Map(Object.entries(start));
     let due = false;
     const changed = () => {
       if (!saves || due) return;
       due = true;
-      setTimeout(() => { due = false; tell({ saved: Object.fromEntries(data), touched: byHand || !!window.navigator?.userActivation?.hasBeenActive }); }, 50);
+      setTimeout(() => { due = false; tell({ saved: Object.fromEntries(data), touched: byHand || !!window.navigator?.userActivation?.hasBeenActive }); }, 0);
     };
     const own = {
       getItem: (k) => data.get(String(k)) ?? null,
@@ -193,7 +194,8 @@ const HELPER = `
     e.preventDefault();
     let its = false; // the app deals with this one itself
     e.preventDefault = () => { its = true; };
-    if (/^#./.test(to)) setTimeout(() => { if (!its) location.hash = to; });
+    // Replaced, not added: a step in the browser's history for each one would be in the way of Back.
+    if (/^#./.test(to)) setTimeout(() => { if (!its) location.replace("about:srcdoc" + to); });
   }, true);
   for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) Object.defineProperty(window, k, { value: undefined });
 

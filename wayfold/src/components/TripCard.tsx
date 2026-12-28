@@ -421,7 +421,7 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
   return (
     <div className="trip">
       {state === "done" ? (
-        <details className="trip-fold">
+        <details className="trip-fold" onToggle={(e) => e.currentTarget.open && e.currentTarget.scrollIntoView({ block: "nearest", behavior: "smooth" })}>
           <summary>
             <Icon d={I.trip} size={20} />
             <div className="trip-line">

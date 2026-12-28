@@ -18,6 +18,7 @@ import { streamReply } from "@/lib/stream";
 import { DEFAULT_CAP, GOAL_MAX, again, away as isAway, latestOf, type Trip } from "@/lib/trips";
 import type { Trips } from "./useTrips";
 import * as vault from "@/lib/vault";
+import type { Next } from "@/lib/waiting";
 import { noMarks } from "@/lib/work";
 import { stillRough } from "@/lib/work-log";
 import { withNote, type You } from "@/lib/you";
@@ -104,7 +105,6 @@ type Open = { is: Exclude<Menu, "skills"> | "roads" | "cap" } | { is: "picture";
 /** An older version of the app you chose to look at, and the last answer with files at the time. Once there's a newer one, that shows. */
 type View = { n: number; newest?: string };
 /** What you wrote while a reply was on its way. It goes when that's done. Held, it goes back to the box instead. */
-export type Next = { text: string; files: FileRef[]; three?: boolean; view?: View; held?: boolean };
 
 /** What every screen shares. */
 export type Shared = {
@@ -354,6 +354,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const answers = el.querySelectorAll("article.reply");
     const top = answers[answers.length - 1]?.querySelector(".takes, [data-top]");
     if (takes && (!moved || (last?.verdict?.content && top?.querySelector(".answer:not([hidden])")))) return;
+    // What an answer rests on comes in below it once it's done. The end of the answer stays in view.
+    const prose = !top && !last?.streaming && last?.sources?.length ? answers[answers.length - 1]?.querySelector(".prose") : null;
+    if (prose) {
+      el.scrollTop += prose.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom + 70;
+      return;
+    }
     el.scrollTop = top && !last?.streaming ? el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 12 : el.scrollHeight;
   }, [active]);
 
@@ -501,7 +507,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const msgId = uid();
     const auto = !!chat.autoPick;
     const from = Date.now();
-    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think };
+    const placeholder: Msg = { id: msgId, role: "assistant", content: "", agentId: auto ? undefined : chat.agentId, model: chat.model, streaming: true, skillId: chat.skillId, think: chat.think, ...(view ? { view } : {}) };
     patchChat(chat.id, (c) => ({ ...c, messages: [...c.messages, placeholder] }));
     const ctrl = sh.begin(chat.id);
     setNow(chat.id, msgId, { k: auto ? "picking" : "thinking" }, from);
@@ -816,7 +822,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     setChats((list) => list.map((c) => (c.id === next.id ? next : c)));
     const live = current(here.messages);
     const answer = m.role === "assistant" ? m : live[live.findIndex((x) => x.id === id) + 1];
-    void (answer?.trip ? planTrip(next) : m.council ? runCouncil(next) : runReply(next));
+    void (answer?.trip ? planTrip(next) : m.council ? runCouncil(next) : runReply(next, undefined, answer?.view));
     keepCursor();
     return true;
   }
@@ -1219,12 +1225,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                 {plan?.trip && (
                   <div className="trip-bar">
                     {plan.trip.said && <div className="err">{plan.trip.said}</div>}
-                    <p className="fine">Leave out anything confidential: the server can read it.</p>
+                    <p className="fine">{draft.trim() ? "Send your change first, or clear it to start." : "Leave out anything confidential: the server can read it."}</p>
                     <div className="acts">
                       <button className="btn" onClick={() => setSheet({ is: "cap" })} aria-label={`The most it can spend: ${dollars(plan.trip.cap)}. Change it`}>
                         Up to {dollars(plan.trip.cap)}
                       </button>
-                      <button className="btn go" onClick={() => tripActs.start(plan.id)}>
+                      <button className="btn go" disabled={!!draft.trim()} onClick={() => tripActs.start(plan.id)}>
                         Start
                       </button>
                     </div>

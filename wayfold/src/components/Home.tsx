@@ -14,7 +14,7 @@ import { Composer, type BoxProps } from "./Composer";
 import { Figure, I, Icon } from "./Figures";
 import { touch, type Shared } from "./Pane";
 
-const STARTERS: AgentId[] = ["chassis", "voss"]; // on a phone, where the list has no room for examples
+const STARTERS: AgentId[] = ["chassis", "voss"]; // something to try, until there are chats
 const OPEN: Record<Story["kind"], string> = { asks: "Choose what to do", changed: "See what changed", back: "Read it", going: "See how it’s going", chat: "Open" };
 const CHANGED = "An answer you kept has changed";
 
@@ -244,12 +244,6 @@ export function Home(p: Props) {
           </span>
           <span className="does">{does}</span>
         </button>
-        {id && !draft && !chosen && (
-          <button className="try" onClick={() => tryOut(id)}>
-            {AGENTS[id].example}
-          </button>
-        )}
-        {on && <Icon d={I.right} size={18} />}
       </li>
     );
   };

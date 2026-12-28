@@ -28,6 +28,7 @@ export type Msg = {
   did?: Did[]; // what was done for it, in order
   took?: number; // how long it took, in milliseconds
   build?: Build; // the app or files it made
+  view?: { n: number; newest?: string }; // the older version it was asked to change: Retry starts from the same one
   picked?: boolean; // Auto chose this crew member
   at?: number; // when the reply finished
   files?: FileRef[]; // what you attached
@@ -112,6 +113,8 @@ export function toApiMessages(messages: Msg[], names: Record<string, string>): A
         .concat(m.verdict?.content ? `**Verdict:** ${m.verdict.content}` : [])
         .join("\n\n");
     }
+    const steps = m.trip?.state === "plan" && !content.trim() ? m.trip.stops : [];
+    if (steps.length) content = `The plan, not started yet:\n${steps.map((s, i) => `${i + 1}. ${names[s.who] ?? s.who}: ${s.task}`).join("\n")}`;
     if (m.role === "assistant") content = noMarks(content); // or Claude starts writing them itself
     if ((!content.trim() && !m.files?.length) || m.error) continue;
     const last = out[out.length - 1];

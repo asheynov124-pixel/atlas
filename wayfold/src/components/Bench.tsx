@@ -214,9 +214,12 @@ function useFull(root: React.RefObject<HTMLElement | null>, full: boolean, leave
     if (!here()) window.history.pushState({ full: true }, ""); // it's there already when a tablet has been turned
     const back = () => here() || leave();
     const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog[open]") && out();
+    const inside = (e: MessageEvent<{ wayfold?: string; leave?: boolean }>) => e.data?.wayfold === "app" && e.data.leave && [...root.current!.querySelectorAll("iframe")].some((f) => f.contentWindow === e.source) && out(); // Escape, pressed in the app
+    window.addEventListener("message", inside);
     window.addEventListener("popstate", back);
     window.addEventListener("keydown", key);
     return () => {
+      window.removeEventListener("message", inside);
       window.removeEventListener("popstate", back);
       window.removeEventListener("keydown", key);
       off.forEach((x) => x.removeAttribute("inert"));

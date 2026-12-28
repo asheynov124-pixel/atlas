@@ -14,12 +14,13 @@ import type { Chat } from "@/lib/store";
 import * as sync from "@/lib/sync";
 import { useTrips } from "./useTrips";
 import * as vault from "@/lib/vault";
+import { backAgain, pickUp, putBy, type ByChat, type Next } from "@/lib/waiting";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
 import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
 import type { CheckNote, Checking } from "./KeptView";
-import { Pane, patchChat, touch, type Next, type Shared, type Toast } from "./Pane";
+import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
 import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
 import { SyncSheet } from "./SyncSheet";
 
@@ -50,7 +51,7 @@ export default function Wayfold() {
   const [at, setAt] = useState(1); // the key of the screen you're using
   const [most, setMost] = useState(1); // how many fit side by side
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
-  const [nexts, setNexts] = useState<Readonly<Record<string, Next>>>({});
+  const [nexts, setNexts] = useState<ByChat>({});
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const [spent, setSpent] = useState(0);
@@ -68,6 +69,7 @@ export default function Wayfold() {
   const runs = useRef(new Map<string, AbortController>());
   const broke = useRef(new Set<string>()); // chats whose last reply was stopped or went wrong
   const waiting = useRef(nexts); // what waits to go, right even before the next render
+  const away = useRef(""); // under this name it has been put by, while the window is out of sight
   const keys = useRef(1);
   const unsent = useRef(new Map<number, Pick<Screen, "draft" | "files">>()); // what each screen has in its box
   const shut = useRef<Shut[]>([]); // screens closed with something still in the box, newest last
@@ -123,6 +125,7 @@ export default function Wayfold() {
     setSeen(loadAside());
     void vault.start().then(() => {
       setLoaded(true);
+      for (const [id, next] of Object.entries(pickUp(localStorage))) if (vault.chats.get(id)) setNext(id, next);
       void sync.start(setYou);
       // Only when every chat could be read: otherwise their files would look unused.
       if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => [savedKey(c.rootId), ...filesIn(c.messages).map((f) => f.id)])));
@@ -262,11 +265,39 @@ export default function Wayfold() {
     else broke.current.delete(chatId);
     setRunning(new Set(runs.current.keys()));
   }, []);
+  /** Another window opened while this one was out of sight, and took what waited here. */
+  const lost = () => {
+    if (!away.current || backAgain(localStorage, away.current)) return false;
+    waiting.current = {};
+    return true;
+  };
   const setNext = useCallback((chatId: string, next?: Next) => {
+    if (lost()) away.current = "";
     const { [chatId]: was, ...rest } = waiting.current;
     waiting.current = next ? { ...rest, [chatId]: next } : rest;
+    if (away.current && !putBy(localStorage, away.current, waiting.current)) away.current = "";
     setNexts(waiting.current);
     return was;
+  }, []);
+  // A phone closes what is out of sight without a word, and a reload forgets.
+  useEffect(() => {
+    const go = () => {
+      const name = away.current || crypto.randomUUID();
+      if (putBy(localStorage, name, waiting.current)) away.current = name;
+    };
+    const look = () => {
+      if (document.hidden) return go();
+      if (lost()) setNexts({});
+      away.current = "";
+    };
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pagehide", go);
+    window.addEventListener("pageshow", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("pagehide", go);
+      window.removeEventListener("pageshow", look);
+    };
   }, []);
 
   useEffect(() => {

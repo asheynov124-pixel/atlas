@@ -67,7 +67,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
             </button>
           </form>
           {wrong && (
-            <p className="wrong" role="alert">
+            <p className="wrong" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
               {wrong}
             </p>
           )}
@@ -99,7 +99,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
             </button>
           </div>
           {copied === false && (
-            <p className="wrong" role="alert">
+            <p className="wrong" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
               This browser didn’t allow copying. Type the code instead.
             </p>
           )}
@@ -142,7 +142,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
               </button>
             </div>
             {wrong && (
-              <p className="wrong" role="alert">
+              <p className="wrong" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
                 {wrong}
               </p>
             )}

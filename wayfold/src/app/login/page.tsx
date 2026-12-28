@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Figure, Mark } from "@/components/Figures";
-import { CREW } from "@/lib/crew";
+import { Mark } from "@/components/Figures";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");
@@ -33,14 +32,7 @@ export default function LoginPage() {
       <form onSubmit={submit}>
         <Mark size={44} />
         <h1>Wayfold</h1>
-        <p>Your own AI crew. Ask, research, write and build.</p>
-        <ul aria-hidden="true">
-          {CREW.map((a) => (
-            <li key={a.id}>
-              <Figure who={a.id} size={34} />
-            </li>
-          ))}
-        </ul>
+        <p>An answer, cited research, or a working app.</p>
         <label htmlFor="code">Your passcode</label>
         <input id="code" type="password" autoComplete="current-password" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         <button className="btn go wide" type="submit" disabled={busy}>

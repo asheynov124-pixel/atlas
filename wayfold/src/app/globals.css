@@ -183,7 +183,6 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 .login form { width: min(380px, 100% - 32px); padding: 26px 22px 22px; display: grid; gap: 10px; border-radius: 18px; background: var(--panel); box-shadow: var(--lift); }
 .login h1 { margin: 6px 0 2px; font-size: 28px; font-weight: 700; letter-spacing: -.025em; } .login p { color: var(--soft); } .login .err { color: var(--bad); }
 .login label { margin-top: 8px; font-weight: 600; } .login input:focus { outline: 2px solid var(--ink); border-color: transparent; }
-.login ul { display: flex; justify-content: space-between; margin-bottom: 6px; } .login .badge { --size: 34px; }
 
 .ring { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid color-mix(in oklab, var(--c) 26%, transparent); border-top-color: var(--c); }
 .caret { display: inline-block; width: 8px; height: 1.05em; margin-left: 2px; vertical-align: -.18em; border-radius: 1.5px; background: var(--c); }

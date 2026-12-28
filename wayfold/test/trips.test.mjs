@@ -245,3 +245,11 @@ test("a plan with one stop is said in the singular", () => {
   const plan = (n) => T.whereIs({ state: "plan", stops: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, who: "voss", task: "Look" })) });
   assert.deepEqual([plan(1), plan(3)], ["A plan with 1 step, ready to start", "A plan with 3 steps, ready to start"]);
 });
+
+test("whoever is asked about a waiting plan gets its steps", async () => {
+  const { toApiMessages } = await import("../src/lib/store.ts");
+  const stops = [{ id: "a", who: "voss", task: "Find what is open" }, { id: "b", who: "pip", task: "Put it in order" }];
+  const list = (state) => toApiMessages([{ id: "1", role: "user", content: "Four days in Lisbon" }, { id: "2", role: "assistant", content: "", trip: { state, stops } }, { id: "3", role: "user", content: "Too much walking?" }], { voss: "Dr. Voss", pip: "Pip" });
+  assert.equal(list("plan")[1].content, "The plan, not started yet:\n1. Dr. Voss: Find what is open\n2. Pip: Put it in order");
+  assert.equal(list("going").length, 1);
+});

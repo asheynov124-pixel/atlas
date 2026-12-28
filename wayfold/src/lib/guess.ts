@@ -138,7 +138,9 @@ function weigh(hits: Hit[]) {
       points += used.some((u) => u.kind === h.kind) ? h.points / 4 : h.points;
       used.push(h);
     }
-    return { who, points, marks: used.map((h) => h.mark) };
+    // Shown as the reason: the words that weighed most. A lone "but" is one only when there is nothing better.
+    const told = used.filter((h) => h.points > POINTS.clue[1]);
+    return { who, points, marks: (told.length ? told : used.slice(0, 1)).map((h) => h.mark) };
   }).sort((x, y) => y.points - x.points);
   const lead = a.points - b.points;
   return { state: a.points >= SURE && lead >= SURE_LEAD ? "sure" : a.points < FLOOR ? "unsure" : lead >= LEAN ? "probably" : "either", a, b } as const;
