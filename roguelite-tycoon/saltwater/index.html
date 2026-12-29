@@ -84,6 +84,7 @@ dialog.tale{width:min(430px,calc(100vw - 24px));padding:22px 18px 12px}.talk{dis
 .skip{min-height:44px;width:100%;text-align:center;font-weight:700;color:#4B666B;margin-top:2px}@keyframes line{from{transform:translateY(12px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.psst,.line{animation:none!important}}
 #find{position:fixed;inset:0;display:grid;place-items:center;background:#FFD2A1;color:var(--ink);font-size:24px;font-weight:700;z-index:8}#find[hidden]{display:none}#where{font-weight:600}
+#gold{position:relative}#gold.gift::after{content:'';position:absolute;top:-2px;right:-2px;width:14px;height:14px;border-radius:50%;background:#EF5B3F;border:2px solid var(--cream)}
 </style></head>
 <body><div id="app">
 <header><div class="top"><button class="chip" id="world" data-act="tab" data-v="more"></button><button class="fair" id="fair" data-act="fair" hidden></button><button class="chip push" id="boost" data-act="boost"></button><button class="chip dark" id="gold" data-act="shop" aria-label="Pearls"></button></div>
@@ -154,8 +155,8 @@ const Core = (() => {
     [[1e4, 3], [1e6, 3], [1e9, 3], [1e13, 5], [1e18, 5], [1e24, 7], [1e31, 7], [1e39, 9]].forEach(([c, x], i) => add('inv', -1, x, c, ['Investors’ lunch', 'Investors’ yacht', 'Investors’ island', 'Investors’ parade', 'Investors’ palace', 'Investors’ statue', 'Investors’ moon', 'Investors’ everything'][i]));
     [[2.5e4, 10], [25e4, 10], [5e6, 50], [5e8, 50]].forEach(([c, x], i) => w.biz.forEach((b, j) => { if (j % 2 === i % 2) add('gift', j, x, c * (1 + j), x + ' free ' + b.name) }));
   }
-  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 40, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 120, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 160, speed: 2 }];
-  const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
+  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 25, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 75, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 100, speed: 2 }];
+  const WARPS = [{ h: 4, cost: 5 }, { h: 24, cost: 15 }, { h: 168, cost: 60 }], GIFT = { gold: 5, every: 20 * 36e5 }, SKIP = { h: 1, every: 4 * 36e5 };
 
   const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
   const fresh = now => ({ v: 2, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, heat: now, hot: 0, tales: {}, fare: 2, worlds: WORLDS.slice(0, FEST).map(newWorld) });
@@ -214,11 +215,15 @@ const Core = (() => {
     const end = festAt(t).to, cuts = [S.boost, S.hot, end, now].filter(c => c > t && c <= now).sort((a, b) => a - b); const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < S.worlds.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c; festival(S, c) }
     return { t: (now - t0) / 1e3, got: before.map((v, i) => Math.max(0, S.worlds[i].life - v)), last };
   }
-  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 4 * 36e5; return true }
+  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 8 * 36e5; return true }
+  /** Pearls for coming back: free, about once a day. Returns how many, or 0 if not ready. */
+  function gift(S) { if (S.now < (S.gift || 0)) return 0; S.gift = S.now + GIFT.every; S.gold += GIFT.gold; return GIFT.gold }
+  /** A free hour of earnings for the world on screen, every few hours. */
+  function freeSkip(S) { const v = calm(S) * SKIP.h * 3600; if (S.now < (S.skip || 0) || !(v > 0)) return 0; S.skip = S.now + SKIP.every; earn(S.worlds[S.cur], v); return v }
   function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = calm(S) * w.h * 3600; earn(s, v); return v || 1 }
   /** Earnings a second where you are, leaving out an eruption: a skipped week is not a week of lava. */
   const calm = S => perSec(S, S.cur) / (S.cur === FIRE && S.hot > S.now ? HOTX : 1);
-  const multCost = S => 25 * (S.mult + 1);
+  const multCost = S => 20 * (S.mult + 1);
   function buyMult(S) { const c = multCost(S); if (S.gold < c) return false; S.gold -= c; S.mult++; return true }
   function wear(S, id) { const o = OUTFITS.find(o => o.id === id); if (!S.have[id]) { if (S.gold < o.cost) return false; S.gold -= o.cost; S.have[id] = 1 } S.wear = S.wear === id ? '' : id; return true }
 
@@ -245,7 +250,7 @@ const Core = (() => {
   function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
   const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
   const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
-  return { better, worth, WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+  return { GIFT, SKIP, gift, freeSkip, better, worth, WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
 })();
 
 // Crew stories: what people say, and when they say it. A speaker is a number: world times ten, plus their place in it.
@@ -462,7 +467,7 @@ const Cloud = (() => {
     { bg: ['#E2F0C4', '#BFDD97', '#93C47A', '#F0B183', '#DE8A62', '#8A4634', '#6B342B', '#4D2A28', '#382125', '#8C2414'], pale: 5, glow: 'rgba(255,138,61,.3)' }];
   const FAIR = { lantern: { bg: ['#F7B7B0', '#EF938D', '#7A4B5E', '#4D3950', '#2E2A44'], pale: 2 }, regatta: { bg: ['#E4F3F4', '#BFE3EC', '#8CCBDD', '#2A7A98', '#1A5674'], pale: 3 }, castle: { bg: ['#FFF1DC', '#FFE0B0', '#FFC98A', '#F5AE6B', '#A3533A'], pale: 4 } };
   const skin = () => S.cur === FEST ? FAIR[W().id] : SKINS[S.cur], dur = ms => { const h = Math.ceil(ms / 36e5); return h > 48 ? Math.ceil(h / 24) + ' days' : h > 1 ? h + ' hours' : Math.max(1, Math.ceil(ms / 6e4)) + ' min' }; let home = 0;
-  const KEY = 'saltwater.', VERSION = 5; let S, saveN = 0, tab = 'town', bands = [], shown = {}, down = false, canSave = true, wide = matchMedia('(min-width:900px)');
+  const KEY = 'saltwater.', VERSION = 6; let S, saveN = 0, tab = 'town', bands = [], shown = {}, down = false, canSave = true, wide = matchMedia('(min-width:900px)');
   const set = (el, k, html) => { if (shown[k] !== html) { shown[k] = html; el.innerHTML = html } }, cls = (el, c, on) => { if (el.classList.contains(c) !== !!on) el.classList.toggle(c, !!on) }, W = () => WORLDS[S.cur], w = () => S.worlds[S.cur];
   const stack = (v, d) => { const [a, b] = num(v, d); return `<b>$${a}</b>${b ? `<span>${b}</span>` : ''}` }, money = v => '$' + say(v, 2);
 
@@ -497,7 +502,7 @@ const Cloud = (() => {
   const faceN = (wi, i) => wi * 10 + i;
   function paint() {
     const s = w(), q = C.stats(S, S.cur), [a, b] = num(s.cash); set($('cash'), 'cash', `$${a}${b ? `<small>${b}</small>` : ''}`); set($('rate'), 'rate', C.perSec(S, S.cur) ? money(C.perSec(S, S.cur)) + ' a second' : 'Tap to earn');
-    set($('mode'), 'mode', 'Buy ' + (MODE[S.buy] || '×' + S.buy)); set($('gold'), 'gold', Art.pearl + S.gold); set($('world'), 'world', W().name); const left = S.boost - S.now; set($('boost'), 'boost', left > 0 ? '2× for ' + clock(Math.ceil(left / 6e4) * 60) : 'Free 2×'); cls($('boost'), 'on', left > 0);
+    set($('mode'), 'mode', 'Buy ' + (MODE[S.buy] || '×' + S.buy)); set($('gold'), 'gold', Art.pearl + S.gold); cls($('gold'), 'gift', S.now >= (S.gift || 0) || S.now >= (S.skip || 0) && C.perSec(S, S.cur) > 0); set($('world'), 'world', W().name); const left = S.boost - S.now; set($('boost'), 'boost', left > 0 ? '2× for ' + clock(Math.ceil(left / 6e4) * 60) : 'Free 2×'); cls($('boost'), 'on', left > 0);
     const fw = S.worlds[FEST], fo = fw && fw.open, fb = $('fair'); fb.hidden = !fo; if (fo) { set(fb, 'fair', S.cur === FEST ? Art.pic(ICONS[home]) : Art.pic(WORLDS[FEST].biz[WORLDS[FEST].id === 'lantern' ? 0 : 4].id)); fb.setAttribute('aria-label', S.cur === FEST ? 'Back to ' + WORLDS[home].name : WORLDS[FEST].name) }
     bands.forEach((el, i) => {
       const own = s.own[i], r = q.list[i], u = C.quote(S, S.cur, i), nx = C.nextStep(own), prev = nx ? (C.STEPS[C.STEPS.indexOf(nx) - 1] || { n: 0 }).n : 0, fast = s.crew[i] && r.time < .3;
@@ -556,7 +561,9 @@ const Cloud = (() => {
       return (S.cur === FEST ? fair : '') + `<h2>Your journey</h2>${S.cur === FEST ? '' : fair}<ol class="map">${path.map(g => { const ok = S_.ach[g.id], v = g.get(S), cur = !ok && !now++; return `<li class="${ok ? 'ok' : cur ? 'now' : ''}"><b>${g.name}</b>${cur ? `<small>${Math.min(v, g.need)} of ${g.need}. Pays ${g.gold} pearls.</small><i><b style="width:${Math.min(100, v / g.need * 100)}%"></b></i>` : ok ? '<small>Done</small>' : ''}</li>` }).join('')}</ol>
       <h3>Worlds</h3><p>Each has its own money, crew and investors. They all keep running at once.</p><div class="worlds">${WORLDS.slice(0, FEST).map((q, i) => { const o = S.worlds[i].open, can = !o && S.worlds[i - 1].open && S.worlds[i - 1].cash >= C.price(S, i); return `<button data-act="world" data-v="${i}" data-k="w${i}" class="${i === S.cur ? 'on' : ''}">${Art.pic(ICONS[i])}${q.name}<small>${o ? i === S.cur ? 'You are here' : 'Visit' : can ? 'Open now' : money(C.price(S, i)) + ' from ' + WORLDS[i - 1].name}</small></button>` }).join('')}</div>
       <h3>Milestones on ${W().name}</h3><p>${na ? `Own ${na} of every business and they all run twice as fast. Your lowest is ${mn}.` : 'Every shared milestone is yours.'}</p>${na ? bar(mn / na) : ''}${W().biz.map((b, i) => { const nx = C.nextStep(s.own[i]); return s.own[i] && nx ? `<div class="row two"><span><b>${b.name}</b><small>At ${nx.n}: ${nx.k === 'speed' ? 'runs twice as fast' : 'earns ×' + nx.x}</small></span><span class="done">${s.own[i]} / ${nx.n}</span></div>` : '' }).join('')}
-      <h3 id="shop">Pearl shop</h3><p>You have ${S.gold} pearls. They come from goals, never from real money.</p>
+      <h3 id="shop">Pearl shop</h3><p>You have ${S.gold} pearls. They come from goals, stories, festivals and a free daily gift, never from real money.</p>
+      <div class="row two"><span><b>Daily pearls</b><small>${C.GIFT.gold} pearls, free, about once a day</small></span>${act('gift', '', S.now >= (S.gift || 0), S.now >= (S.gift || 0) ? 'Collect ' + C.GIFT.gold : 'In ' + dur(S.gift - S.now))}</div>
+      <div class="row two"><span><b>Free skip: 1 hour</b><small>${money(C.calm(S) * 3600)} for ${W().name}, every 4 hours</small></span>${act('skip', '', S.now >= (S.skip || 0) && C.perSec(S, S.cur) > 0, S.now >= (S.skip || 0) ? 'Free' : 'In ' + dur(S.skip - S.now))}</div>
       ${C.WARPS.map((q, i) => `<div class="row two"><span><b>Skip ${q.h === 4 ? '4 hours' : q.h === 24 ? 'a day' : 'a week'}</b><small>${money(C.calm(S) * q.h * 3600)} for ${W().name} now</small></span>${act('warp', i, S.gold >= q.cost && C.perSec(S, S.cur) > 0, q.cost + ' pearls')}</div>`).join('')}
       <div class="row two"><span><b>Bigger profits, forever</b><small>Everywhere earns ×${S.mult + 2}. Now ×${S.mult + 1}.</small></span>${act('mult', '', S.gold >= C.multCost(S), C.multCost(S) + ' pearls')}</div>
       ${C.OUTFITS.map(o => `<div class="row two"><span><b>${o.name}</b><small>${o.text}. One outfit at a time.</small></span>${S.have[o.id] ? act('wear', o.id, S.wear !== o.id, S.wear === o.id ? 'Wearing' : 'Wear') : act('wear', o.id, S.gold >= o.cost, o.cost + ' pearls')}</div>`).join('')}
@@ -579,10 +586,11 @@ const Cloud = (() => {
     upall() { let n = 0, u; while ((u = W().ups.filter(u => u.kind === 'cash' && !w().up[u.id]).sort((a, b) => a.cost - b.cost)[0]) && C.upgrade(S, S.cur, u.id)) n++; if (n) { snd.big(); toast(n + (n === 1 ? ' upgrade bought' : ' upgrades bought')) } },
     sell() { const n = C.waiting(S, S.cur); if (n < 1) return snd.no(); ask(`<div class="pix">${Art.pic(W().biz[0].id)}</div><h2>Sell up ${W().name}?</h2><strong>+${say(n, 2)} investors</strong><p>Your money, businesses, crew and upgrades here go. Investors, pearls, goals and your other worlds stay.</p><button class="act can wide" value="yes">Sell up</button><button class="act wide" value="no">Not yet</button>`, () => { const k = C.reset(S, S.cur); snd.big(); toast(say(k, 1) + ' investors joined you'); save(); go('town'); $('town').scrollTop = 0 }) },
     tab(v) { go(v) }, goal(v) { go(v); if (v === 'town') { const i = w().own.findIndex(n => !n); if (i >= 0) bands[i].el.scrollIntoView({ block: 'center' }) } }, mode() { S.buy = MODES[(MODES.indexOf(S.buy) + 1) % MODES.length]; snd.tap() },
-    boost() { if (C.boost(S)) { snd.big(); toast('Everything earns 2× for 4 more hours') } else toast('Topped up. Come back later for more.') }, shop() { go('more'); $('shop').scrollIntoView() },
+    boost() { if (C.boost(S)) { snd.big(); toast('Everything earns 2× for 8 more hours') } else toast('Topped up. Come back later for more.') }, shop() { go('more'); $('shop').scrollIntoView() },
     erupt() { if (!C.erupt(S)) return snd.no(); [70, 55, 46].forEach((f, i) => tone(f, i * .12, 1.1, .3, 'sawtooth', 28)); snd.big(); bands.forEach((b, i) => { if (w().own[i]) party(i, 9) }); const t = $('town'); t.classList.remove('quake'); void t.offsetWidth; t.classList.add('quake') },
     fair() { DO.world(S.cur === FEST ? home : FEST) }, calm() { S.calm = !S.calm; hush() },
     world(i) { i = +i; if (S.worlds[i].open) { if (i === FEST && S.cur !== FEST) home = S.cur; S.cur = i; build(); go(wide.matches ? tab : 'town') } else if (C.openWorld(S, i)) { S.cur = i; build(); go('town'); snd.big(); ask(`<div class="pix">${Art.pic(ICONS[i])}</div><h2>${WORLDS[i].name} is open</h2><p>New businesses, a new crew and its own investors. Your other worlds keep earning.</p><button class="act can wide" value="no">Go in</button>`) } else { const q = WORLDS[i], a = WORLDS[i - 1], s = S.worlds[i - 1]; ask(`<div class="pix">${Art.pic(ICONS[i])}</div><h2>${q.name}</h2><p>${q.biz.length} new businesses, a new crew and its own investors.${i === FIRE ? ' The mountain builds up pressure, and you choose when it erupts.' : ''}</p><div class="peek">${q.biz.map(b => `<span title="${b.name}">${Art.pic(b.id)}</span>`).join('')}</div><p>Opens for ${money(C.price(S, i))} earned on ${a.name}.${s.open ? ` You have ${money(s.cash)}.` : ''}</p><button class="act can wide" value="no">Back</button>`) } },
+    gift() { const g = C.gift(S); if (g) { snd.big(); toast('+' + g + ' pearls') } else snd.no() }, skip() { const v = C.freeSkip(S); if (v) { snd.big(); toast('+' + money(v)) } else snd.no() },
     warp(i) { const v = C.warp(S, +i); if (v) { snd.big(); toast('+' + money(v)) } else snd.no() }, mult() { if (C.buyMult(S)) { snd.big(); toast('Everything earns ×' + (S.mult + 1) + ' forever') } else snd.no() }, wear(v) { if (C.wear(S, v)) snd.big(); else snd.no() }, mute() { S.mute = !S.mute; hush() },
     export() { const t = JSON.stringify(S), b = $('code'); b.value = t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Save copied'), () => { b.select(); toast('Select the text below and copy it') }) },
     import() { try { const turn = (S.turn || 0) + 1; S = C.load($('code').value, Date.now()); S.turn = turn; home = 0; $('code').value = ''; save(); build(); toast('Save loaded') } catch { toast('That is not a Saltwater save') } },

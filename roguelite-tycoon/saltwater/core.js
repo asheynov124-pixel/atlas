@@ -62,8 +62,8 @@ const Core = (() => {
     [[1e4, 3], [1e6, 3], [1e9, 3], [1e13, 5], [1e18, 5], [1e24, 7], [1e31, 7], [1e39, 9]].forEach(([c, x], i) => add('inv', -1, x, c, ['Investors’ lunch', 'Investors’ yacht', 'Investors’ island', 'Investors’ parade', 'Investors’ palace', 'Investors’ statue', 'Investors’ moon', 'Investors’ everything'][i]));
     [[2.5e4, 10], [25e4, 10], [5e6, 50], [5e8, 50]].forEach(([c, x], i) => w.biz.forEach((b, j) => { if (j % 2 === i % 2) add('gift', j, x, c * (1 + j), x + ' free ' + b.name) }));
   }
-  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 40, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 120, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 160, speed: 2 }];
-  const WARPS = [{ h: 4, cost: 10 }, { h: 24, cost: 30 }, { h: 168, cost: 120 }];
+  const OUTFITS = [{ id: 'visor', name: 'Lucky visor', text: 'All profits ×2', cost: 25, profit: 2 }, { id: 'blazer', name: 'Yacht blazer', text: 'All profits ×3', cost: 75, profit: 3 }, { id: 'sandals', name: 'Quick sandals', text: 'Everything runs twice as fast', cost: 100, speed: 2 }];
+  const WARPS = [{ h: 4, cost: 5 }, { h: 24, cost: 15 }, { h: 168, cost: 60 }], GIFT = { gold: 5, every: 20 * 36e5 }, SKIP = { h: 1, every: 4 * 36e5 };
 
   const newWorld = w => ({ open: w.open === 0, cash: 0, life: 0, run: 0, inv: 0, got: 0, resets: 0, own: w.biz.map((_, i) => w.open === 0 && i === 0 ? 1 : 0), p: w.biz.map(() => -1), crew: w.biz.map(() => false), up: {} });
   const fresh = now => ({ v: 2, cur: 0, buy: '1', gold: 0, mult: 0, wear: '', have: {}, ach: {}, boost: 0, now, born: now, taps: 0, spent: 0, mute: false, fest: -1, prize: 0, keeps: 0, heat: now, hot: 0, tales: {}, fare: 2, worlds: WORLDS.slice(0, FEST).map(newWorld) });
@@ -122,11 +122,15 @@ const Core = (() => {
     const end = festAt(t).to, cuts = [S.boost, S.hot, end, now].filter(c => c > t && c <= now).sort((a, b) => a - b); const t0 = t; for (const c of cuts) { const d = (c - S.now) / 1e3; for (let i = 0; i < S.worlds.length; i++) { const r = run(S, i, d); if (i === S.cur) last = r } S.now = c; festival(S, c) }
     return { t: (now - t0) / 1e3, got: before.map((v, i) => Math.max(0, S.worlds[i].life - v)), last };
   }
-  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 4 * 36e5; return true }
+  function boost(S) { const left = Math.max(0, S.boost - S.now); if (left > 20 * 36e5) return false; S.boost = Math.max(S.boost, S.now) + 8 * 36e5; return true }
+  /** Pearls for coming back: free, about once a day. Returns how many, or 0 if not ready. */
+  function gift(S) { if (S.now < (S.gift || 0)) return 0; S.gift = S.now + GIFT.every; S.gold += GIFT.gold; return GIFT.gold }
+  /** A free hour of earnings for the world on screen, every few hours. */
+  function freeSkip(S) { const v = calm(S) * SKIP.h * 3600; if (S.now < (S.skip || 0) || !(v > 0)) return 0; S.skip = S.now + SKIP.every; earn(S.worlds[S.cur], v); return v }
   function warp(S, k) { const w = WARPS[k]; if (S.gold < w.cost) return 0; S.gold -= w.cost; const s = S.worlds[S.cur], v = calm(S) * w.h * 3600; earn(s, v); return v || 1 }
   /** Earnings a second where you are, leaving out an eruption: a skipped week is not a week of lava. */
   const calm = S => perSec(S, S.cur) / (S.cur === FIRE && S.hot > S.now ? HOTX : 1);
-  const multCost = S => 25 * (S.mult + 1);
+  const multCost = S => 20 * (S.mult + 1);
   function buyMult(S) { const c = multCost(S); if (S.gold < c) return false; S.gold -= c; S.mult++; return true }
   function wear(S, id) { const o = OUTFITS.find(o => o.id === id); if (!S.have[id]) { if (S.gold < o.cost) return false; S.gold -= o.cost; S.have[id] = 1 } S.wear = S.wear === id ? '' : id; return true }
 
@@ -153,6 +157,6 @@ const Core = (() => {
   function num(v, d = 3) { if (!(v >= 0)) v = 0; if (v < 1e6) return [v < 100 && v % 1 ? v.toFixed(2) : Math.floor(v).toLocaleString('en-US'), '']; let e = Math.floor(Math.log10(v) / 3 + 1e-9), m = v / Math.pow(1000, e); if (m < 1) { e--; m *= 1000 } if (+m.toFixed(d) >= 1000) { m /= 1000; e++ } return [m.toFixed(d), unit(e)] }
   const say = (v, d) => { const [a, b] = num(v, d); return b ? a + ' ' + b : a };
   const clock = t => { t = Math.max(0, t); if (t < 10) return t.toFixed(1) + 's'; t = Math.ceil(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s).padStart(2, '0') + 's' : s + 's' };
-  return { better, worth, WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
+  return { GIFT, SKIP, gift, freeSkip, better, worth, WORLDS, FEST, FIRE, HOT, HEAT, HOTX, heat, erupt, calm, FESTS, PRIZES, prizeList, price, festAt, festival, prizes, STEPS, ALL, OUTFITS, WARPS, GOALS, fresh, load, stats, perSec, quote, costOf, maxBuy, buy, start, hire, upgrade, waiting, total, reset, openWorld, advance, boost, warp, multCost, buyMult, wear, claim, nextStep, nextAll, minOwn, num, say, clock };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

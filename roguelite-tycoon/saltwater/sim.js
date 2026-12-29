@@ -19,7 +19,7 @@ function play(wi) {
 const fairs = {}; let gold = 0;
 while (t < days * 86400) {
   const on = opensAt(t); let d = 5; if (!on) { d = 30; while (!opensAt(t + d) && t + d < days * 86400) d += 60 } t += d; C.advance(S, T0 + t * 1e3); if (!on) { visit = t; continue } active += d; if (t % 10 && active > 1800) continue;
-  if (S.boost - S.now < 20 * 36e5 && active > 300) C.boost(S);
+  if (S.boost - S.now < 16 * 36e5 && active > 300) C.boost(S); C.gift(S); C.freeSkip(S);
   for (let wi = 0; wi < C.FEST; wi++) play(wi); if (S.worlds[C.FEST] && S.worlds[C.FEST].open) play(C.FEST); C.erupt(S);
   for (const p of C.prizes(S)) { (fairs[S.fest] = fairs[S.fest] || []).push(((S.now - C.festAt(S.now).from) / 36e5).toFixed(1) + 'h'); if (p.last) note('KEEPSAKE', 1) } for (const g of C.claim(S)) note('goal ' + g.name); for (const x of T.unlock(S)) { note('story ' + x.name); T.finish(S, x.id) }
   for (const id of ['visor', 'blazer', 'sandals']) if (!S.have[id] && S.gold >= C.OUTFITS.find(o => o.id === id).cost && C.wear(S, id)) note('wears ' + id, 1); if (S.have.blazer && S.wear !== 'blazer') C.wear(S, 'blazer'); if (S.have.visor && C.multCost(S) <= S.gold) { C.buyMult(S); note('multiplier ×' + (S.mult + 1), 1) }
