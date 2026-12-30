@@ -9,4 +9,5 @@ Atlas — knowledge explorer shell. Hop policy + Continuity Odyssey manifest on 
 - [`ps5-shelf/`](ps5-shelf/): track PS5 games, play progress, and Remote Play sessions.
 - [`litigation-suite/`](litigation-suite/), [`cookbook/`](cookbook/),
   [`self-improving-agent/`](self-improving-agent/), [`switchboard/`](switchboard/),
-  [`jelly-loop/`](jelly-loop/): earlier projects, each with its own README.
+  [`jelly-loop/`](jelly-loop/), [`helm/`](helm/): earlier projects, each with its own README.
+  Helm is the deck for Codex, Claude Code, Antigravity, and Grok Build.
