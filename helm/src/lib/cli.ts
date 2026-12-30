@@ -1,12 +1,19 @@
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { cliBinary } from "./probe";
+import { cliBinary, envKey } from "./probe";
 import { safePrompt } from "./validate";
 import type { AgentId } from "./types";
 
 const TIMEOUT_MS = 8 * 60_000;
 const MAX_OUTPUT = 24_000;
+
+const AGENT_KEYS: Record<AgentId, string[]> = {
+  "claude-code": ["ANTHROPIC_API_KEY"],
+  codex: ["OPENAI_API_KEY", "CODEX_API_KEY"],
+  antigravity: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  "grok-build": ["XAI_API_KEY", "CURSOR_API_KEY"],
+};
 
 export function workspaceRoot(): string {
   return path.resolve(process.cwd(), "workspaces", "default");
@@ -21,8 +28,11 @@ export async function ensureWorkspace(): Promise<string> {
 export function cliArgs(agentId: AgentId, binary: string, prompt: string): string[] {
   const task = safePrompt(prompt);
   switch (agentId) {
-    case "claude-code":
-      return ["--bare", "-p", task, "--output-format", "text", "--permission-prompts", "none"];
+    case "claude-code": {
+      const args = ["-p", task, "--output-format", "text", "--permission-mode", "acceptEdits", "--allowedTools", "Bash,Read,Edit,Write", "--permission-prompts", "none"];
+      if (envKey("ANTHROPIC_API_KEY")) args.unshift("--bare");
+      return args;
+    }
     case "codex":
       return ["exec", "--sandbox", "workspace-write", task];
     case "antigravity":
@@ -44,14 +54,20 @@ export async function runCli(
   onChunk: (text: string) => void,
   signal: AbortSignal,
 ): Promise<string> {
+  if (signal.aborted) throw new Error("Stopped");
   const binary = cliBinary(agentId);
   if (!binary) throw new Error("CLI is not available");
   const cwd = await ensureWorkspace();
+  if (signal.aborted) throw new Error("Stopped");
   const args = cliArgs(agentId, binary, prompt);
   return await new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("Stopped"));
+      return;
+    }
     const child = spawn(binary, args, {
       cwd,
-      env: childEnv(),
+      env: childEnv(agentId),
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
@@ -67,7 +83,8 @@ export async function runCli(
       child.kill("SIGTERM");
     }, TIMEOUT_MS);
     const onAbort = () => child.kill("SIGTERM");
-    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) child.kill("SIGTERM");
+    else signal.addEventListener("abort", onAbort, { once: true });
     child.on("error", (error) => {
       cleanup();
       reject(error);
@@ -88,20 +105,12 @@ export async function runCli(
   });
 }
 
-function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(agentId: AgentId): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV ?? "development", TERM: "dumb" };
   for (const key of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  for (const key of [
-    "ANTHROPIC_API_KEY",
-    "OPENAI_API_KEY",
-    "CODEX_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "XAI_API_KEY",
-    "CURSOR_API_KEY",
-  ]) {
+  for (const key of AGENT_KEYS[agentId]) {
     if (process.env[key]) env[key] = process.env[key];
   }
   return env;

@@ -21,6 +21,7 @@ export async function planMission(input: {
   skillIds: string[];
   signal: AbortSignal;
 }): Promise<MissionPlan> {
+  throwIfAborted(input.signal);
   if (modeForDirector(input.directorId) === "sample" && !directorApiReady(input.directorId)) {
     return samplePlan(input.goal, input.workflowId, input.agentIds);
   }
@@ -40,8 +41,10 @@ export async function planMission(input: {
     .join("\n\n");
   try {
     const raw = await completeDirector(pickDirector(input.directorId), system, prompt, input.signal);
+    throwIfAborted(input.signal);
     return parsePlan(raw, input.goal, input.workflowId, input.agentIds);
-  } catch {
+  } catch (error) {
+    if (isAbort(error, input.signal)) throw error instanceof Error ? error : new Error("Stopped");
     return samplePlan(input.goal, input.workflowId, input.agentIds);
   }
 }
@@ -52,6 +55,7 @@ export async function synthesizeMission(input: {
   outputs: Array<{ agentId: AgentId; output: string }>;
   signal: AbortSignal;
 }): Promise<string> {
+  throwIfAborted(input.signal);
   if (modeForDirector(input.directorId) === "sample" && !directorApiReady(input.directorId)) {
     return sampleSynthesis(input.goal, input.outputs);
   }
@@ -62,10 +66,22 @@ export async function synthesizeMission(input: {
   ].join("\n\n");
   try {
     const text = await completeDirector(pickDirector(input.directorId), system, prompt, input.signal);
+    throwIfAborted(input.signal);
     return text || sampleSynthesis(input.goal, input.outputs);
-  } catch {
+  } catch (error) {
+    if (isAbort(error, input.signal)) throw error instanceof Error ? error : new Error("Stopped");
     return sampleSynthesis(input.goal, input.outputs);
   }
+}
+
+export function isAbort(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (!error || typeof error !== "object") return false;
+  return "name" in error && error.name === "AbortError";
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw new Error("Stopped");
 }
 
 export function agentSystem(agentId: AgentId, skillIds: string[]): string {

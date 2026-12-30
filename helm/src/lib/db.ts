@@ -24,7 +24,11 @@ export async function sql<T = Record<string, unknown>>(text: string, params: unk
 }
 
 async function startLocal(): Promise<PGlite> {
-  const db = new PGlite(process.env.NODE_ENV === "production" ? undefined : ".pglite");
+  // Builds can run several workers, and two writers corrupt one PGlite folder.
+  // A local `next start` is a single process, so it keeps the on-disk database.
+  const building =
+    process.env.npm_lifecycle_event === "build" || process.env.NEXT_PHASE === "phase-production-build";
+  const db = new PGlite(building || published ? undefined : ".pglite");
   try {
     await db.exec("create table if not exists schema_migrations (name text primary key)");
     const done = new Set((await db.query<{ name: string }>("select name from schema_migrations")).rows.map((r) => r.name));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AGENTS, DIRECTORS, SKILLS, TEMPLATES, WORKFLOWS, defaultAgentsFor } from "@/lib/catalog";
+import { AGENTS, DIRECTORS, SKILLS, TEMPLATES, WORKFLOWS, defaultAgentsFor, maxAgentsFor } from "@/lib/catalog";
 import type {
   AgentId,
   DirectorId,
@@ -52,8 +52,11 @@ export function Helm() {
       if (one.ok) {
         const data = (await one.json()) as { mission: Mission };
         setMissions((current) => {
-          const rest = current.filter((mission) => mission.id !== data.mission.id);
-          return [data.mission, ...rest];
+          const index = current.findIndex((mission) => mission.id === data.mission.id);
+          if (index === -1) return [data.mission, ...current];
+          const next = current.slice();
+          next[index] = data.mission;
+          return next;
         });
       }
     }
@@ -73,13 +76,19 @@ export function Helm() {
   }
 
   function toggleAgent(id: AgentId) {
+    const max = maxAgentsFor(workflowId);
     setAgentIds((current) => {
       if (current.includes(id)) return current.length === 1 ? current : current.filter((item) => item !== id);
+      if (max === 1) return [id];
+      if (current.length >= max) return [...current.slice(1), id];
       return [...current, id];
     });
   }
 
+  const running = Boolean(active && ["queued", "planning", "awaiting-approval", "running", "synthesizing"].includes(active.status));
+
   async function start() {
+    if (busy || running || !goal.trim()) return;
     setError("");
     setBusy(true);
     try {
@@ -114,8 +123,6 @@ export function Helm() {
     });
     await refresh(active.id);
   }
-
-  const running = active && ["queued", "planning", "awaiting-approval", "running", "synthesizing"].includes(active.status);
 
   return (
     <div className="app">
@@ -177,7 +184,7 @@ export function Helm() {
             stop={stop}
             approve={approve}
             active={active}
-            running={Boolean(running)}
+            running={running}
           />
         ) : null}
         {view === "missions" ? (
@@ -239,7 +246,9 @@ function Deck(props: {
           onChange={(event) => props.setGoal(event.target.value)}
           placeholder="What should the crew build?"
           onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") props.start();
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !props.running && !props.busy && props.goal.trim()) {
+              props.start();
+            }
           }}
         />
         <div className="row">

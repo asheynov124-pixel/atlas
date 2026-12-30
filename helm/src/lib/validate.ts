@@ -1,5 +1,5 @@
 import { AGENT_IDS, DIRECTOR_IDS, WORKFLOW_IDS, type AgentId, type DirectorId, type WorkflowId } from "./types";
-import { skillById, templateById } from "./catalog";
+import { maxAgentsFor, skillById, templateById } from "./catalog";
 
 export const MAX_GOAL = 8000;
 export const MAX_TITLE = 80;
@@ -44,8 +44,10 @@ export function parseMissionInput(body: unknown): { ok: true; value: MissionInpu
 
   let agentIds = uniqueStrings(raw.agentIds).filter(isAgentId);
   if (agentIds.length === 0) agentIds = ["codex"];
-  if (workflowId === "solo") agentIds = agentIds.slice(0, 1);
-  if (workflowId === "pair" || workflowId === "review-loop") agentIds = agentIds.slice(0, 2);
+  const maxAgents = maxAgentsFor(workflowId);
+  if (agentIds.length > maxAgents) {
+    return { ok: false, error: `${workflowId} takes at most ${maxAgents} agent${maxAgents === 1 ? "" : "s"}.` };
+  }
   if ((workflowId === "pair" || workflowId === "review-loop") && agentIds.length < 2) {
     agentIds = agentIds[0] === "claude-code" ? ["claude-code", "codex"] : [agentIds[0] ?? "codex", "claude-code"];
     agentIds = uniqueStrings(agentIds).filter(isAgentId);

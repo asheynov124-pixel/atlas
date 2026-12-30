@@ -242,3 +242,15 @@ export function defaultAgentsFor(workflowId: string): AgentId[] {
       return ["codex"];
   }
 }
+
+export function maxAgentsFor(workflowId: string): number {
+  switch (workflowId) {
+    case "solo":
+      return 1;
+    case "pair":
+    case "review-loop":
+      return 2;
+    default:
+      return 4;
+  }
+}

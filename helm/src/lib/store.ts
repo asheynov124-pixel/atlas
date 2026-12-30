@@ -40,6 +40,7 @@ type EventRow = {
 };
 
 export async function listMissions(): Promise<Mission[]> {
+  await ensureReclaimed();
   const rows = await sql<MissionRow>("select * from missions order by created_at desc limit 50");
   const missions: Mission[] = [];
   for (const row of rows) {
@@ -49,6 +50,7 @@ export async function listMissions(): Promise<Mission[]> {
 }
 
 export async function getMission(id: string): Promise<Mission | null> {
+  await ensureReclaimed();
   const rows = await sql<MissionRow>("select * from missions where id = $1", [id]);
   return rows[0] ? hydrate(rows[0]) : null;
 }
@@ -111,6 +113,31 @@ export async function updateRun(id: string, patch: Partial<Pick<AgentRun, "statu
       patch.startedAt === undefined ? current.started_at : patch.startedAt,
       patch.finishedAt === undefined ? current.finished_at : patch.finishedAt,
     ],
+  );
+}
+
+export async function updateRunProgress(id: string, output: string): Promise<void> {
+  await sql(`update agent_runs set output = $2 where id = $1 and status = 'running'`, [id, output]);
+}
+
+const reclaimCache = globalThis as unknown as { helmReclaimed?: Promise<void> };
+
+export async function ensureReclaimed(): Promise<void> {
+  reclaimCache.helmReclaimed ??= reclaimOrphanedMissions().catch((error: unknown) => {
+    reclaimCache.helmReclaimed = undefined;
+    throw error;
+  });
+  await reclaimCache.helmReclaimed;
+}
+
+async function reclaimOrphanedMissions(): Promise<void> {
+  await sql(
+    `update missions set status = 'stopped', updated_at = now()
+     where status in ('queued', 'planning', 'awaiting-approval', 'running', 'synthesizing')`,
+  );
+  await sql(
+    `update agent_runs set status = 'stopped', finished_at = coalesce(finished_at, now())
+     where status in ('queued', 'running')`,
   );
 }
 

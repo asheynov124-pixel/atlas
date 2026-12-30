@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:4310](http://localhost:4310).
+Open [http://127.0.0.1:4310](http://127.0.0.1:4310). The deck listens on localhost only.
 
 ## Live agents
 
@@ -28,6 +28,8 @@ Helm uses a real CLI when it is on this computer, then an API key, then a labele
 Director keys: `OPENROUTER_API_KEY` or local Ollama `hermes3` for Hermes, plus the matching key for the other directors.
 
 CLI runs stay off on the published host. Set `HELM_ALLOW_CLI=0` to force API or sample mode locally.
+
+Claude Code uses a signed-in `claude` CLI when no `ANTHROPIC_API_KEY` is set. With a key, Helm runs `claude --bare`. Headless runs use `--permission-mode acceptEdits` so the lane can change its workspace.
 
 ## Library
 
