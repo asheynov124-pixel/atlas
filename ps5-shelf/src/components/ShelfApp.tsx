@@ -154,6 +154,7 @@ export function ShelfApp() {
                   onEdit={() => setEditing(game)}
                   onLog={() => setSessionGame(game)}
                   onConnect={() => {
+                    if (game.status === "dropped") return;
                     setRemoteGame(game);
                     setTab("connect");
                   }}
@@ -305,7 +306,9 @@ function GameCard({
         <div className="card-actions">
           <button className="btn" onClick={onEdit}>Edit</button>
           <button className="btn" onClick={onLog}>Log</button>
-          <button className="btn primary" onClick={onConnect}>Connect</button>
+          {game.status === "dropped" ? null : (
+            <button className="btn primary" onClick={onConnect}>Connect</button>
+          )}
         </div>
       </div>
     </article>
@@ -506,11 +509,7 @@ function SessionEditor({
       if (openSession) {
         await api(`/api/sessions/${openSession.id}`, {
           method: "PATCH",
-          body: JSON.stringify({ minutes, notes }),
-        });
-        await api(`/api/games/${game.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ ...game, progressPct }),
+          body: JSON.stringify({ minutes, notes, progressPct }),
         });
       } else {
         await api("/api/sessions", {
@@ -588,12 +587,20 @@ function ConnectPanel({
   const [form, setForm] = useState(profile);
   const [device, setDevice] = useState<Device>("phone");
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const playable = games.filter((game) => game.status !== "dropped");
   const remoteSessions = sessions.filter((session) => session.remote);
+  const savedProfile = [
+    profile.nickname,
+    profile.onlineId,
+    profile.restModeReady,
+    profile.remotePlayEnabled,
+    profile.notes,
+  ].join("\0");
 
   useEffect(() => {
     setForm(profile);
-  }, [profile]);
+  }, [savedProfile]);
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
@@ -615,6 +622,12 @@ function ConnectPanel({
       onError("Pick a game to play remotely.");
       return;
     }
+    if (selected.status === "dropped") {
+      onError("That game is marked dropped. Pick another game to play remotely.");
+      return;
+    }
+    if (busy || openSession) return;
+    setBusy(true);
     onError("");
     try {
       await api("/api/sessions", {
@@ -626,21 +639,30 @@ function ConnectPanel({
       await onStarted();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not start the remote session.");
+    } finally {
+      setBusy(false);
     }
   }
 
   async function finishRemote() {
-    if (!openSession) return;
+    if (!openSession || busy) return;
+    setBusy(true);
     const minutes = Math.max(
       1,
       Math.round((Date.now() - new Date(openSession.startedAt).getTime()) / 60000),
     );
-    await api(`/api/sessions/${openSession.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ minutes }),
-    });
+    try {
+      await api(`/api/sessions/${openSession.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ minutes }),
+      });
       setMessage(`Logged ${minutes} ${minutes === 1 ? "minute" : "minutes"} of Remote Play.`);
-    await onStarted();
+      await onStarted();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not end the remote session.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -679,11 +701,11 @@ function ConnectPanel({
           </select>
         </div>
         <div className="toolbar">
-          <button className="btn primary" type="button" onClick={startRemote} disabled={Boolean(openSession)}>
+          <button className="btn primary" type="button" onClick={startRemote} disabled={Boolean(openSession) || busy}>
             Start Remote Play
           </button>
           {openSession?.remote ? (
-            <button className="btn" type="button" onClick={finishRemote}>End remote session</button>
+            <button className="btn" type="button" onClick={finishRemote} disabled={busy}>End remote session</button>
           ) : null}
         </div>
         {message ? <p className="ok">{message}</p> : null}

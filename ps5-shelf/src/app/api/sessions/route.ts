@@ -14,8 +14,13 @@ export async function GET(request: Request) {
      from sessions s
      join games g on g.id = s.game_id
      where s.owner = $1
-     order by s.started_at desc
-     limit 50`,
+       and (
+         s.ended_at is null
+         or s.id in (
+           select id from sessions where owner = $1 order by started_at desc limit 50
+         )
+       )
+     order by s.started_at desc`,
     [owner],
   );
   return json({ sessions: rows.map((row) => mapSession(row as never)) });
@@ -43,12 +48,22 @@ export async function POST(request: Request) {
   const ended = minutes !== null;
   const id = crypto.randomUUID();
 
-  const sessionRows = await sql(
-    `insert into sessions (id, owner, game_id, ended_at, minutes, remote, device, notes)
-     values ($1,$2,$3, case when $4 then now() else null end, $5, $6, $7, $8)
-     returning id, game_id, started_at, ended_at, minutes, remote, device, notes`,
-    [id, owner, gameId, ended, minutes, remote, device, notes],
-  );
+  if (!ended) {
+    const open = await sql(`select id from sessions where owner = $1 and ended_at is null`, [owner]);
+    if (open.length > 0) return json({ error: "Finish the open session before starting another." }, 409);
+  }
+
+  let sessionRows;
+  try {
+    sessionRows = await sql(
+      `insert into sessions (id, owner, game_id, ended_at, minutes, remote, device, notes)
+       values ($1,$2,$3, case when $4 then now() else null end, $5, $6, $7, $8)
+       returning id, game_id, started_at, ended_at, minutes, remote, device, notes`,
+      [id, owner, gameId, ended, minutes, remote, device, notes],
+    );
+  } catch {
+    return json({ error: "Finish the open session before starting another." }, 409);
+  }
 
   const game = mapGame(games[0] as never);
   const hoursPlayed = minutes !== null ? addSessionHours(game.hoursPlayed, minutes) : game.hoursPlayed;

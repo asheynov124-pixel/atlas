@@ -33,7 +33,7 @@ export function clampPercent(value: unknown): number {
 export function clampHours(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.round(n * 10) / 10;
+  return Math.round(n * 100) / 100;
 }
 
 export function clampCount(value: unknown): number | null {
@@ -108,7 +108,7 @@ export function libraryStats(
   const playing = games.filter((g) => g.status === "playing").length;
   const completed = games.filter((g) => g.status === "completed").length;
   const backlog = games.filter((g) => g.status === "backlog").length;
-  const hours = Math.round(games.reduce((sum, g) => sum + g.hoursPlayed, 0) * 10) / 10;
+  const hours = Math.round(games.reduce((sum, g) => sum + g.hoursPlayed, 0) * 100) / 100;
   const averageProgress =
     total === 0 ? 0 : Math.round(games.reduce((sum, g) => sum + g.progressPct, 0) / total);
   return { total, playing, completed, backlog, hours, averageProgress };

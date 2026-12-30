@@ -28,7 +28,7 @@ test("parseGameInput rejects a blank title and trophy overflow", () => {
     assert.equal(parsed.title, "Astro Bot");
     assert.equal(parsed.progressPct, 100);
     assert.equal(parsed.status, "completed");
-    assert.equal(parsed.hoursPlayed, 3.3);
+    assert.equal(parsed.hoursPlayed, 3.26);
   }
 });
 
@@ -47,6 +47,8 @@ test("library stats and session hours", () => {
     averageProgress: 47,
   });
   assert.equal(addSessionHours(1.5, 30), 2);
+  assert.equal(addSessionHours(0, 1), 0.02);
+  assert.equal(addSessionHours(0.02, 1), 0.04);
   assert.equal(trophyPercent(5, 20), 25);
 });
 
