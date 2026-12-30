@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:4310](http://127.0.0.1:4310). The deck listens on localhost only. Opening the page sets a local session cookie. API calls without that cookie need `Authorization: Bearer $HELM_TOKEN` when `HELM_TOKEN` is set.
+Open [http://127.0.0.1:4310](http://127.0.0.1:4310). The deck listens on localhost only. Opening the page sets a local session cookie. Browser writes must come from that same origin. Scripts can send `Authorization: Bearer $HELM_TOKEN` when `HELM_TOKEN` is set.
 
 ## Live agents
 

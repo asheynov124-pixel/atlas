@@ -12,11 +12,13 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   const token = helmToken();
   if (request.cookies.get(sessionCookieName())?.value !== token) {
+    const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
     response.cookies.set({
       name: sessionCookieName(),
       value: token,
       httpOnly: true,
       sameSite: "strict",
+      secure: published || request.nextUrl.protocol === "https:",
       path: "/",
     });
   }

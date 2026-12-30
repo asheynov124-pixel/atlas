@@ -10,6 +10,7 @@ import {
   getMission,
   insertMission,
   insertRun,
+  touchMissionHeartbeat,
   updateMission,
   updateRun,
   updateRunProgress,
@@ -20,20 +21,19 @@ import type { MissionInput } from "./validate";
 const MAX_ACTIVE = 2;
 const controllers = new Map<string, AbortController>();
 const approvals = new Map<string, { resolve: (ok: boolean) => void }>();
-let reserved = 0;
 
 export function activeCount(): number {
-  return controllers.size + reserved;
+  return controllers.size;
 }
 
 export async function createAndStart(input: MissionInput): Promise<Mission> {
   await ensureReclaimed();
-  if (controllers.size + reserved >= MAX_ACTIVE) {
+  if (controllers.size >= MAX_ACTIVE) {
     throw new Error("Two missions are already running. Stop one before starting another.");
   }
-  reserved += 1;
   const id = `m_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-  let claimed = true;
+  const controller = new AbortController();
+  controllers.set(id, controller);
   try {
     const modes = input.agentIds.map((agentId) => modeForAgent(agentId));
     const mode: RunMode = modes.every((item) => item === "sample") && modeForDirector(input.directorId) === "sample" ? "sample" : modes.includes("cli") ? "cli" : "api";
@@ -54,14 +54,14 @@ export async function createAndStart(input: MissionInput): Promise<Mission> {
     });
     const mission = await getMission(id);
     if (!mission) throw new Error("Mission was not saved");
-    const controller = new AbortController();
-    controllers.set(id, controller);
-    reserved -= 1;
-    claimed = false;
+    if (controller.signal.aborted) {
+      await updateMission(id, { status: "stopped" });
+      controllers.delete(id);
+      return { ...mission, status: "stopped" };
+    }
     void runMission(id, controller);
     return mission;
   } catch (error) {
-    if (claimed) reserved = Math.max(0, reserved - 1);
     controllers.delete(id);
     throw error;
   }
@@ -90,10 +90,15 @@ export function approveMission(id: string, ok: boolean): boolean {
 }
 
 async function runMission(id: string, controller: AbortController): Promise<void> {
+  const beat = setInterval(() => {
+    void touchMissionHeartbeat(id);
+  }, 5000);
   try {
     const mission = await getMission(id);
     if (!mission) return;
+    if (mission.status === "stopped") return;
     throwIfAborted(controller.signal);
+    await touchMissionHeartbeat(id);
     await updateMission(id, { status: "planning" });
     await appendEvent(id, "status", null, { status: "planning" });
     const plan = await planMission({
@@ -146,6 +151,7 @@ async function runMission(id: string, controller: AbortController): Promise<void
       error: error instanceof Error ? error.message : "Mission failed",
     });
   } finally {
+    clearInterval(beat);
     controllers.delete(id);
     approvals.delete(id);
   }
@@ -198,7 +204,7 @@ async function runOne(mission: Mission, agentId: AgentId, task: string, signal: 
     if (finished || now - lastWrite <= 200) return;
     lastWrite = now;
     const snapshot = output;
-    writes = writes.then(() => (finished ? undefined : updateRunProgress(run.id, snapshot)));
+    writes = writes.then(() => (finished ? undefined : updateRunProgress(run.id, snapshot))).catch(() => undefined);
   };
   try {
     if (mode === "cli") {
@@ -210,13 +216,13 @@ async function runOne(mission: Mission, agentId: AgentId, task: string, signal: 
       await streamSample(sampleAgentOutput(agentId, task), onChunk, signal);
     }
     finished = true;
-    await writes;
+    await writes.catch(() => undefined);
     await updateRun(run.id, { status: "done", output, finishedAt: new Date().toISOString() });
     await appendEvent(mission.id, "agent-done", agentId, { runId: run.id });
     return output;
   } catch (error) {
     finished = true;
-    await writes;
+    await writes.catch(() => undefined);
     const stopped = signal.aborted;
     await updateRun(run.id, {
       status: stopped ? "stopped" : "failed",

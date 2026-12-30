@@ -57,8 +57,8 @@ export async function getMission(id: string): Promise<Mission | null> {
 
 export async function insertMission(mission: Omit<Mission, "runs" | "plan" | "synthesis">): Promise<void> {
   await sql(
-    `insert into missions (id, title, goal, workflow_id, template_id, director_id, skill_ids, agent_ids, status, mode, plan, synthesis)
-     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,null,'')`,
+    `insert into missions (id, title, goal, workflow_id, template_id, director_id, skill_ids, agent_ids, status, mode, plan, synthesis, heartbeat_at)
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,null,'', now())`,
     [
       mission.id,
       mission.title,
@@ -80,8 +80,9 @@ export async function updateMission(
 ): Promise<void> {
   const current = await getMission(id);
   if (!current) return;
+  if (isTerminal(current.status) && patch.status && patch.status !== current.status) return;
   await sql(
-    `update missions set status = $2, plan = $3::jsonb, synthesis = $4, mode = $5, updated_at = now() where id = $1`,
+    `update missions set status = $2, plan = $3::jsonb, synthesis = $4, mode = $5, heartbeat_at = now(), updated_at = now() where id = $1`,
     [
       id,
       patch.status ?? current.status,
@@ -120,6 +121,14 @@ export async function updateRunProgress(id: string, output: string): Promise<voi
   await sql(`update agent_runs set output = $2 where id = $1 and status = 'running'`, [id, output]);
 }
 
+export async function touchMissionHeartbeat(id: string): Promise<void> {
+  await sql(
+    `update missions set heartbeat_at = now()
+     where id = $1 and status in ('queued', 'planning', 'awaiting-approval', 'running', 'synthesizing')`,
+    [id],
+  );
+}
+
 const reclaimCache = globalThis as unknown as { helmReclaimed?: Promise<void> };
 
 export async function ensureReclaimed(): Promise<void> {
@@ -131,14 +140,28 @@ export async function ensureReclaimed(): Promise<void> {
 }
 
 async function reclaimOrphanedMissions(): Promise<void> {
-  await sql(
-    `update missions set status = 'stopped', updated_at = now()
-     where status in ('queued', 'planning', 'awaiting-approval', 'running', 'synthesizing')`,
-  );
+  const shared = (process.env.DATABASE_URL?.trim() ?? "") !== "";
+  if (shared) {
+    await sql(
+      `update missions set status = 'stopped', updated_at = now()
+       where status in ('queued', 'planning', 'awaiting-approval', 'running', 'synthesizing')
+         and (heartbeat_at is null or heartbeat_at < now() - interval '20 seconds')`,
+    );
+  } else {
+    await sql(
+      `update missions set status = 'stopped', updated_at = now()
+       where status in ('queued', 'planning', 'awaiting-approval', 'running', 'synthesizing')`,
+    );
+  }
   await sql(
     `update agent_runs set status = 'stopped', finished_at = coalesce(finished_at, now())
-     where status in ('queued', 'running')`,
+     where status in ('queued', 'running')
+       and mission_id in (select id from missions where status in ('stopped', 'failed', 'done'))`,
   );
+}
+
+function isTerminal(status: MissionStatus): boolean {
+  return status === "done" || status === "failed" || status === "stopped";
 }
 
 export async function appendEvent(missionId: string, kind: string, agentId: AgentId | null, payload: Record<string, unknown>): Promise<void> {

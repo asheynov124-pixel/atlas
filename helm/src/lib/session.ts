@@ -14,15 +14,18 @@ export function sessionCookieName(): string {
   return COOKIE;
 }
 
-export function requestAuthorized(request: Request): boolean {
-  const expected = helmToken();
+export function requestHasBearer(request: Request): boolean {
   const bearer = request.headers.get("authorization") ?? "";
-  if (bearer.toLowerCase().startsWith("bearer ") && safeEqual(bearer.slice(7).trim(), expected)) return true;
+  return bearer.toLowerCase().startsWith("bearer ") && safeEqual(bearer.slice(7).trim(), helmToken());
+}
+
+export function requestAuthorized(request: Request): boolean {
+  if (requestHasBearer(request)) return true;
   const cookie = request.headers.get("cookie") ?? "";
   const match = cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${COOKIE}=`));
   if (!match) return false;
   try {
-    return safeEqual(decodeURIComponent(match.slice(COOKIE.length + 1)), expected);
+    return safeEqual(decodeURIComponent(match.slice(COOKIE.length + 1)), helmToken());
   } catch {
     return false;
   }

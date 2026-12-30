@@ -12,8 +12,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const mission = await getMission(id);
   if (!mission) return Response.json({ error: "Unknown mission" }, { status: 404 });
   const body = (await request.json().catch(() => null)) as { ok?: unknown } | null;
-  const ok = body?.ok !== false;
-  const accepted = approveMission(id, ok);
+  if (body?.ok !== true && body?.ok !== false) {
+    return Response.json({ error: "Send ok: true or ok: false." }, { status: 400 });
+  }
+  const accepted = approveMission(id, body.ok);
   if (!accepted) return Response.json({ error: "Nothing is waiting for approval." }, { status: 409 });
   return Response.json({ ok: true });
 }

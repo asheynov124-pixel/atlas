@@ -120,6 +120,26 @@ test("local guard blocks a remote host", () => {
   assert.equal(blocked?.status, 403);
 });
 
+test("published hosts can use their own hostname", () => {
+  const previousApp = process.env.CURSOR_APP_ID;
+  const previousToken = process.env.HELM_TOKEN;
+  process.env.CURSOR_APP_ID = "helm-app";
+  process.env.HELM_TOKEN = "test-helm-token";
+  try {
+    const allowed = localRequest(
+      new Request("https://helm.example/api/missions", {
+        headers: { host: "helm.example", cookie: `helm_session=${helmToken()}` },
+      }),
+    );
+    assert.equal(allowed, null);
+  } finally {
+    if (previousApp === undefined) delete process.env.CURSOR_APP_ID;
+    else process.env.CURSOR_APP_ID = previousApp;
+    if (previousToken === undefined) delete process.env.HELM_TOKEN;
+    else process.env.HELM_TOKEN = previousToken;
+  }
+});
+
 test("local guard requires the session cookie or token", () => {
   const previous = process.env.HELM_TOKEN;
   process.env.HELM_TOKEN = "test-helm-token";
@@ -138,6 +158,38 @@ test("local guard requires the session cookie or token", () => {
       }),
     );
     assert.equal(bearer, null);
+  } finally {
+    if (previous === undefined) delete process.env.HELM_TOKEN;
+    else process.env.HELM_TOKEN = previous;
+  }
+});
+
+test("writes reject another local origin", () => {
+  const previous = process.env.HELM_TOKEN;
+  process.env.HELM_TOKEN = "test-helm-token";
+  try {
+    const blocked = localRequest(
+      new Request("http://127.0.0.1:4310/api/missions", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:4310",
+          origin: "http://127.0.0.1:9999",
+          cookie: `helm_session=${helmToken()}`,
+        },
+      }),
+    );
+    assert.equal(blocked?.status, 403);
+    const allowed = localRequest(
+      new Request("http://127.0.0.1:4310/api/missions", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:4310",
+          origin: "http://127.0.0.1:4310",
+          cookie: `helm_session=${helmToken()}`,
+        },
+      }),
+    );
+    assert.equal(allowed, null);
   } finally {
     if (previous === undefined) delete process.env.HELM_TOKEN;
     else process.env.HELM_TOKEN = previous;
