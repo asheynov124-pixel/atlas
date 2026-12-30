@@ -6,6 +6,7 @@ import { childEnv, cliArgs } from "../src/lib/cli";
 import { defaultAgentsFor, maxAgentsFor } from "../src/lib/catalog";
 import { localRequest } from "../src/lib/guard";
 import { isAbort } from "../src/lib/director";
+import { helmToken } from "../src/lib/session";
 
 test("rejects an empty brief", () => {
   const parsed = parseMissionInput({ goal: "   " });
@@ -117,8 +118,30 @@ test("workflow agent caps match the deck", () => {
 test("local guard blocks a remote host", () => {
   const blocked = localRequest(new Request("http://example.com/api/missions", { headers: { host: "example.com" } }));
   assert.equal(blocked?.status, 403);
-  const allowed = localRequest(new Request("http://127.0.0.1:4310/api/missions", { headers: { host: "127.0.0.1:4310" } }));
-  assert.equal(allowed, null);
+});
+
+test("local guard requires the session cookie or token", () => {
+  const previous = process.env.HELM_TOKEN;
+  process.env.HELM_TOKEN = "test-helm-token";
+  try {
+    const bare = localRequest(new Request("http://127.0.0.1:4310/api/missions", { headers: { host: "127.0.0.1:4310" } }));
+    assert.equal(bare?.status, 401);
+    const cookie = localRequest(
+      new Request("http://127.0.0.1:4310/api/missions", {
+        headers: { host: "127.0.0.1:4310", cookie: `helm_session=${helmToken()}` },
+      }),
+    );
+    assert.equal(cookie, null);
+    const bearer = localRequest(
+      new Request("http://127.0.0.1:4310/api/missions", {
+        headers: { host: "127.0.0.1:4310", authorization: "Bearer test-helm-token" },
+      }),
+    );
+    assert.equal(bearer, null);
+  } finally {
+    if (previous === undefined) delete process.env.HELM_TOKEN;
+    else process.env.HELM_TOKEN = previous;
+  }
 });
 
 test("abort detection follows the signal", () => {

@@ -40,6 +40,14 @@ export function Helm() {
 
   async function refresh(id?: string | null) {
     const [statusRes, listRes] = await Promise.all([fetch("/api/status"), fetch("/api/missions")]);
+    if (statusRes.status === 401 || listRes.status === 401) {
+      if (!sessionStorage.getItem("helm-reauth")) {
+        sessionStorage.setItem("helm-reauth", "1");
+        window.location.reload();
+      }
+      return;
+    }
+    sessionStorage.removeItem("helm-reauth");
     if (statusRes.ok) setStatus((await statusRes.json()) as StatusPayload);
     if (listRes.ok) {
       const data = (await listRes.json()) as { missions: Mission[] };
