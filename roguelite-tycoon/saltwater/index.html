@@ -414,14 +414,14 @@ const Art = (() => {
 // lives in the viewer's private part of the page's database. Browser storage is only the quick copy.
 // Rules: an empty game is never written; every write first reads the account copy and gives way to a better one.
 const Cloud = (() => {
-  let doc = null, state = 'looking', settled = false, busy = false, dirty = false, timer = 0, wait = 4000, api = null, mine = [], theirs = [], fails = 0;
+  let doc = null, state = 'looking', settled = false, busy = false, dirty = false, timer = 0, wait = 4000, api = null, mine = [], theirs = [], fails = 0, why = '';
   const DEAD = /invalid_argument|revoked|not_granted|capability|transform|quota/, ua = navigator.userAgent, kind = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other';
   /** A short record of what saving did, kept beside the save, so a fault can be traced. */
   const note = what => { mine.push(new Date().toISOString().slice(5, 19) + ' ' + kind + ' ' + what); if (mine.length > 12) mine.shift() };
   /** A call that never answers must not hold up every later save. */
   const within = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]);
   const set = s => { if (state !== s) { state = s; api.changed(s) } };
-  const off = why => { note('off: ' + why); doc = null; clearTimeout(timer); timer = 0; set('device') };
+  const off = w => { why = w; note('off: ' + w); doc = null; clearTimeout(timer); timer = 0; set('device') };
   const failed = (e, at) => { const c = e && e.code || String(e && e.message || e).slice(0, 60); note(at + ' failed: ' + c); if (DEAD.test(c)) off(c); else { set('waiting'); wait = Math.min(wait * 2, 60000) } };
   /** Read the account copy and let the game take it if it is the better one. True when it was taken. */
   async function look(at) {
@@ -440,7 +440,7 @@ const Cloud = (() => {
   }
   const later = ms => { if (!timer) timer = setTimeout(push, ms) };
   return {
-    get state() { return state }, get log() { return theirs.concat(mine) },
+    get state() { return state }, /** Why there is no account save, in a few words. */ get why() { return why }, get log() { return theirs.concat(mine) },
     /** Something worth keeping changed. Bursts of taps become one write. */
     touch() { dirty = true; if (doc) later(wait) },
     /** The page is being put away: write now. */
@@ -467,13 +467,13 @@ const Cloud = (() => {
     { bg: ['#E2F0C4', '#BFDD97', '#93C47A', '#F0B183', '#DE8A62', '#8A4634', '#6B342B', '#4D2A28', '#382125', '#8C2414'], pale: 5, glow: 'rgba(255,138,61,.3)' }];
   const FAIR = { lantern: { bg: ['#F7B7B0', '#EF938D', '#7A4B5E', '#4D3950', '#2E2A44'], pale: 2 }, regatta: { bg: ['#E4F3F4', '#BFE3EC', '#8CCBDD', '#2A7A98', '#1A5674'], pale: 3 }, castle: { bg: ['#FFF1DC', '#FFE0B0', '#FFC98A', '#F5AE6B', '#A3533A'], pale: 4 } };
   const skin = () => S.cur === FEST ? FAIR[W().id] : SKINS[S.cur], dur = ms => { const h = Math.ceil(ms / 36e5); return h > 48 ? Math.ceil(h / 24) + ' days' : h > 1 ? h + ' hours' : Math.max(1, Math.ceil(ms / 6e4)) + ' min' }; let home = 0;
-  const KEY = 'saltwater.', VERSION = 6; let S, saveN = 0, tab = 'town', bands = [], shown = {}, down = false, canSave = true, wide = matchMedia('(min-width:900px)');
+  const KEY = 'saltwater.', VERSION = 7; let S, saveN = 0, tab = 'town', bands = [], shown = {}, down = false, canSave = true, wide = matchMedia('(min-width:900px)');
   const set = (el, k, html) => { if (shown[k] !== html) { shown[k] = html; el.innerHTML = html } }, cls = (el, c, on) => { if (el.classList.contains(c) !== !!on) el.classList.toggle(c, !!on) }, W = () => WORLDS[S.cur], w = () => S.worlds[S.cur];
   const stack = (v, d) => { const [a, b] = num(v, d); return `<b>$${a}</b>${b ? `<span>${b}</span>` : ''}` }, money = v => '$' + say(v, 2);
 
   // ---------- saving: two copies, the newest good one wins
   function save() { try { localStorage.setItem(KEY + (saveN++ % 2 ? 'a' : 'b'), JSON.stringify(S)); canSave = true } catch { if (canSave) toast('This browser is not letting the game save.'); canSave = false } }
-  const WHERE = { looking: 'Looking for your saved game', account: 'Saved to your Claude account', waiting: 'Saved on this device. Your account copy will catch up', device: 'Saved on this device only. Copy your save to keep it safe' };
+  const WHERE = { looking: 'Looking for your saved game', account: 'Saved to your Claude account', waiting: 'Saved on this device. Your account copy will catch up', device: 'Saved on this device only, and a phone may clear it. The public link cannot save to an account. If this is your game, open it signed in, from your own artifacts. Otherwise, copy your save to keep it' };
   function swap(q) { if ($('dlg').open) $('dlg').close(); mark = q.now; S = q; home = 0; build(); ph = ''; const r = C.advance(S, Date.now()); save(); paint(); panel(true); away(r) }
   function read() { let best = null; for (const k of 'ab') try { const q = localStorage.getItem(KEY + k); if (q) { const s = C.load(q, Date.now()); if (!best || s.now > best.now) best = s } } catch { /* try the other copy */ } return best }
 
@@ -568,7 +568,7 @@ const Cloud = (() => {
       <div class="row two"><span><b>Bigger profits, forever</b><small>Everywhere earns ×${S.mult + 2}. Now ×${S.mult + 1}.</small></span>${act('mult', '', S.gold >= C.multCost(S), C.multCost(S) + ' pearls')}</div>
       ${C.OUTFITS.map(o => `<div class="row two"><span><b>${o.name}</b><small>${o.text}. One outfit at a time.</small></span>${S.have[o.id] ? act('wear', o.id, S.wear !== o.id, S.wear === o.id ? 'Wearing' : 'Wear') : act('wear', o.id, S.gold >= o.cost, o.cost + ' pearls')}</div>`).join('')}
       <h3>Closest goals</h3><p>${Object.keys(S.ach).length} of ${G.length} done.</p>${left.map(g => `<div class="row two"><span><b>${g.name}</b>${bar(g.get(S) / g.need)}</span><span class="done">${g.gold} ${Art.pearl}</span></div>`).join('')}
-      <h3>Settings</h3><p id="where">${WHERE[Cloud.state]}. Version ${VERSION}.</p><div class="tools">${act('mute', '', 0, S.mute ? 'Sound is off' : 'Sound is on')}${act('calm', '', 0, S.calm ? 'Sea is quiet' : 'Sea is on')}${act('export', '', 0, 'Copy my save')}${act('import', '', 0, 'Load a save')}</div><textarea id="code" aria-label="Save text" placeholder="Paste a copied save here, then press Load a save" spellcheck="false"></textarea><h3>Your numbers</h3>${S.worlds.slice(0, FEST).map((q, i) => q.open ? `<div class="row two"><b>Earned on ${WORLDS[i].name}</b><span class="done">${money(q.life)}</span></div>` : '').join('')}<div class="row two"><b>Taps</b><span class="done">${S.taps.toLocaleString('en-US')}</span></div><div class="row two"><b>Playing since</b><span class="done">${new Date(S.born).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></div>${act('wipe', '', 0, 'Erase and restart', 'wide')}`;
+      <h3>Settings</h3><p id="where">${WHERE[Cloud.state]}. Version ${VERSION}${Cloud.why ? ' (' + Cloud.why.replace(/[^\w ]/g, '') + ')' : ''}.</p><div class="tools">${act('mute', '', 0, S.mute ? 'Sound is off' : 'Sound is on')}${act('calm', '', 0, S.calm ? 'Sea is quiet' : 'Sea is on')}${act('export', '', 0, 'Copy my save')}${act('import', '', 0, 'Load a save')}</div><textarea id="code" aria-label="Save text" placeholder="Paste a copied save here, then press Load a save" spellcheck="false"></textarea><h3>Your numbers</h3>${S.worlds.slice(0, FEST).map((q, i) => q.open ? `<div class="row two"><b>Earned on ${WORLDS[i].name}</b><span class="done">${money(q.life)}</span></div>` : '').join('')}<div class="row two"><b>Taps</b><span class="done">${S.taps.toLocaleString('en-US')}</span></div><div class="row two"><b>Playing since</b><span class="done">${new Date(S.born).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></div>${act('wipe', '', 0, 'Erase and restart', 'wide')}`;
     },
   };
   const prizeRow = s => { const n = C.prizeList()[S.prize]; return n ? `<p><b>Prize ${S.prize + 1} of ${C.prizeList().length}:</b> earn ${money(n[0])} for ${n[1]} pearls${S.prize === C.prizeList().length - 1 ? ' and a keepsake' : ''}.</p>${bar(Math.log10(1 + s.life) / Math.log10(n[0]))}<p>The last prize is a keepsake: 10% more from everything, for good.</p>` : '<p>You won every prize. Well played.</p>' };

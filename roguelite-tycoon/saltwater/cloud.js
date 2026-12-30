@@ -2,14 +2,14 @@
 // lives in the viewer's private part of the page's database. Browser storage is only the quick copy.
 // Rules: an empty game is never written; every write first reads the account copy and gives way to a better one.
 const Cloud = (() => {
-  let doc = null, state = 'looking', settled = false, busy = false, dirty = false, timer = 0, wait = 4000, api = null, mine = [], theirs = [], fails = 0;
+  let doc = null, state = 'looking', settled = false, busy = false, dirty = false, timer = 0, wait = 4000, api = null, mine = [], theirs = [], fails = 0, why = '';
   const DEAD = /invalid_argument|revoked|not_granted|capability|transform|quota/, ua = navigator.userAgent, kind = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other';
   /** A short record of what saving did, kept beside the save, so a fault can be traced. */
   const note = what => { mine.push(new Date().toISOString().slice(5, 19) + ' ' + kind + ' ' + what); if (mine.length > 12) mine.shift() };
   /** A call that never answers must not hold up every later save. */
   const within = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]);
   const set = s => { if (state !== s) { state = s; api.changed(s) } };
-  const off = why => { note('off: ' + why); doc = null; clearTimeout(timer); timer = 0; set('device') };
+  const off = w => { why = w; note('off: ' + w); doc = null; clearTimeout(timer); timer = 0; set('device') };
   const failed = (e, at) => { const c = e && e.code || String(e && e.message || e).slice(0, 60); note(at + ' failed: ' + c); if (DEAD.test(c)) off(c); else { set('waiting'); wait = Math.min(wait * 2, 60000) } };
   /** Read the account copy and let the game take it if it is the better one. True when it was taken. */
   async function look(at) {
@@ -28,7 +28,7 @@ const Cloud = (() => {
   }
   const later = ms => { if (!timer) timer = setTimeout(push, ms) };
   return {
-    get state() { return state }, get log() { return theirs.concat(mine) },
+    get state() { return state }, /** Why there is no account save, in a few words. */ get why() { return why }, get log() { return theirs.concat(mine) },
     /** Something worth keeping changed. Bursts of taps become one write. */
     touch() { dirty = true; if (doc) later(wait) },
     /** The page is being put away: write now. */
