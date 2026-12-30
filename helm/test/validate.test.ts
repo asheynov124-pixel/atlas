@@ -196,6 +196,44 @@ test("writes reject another local origin", () => {
   }
 });
 
+test("published writes allow the app origin when the host is rewritten", () => {
+  const previousApp = process.env.CURSOR_APP_ID;
+  const previousToken = process.env.HELM_TOKEN;
+  process.env.CURSOR_APP_ID = "helm-app";
+  process.env.HELM_TOKEN = "test-helm-token";
+  try {
+    const allowed = localRequest(
+      new Request("https://provider.internal/api/missions", {
+        method: "POST",
+        headers: {
+          host: "provider.internal",
+          origin: "https://helm.example",
+          "sec-fetch-site": "same-origin",
+          cookie: `helm_session=${helmToken()}`,
+        },
+      }),
+    );
+    assert.equal(allowed, null);
+    const blocked = localRequest(
+      new Request("https://provider.internal/api/missions", {
+        method: "POST",
+        headers: {
+          host: "provider.internal",
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+          cookie: `helm_session=${helmToken()}`,
+        },
+      }),
+    );
+    assert.equal(blocked?.status, 403);
+  } finally {
+    if (previousApp === undefined) delete process.env.CURSOR_APP_ID;
+    else process.env.CURSOR_APP_ID = previousApp;
+    if (previousToken === undefined) delete process.env.HELM_TOKEN;
+    else process.env.HELM_TOKEN = previousToken;
+  }
+});
+
 test("abort detection follows the signal", () => {
   const controller = new AbortController();
   controller.abort();

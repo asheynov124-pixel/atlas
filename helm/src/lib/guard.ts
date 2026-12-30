@@ -10,21 +10,44 @@ export function localRequest(request: Request): Response | null {
     return Response.json({ error: "Helm accepts local requests only." }, { status: 403 });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const origin = request.headers.get("origin");
-    if (origin) {
-      try {
-        if (new URL(origin).host.toLowerCase() !== hostHeader) {
-          return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
-        }
-      } catch {
-        return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
-      }
-    } else if (!requestHasBearer(request)) {
-      return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
-    }
+    const blocked = publishedHost() ? publishedWriteBlocked(request) : localWriteBlocked(request, hostHeader);
+    if (blocked) return blocked;
   }
   if (!requestAuthorized(request)) {
     return Response.json({ error: "Open Helm in this browser, or send HELM_TOKEN." }, { status: 401 });
+  }
+  return null;
+}
+
+function localWriteBlocked(request: Request, hostHeader: string): Response | null {
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host.toLowerCase() !== hostHeader) {
+        return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
+      }
+    } catch {
+      return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
+    }
+    return null;
+  }
+  if (!requestHasBearer(request)) {
+    return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
+  }
+  return null;
+}
+
+function publishedWriteBlocked(request: Request): Response | null {
+  if (requestHasBearer(request)) return null;
+  // Published hosting rewrites Host to the provider address, so Origin cannot be compared with it.
+  const site = (request.headers.get("sec-fetch-site") ?? "").trim().toLowerCase();
+  if (site === "same-origin" || site === "none") return null;
+  if (site !== "") {
+    return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
+  }
+  const origin = request.headers.get("origin");
+  if (!origin || origin === "null") {
+    return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
   }
   return null;
 }
