@@ -12,7 +12,23 @@ const child = spawn(process.execPath, [nextBin, "start", "--hostname", host, "--
   env: process.env,
 });
 
+let stopping = false;
+
+function forward(signal) {
+  if (stopping) return;
+  stopping = true;
+  if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+}
+
+process.on("SIGTERM", () => forward("SIGTERM"));
+process.on("SIGINT", () => forward("SIGINT"));
+
+child.on("error", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+
 child.on("exit", (code, signal) => {
-  if (signal) process.kill(process.pid, signal);
+  if (signal) process.exit(1);
   process.exit(code ?? 1);
 });
