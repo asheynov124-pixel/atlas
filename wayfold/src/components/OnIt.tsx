@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { gist } from "@/lib/front";
-import { CAPS, DEFAULT_CAP, GOAL_WORDS, SAY_WORDS, checking, dayName, leftOf, perMonth, sortGoals, whereGoal, type Every, type Goal, type Way } from "@/lib/goals";
+import { CAPS, GOAL_WORDS, SAY_WORDS, checking, dayName, leftOf, perMonth, sortGoals, stuck, whereGoal, type Every, type Goal, type Way } from "@/lib/goals";
 import { blankIn } from "@/lib/ideas";
 import { money } from "@/lib/spend";
 import { I, Icon } from "./Figures";
@@ -21,6 +21,8 @@ export const HAND: { title: string; text: string }[] = [
 ];
 
 const EVERY: Record<Every, string> = { day: "Every day", week: "Every week" };
+/** When what you just said will count. */
+const noted = (g: Goal) => (g.state !== "on" ? "Noted. It counts once you carry on." : checking(g) ? "Noted for the check after this one." : "Noted for the next check.");
 const cents = (usd: number) => (usd < 1 ? `${Math.round(usd * 100)}¢` : `$${usd.toFixed(2)}`);
 
 /** How often, and the most it can spend. The same before it starts and after. */
@@ -74,13 +76,10 @@ function Plan({ way, limit }: { way: Pick<Way, "every" | "watch" | "tell" | "lim
 }
 
 /** How it will be handled, to look over before it starts. */
-function HandOver({ goals }: { goals: Goals }) {
+function HandOver({ goals, onAgain }: { goals: Goals; onAgain: () => void }) {
   const d = goals.draft!;
-  const [every, setEvery] = useState<Every>();
-  const [cap, setCap] = useState(DEFAULT_CAP);
-  const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
-  const way = d.way && { ...d.way, every: every ?? d.way.every };
+  const { way } = d;
   return (
     <section className="goal-new" aria-label="What you’re handing over">
       <p className="bubble">{d.goal}</p>
@@ -91,18 +90,18 @@ function HandOver({ goals }: { goals: Goals }) {
           {way.ask && (
             <label className="goal-ask">
               <b>{way.ask}</b>
-              <input value={said} onChange={(e) => setSaid(e.target.value)} maxLength={SAY_WORDS} placeholder="You can leave this blank" />
+              <input value={d.said} onChange={(e) => goals.adjust({ said: e.target.value })} maxLength={SAY_WORDS} placeholder="You can leave this blank" />
             </label>
           )}
-          <Dials every={way.every} cap={cap} onEvery={setEvery} onCap={setCap} />
-          {d.error && <p className="err">{d.error}</p>}
+          <Dials every={way.every} cap={d.cap} onEvery={(every) => goals.adjust({ way: { ...way, every } })} onCap={(cap) => goals.adjust({ cap })} />
+          {d.error && <p className="err" role="alert">{d.error}</p>}
           <div className="acts">
             <button
               className="btn go"
               disabled={busy}
               onClick={() => {
                 setBusy(true);
-                void goals.start(cap, way, way.ask && said.trim() ? `${way.ask} ${said.trim()}` : "").then(() => setBusy(false));
+                void goals.start().then(() => setBusy(false));
               }}
             >
               Start
@@ -115,10 +114,13 @@ function HandOver({ goals }: { goals: Goals }) {
         </div>
       ) : d.error ? (
         <div className="goal-card">
-          <p className="err">{d.error}</p>
+          <p className="err" role="alert">{d.error}</p>
           <div className="acts">
+            <button className="btn go" onClick={onAgain}>
+              Try again
+            </button>
             <button className="btn" onClick={goals.drop}>
-              OK
+              Change it
             </button>
           </div>
         </div>
@@ -145,7 +147,7 @@ function Needs({ g, name, onSay, onOpen }: { g: Goal; name?: boolean; onSay: (te
       {n.text && <p>{n.text}</p>}
       <div className="acts">
         {n.choices.map((c, i) => (
-          <button key={c} className={i ? "btn" : "btn go"} onClick={() => onSay(`${n.title} ${c}`)}>
+          <button key={c} className={i ? "btn" : "btn go"} onClick={() => onSay(c)}>
             {c}
           </button>
         ))}
@@ -154,6 +156,22 @@ function Needs({ g, name, onSay, onOpen }: { g: Goal; name?: boolean; onSay: (te
             {n.choices.length ? "Read more" : "Answer"}
           </button>
         )}
+      </div>
+    </article>
+  );
+}
+
+/** One that gave up after three failed checks. */
+function Stuck({ g, onGo }: { g: Goal; onGo: () => void }) {
+  return (
+    <article className="goal-need">
+      <small>{g.name}</small>
+      <h3>This one has stopped</h3>
+      <p>Its last three checks failed. {g.did[0]?.text}</p>
+      <div className="acts">
+        <button className="btn go" onClick={onGo}>
+          Try again
+        </button>
       </div>
     </article>
   );
@@ -198,13 +216,14 @@ type Props = {
 };
 
 export function OnItView({ goals, notes, room, onOpen, onToast, children }: Props) {
-  const [text, setText] = useState("");
+  const text = goals.words[""] ?? "";
+  const setText = (t: string) => goals.type("", t);
   const [from, setFrom] = useState(""); // the example it began as
   const box = useRef<HTMLTextAreaElement>(null);
   const list = sortGoals(goals.list);
-  const needs = list.filter((g) => g.need);
+  const needs = list.filter((g) => g.need || stuck(g));
   const on = list.filter((g) => g.state === "on");
-  const off = list.filter((g) => g.state !== "on");
+  const off = list.filter((g) => g.state !== "on" && !stuck(g));
   const pick = (a: number, b: number) => (box.current?.focus(), box.current?.setSelectionRange(a, b));
   function send() {
     const goal = text.trim();
@@ -219,12 +238,12 @@ export function OnItView({ goals, notes, room, onOpen, onToast, children }: Prop
     setText("");
     setFrom("");
   }
-  const say = (g: Goal, words: string) => void goals.tell(g.id, { do: "say", text: words }).then((ok) => ok && onToast(`Noted. It counts from the next check, ${dayName(g.next)}.`));
+  const say = (g: Goal, words: string) => void goals.tell(g.id, { do: "say", text: words }).then((wrong) => onToast(wrong ?? noted(g)));
 
   return (
     <div className="kept onit">
       {goals.draft ? (
-        <HandOver key={goals.draft.id} goals={goals} />
+        <HandOver key={goals.draft.id} goals={goals} onAgain={() => room() && goals.plan(goals.draft!.goal, notes)} />
       ) : (
         <form
           className="goal-box"
@@ -253,14 +272,14 @@ export function OnItView({ goals, notes, room, onOpen, onToast, children }: Prop
         </form>
       )}
 
-      {goals.trouble && <p className="err">{goals.trouble}</p>}
+      {goals.trouble && <p className="err" role="alert">{goals.trouble}</p>}
 
       {needs.length > 0 && (
         <section>
           <h2 className="goal-cap">Needs you</h2>
           <div className="goal-needs">
             {needs.map((g) => (
-              <Needs key={g.id} g={g} name onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} />
+              g.need ? <Needs key={g.id} g={g} name onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} /> : <Stuck key={g.id} g={g} onGo={() => void goals.tell(g.id, { do: "go" }).then((wrong) => wrong && onToast(wrong))} />
             ))}
           </div>
         </section>
@@ -297,7 +316,7 @@ export function OnItView({ goals, notes, room, onOpen, onToast, children }: Prop
 
       <List title="Finished or paused" list={off} onOpen={onOpen} />
       {children}
-      <p className="fine">Keep this to news and general topics: no client names or facts.</p>
+      {!goals.draft && <p className="fine">Keep client names and facts out of everything here.</p>}
     </div>
   );
 }
@@ -306,21 +325,22 @@ const FOUND = { changed: "", same: "Nothing new", trouble: "Couldn’t check" };
 
 /** One goal: where it stands, what it needs, and everything it has done. */
 export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals; onGone: () => void; onToast: (text: string) => void }) {
-  const [text, setText] = useState("");
+  const text = goals.words[g.id] ?? "";
   const [all, setAll] = useState(false);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const on = g.state === "on";
   const tell = async (o: Parameters<Goals["tell"]>[1]) => {
     setBusy(true);
-    const ok = await goals.tell(g.id, o);
+    const wrong = await goals.tell(g.id, o);
     setBusy(false);
-    return ok;
+    if (wrong) onToast(wrong);
+    return !wrong;
   };
   const say = async (words: string) => {
-    if (!(await tell({ do: "say", text: words }))) return;
-    setText("");
-    onToast(on ? `Noted. It counts from the next check, ${dayName(g.next)}.` : "Noted.");
+    const ok = await tell({ do: "say", text: words });
+    if (ok) onToast(noted(g));
+    return ok;
   };
   const did = all ? g.did : g.did.slice(0, 5);
   return (
@@ -334,7 +354,7 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
           </button>
         )}
       </p>
-      {goals.trouble && <p className="err">{goals.trouble}</p>}
+      {goals.trouble && <p className="err" role="alert">{goals.trouble}</p>}
       {g.need && <Needs g={g} onSay={(t) => void say(t)} />}
 
       {g.answer ? (
@@ -357,10 +377,10 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
           className="goal-box"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) void say(text.trim());
+            if (text.trim() && !busy) void say(text.trim()).then((ok) => ok && goals.type(g.id, ""));
           }}
         >
-          <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={SAY_WORDS} rows={text.length > 60 ? 3 : 1} placeholder={g.need ? "Or answer in your own words" : "Tell it something that matters"} aria-label="Tell it something" />
+          <textarea value={text} readOnly={busy} onChange={(e) => goals.type(g.id, e.target.value)} maxLength={SAY_WORDS} rows={text.length > 60 ? 3 : 1} placeholder={g.need ? "Or answer in your own words" : "Tell it something that matters"} aria-label="Tell it something" />
           <button className="btn go send round" type="submit" aria-label="Tell it" disabled={!text.trim() || busy}>
             <Icon d={I.send} />
           </button>
@@ -435,7 +455,7 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
             onClick={() => {
               setSure(false);
               onGone();
-              void goals.tell(g.id, { do: "remove" });
+              void goals.tell(g.id, { do: "remove" }).then((wrong) => wrong && onToast(wrong));
             }}
           >
             Delete

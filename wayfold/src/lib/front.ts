@@ -1,5 +1,5 @@
 import type { AgentId } from "./crew";
-import type { Goal } from "./goals";
+import { stuck, type Goal } from "./goals";
 import type { Kept, KeptUpdate } from "./kept";
 import { plain } from "./lists";
 import { current, type Chat, type Msg } from "./store";
@@ -69,6 +69,7 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
   for (const g of goals) {
     const to = { goal: g.id };
     if (g.need) news.push({ rank: 0, at: g.need.at, key: `need:${g.id}:${g.need.at}`, kind: "asks", title: g.need.title, note: `${g.name}. ${gist(g.need.text, 110)}`, to });
+    else if (stuck(g)) news.push({ rank: 0, at: g.did[0]?.at ?? now, key: `stuck:${g.id}:${g.turn}:${g.did[0]?.id}`, kind: "asks", title: `“${g.name}” has stopped`, note: "Its last three checks failed.", to });
     else if (g.at && now - g.at < STALE) news.push({ rank: 1, at: g.at, key: goalKey(g), kind: "back", title: `News on “${g.name}”`, note: gist(g.did.find((d) => d.found === "changed")?.text ?? "", 150), to });
   }
   for (const c of chats) {
@@ -94,7 +95,7 @@ const goalKey = (g: Goal) => `goal:${g.id}:${g.at}`;
 /** What to remember once you've looked at a goal. */
 export const seenGoal = (g: Goal): string[] => (g.at ? [goalKey(g)] : []);
 /** How many goals need you, or have news you haven't seen. */
-export const goalCount = (goals: Goal[], aside: ReadonlySet<string>) => goals.filter((g) => g.need || (g.at && !aside.has(goalKey(g)))).length;
+export const goalCount = (goals: Goal[], aside: ReadonlySet<string>) => goals.filter((g) => g.need || stuck(g) || (g.at && !aside.has(goalKey(g)))).length;
 
 /** How many kept answers have changed since you last looked. */
 export const changedCount = (kept: Kept[], aside: ReadonlySet<string>) => kept.filter((k) => ((u) => u && !aside.has(`kept:${u.id}`))(changeOf(k))).length;

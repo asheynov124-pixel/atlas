@@ -1,12 +1,11 @@
 import { Busy, Full } from "@/lib/cupboard";
 import { Nowhere, changeGoal, changeGoals, readGoals } from "@/lib/goal-store";
-import { ID, MOST_GOALS, asleep, begin, obey, readOrder, readStart, revive, type Goal } from "@/lib/goals";
+import { ID, MOST_GOALS, alarmOf, asleep, begin, obey, readOrder, readStart, revive, type Goal } from "@/lib/goals";
 import { setAlarm } from "@/workflows/goal";
 
 export const runtime = "nodejs";
 
 const answer = (x: object, status = 200) => Response.json(x, { status, headers: { "Cache-Control": "no-store" } });
-const newId = () => Math.random().toString(36).slice(2, 12);
 
 function wrong(e: unknown) {
   if (e instanceof Nowhere) return answer({ error: "This server has nowhere to keep goals." }, 501);
@@ -24,8 +23,8 @@ export async function GET() {
       const now = Date.now();
       let woken: Goal[] = [];
       goals = await changeGoals((list) => {
-        const next = list.map((g) => (asleep(g, now) ? revive(g, now, newId()) : g));
-        woken = next.filter((g, i) => g !== list[i] && g.state === "on");
+        const next = list.map((g) => (asleep(g, now) ? revive(g, now) : g));
+        woken = next.filter((g, i) => g !== list[i] && alarmOf(g));
         return woken.length || next.some((g, i) => g !== list[i]) ? next : list;
       });
       for (const g of woken) await setAlarm(g.id, g.turn);
@@ -46,13 +45,15 @@ export async function POST(request: Request) {
       if (!x) return answer({ error: "Bad request." }, 400);
       let full = false;
       const goals = await changeGoals((list) => {
-        if (list.some((g) => g.id === x.id)) return list; // asked twice
+        const was = list.find((g) => g.id === x.id);
+        // Asked twice: the second time counts, as you may have changed the plan. Once it has begun, it's the first.
+        if (was) return was.turn > 1 || was.run ? list : list.map((g) => (g === was ? begin(x.id, x, now) : g));
         full = list.filter((g) => g.state === "on").length >= MOST_GOALS;
         return full ? list : [...list, begin(x.id, x, now)];
       });
       if (full) return answer({ error: `That’s ${MOST_GOALS} under way already. Pause or finish one first.` }, 409);
       const g = goals.find((x2) => x2.id === x.id)!;
-      if (g.state === "on") await setAlarm(g.id, g.turn);
+      if (alarmOf(g)) await setAlarm(g.id, g.turn);
       return answer({ goals });
     }
     if (typeof b?.id !== "string" || !ID.test(b.id)) return answer({ error: "Bad request." }, 400);
@@ -60,9 +61,8 @@ export async function POST(request: Request) {
     if (b.do === "remove") return answer({ goals: await changeGoals((list) => (list.some((g) => g.id === id) ? list.filter((g) => g.id !== id) : list)) });
     const order = readOrder(b);
     if (!order) return answer({ error: "Bad request." }, 400);
-    let was = 0;
-    const g = await changeGoal(id, (x) => ((was = x.turn), obey(x, order, now)));
-    if (g && g.turn !== was && g.state === "on") await setAlarm(g.id, g.turn);
+    const g = await changeGoal(id, (x) => obey(x, order, now));
+    if (g && alarmOf(g)) await setAlarm(g.id, g.turn); // even if nothing changed: the last try may have failed here
     return answer({ goals: await readGoals() });
   } catch (e) {
     return wrong(e);

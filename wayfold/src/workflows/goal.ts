@@ -3,56 +3,60 @@ import { start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
 import { checkGoal } from "@/lib/goal-server";
 import { changeGoal, readGoals } from "@/lib/goal-store";
-import { leftOf, record, take } from "@/lib/goals";
+import { LOST, alarmOf, record, take, type Result } from "@/lib/goals";
 
 // The alarm of one goal. It waits, does one check, sets the next alarm and ends, so each check runs on the newest
 // version of Wayfold. The goal itself is in lib/goal-store.ts. An alarm that finds it has moved on does nothing.
-
-const newId = () => Math.random().toString(36).slice(2, 12);
+// Every step but the paid one may run twice, and each ends by saying which alarm the goal should have now. So a server
+// lost at any moment costs at most one check, never the goal.
 
 /** When this alarm is for, or null if it no longer counts. */
 async function due(id: string, turn: number): Promise<number | null> {
   "use step";
   const g = (await readGoals()).find((x) => x.id === id);
-  return g && g.state === "on" && g.turn === turn && !g.busy ? g.next : null;
+  return g && alarmOf(g) === turn ? g.next : null;
 }
 
-/** Do the check. Gives back the number of the next alarm, if there is to be one. */
-async function check(id: string, turn: number): Promise<number | null> {
+/** Claim the check. If there's none to do, `next` is the alarm to set instead. */
+async function claim(id: string, turn: number): Promise<{ go: boolean; next: number | null }> {
   "use step";
-  const g = await changeGoal(id, (x) => take(x, turn, Date.now()));
-  if (!g) return null;
-  if (!g.busy) return g.turn; // out of money until next month
-  const r = await checkGoal(g, leftOf(g));
-  const did = newId();
-  const after = await changeGoal(id, (x) => record(x, turn, r, Date.now(), did));
-  return after && after.state === "on" && after.turn === turn + 1 ? after.turn : null;
+  const g = (await changeGoal(id, (x) => take(x, turn, Date.now()))) ?? (await readGoals()).find((x) => x.id === id) ?? null;
+  return { go: g?.run?.turn === turn, next: alarmOf(g) };
+}
+
+async function check(id: string, turn: number): Promise<Result> {
+  "use step";
+  const g = (await readGoals()).find((x) => x.id === id);
+  return g?.run?.turn === turn ? checkGoal(g, g.run.most) : { ok: false, cost: 0, said: "The goal changed first." };
 }
 check.maxRetries = 0; // each try is paid for
 
-/** It died partway, perhaps with its server. Count that as a failed check, and carry on tomorrow. */
-async function lost(id: string, turn: number): Promise<number | null> {
+async function save(id: string, turn: number, r: Result): Promise<number | null> {
   "use step";
-  const did = newId();
-  const g = await changeGoal(id, (x) => (x.turn === turn && x.busy ? record(x, turn, { ok: false, cost: 0, said: "The server lost this check partway." }, Date.now(), did) : null));
-  return g?.state === "on" ? g.turn : null;
+  return alarmOf(await changeGoal(id, (x) => record(x, turn, r, Date.now())));
 }
+save.maxRetries = 8; // it's paid for: don't lose it
 
 async function again(id: string, turn: number) {
   "use step";
   await setAlarm(id, turn);
 }
+again.maxRetries = 8;
 
 export async function goalAlarm(id: string, turn: number) {
   "use workflow";
   const at = await due(id, turn);
   if (at === null) return;
   await sleep(new Date(at));
-  let next: number | null;
-  try {
-    next = await check(id, turn);
-  } catch {
-    next = await lost(id, turn);
+  let { go, next } = await claim(id, turn);
+  if (go) {
+    let r: Result;
+    try {
+      r = await check(id, turn);
+    } catch {
+      r = LOST;
+    }
+    next = await save(id, turn, r);
   }
   if (next) await again(id, next);
 }
