@@ -46,10 +46,10 @@ export type Goal = Way & {
 
 export const GOAL_WORDS = 2_000;
 export const SAY_WORDS = 600;
-export const CAPS = [1, 2, 5, 10];
-export const DEFAULT_CAP = 2;
+export const CAPS = [1, 3, 5, 10];
+export const DEFAULT_CAP = 3; // enough for a check a day
 export const MOST_GOALS = 12; // under way at once
-export const CHECK_USD = 0.055; // what one check has come to
+export const CHECK_USD = 0.09; // what one came to when tried for real
 const LEAST = 0.08; // with less than this left, a check can't finish
 const MOST_USD = 0.2; // one check never costs more, whatever is left this month
 const MISSES = 3;
@@ -243,7 +243,7 @@ export function readCheck(text: string): { answer: string; news: string; need?: 
   const answer = tag(text, "now");
   if (!answer) return null;
   const news = tag(text, "new");
-  const title = tag(text, "ask").slice(0, 120);
+  const title = tag(text, "ask").slice(0, 240);
   const choices = [...new Set(tag(text, "choices").split("\n").map((c) => c.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim().slice(0, 40)).filter(Boolean))].slice(0, 3);
   // Only words that say so outright end a goal: "not yet" in there must not.
   const over = /^(?:met|over):\s*(\S[\s\S]*)/i.exec(tag(text, "done"))?.[1] ?? "";

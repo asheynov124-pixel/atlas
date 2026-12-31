@@ -103,7 +103,7 @@ test("an alarm that never went off, or a check that died, is noticed", () => {
 });
 
 test("only what a browser may ask for gets through", () => {
-  const ask = { id: "abc123", goal: "Go", way: WAY, cap: 2, tz: "Nowhere/Land" };
+  const ask = { id: "abc123", goal: "Go", way: WAY, cap: 3, tz: "Nowhere/Land" };
   assert.equal(G.readStart(ask).tz, TZ);
   for (const bad of [{ cap: 500 }, { id: "../x" }, { goal: " " }, { way: {} }]) assert.equal(G.readStart({ ...ask, ...bad }), null);
   assert.equal(G.readOrder({ do: "cap", cap: 999 }), null);
