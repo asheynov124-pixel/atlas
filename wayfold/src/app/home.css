@@ -11,7 +11,7 @@
 /* Room to write. A note about who answers, or something you've added, takes its place out of that room, so the page under it stays still. */
 .home .box-words { min-height: 92px; max-height: max(96px, min(40dvh, var(--vvh, 100dvh) - 220px)); }
 .home .box { min-width: 0; } .home .box:has(.chip, .file) .box-words { min-height: 38px; padding-top: 9px; }
-.main:not(.wide, .mid) .home .box:has(.box-note) .box-words { min-height: 50px; }
+.main:not(.wide, .mid) .home .box:has(.box-note) .box-words { min-height: 60px; }
 
 /* What's new since you were last here */
 .news { margin-top: 10px; border-radius: 20px; background: var(--panel); overflow: hidden; }
