@@ -17,6 +17,7 @@ import * as vault from "@/lib/vault";
 import { backAgain, pickUp, putBy, type ByChat, type Next } from "@/lib/waiting";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
+import { Light, useDaylight } from "./Light";
 import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
 import { spentThisMonth } from "@/lib/goals";
@@ -46,6 +47,7 @@ type Open = { is: "me" | "you" | "sync" } | { is: "spend"; paused: boolean } | {
 
 /** The frame: your chats on the left, and one or more screens beside them. */
 export default function Wayfold() {
+  useDaylight();
   const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
   const kept = useSyncExternalStore(vault.subscribe, vault.kept.getList, () => NO_KEPT);
   const saving = useSyncExternalStore(vault.subscribe, vault.getStatus, () => "ok" as const);
@@ -550,7 +552,7 @@ export default function Wayfold() {
     <div className={`app at-${page === "goal" ? "kept" : page}${screens.length > 1 ? " split" : ""}`}>
       <aside className="rail" aria-label="Chats">
         <div className="bar">
-          <h1 className="phone-only">Chats</h1>
+          <span className="phone-only rail-gap" />
           <button className="brand wide-only" onClick={newChat} aria-label="Wayfold home">
             <Mark />
             Wayfold
@@ -560,6 +562,10 @@ export default function Wayfold() {
             New chat
           </button>
           <span className="phone-only">{me}</span>
+        </div>
+        <div className="sky rail-sky phone-only">
+          <Light />
+          <h1 className="sky-name">Chats</h1>
         </div>
         <nav className="links wide-only" aria-label="Places">
           <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" || page === "goal" ? "page" : undefined}>

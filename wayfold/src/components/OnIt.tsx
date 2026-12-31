@@ -6,6 +6,7 @@ import { CAPS, GOAL_WORDS, SAY_WORDS, checking, dayName, leftOf, perMonth, sortG
 import { blankIn } from "@/lib/ideas";
 import { money } from "@/lib/spend";
 import { I, Icon } from "./Figures";
+import { Light } from "./Light";
 import { Markdown, Sources } from "./Markdown";
 import { Sheet } from "./Sheet";
 import type { Alerts } from "./useAlerts";
@@ -85,7 +86,7 @@ function HandOver({ goals, onAgain }: { goals: Goals; onAgain: () => void }) {
     <section className="goal-new" aria-label="What you’re handing over">
       <p className="bubble">{d.goal}</p>
       {way ? (
-        <div className="goal-card">
+        <div className="goal-card afloat">
           <h2>Here’s how I’ll handle it</h2>
           <Plan way={way} limit />
           {way.ask && (
@@ -114,7 +115,7 @@ function HandOver({ goals, onAgain }: { goals: Goals; onAgain: () => void }) {
           <p className="fine">Goals are kept on the server, where it can read them while you’re away. Leave out client names and facts.</p>
         </div>
       ) : d.error ? (
-        <div className="goal-card">
+        <div className="goal-card afloat">
           <p className="err" role="alert">{d.error}</p>
           <div className="acts">
             <button className="btn go" onClick={onAgain}>
@@ -269,8 +270,20 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
   }
   const say = (g: Goal, words: string) => void goals.tell(g.id, { do: "say", text: words }).then((wrong) => onToast(wrong ?? noted(g)));
 
+  // What needs you most is said in the sky, where you can't miss it.
+  const [first, ...rest] = goals.draft ? [] : needs;
+  const ask = (g: Goal) =>
+    g.need ? <Needs key={g.id} g={g} name onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} /> : <Stuck key={g.id} g={g} onGo={() => void goals.tell(g.id, { do: "go" }).then((wrong) => wrong && onToast(wrong))} />;
   return (
-    <div className="kept onit">
+    <>
+    <div className="sky">
+      <Light />
+      <div className="sky-in">
+        <h1 className={first ? "sky-tag" : "sky-name"}>{first ? "On it. This needs you" : "On it"}</h1>
+        {first ? ask(first) : <p className="sky-say">{goals.list.length ? "What you’ve handed over, and how it’s going." : "Say what you want to happen. Wayfold makes a plan, checks on it each day or week while you’re away, and comes back when there’s news or something to decide."}</p>}
+      </div>
+    </div>
+    <div className="kept onit on-horizon">
       {goals.draft ? (
         <HandOver key={goals.draft.id} goals={goals} onAgain={() => room() && goals.plan(goals.draft!.goal, notes)} />
       ) : (
@@ -303,14 +316,10 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
 
       {goals.trouble && <p className="err" role="alert">{goals.trouble}</p>}
 
-      {needs.length > 0 && (
+      {(goals.draft ? needs : rest).length > 0 && (
         <section>
-          <h2 className="goal-cap">Needs you</h2>
-          <div className="goal-needs">
-            {needs.map((g) => (
-              g.need ? <Needs key={g.id} g={g} name onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} /> : <Stuck key={g.id} g={g} onGo={() => void goals.tell(g.id, { do: "go" }).then((wrong) => wrong && onToast(wrong))} />
-            ))}
-          </div>
+          <h2 className="goal-cap">{first ? "Also needs you" : "Needs you"}</h2>
+          <div className="goal-needs">{(goals.draft ? needs : rest).map(ask)}</div>
         </section>
       )}
 
@@ -318,7 +327,7 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
 
       {!goals.list.length && !goals.draft && (
         <section>
-          <p className="kept-intro">Say what you want to happen. Wayfold makes a plan, checks on it each day or week while you’re away, and comes back when there’s news or something to decide.</p>
+          <h2 className="goal-cap">Try handing over one of these</h2>
           <ul className="goal-hand">
             {HAND.map((h) => (
               <li key={h.title}>
@@ -349,6 +358,7 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
       {children}
       {!goals.draft && <p className="fine">Keep client names and facts out of everything here.</p>}
     </div>
+    </>
   );
 }
 
@@ -375,18 +385,25 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
   };
   const did = all ? g.did : g.did.slice(0, 5);
   return (
+    <>
+    <div className="sky short">
+      <Light />
+      <div className="sky-in">
+        <h1 className="sky-name long">{g.name}</h1>
+        <p className="goal-live" role="status">
+          {checking(g) && <i className="ring" />}
+          {whereGoal(g)}
+          {on && !checking(g) && g.why !== "limit" && (
+            <button className="txt" disabled={busy} onClick={() => void tell({ do: "check" })}>
+              Check now
+            </button>
+          )}
+        </p>
+        {g.need && <Needs g={g} onSay={(t) => void say(t)} />}
+      </div>
+    </div>
     <div className="kept onit goal">
-      <p className="goal-live" role="status">
-        {checking(g) && <i className="ring" />}
-        {whereGoal(g)}
-        {on && !checking(g) && g.why !== "limit" && (
-          <button className="txt" disabled={busy} onClick={() => void tell({ do: "check" })}>
-            Check now
-          </button>
-        )}
-      </p>
       {goals.trouble && <p className="err" role="alert">{goals.trouble}</p>}
-      {g.need && <Needs g={g} onSay={(t) => void say(t)} />}
 
       {g.answer ? (
         <section className="goal-card">
@@ -494,5 +511,6 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
         </Sheet>
       )}
     </div>
+    </>
   );
 }

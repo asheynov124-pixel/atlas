@@ -111,6 +111,7 @@ export function Composer(p: Props) {
             <button className={`tool think${p.think === "auto" ? "" : " set"}`} onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} title="How hard to think" aria-expanded={p.menu === "think"} {...more}>
               <Levels k={p.think} />
               <span>{p.think === "auto" ? "Thinking" : level}</span>
+              <Icon d={I.down} size={14} />
             </button>
             {p.hasSkills && (
               <button className={`tool skill${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>

@@ -10,11 +10,13 @@ import { snippetOf, whenShort } from "@/lib/lists";
 import { current, type Chat } from "@/lib/store";
 import { Composer, type BoxProps } from "./Composer";
 import { Figure, I, Icon } from "./Figures";
+import { Light } from "./Light";
 import { touch, type Shared } from "./Pane";
 
 const OPEN: Record<Story["kind"], string> = { asks: "Choose what to do", changed: "See what changed", back: "Read it", going: "See how it’s going" };
 const CHANGED = "An answer you kept has changed";
-const RECENT = 4;
+const RECENT = 3;
+const FIRST = 6; // kinds of help a phone shows before you ask for the rest
 
 const curly = (t: string) => t.replaceAll("'", "’");
 const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
@@ -68,6 +70,7 @@ export function Home(p: Props) {
   const { sh, pick, tripping, three, waiting, second } = p;
   const { draft, box } = p.box;
   const [choosing, setChoosing] = useState(false); // you asked to see every kind again
+  const [more, setMore] = useState(false); // every kind of help, on a phone
   const [turn, setTurn] = useState(0); // how often you asked for other ideas
   const page = useRef<HTMLDivElement>(null);
   const next = useRef(""); // where the cursor goes once the page has changed
@@ -206,12 +209,13 @@ export function Home(p: Props) {
     </>
   ) : undefined;
 
-  // Below the ideas, unless a job is waiting for you.
-  const whatsNew = news.length > 0 && (
+  // The first of what's new is said in the sky, under your name. Any other comes after the ideas.
+  const top = news[0];
+  const whatsNew = news.length > 1 && (
     <section>
-      <h2>What’s new</h2>
+      <h2>Also new</h2>
       <ul className="news">
-        {news.map((s) => (
+        {news.slice(1).map((s) => (
           <li key={s.key} data-chat={chatOf(s)}>
             <button className="open" onClick={() => go(s)}>
               <b>{s.kind === "changed" ? CHANGED : s.title}</b>
@@ -226,16 +230,16 @@ export function Home(p: Props) {
       </ul>
     </section>
   );
-  const urgent = news.some((s) => s.kind === "asks");
-
   const chosen = !!sure || three || tripping;
+  // Whoever is lit has to be in sight.
+  const all = more || three || tripping || choosing || [face, ...maybe].some((x) => CREW.findIndex((a) => a.id === x) >= FIRST);
   const kind = (who: Face, label: string, does: string, onTake: () => void) => {
     const on = who === face && chosen;
     const could = maybe.includes(who) || (three && COUNCIL.some((x) => x === who));
     return (
       <li key={who} className={`c-${who}${on ? " on" : could ? " could" : ""}`}>
         <button aria-pressed={on} title={does} onClick={on && !(judging && sure) ? () => take("auto") : onTake}>
-          <Figure who={who} size={54} />
+          <Figure who={who} size={24} />
           <span>{label}</span>
         </button>
       </li>
@@ -246,35 +250,53 @@ export function Home(p: Props) {
     <div className="home">
       {p.header}
       <div ref={page} className="scroll">
-        <div className="home-in">
-          <div className="hello">
-            {second ? (
-              <h1 tabIndex={-1}>What can I help with?</h1>
-            ) : (
-              <>
-                <h1 tabIndex={-1}>{waiting ? "\u00a0" : greeting(sh.name)}</h1>
-                <p>What can I help with?</p>
-              </>
-            )}
+        <div className="sky">
+          <Light />
+          <div className="sky-in hello">
+            <h1 className="sky-name" tabIndex={-1}>
+              {second ? "What can I help with?" : waiting ? "\u00a0" : greeting(sh.name)}
+            </h1>
+            {!second &&
+              (top ? (
+                <div className={`top-news${top.kind === "asks" ? " asks" : ""}`} data-chat={chatOf(top)}>
+                  <button className="open" onClick={() => go(top)} title={OPEN[top.kind]}>
+                    <span>
+                      <b>{top.kind === "changed" ? CHANGED : top.title}</b> <i>{top.kind === "changed" ? top.title : curly(top.note)}</i>
+                    </span>
+                    <Icon d={I.into} size={16} />
+                  </button>
+                  <button className="ib" aria-label={`Set aside: ${top.title}`} title="Set aside" onClick={() => putAside(top)}>
+                    <Icon d={I.close} size={16} />
+                  </button>
+                </div>
+              ) : (
+                <p className="sky-say">What can I help with?</p>
+              ))}
           </div>
-
+        </div>
+        <div className="home-in">
           <div>
             <Composer {...p.box} face={face} who={sure ?? "auto"} told={three || tripping} holder={picked ? ASKS[picked] : "Ask anything, or describe an app"} marks={marks} note={note} say={tripping ? "Make the plan" : three ? "Ask all three" : "Send"} ready={p.ready} onFocus={keep} onSend={send} />
           </div>
 
-          {urgent && whatsNew}
-
           {(!second || choosing) && (
             <section className="kinds">
-              <h2 tabIndex={-1}>What kind of help?</h2>
-              <ul className={chosen || maybe.length ? "judged" : undefined}>
+              <div className="head">
+                <h2 tabIndex={-1}>What kind of help?</h2>
+                {!all && (
+                  <button className="txt few" onClick={() => setMore(true)}>
+                    Show all
+                  </button>
+                )}
+              </div>
+              <ul className={`${all ? "all" : ""}${chosen || maybe.length ? " judged" : ""}`}>
                 {CREW.map((a) => kind(a.id, a.name, a.does, () => take(a.id)))}
                 {kind("three", "Three takes", "Research, Write and Second opinion each answer, then one verdict.", p.onThree)}
                 {kind("trip", "Bigger job", "Several steps, done in turn while you’re away. You approve the plan first.", p.onTrip)}
                 {p.box.hasSkills && (
                   <li className="c-skill">
                     <button title="Your own ways of working" onClick={p.onSkills}>
-                      <Figure who="skill" size={54} />
+                      <Figure who="skill" size={24} />
                       <span>Skills</span>
                     </button>
                   </li>
@@ -310,7 +332,7 @@ export function Home(p: Props) {
             </section>
           )}
 
-          {!urgent && whatsNew}
+          {whatsNew}
 
           {recent.length > 0 && (
             <section className="recent">

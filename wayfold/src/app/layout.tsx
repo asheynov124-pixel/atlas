@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { SHINE, TOP } from "@/lib/daylight";
 import "./globals.css";
+import "./light.css";
 import "./box.css";
 import "./home.css";
 import "./chat.css";
@@ -19,10 +21,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f5f7" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
-  ],
+  themeColor: TOP.dawn, // and then whatever the time of day makes it
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -32,7 +31,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={sans.variable} suppressHydrationWarning>
-      <body>{children}</body>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: SHINE }} />
+        {children}
+      </body>
     </html>
   );
 }

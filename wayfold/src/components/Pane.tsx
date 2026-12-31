@@ -33,6 +33,7 @@ import { Home } from "./Home";
 import { GoalPage, OnItView } from "./OnIt";
 import type { Alerts } from "./useAlerts";
 import type { Goals } from "./useGoals";
+import { Light } from "./Light";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Question } from "./Question";
 import { moreFor, Reply, type ReplyAct } from "./Reply";
@@ -1161,6 +1162,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       )}
     </div>
   );
+  /** Whether the words in the sky have gone up under the bar, which then says them instead. */
+  function lower() {
+    const main = mainRef.current;
+    main?.toggleAttribute("data-low", (main.querySelector(".scroll")?.scrollTop ?? 0) > 44);
+  }
+  useEffect(lower, [page, active?.id, goal?.id]);
   function onScroll(e: React.UIEvent<HTMLDivElement>) {
     const el = e.currentTarget;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1208,6 +1215,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         className={`main on-${page === "goal" ? "kept" : page}${roomy ? " wide" : width >= 600 ? " mid" : ""}${page === "chat" && beside ? " has-bench" : ""}${focused ? " on" : ""}`}
         aria-label={many ? `Screen ${place}` : undefined}
         onPointerDownCapture={onFocus}
+        onScrollCapture={(e) => (e.target as HTMLElement).classList.contains("scroll") && lower()}
         onFocusCapture={onFocus}
         onDragOver={(e) => {
           if ((page !== "chat" && page !== "home") || !e.dataTransfer.types.includes("Files")) return;
@@ -1266,15 +1274,23 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               </header>
               <div className="scroll" ref={scrollRef} onScroll={onScroll}>
                 <div key={active?.id} className={`thread${folding ? " folding" : ""}`}>
-                  {active && (active.dim > 1 || versionsAfter(active.messages, "").length > 0) && (
-                    <div className="thread-top">
-                      {active.dim > 1 && <p className="fine">Copy {active.dim}. The original is still there.</p>}
-                      {earlier("")}
-                    </div>
-                  )}
-                  {turns.map((t) => (
+                  {turns.map((t, i) => (
                     <section key={t.key} className="turn">
-                      {t.q && <Question m={t.q} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />}
+                      {t.q &&
+                        (i ? (
+                          <Question m={t.q} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />
+                        ) : (
+                          <div className="sky asked-sky">
+                            <Light />
+                            <Question m={t.q} busy={busy || folding || out} onEdit={onEdit} onPicture={onPicture} />
+                          </div>
+                        ))}
+                      {!i && active && (active.dim > 1 || versionsAfter(active.messages, "").length > 0) && (
+                        <div className="thread-top">
+                          {active.dim > 1 && <p className="fine">Copy {active.dim}. The original is still there.</p>}
+                          {earlier("")}
+                        </div>
+                      )}
                       {t.q && earlier(t.q.id)}
                       {t.replies.map((m) => (
                         <Fragment key={m.id}>
@@ -1363,10 +1379,18 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         ) : page === "apps" || page === "app" ? (
           <>
             <header className="bar">
-              <h1>Your apps</h1>
+              <h1 className="low" aria-hidden="true">Your apps</h1>
               {screenButtons}
+              <span className="phone-only">{sh.me}</span>
             </header>
             <div className="scroll" ref={scrollRef}>
+              <div className="sky short">
+                <Light />
+                <div className="sky-in">
+                  <h1 className="sky-name">Your apps</h1>
+                  {sh.apps.length > 0 && <p className="sky-say">Everything you’ve built, ready to open.</p>}
+                </div>
+              </div>
               {sh.loaded && (
                 <AppsView
                   apps={sh.apps}
@@ -1385,7 +1409,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               <button className="ib" aria-label="Back to On it" onClick={() => go({ view: "kept" })}>
                 <Icon d={I.back} />
               </button>
-              <h1>{goal?.name ?? "On it"}</h1>
+              <h1 className="low" aria-hidden="true">{goal?.name ?? "On it"}</h1>
               {screenButtons}
             </header>
             <div className="scroll" ref={scrollRef}>
@@ -1395,8 +1419,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         ) : page === "kept" ? (
           <>
             <header className="bar">
-              <h1>On it</h1>
+              <h1 className="low" aria-hidden="true">On it</h1>
               {screenButtons}
+              <span className="phone-only">{sh.me}</span>
             </header>
             <div className="scroll" ref={scrollRef}>
               <OnItView goals={sh.goals} alerts={sh.alerts} notes={you.notes} room={() => roomToday() || (sh.openSpend(true), false)} onOpen={(id) => go({ view: "goal", id })} onToast={(text) => sh.setToast({ text })}>

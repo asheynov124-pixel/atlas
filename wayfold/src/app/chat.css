@@ -5,7 +5,7 @@
 /* One reading column, 680 wide. When there are sources beside an answer, the two together are what sits in the middle. */
 .chat-side { --all: min(100%, 680px); --col: var(--all); }
 .wide .chat-side:has(.with-rests) { --all: min(100%, 1000px); --col: calc(var(--all) - 320px); }
-.thread { padding: 18px 22px 40px; overflow-wrap: anywhere; }
+.thread { --pad: 22px; --pad-top: 18px; padding: var(--pad-top) var(--pad) 40px; overflow-wrap: anywhere; }
 .turn { display: grid; gap: 22px; } .turn + .turn { margin-top: 34px; }
 .turn > *, .thread-top > * { width: var(--col); margin-left: calc((100% - var(--all)) / 2); }
 .wide .turn > .with-rests { width: var(--all); display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; }
@@ -23,12 +23,22 @@
 .typing .foot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 @media (min-width: 860px) { .foot { padding-bottom: max(12px, env(safe-area-inset-bottom)); } }
 
-/* What you said, on the right in the accent */
+/* What the chat is about: your first question, as its headline in the sky */
+.turn > .asked-sky { --dip: 10px; --fall: 170px; --fade: 26px; --ry: 150px; width: calc(100% + 2 * var(--pad)); margin: calc(-1 * var(--pad-top)) calc(-1 * var(--pad)) 14px; padding: 12px var(--pad) 58px; }
+.main:is(.wide, .mid) .asked-sky { --fall: 220px; --fade: 32px; --ry: 180px; padding-top: 22px; padding-bottom: 68px; }
+.asked-sky > .asked { width: var(--col); margin-left: calc((100% - var(--all)) / 2); flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; }
+.asked-sky .bubble { flex: 1; max-width: none; padding: 0; border-radius: 0; background: none; color: #fff; }
+.asked-sky .bubble .q { font-size: 29px; line-height: 1.17; font-weight: 690; letter-spacing: -.034em; text-wrap: balance; } .asked-sky .bubble .q.long { font-size: 18px; line-height: 1.42; font-weight: 450; letter-spacing: -.01em; text-wrap: pretty; }
+.main:is(.wide, .mid) .asked-sky .bubble .q:not(.long) { font-size: 34px; }
+.asked-sky .asked > .ib { margin: -5px -10px 0 0; color: rgb(255 255 255 / .8); } .asked-sky .bubble .txt { color: #fff; }
+.asked-sky .asked-files { justify-content: flex-start; } .asked-sky .q-edit { width: var(--col); margin-left: calc((100% - var(--all)) / 2); color: var(--ink); background: var(--boxed); }
+
+/* What you said after that, on the right */
 .asked { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 2px; }
-.bubble { max-width: min(84%, 560px); padding: 10px 16px 11px; border-radius: 21px 21px 6px 21px; background: var(--go); color: #fff; }
+.bubble { max-width: min(84%, 560px); padding: 10px 16px 11px; border-radius: 21px 21px 6px 21px; background: var(--quiet); }
 .bubble .q { font-size: 17px; line-height: 1.38; letter-spacing: -.006em; white-space: pre-wrap; text-wrap: pretty; }
 .bubble .q.cut { max-height: 190px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 52px), transparent); }
-.bubble .txt { margin: -2px 0 -10px; font-size: 15px; font-weight: 600; color: #fff; }
+.bubble .txt { margin: -2px 0 -10px; font-size: 15px; font-weight: 600; }
 .asked > .ib { width: 40px; color: var(--soft); }
 .asked-files { flex: 0 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; } .asked .file { max-width: max(50% - 4px, min(100%, 260px)); } .asked .file.pic:has(img) { background: none; }
 .asked .file.pic img { width: 116px; height: 116px; border-radius: 18px; }
@@ -42,7 +52,7 @@
 .by-name { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; } .by-name > :is(h3, b) { font-size: 16px; line-height: 1.3; font-weight: 600; letter-spacing: -.012em; } .by-name h3:focus { outline: 0; }
 .by-name small { font-size: 14px; line-height: 1.3; color: var(--soft); }
 .by-time { flex: none; font-size: 13.5px; line-height: 1.3; color: var(--soft); } .num { font-variant-numeric: tabular-nums; }
-.trio { display: flex; } .trio .badge + .badge { margin-left: -8px; box-shadow: 0 0 0 2px var(--panel); }
+.trio { display: flex; } .trio { gap: 3px; }
 
 /* The work: a log that grows downwards, and the one line it folds into */
 .log { padding: 8px 0 2px; font-size: 15px; line-height: 1.4; }
@@ -165,7 +175,7 @@ pre.said { white-space: pre-wrap; }
 .wide .verdict { margin-top: 10px; padding: 20px 24px 24px; } .wide .verdict h4 { font-size: 34px; line-height: 1.12; letter-spacing: -.03em; } .wide .verdict h4.long { font-size: 24px; line-height: 1.25; letter-spacing: -.018em; }
 
 @media (max-width: 859px) {
-  .thread { padding-inline: 16px; }
+  .thread { --pad: 20px; }
   .fix { margin-inline: -8px; } .fix > li { padding-inline: 8px; }
   .step { gap: 0 8px; grid-template-columns: 32px 18px minmax(0, 1fr) auto; } .step-more { margin-left: 66px; } .step-more :is(.diff, pre.said) { margin-left: -26px; } .foot::before { right: 0; } .fix > .left { padding-left: 74px; }
   .prose h1 { font-size: 25px; }

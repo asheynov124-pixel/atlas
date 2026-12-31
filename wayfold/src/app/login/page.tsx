@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Mark } from "@/components/Figures";
+import { Light } from "@/components/Light";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");
@@ -29,7 +30,8 @@ export default function LoginPage() {
 
   return (
     <main className="login">
-      <form onSubmit={submit}>
+      <Light />
+      <form className="afloat" onSubmit={submit}>
         <Mark size={44} />
         <h1>Wayfold</h1>
         <p>An answer, cited research, or a working app.</p>
