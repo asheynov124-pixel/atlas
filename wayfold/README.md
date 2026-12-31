@@ -85,7 +85,7 @@ After Research, Write and Second opinion answer, a fourth request weighs them an
 On the On it page, say what you want to happen. Claude proposes how to handle it: what each check looks into, how often, when you'll hear, and what it can't do. You set the most it can spend a month and press Start. From then on it checks by itself, whether or not Wayfold is open, and keeps a page for each goal: where it stands, what it did, and anything that needs you.
 
 - **How it runs.** `src/workflows/goal.ts` is the alarm. It sleeps until the next check, does one, sets the next alarm on the newest version of Wayfold, and ends. `src/lib/goal-server.ts` does the check with Claude, `src/lib/goals.ts` holds the rules, and `src/lib/goal-store.ts` keeps every goal in one private file in the Blob store that syncing uses.
-- **Money.** Each goal has its own monthly limit, apart from the daily limit on a device. One check never costs more than about 30 cents. At the limit it rests until next month. The menu's Spending shows what goals came to this month.
+- **Money.** Each goal has its own monthly limit, apart from the daily limit on a device. One check never costs more than about 20 cents. At the limit it rests until next month. The menu's Spending shows what goals came to this month.
 - **When something goes wrong.** A check that fails says so, and never reports "nothing new". Three in a row stop the goal. An alarm that never went off is set again the next time you open Wayfold.
 - **What it can't do.** It reads public web pages. It can't buy, book, send or sign in.
 - **What the server knows.** Unlike synced chats, goals must be readable on the server. Keep client names and facts out.

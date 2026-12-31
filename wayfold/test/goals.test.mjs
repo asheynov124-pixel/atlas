@@ -25,7 +25,7 @@ const local = (at) => new Date(at).toLocaleString("en-US", { timeZone: TZ, month
 
 test("a check is written down, and the next one is tomorrow morning where you are", () => {
   const g = G.take(goal(), 1, NOW);
-  assert.deepEqual(g.run, { turn: 1, at: NOW, most: 0.3 });
+  assert.deepEqual(g.run, { turn: 1, at: NOW, most: 0.2 });
   const after = G.record(g, 1, good(), NOW + 60_000);
   assert.equal(local(after.next), "12/11, 07");
   assert.equal(after.turn, 2);
@@ -37,7 +37,7 @@ test("a check is written down, and the next one is tomorrow morning where you ar
 
 test("an alarm that no longer counts does nothing, so nothing is paid for twice", () => {
   assert.equal(G.take(goal(), 2, NOW), null);
-  assert.equal(G.take(goal({ turn: 2, run: { turn: 1, at: NOW, most: 0.3 } }), 2, NOW), null);
+  assert.equal(G.take(goal({ turn: 2, run: { turn: 1, at: NOW, most: 0.2 } }), 2, NOW), null);
   assert.equal(G.take(goal({ state: "paused" }), 1, NOW), null);
 });
 
@@ -96,7 +96,7 @@ test("it can wait for a date, but never more than a month, and stops when it's d
 test("an alarm that never went off, or a check that died, is noticed", () => {
   assert.equal(G.asleep(goal(), NOW + 60_000), false);
   assert.equal(G.asleep(goal(), NOW + 600_000), true);
-  const dead = goal({ run: { turn: 1, at: NOW, most: 0.3 } });
+  const dead = goal({ run: { turn: 1, at: NOW, most: 0.2 } });
   assert.equal(G.asleep(dead, NOW + 200_000), false);
   assert.equal(G.asleep(dead, NOW + 500_000), true);
   assert.equal(G.revive(dead, NOW + 500_000).did[0].found, "trouble");
