@@ -111,7 +111,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 /* Chats, down the side or on their own page */
 .find { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; margin: 2px 16px 4px; padding: 0 11px; border-radius: 12px; background: var(--press); color: var(--soft); }
 .find input { flex: 1; min-height: 40px; border: 0; outline: 0; background: none; color: var(--ink); -webkit-appearance: none; appearance: none; }
-.find:focus-within { outline: 3px solid color-mix(in srgb, var(--go) 45%, transparent); }
+.find:focus-within { outline: 2px solid color-mix(in srgb, var(--go) 80%, transparent); }
 .chats { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 22px 24px; scrollbar-width: none; }
 .cap { padding: 20px 0 4px; font-size: 14px; line-height: 1.35; font-weight: 600; color: var(--soft); }
 .chatrow { position: relative; display: flex; align-items: center; }
@@ -126,7 +126,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .dot { width: 8px; height: 8px; border-radius: 4px; background: #e0352b; }
 
 @media (max-width: 859px) { /* the search box sits on the horizon */
-  .rail-gap { flex: 1; } .rail-sky { --dip: 26px; --fall: 150px; --fade: 26px; --ry: 170px; padding: 8px 22px 18px; }
+  .rail-gap { flex: 1; } .rail :is(.quiet-note, .cap) { color: color-mix(in oklab, var(--ink) 80%, transparent); } .rail-sky { --dip: 14px; --fall: 150px; --fade: 26px; --ry: 170px; padding: 8px 22px 18px; }
   .rail > .find { position: relative; z-index: 1; margin: 0 14px 6px; min-height: 50px; padding: 0 17px; border-radius: 25px; background: var(--boxed); box-shadow: 0 2px 4px rgb(16 38 84 / .06), 0 12px 24px -8px rgb(16 38 84 / .18); }
   .rail > .chats { position: relative; mask-image: linear-gradient(transparent, #000 14px); }
 }
@@ -146,7 +146,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 .sheet-in { display: flex; flex-direction: column; max-height: inherit; }
 .sheet header { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 10px 6px 20px; }
 .sheet header .ib:last-child svg { box-sizing: content-box; padding: 7px; border-radius: 50%; background: var(--quiet); color: var(--soft); width: 16px; height: 16px; stroke-width: 2.6; }
-.sheet h2 { flex: 1; font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+.sheet h2 { flex: 1; overflow-wrap: anywhere; font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 10px max(14px, env(safe-area-inset-bottom)); }
 .sheet-body > :not(.row, .find, .cap, .field, div:has(> .row), dl, form, .sync) { margin-inline: 10px; } .sheet-body > .btn.wide { width: calc(100% - 20px); }
 .sheet.tall, .sheet.tall .sheet-in { height: calc(var(--vvh, 100dvh) * .88); } /* the same size however many match */
@@ -165,10 +165,11 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: 12px; background: var(--press); }
 .seg button { min-height: 42px; padding: 0 6px; border-radius: 9px; font-size: 15px; font-weight: 600; text-align: center; }
 .seg [aria-pressed="true"] { background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .14); }
-@media (prefers-color-scheme: dark) { .seg [aria-pressed="true"] { background: #636368; } }
+@media (prefers-color-scheme: dark) { .seg [aria-pressed="true"] { background: #56637c; } }
 .sums { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 16px; padding: 6px 10px 12px; }
 .sums dt { font-size: 14px; color: var(--soft); }
 .sums dd { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { .sums { gap: 10px; } .sums dd { font-size: 26px; } }
 .rename { display: flex; gap: 8px; padding: 8px 10px; } .rename input { flex: 1; } .rename .btn { min-height: 48px; }
 .rename input, .login input, .sync input, .you input, .you textarea, .trip-form select, .trip-form textarea { width: 100%; min-height: 48px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); padding: 11px 14px; }
 .you, .you label, .sync, .sync section, .sync form { display: grid; gap: 12px; } .you label { gap: 6px; }
@@ -226,7 +227,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .app { flex-direction: row; padding-top: 0; }
   .tabs { display: none; }
   .rail, .at-chats .rail { display: flex; flex: 0 0 272px; background: linear-gradient(var(--sky), color-mix(in oklab, var(--sky) 72%, #000)); color: #fff; }
-  .rail { --ink: #fff; --soft: rgb(255 255 255 / .72); --link: #fff; --panel: var(--sky); --edge: rgb(255 255 255 / .16); --press: rgb(255 255 255 / .14); --quiet: rgb(255 255 255 / .1); --go: #8fbfff; } .rail > .bar { background: none; }
+  .rail { color-scheme: dark; --ink: #fff; --soft: rgb(255 255 255 / .72); --link: #fff; --panel: var(--sky); --edge: rgb(255 255 255 / .16); --press: rgb(255 255 255 / .14); --quiet: rgb(255 255 255 / .1); --go: #8fbfff; } .rail > .bar { background: none; }
   .at-chats .body { display: flex; }
   .rail .bar { justify-content: space-between; gap: 8px; min-height: 0; padding: 12px 12px 10px 18px; }
   .rail .bar .btn { min-height: 36px; padding: 0 12px; font-size: 14.5px; background: none; color: var(--link); }

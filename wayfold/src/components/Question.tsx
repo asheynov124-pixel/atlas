@@ -90,7 +90,7 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
           {long ? (
             <div className={`q long${all ? "" : " cut"}`}>{m.content}</div>
           ) : (
-            <h2 className="q" aria-label={`You asked: ${m.content}`}>
+            <h2 className={`q${m.content.length > 150 ? " full" : ""}`} aria-label={`You asked: ${m.content}`}>
               {m.content}
             </h2>
           )}

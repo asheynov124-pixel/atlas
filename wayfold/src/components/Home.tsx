@@ -284,7 +284,7 @@ export function Home(p: Props) {
               <div className="head">
                 <h2 tabIndex={-1}>What kind of help?</h2>
                 {!all && (
-                  <button className="txt few" onClick={() => setMore(true)}>
+                  <button className="txt few" onClick={() => ((next.current = `.kinds li:nth-child(${FIRST + 1}) button`), setMore(true))}>
                     Show all
                   </button>
                 )}

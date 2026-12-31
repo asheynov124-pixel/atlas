@@ -9,7 +9,7 @@
 .turn { display: grid; gap: 22px; } .turn + .turn { margin-top: 34px; }
 .turn > *, .thread-top > * { width: var(--col); margin-left: calc((100% - var(--all)) / 2); }
 .wide .turn > .with-rests { width: var(--all); display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; }
-.wide .turn:has(> .reply > .takes) > * { width: min(100%, 1000px); margin-left: calc((100% - min(100%, 1000px)) / 2); }
+.wide .turn:has(> .reply > .takes) > :not(.asked-sky) { width: min(100%, 1000px); margin-left: calc((100% - min(100%, 1000px)) / 2); }
 .thread-top { display: grid; gap: 4px; padding-bottom: 16px; }
 .nexts { display: flex; flex-wrap: wrap; gap: 8px; width: var(--col); margin: 18px 0 0 calc((100% - var(--all)) / 2); }
 .nexts.away { visibility: hidden; } /* it keeps its room, so the answer stays where it is while you write */
@@ -25,12 +25,12 @@
 
 /* What the chat is about: your first question, as its headline in the sky */
 .turn > .asked-sky { --dip: 10px; --fall: 170px; --fade: 26px; --ry: 150px; width: calc(100% + 2 * var(--pad)); margin: calc(-1 * var(--pad-top)) calc(-1 * var(--pad)) 14px; padding: 12px var(--pad) 58px; }
-.main:is(.wide, .mid) .asked-sky { --fall: 220px; --fade: 32px; --ry: 180px; padding-top: 22px; padding-bottom: 68px; }
+.main:is(.wide, .mid) .asked-sky { --dip: 10px; --fall: 220px; --fade: 32px; --ry: 180px; padding-top: 22px; padding-bottom: 68px; }
 .asked-sky > .asked { width: var(--col); margin-left: calc((100% - var(--all)) / 2); flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; }
 .asked-sky .bubble { flex: 1; max-width: none; padding: 0; border-radius: 0; background: none; color: #fff; }
-.asked-sky .bubble .q { font-size: 29px; line-height: 1.17; font-weight: 690; letter-spacing: -.034em; text-wrap: balance; } .asked-sky .bubble .q.long { font-size: 18px; line-height: 1.42; font-weight: 450; letter-spacing: -.01em; text-wrap: pretty; }
-.main:is(.wide, .mid) .asked-sky .bubble .q:not(.long) { font-size: 34px; }
-.asked-sky .asked > .ib { margin: -5px -10px 0 0; color: rgb(255 255 255 / .8); } .asked-sky .bubble .txt { color: #fff; }
+.asked-sky .bubble .q { font-size: 29px; line-height: 1.17; font-weight: 690; letter-spacing: -.034em; text-wrap: balance; } .asked-sky .bubble .q:is(.long, .full) { font-size: 18px; line-height: 1.42; font-weight: 450; letter-spacing: -.01em; text-wrap: pretty; }
+.main:is(.wide, .mid) .asked-sky .bubble .q:not(.long, .full) { font-size: 34px; }
+.asked-sky .asked > .ib { margin: -5px -10px 0 0; color: rgb(255 255 255 / .8); } .asked-sky .txt { color: #fff; } .asked-sky .file { color: var(--ink); }
 .asked-sky .asked-files { justify-content: flex-start; } .asked-sky .q-edit { width: var(--col); margin-left: calc((100% - var(--all)) / 2); color: var(--ink); background: var(--boxed); }
 
 /* What you said after that, on the right */

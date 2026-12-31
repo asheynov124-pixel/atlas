@@ -8,7 +8,7 @@
 
 /* What stands in the light: the words at the top of a page. The sky is as tall as they are, plus --dip, which is how far
    down behind the box the horizon lies. --fall is the room under it for the light that spills on the ground. */
-.sky { --dip: 64px; --fall: 210px; --fade: 46px; --rx: 780px; --ry: 300px; position: relative; flex: none; color: #fff; }
+.sky { --dip: 72px; --fall: 210px; --fade: 46px; --rx: 780px; --ry: 300px; position: relative; flex: none; color: #fff; }
 .light { position: absolute; inset: 0 0 calc(-1 * (var(--dip) + var(--fall))); overflow: hidden; pointer-events: none; z-index: -1; }
 .scroll, .rail, .login { isolation: isolate; } /* the light lies on the ground of the page, under everything else on it */
 .light i { position: absolute; inset: 0; }
@@ -18,9 +18,9 @@
 .air::after { content: ""; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(var(--sky), transparent); } /* it meets the bar above without a seam */
 .light .grain { inset: 0 0 var(--fall); background: url(./grain.png) 0 0 / 128px; opacity: .13; mask-image: linear-gradient(transparent, #000 90px, #000 70%, transparent); }
 @media (prefers-reduced-motion: no-preference) {
-  .sun { animation: rise 1.1s cubic-bezier(.2, .7, .1, 1) both, drift 26s 1.1s ease-in-out infinite alternate; }
+  .sun { animation: rise 1.1s cubic-bezier(.2, .7, .1, 1) both; }
   .spill { animation: spill 1.1s ease-out both; }
-  @keyframes rise { from { transform: translateY(36px); } } @keyframes spill { from { opacity: 0; } } @keyframes drift { to { transform: translateX(22px); } }
+  @keyframes rise { from { transform: translateY(36px); } } @keyframes spill { from { opacity: 0; } }
 }
 @media (forced-colors: active) { .light { display: none; } }
 
@@ -30,7 +30,7 @@
 :is(.main, .home, .chat-side) > .bar :is(.ib, .btn.bare, .pill) { color: #fff; }
 .main .bar .btn:not(.bare, .go) { background: rgb(255 255 255 / .16); color: #fff; }
 @media (hover: hover) { .main .bar :is(.ib, .btn, .pill):not(:disabled):hover { background: rgb(255 255 255 / .16) !important; } }
-.main .bar :focus-visible, .sky :focus-visible { outline-color: #fff; }
+:is(.main, .rail) > .bar :focus-visible, .home > .bar :focus-visible, .chat-side > .bar :focus-visible, .sky :focus-visible { outline-color: #fff; }
 .main > .bar h1.low, .chat-side > .bar h1 { transition: opacity .2s; } .main:not([data-low]) :is(h1.low, .chat-title) { opacity: 0; }
 .bar .me > span { background: none; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .6); color: #fff; font-size: 14px; } .bar .me > .dot { border-color: var(--sky); }
 .sky-in { padding: 14px 22px 30px; }

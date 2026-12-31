@@ -140,12 +140,13 @@ function HandOver({ goals, onAgain }: { goals: Goals; onAgain: () => void }) {
 }
 
 /** Something only you can decide. */
-function Needs({ g, name, onSay, onOpen }: { g: Goal; name?: boolean; onSay: (text: string) => void; onOpen?: () => void }) {
+function Needs({ g, name, sky, onSay, onOpen }: { g: Goal; name?: boolean; sky?: boolean; onSay: (text: string) => void; onOpen?: () => void }) {
   const n = g.need!;
+  const H = sky ? "h2" : "h3";
   return (
     <article className="goal-need">
       {name && <small>{g.name}</small>}
-      <h3>{n.title}</h3>
+      <H>{n.title}</H>
       {n.text && <p>{n.text}</p>}
       <div className="acts">
         {n.choices.map((c, i) => (
@@ -164,11 +165,12 @@ function Needs({ g, name, onSay, onOpen }: { g: Goal; name?: boolean; onSay: (te
 }
 
 /** One that gave up after three failed checks. */
-function Stuck({ g, onGo }: { g: Goal; onGo: () => void }) {
+function Stuck({ g, sky, onGo }: { g: Goal; sky?: boolean; onGo: () => void }) {
+  const H = sky ? "h2" : "h3";
   return (
     <article className="goal-need">
       <small>{g.name}</small>
-      <h3>This one has stopped</h3>
+      <H>This one has stopped</H>
       <p>Its last three checks failed. {g.did[0]?.text}</p>
       <div className="acts">
         <button className="btn go" onClick={onGo}>
@@ -272,15 +274,15 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
 
   // What needs you most is said in the sky, where you can't miss it.
   const [first, ...rest] = goals.draft ? [] : needs;
-  const ask = (g: Goal) =>
-    g.need ? <Needs key={g.id} g={g} name onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} /> : <Stuck key={g.id} g={g} onGo={() => void goals.tell(g.id, { do: "go" }).then((wrong) => wrong && onToast(wrong))} />;
+  const ask = (g: Goal, sky = false) =>
+    g.need ? <Needs key={g.id} g={g} name sky={sky} onSay={(t) => say(g, t)} onOpen={() => onOpen(g.id)} /> : <Stuck key={g.id} g={g} sky={sky} onGo={() => void goals.tell(g.id, { do: "go" }).then((wrong) => wrong && onToast(wrong))} />;
   return (
     <>
     <div className="sky">
       <Light />
       <div className="sky-in">
         <h1 className={first ? "sky-tag" : "sky-name"}>{first ? "On it. This needs you" : "On it"}</h1>
-        {first ? ask(first) : <p className="sky-say">{goals.list.length ? "What you’ve handed over, and how it’s going." : "Say what you want to happen. Wayfold makes a plan, checks on it each day or week while you’re away, and comes back when there’s news or something to decide."}</p>}
+        {first ? ask(first, true) : <p className="sky-say">{goals.list.length ? "What you’ve handed over, and how it’s going." : "Say what you want to happen. Wayfold makes a plan, checks on it each day or week while you’re away, and comes back when there’s news or something to decide."}</p>}
       </div>
     </div>
     <div className="kept onit on-horizon">
@@ -319,7 +321,7 @@ export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children
       {(goals.draft ? needs : rest).length > 0 && (
         <section>
           <h2 className="goal-cap">{first ? "Also needs you" : "Needs you"}</h2>
-          <div className="goal-needs">{(goals.draft ? needs : rest).map(ask)}</div>
+          <div className="goal-needs">{(goals.draft ? needs : rest).map((g) => ask(g))}</div>
         </section>
       )}
 
@@ -399,7 +401,7 @@ export function GoalPage({ g, goals, onGone, onToast }: { g: Goal; goals: Goals;
             </button>
           )}
         </p>
-        {g.need && <Needs g={g} onSay={(t) => void say(t)} />}
+        {g.need && <Needs g={g} sky onSay={(t) => void say(t)} />}
       </div>
     </div>
     <div className="kept onit goal">

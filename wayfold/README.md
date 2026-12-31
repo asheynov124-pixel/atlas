@@ -80,9 +80,13 @@ On a tablet or computer, the button at the top right adds a screen: two on an iP
 
 After Research, Write and Second opinion answer, a fourth request weighs them and makes one call. It's shown under the three, which fold away to make room for it. Choose it before typing and it waits for your next question.
 
+## The light
+
+Every page opens under the same sky, which follows the time of day where you are: dawn, midday, dusk or night. A device set to dark always has the night. `src/lib/daylight.ts` picks the light, `src/app/light.css` draws it, and `src/components/Light.tsx` puts it behind whatever a page says first. White words only ever stand on the dark part of it.
+
 ## On it: goals it looks after
 
-On the On it page, say what you want to happen. Claude proposes how to handle it: what each check looks into, how often, when you'll hear, and what it can't do. You set the most it can spend a month and press Start. From then on it checks by itself, whether or not Wayfold is open, and keeps a page for each goal: where it stands, what it did, and anything that needs you.
+On the On it page, say what you want to happen. Claude proposes how to handle it: what each check looks into, how often, when you'll hear, and what it can't do. You set the most it can spend a month and press Start. From then on it checks by itself, whether or not Wayfold is open, and keeps a page for each goal: where it stands, what it did, and anything that needs you. Turn on alerts there and the device tells you when a goal has news, needs you, or is finished (on an iPhone, Wayfold has to be on the Home Screen).
 
 - **How it runs.** `src/workflows/goal.ts` is the alarm. It sleeps until the next check, does one, sets the next alarm on the newest version of Wayfold, and ends. `src/lib/goal-server.ts` does the check with Claude, `src/lib/goals.ts` holds the rules, and `src/lib/goal-store.ts` keeps every goal in one private file in the Blob store that syncing uses.
 - **Money.** Each goal has its own monthly limit, apart from the daily limit on a device. One check never costs more than about 20 cents. At the limit it rests until next month. The menu's Spending shows what goals came to this month.

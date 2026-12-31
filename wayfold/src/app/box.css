@@ -1,6 +1,6 @@
 /* The message box: your words, and under them everything that shapes the answer. */
-.box { container: box / inline-size; flex: none; display: flex; flex-direction: column; border-radius: 30px; transition: outline-color var(--t); overflow: hidden; outline: 1.5px solid transparent; }
-.box:focus-within { outline-color: color-mix(in srgb, var(--go) 42%, transparent); }
+.box { container: box / inline-size; flex: none; display: flex; flex-direction: column; border-radius: 30px; transition: outline-color var(--t); overflow: hidden; outline: 2px solid transparent; }
+.box:focus-within { outline-color: color-mix(in srgb, var(--go) 80%, transparent); }
 .box-words { flex: none; display: grid; overflow-y: auto; overscroll-behavior: contain; padding: 19px 21px 4px; max-height: 40dvh; cursor: text; scrollbar-width: thin; }
 .box-words > * { grid-area: 1 / 1; font: 400 19px/1.38 var(--sans); letter-spacing: -.014em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mirror { visibility: hidden; pointer-events: none; }
