@@ -6,7 +6,7 @@ import { AGENTS, COUNCIL, CREW, type AgentId, type ModelKey, type Pick, type Thi
 import { appOf, baseOf, filesAt, filesOf, savedKey, titleOf, versionsOf, type Made } from "@/lib/apps";
 import { buildReply } from "@/lib/builder";
 import { ACCEPT, MOST, attach, fits, readFile, saveData, type FileRef } from "@/lib/files";
-import { ago, changeOf, firstWords, gist, type Face } from "@/lib/front";
+import { ago, changeOf, firstWords, gist, seenGoal, type Face } from "@/lib/front";
 import { setNow, useNowSay } from "@/lib/now";
 import type { Kept } from "@/lib/kept";
 import { roadsOf } from "@/lib/lists";
@@ -30,6 +30,8 @@ import { Composer, type BoxProps, type Menu } from "./Composer";
 import { I, Icon, Mark } from "./Figures";
 import { BigPicture, FileCard } from "./Files";
 import { Home } from "./Home";
+import { GoalPage, OnItView } from "./OnIt";
+import type { Goals } from "./useGoals";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Question } from "./Question";
 import { moreFor, Reply, type ReplyAct } from "./Reply";
@@ -143,6 +145,7 @@ export type Shared = {
   changeYou: (y: You) => void;
   hand: (f: File) => Promise<boolean>;
   trips: Trips;
+  goals: Goals;
   checkKept: (k: Kept) => Promise<void>;
   stopCheck: () => void;
   removeKept: (id: string) => void;
@@ -316,12 +319,14 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const out = shown.some((m) => isAway(m.trip)); // a trip from this chat is under way
   const roads = useMemo(() => (active ? roadsOf(active, chats) : []), [active, chats]);
   const keptIds = useMemo(() => new Set(kept.map((k) => k.msgId)), [kept]);
+  const goal = route.view === "goal" ? sh.goals.list.find((g) => g.id === route.id) : undefined;
   // Looking at something is having seen it.
   const tripDone = shown.findLast((m) => m.trip?.state === "done")?.trip;
   useEffect(() => {
     if (tripDone) sh.setAside(`back:${tripDone.id}:${tripDone.leg}`);
     if (route.view === "kept") sh.setAside(...kept.flatMap((k) => (changeOf(k) ? [`kept:${changeOf(k)!.id}`] : [])));
-  }, [tripDone, route.view, kept]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (goal) sh.setAside(...seenGoal(goal));
+  }, [tripDone, route.view, kept, goal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tripAt = useRef("");
   const takesAt = useRef("");
@@ -955,7 +960,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     else if (keptIds.has(m.id)) go({ view: "kept" });
     else {
       keep(active, id);
-      sh.setToast({ text: "Kept. Check it for changes whenever you like." });
+      sh.setToast({ text: "Kept. It’s under On it, where you can check it for changes." });
     }
   }
   const replyRef = useRef(onReply);
@@ -1198,7 +1203,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
       <section
         ref={mainRef}
         suppressHydrationWarning
-        className={`main on-${page}${roomy ? " wide" : width >= 600 ? " mid" : ""}${page === "chat" && beside ? " has-bench" : ""}${focused ? " on" : ""}`}
+        className={`main on-${page === "goal" ? "kept" : page}${roomy ? " wide" : width >= 600 ? " mid" : ""}${page === "chat" && beside ? " has-bench" : ""}${focused ? " on" : ""}`}
         aria-label={many ? `Screen ${place}` : undefined}
         onPointerDownCapture={onFocus}
         onFocusCapture={onFocus}
@@ -1236,7 +1241,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           <>
             <div className="chat-side">
               <header className="bar">
-                <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to Kept" : screen.from === "apps" ? "Back to your apps" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
+                <button className="ib phone-only" aria-label={screen.from === "home" ? "Back to the front page" : screen.from === "kept" ? "Back to On it" : screen.from === "apps" ? "Back to your apps" : "Back to chats"} onClick={() => go({ view: screen.from ?? "chats" })}>
                   <Icon d={I.back} />
                 </button>
                 <h1 className="chat-title">{active?.title}</h1>
@@ -1372,14 +1377,28 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               )}
             </div>
           </>
-        ) : page === "kept" ? (
+        ) : page === "goal" ? (
           <>
-            <header className="bar">
-              <h1>Kept</h1>
+            <header className="bar goal-bar">
+              <button className="ib" aria-label="Back to On it" onClick={() => go({ view: "kept" })}>
+                <Icon d={I.back} />
+              </button>
+              <h1>{goal?.name ?? "On it"}</h1>
               {screenButtons}
             </header>
             <div className="scroll" ref={scrollRef}>
-              <KeptView
+              {goal ? <GoalPage key={goal.id} g={goal} goals={sh.goals} onGone={() => go({ view: "kept" })} onToast={(text) => sh.setToast({ text })} /> : <p className="quiet-note">{sh.goals.ready ? "This goal was deleted." : (sh.goals.trouble ?? "Opening…")}</p>}
+            </div>
+          </>
+        ) : page === "kept" ? (
+          <>
+            <header className="bar">
+              <h1>On it</h1>
+              {screenButtons}
+            </header>
+            <div className="scroll" ref={scrollRef}>
+              <OnItView goals={sh.goals} notes={you.notes} room={() => roomToday() || (sh.openSpend(true), false)} onOpen={(id) => go({ view: "goal", id })} onToast={(text) => sh.setToast({ text })}>
+                {kept.length > 0 && <KeptView
                 kept={kept}
                 checking={sh.checking}
                 notes={sh.checkNotes}
@@ -1389,7 +1408,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                 onEdit={(id, question) => setKept((list) => list.map((k) => (k.id === id ? { ...k, question } : k)))}
                 onRemove={sh.removeKept}
                 onOpenChat={openChat}
-              />
+              />}
+              </OnItView>
             </div>
           </>
         ) : (
@@ -1431,6 +1451,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             onSend={send}
             onOpen={openChat}
             onKept={() => go({ view: "kept" })}
+            onGoal={(id) => go({ view: "goal", id })}
             onChats={() => go({ view: "chats" })}
           />
         )}

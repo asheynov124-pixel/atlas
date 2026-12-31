@@ -189,7 +189,7 @@ export function AnswerSheet({ word, keep, kept, cost, onWord, onKeep, onClose }:
   return (
     <Sheet title="This answer" beside onClose={onClose}>
       {word && <Row icon={<Icon d={I.file} />} title="Save as Word" note="A document, with its sources as footnotes" onClick={onWord} />}
-      {keep && <Row icon={<Icon d={I.kept} />} title={kept ? "Open in Kept" : "Keep"} note={kept ? "You’re following this one" : "Save it, and check it for changes later"} onClick={onKeep} />}
+      {keep && <Row icon={<Icon d={I.kept} />} title={kept ? "Open it in On it" : "Keep"} note={kept ? "You’re following this one" : "Save it, and check it for changes later"} onClick={onKeep} />}
       {cost > 0 && <p className="fine pad">This answer cost {money(cost)}.</p>}
     </Sheet>
   );
@@ -197,7 +197,7 @@ export function AnswerSheet({ word, keep, kept, cost, onWord, onKeep, onClose }:
 
 const LIMITS = [2, 5, 10, 20, null];
 
-export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClose }: { spent: number; left: number | null; limit: number | null; paused: boolean; onLimit: (n: number | null) => void; onMore: () => void; onClose: () => void }) {
+export function SpendSheet({ spent, left, goals, limit, paused, onLimit, onMore, onClose }: { spent: number; goals?: number; left: number | null; limit: number | null; paused: boolean; onLimit: (n: number | null) => void; onMore: () => void; onClose: () => void }) {
   const choices = LIMITS.includes(limit) ? LIMITS : [limit, ...LIMITS];
   return (
     <Sheet title={paused ? "Paused at today’s limit" : "Spending"} beside={!paused} onClose={onClose}>
@@ -206,6 +206,12 @@ export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClos
           <dt>Today, on this device</dt>
           <dd>{money(spent)}</dd>
         </div>
+        {goals !== undefined && (
+          <div>
+            <dt>On it, this month, on its own limits</dt>
+            <dd>{money(goals)}</dd>
+          </div>
+        )}
         {left !== null && (
           <div>
             <dt>Left in your Vercel credit</dt>

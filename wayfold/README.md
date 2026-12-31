@@ -80,9 +80,17 @@ On a tablet or computer, the button at the top right adds a screen: two on an iP
 
 After Research, Write and Second opinion answer, a fourth request weighs them and makes one call. It's shown under the three, which fold away to make room for it. Choose it before typing and it waits for your next question.
 
-## Kept questions
+## On it: goals it looks after
 
-Press the three dots under a Research answer, then Keep, to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
+On the On it page, say what you want to happen. Claude proposes how to handle it: what each check looks into, how often, when you'll hear, and what it can't do. You set the most it can spend a month and press Start. From then on it checks by itself, whether or not Wayfold is open, and keeps a page for each goal: where it stands, what it did, and anything that needs you.
+
+- **How it runs.** `src/workflows/goal.ts` is the alarm. It sleeps until the next check, does one, sets the next alarm on the newest version of Wayfold, and ends. `src/lib/goal-server.ts` does the check with Claude, `src/lib/goals.ts` holds the rules, and `src/lib/goal-store.ts` keeps every goal in one private file in the Blob store that syncing uses.
+- **Money.** Each goal has its own monthly limit, apart from the daily limit on a device. One check never costs more than about 30 cents. At the limit it rests until next month. The menu's Spending shows what goals came to this month.
+- **When something goes wrong.** A check that fails says so, and never reports "nothing new". Three in a row stop the goal. An alarm that never went off is set again the next time you open Wayfold.
+- **What it can't do.** It reads public web pages. It can't buy, book, send or sign in.
+- **What the server knows.** Unlike synced chats, goals must be readable on the server. Keep client names and facts out.
+
+**Answers you kept** are on the same page. Press the three dots under a Research answer, then Keep. "Check for changes" searches the web again when you press it, and shows only what is new. Kept answers live in the browser, like chats.
 
 ## Bigger jobs
 

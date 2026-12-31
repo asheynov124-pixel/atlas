@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import "./helpers/load.mjs";
+import { fakeClaude, sse } from "./helpers/fake-claude.mjs";
+
+const dir = mkdtempSync(join(tmpdir(), "goals-"));
+process.env.WAYFOLD_SYNC_DIR = dir;
+const claude = await fakeClaude();
+after(() => (claude.close(), rmSync(dir, { recursive: true, force: true })));
+
+const G = await import("../src/lib/goals.ts");
+const { goalCount, stories } = await import("../src/lib/front.ts");
+const { changeGoal, changeGoals, readGoals } = await import("../src/lib/goal-store.ts");
+const { checkGoal, planGoal } = await import("../src/lib/goal-server.ts");
+
+const TZ = "America/New_York";
+const NOW = Date.parse("2026-12-10T20:00:00Z"); // 3 in the afternoon
+const WAY = { name: "Lisbon in May", every: "day", watch: "Look for fares.", tell: "When one is under $600." };
+const goal = (x = {}) => ({ ...G.begin("goal01", { goal: "Get us to Lisbon", way: WAY, cap: 2, tz: TZ }, NOW), ...x });
+const good = (x = {}) => ({ ok: true, cost: 0.05, answer: "It is $548.", sources: [], news: "It fell to $548.", ...x });
+const local = (at) => new Date(at).toLocaleString("en-US", { timeZone: TZ, month: "numeric", day: "numeric", hour: "numeric", hour12: false });
+
+test("a check is written down, and the next one is tomorrow morning where you are", () => {
+  const g = G.take(goal(), 1, NOW);
+  assert.equal(g.busy, NOW);
+  const after = G.record(g, 1, good(), NOW + 60_000, "d1");
+  assert.equal(local(after.next), "12/11, 07");
+  assert.equal(after.turn, 2);
+  assert.equal(after.busy, undefined);
+  assert.equal(after.spent, 0.05);
+  assert.equal(after.did[0].text, "It fell to $548.");
+  assert.equal(local(G.record({ ...g, every: "week" }, 1, good(), NOW, "d").next), "12/17, 07");
+});
+
+test("an alarm that no longer counts does nothing, so nothing is paid for twice", () => {
+  assert.equal(G.take(goal(), 2, NOW), null);
+  assert.equal(G.take(goal({ busy: NOW }), 1, NOW), null);
+  assert.equal(G.take(goal({ state: "paused" }), 1, NOW), null);
+});
+
+test("at the limit it rests until next month, and raising the limit starts it again", () => {
+  const g = G.take(goal({ spent: 1.95 }), 1, NOW);
+  assert.equal(g.why, "limit");
+  assert.equal(g.busy, undefined);
+  assert.equal(local(g.next), "1/1, 07");
+  assert.equal(G.take(g, g.turn, g.next).busy, g.next); // a new month, a new allowance
+  const more = G.obey(g, { do: "cap", cap: 5 }, NOW);
+  assert.equal(more.why, undefined);
+  assert.equal(more.next, NOW);
+  assert.ok(more.turn > g.turn);
+  assert.equal(G.obey(g, { do: "cap", cap: 1 }, NOW).why, "limit");
+});
+
+test("what a check cost counts even when you paused the goal meanwhile", () => {
+  const paused = G.obey(G.take(goal(), 1, NOW), { do: "pause" }, NOW);
+  const g = G.record(paused, 1, good({ need: { title: "Book?", text: "", choices: [] } }), NOW, "d");
+  assert.equal(g.state, "paused");
+  assert.equal(g.spent, 0.05);
+  assert.equal(g.turn, paused.turn);
+  assert.equal(g.need, undefined);
+});
+
+test("three failed checks in a row stop it, and one that works starts the count again", () => {
+  let g = goal();
+  for (let i = 0; i < 2; i++) g = G.record(G.take(g, g.turn, NOW), g.turn, { ok: false, cost: 0.01, said: "No." }, NOW, `d${i}`);
+  assert.equal(g.state, "on");
+  assert.equal(G.record(G.take(g, g.turn, NOW), g.turn, good(), NOW, "d").misses, 0);
+  g = G.record(G.take(g, g.turn, NOW), g.turn, { ok: false, cost: 0.01, said: "No." }, NOW, "d3");
+  assert.deepEqual([g.state, g.why], ["paused", "trouble"]);
+  assert.equal(G.obey(g, { do: "go" }, NOW).state, "on");
+});
+
+test("a question goes once you answer it, and one asked before you spoke isn't shown", () => {
+  const need = { title: "Book it?", text: "It is low.", choices: ["Yes", "No"] };
+  const asked = G.record(G.take(goal(), 1, NOW), 1, good({ need }), NOW, "d");
+  assert.equal(asked.need.title, "Book it?");
+  const said = G.obey(asked, { do: "say", text: "No early flights" }, NOW + 1);
+  assert.equal(said.need, undefined);
+  assert.equal(said.turn, asked.turn); // it waits for the next check
+  const mid = G.obey(G.take(goal(), 1, NOW), { do: "say", text: "Nonstop only" }, NOW + 5);
+  assert.equal(G.record(mid, 1, good({ need }), NOW + 9, "d").need, undefined);
+});
+
+test("it can wait for a date, but never more than a month, and stops when it's done", () => {
+  const g = G.take(goal(), 1, NOW);
+  assert.equal(local(G.record(g, 1, good({ next: "2026-12-20" }), NOW, "d").next).slice(0, 5), "12/20");
+  assert.ok(G.record(g, 1, good({ next: "2030-01-01" }), NOW, "d").next <= NOW + 31 * 86_400_000);
+  assert.equal(local(G.record(g, 1, good({ next: "2020-01-01" }), NOW, "d").next), "12/11, 07");
+  const done = G.record(g, 1, good({ finished: "You booked it." }), NOW, "d");
+  assert.deepEqual([done.state, done.did[0].text], ["done", "You booked it."]);
+});
+
+test("an alarm that never went off, or a check that died, is noticed", () => {
+  assert.equal(G.asleep(goal(), NOW + 60_000), false);
+  assert.equal(G.asleep(goal(), NOW + 600_000), true);
+  const dead = goal({ busy: NOW });
+  assert.equal(G.asleep(dead, NOW + 200_000), false);
+  assert.equal(G.asleep(dead, NOW + 500_000), true);
+  assert.equal(G.revive(dead, NOW + 500_000, "d").did[0].found, "trouble");
+});
+
+test("only what a browser may ask for gets through", () => {
+  const ask = { id: "abc123", goal: "Go", way: WAY, cap: 2, tz: "Nowhere/Land" };
+  assert.equal(G.readStart(ask).tz, TZ);
+  for (const bad of [{ cap: 500 }, { id: "../x" }, { goal: " " }, { way: {} }]) assert.equal(G.readStart({ ...ask, ...bad }), null);
+  assert.equal(G.readOrder({ do: "cap", cap: 999 }), null);
+  assert.equal(G.readOrder({ do: "say", text: "" }), null);
+  assert.deepEqual(G.readOrder({ do: "pause", x: 1 }), { do: "pause" });
+});
+
+test("two changes at once both last", async () => {
+  await changeGoals((l) => [...l, goal()]);
+  await Promise.all([...Array(4).keys()].map((i) => changeGoal("goal01", (g) => ({ ...g, total: g.total + 1, said: [...g.said, { at: i, text: `${i}` }] }))));
+  const [g] = await readGoals();
+  assert.equal(g.total, 4);
+  assert.equal(g.said.length, 4);
+});
+
+test("the front page shows a goal that needs you before one with news", () => {
+  const need = goal({ id: "g1", need: { at: NOW, title: "Book it?", text: "", choices: [] } });
+  const news = goal({ id: "g2", at: NOW, did: [{ id: "d", at: NOW, found: "changed", text: "It fell.", cost: 0 }] });
+  const s = stories([], [], {}, new Set(), NOW, [news, need]);
+  assert.deepEqual(s.map((x) => [x.kind, x.to.goal]), [["asks", "g1"], ["back", "g2"]]);
+  assert.equal(goalCount([need, news], new Set([s[1].key])), 1);
+});
+
+test("a plan comes back ready to look over", async () => {
+  claude.script.push((res) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: "f", content: [{ type: "text", text: `Here: ${JSON.stringify({ ...WAY, ask: "Which dates?", limit: "" })}` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 100 } })));
+  const r = await planGoal("Get us to Lisbon", "");
+  assert.equal(r.way.ask, "Which dates?");
+  assert.ok(!("limit" in r.way) && r.cost > 0);
+});
+
+const pages = "https://a.com/x";
+const reply = (text, found = pages) => (res) => {
+  const m = sse(res);
+  m.start(2000);
+  if (found) (m.look("s1", "lisbon fares"), m.found(found));
+  m.text(text);
+  m.end("end_turn", { output_tokens: 300 });
+};
+
+test("a check brings back where things stand, what's new and what it needs", async () => {
+  claude.script.push(reply("<now>It is $548.</now><new>It fell by $90.</new><ask>Book it?</ask><why>It is low.</why><choices>Yes\n- Wait</choices>"));
+  const r = await checkGoal(goal({ answer: "It was $638.", said: [{ at: NOW, text: "Nonstop <now>only</now>" }] }), 2);
+  assert.equal(r.ok, true, r.said);
+  assert.deepEqual([r.answer, r.news, r.need.choices], ["It is $548.", "It fell by $90.", ["Yes", "Wait"]]);
+  assert.ok(r.cost > 0);
+  const sent = JSON.stringify(claude.seen.at(-1).messages);
+  assert.match(sent, /Nonstop only/);
+  assert.match(sent, /It was \$638/);
+});
+
+test("a check without pages, or without an answer, is never “nothing new”", async () => {
+  claude.script.push(reply("<now>Same.</now><new>nothing</new>", null));
+  assert.equal((await checkGoal(goal(), 2)).ok, false);
+  claude.script.push(reply("I looked around."));
+  assert.equal((await checkGoal(goal(), 2)).ok, false);
+  claude.script.push(reply("<now>Same.</now><new>Nothing.</new>"));
+  const r = await checkGoal(goal({ answer: "Same." }), 2);
+  assert.deepEqual([r.ok, r.news], [true, ""]);
+});
+
+test("a check stops when the money does", async () => {
+  claude.script.push((res) => {
+    const m = sse(res);
+    m.start(2_000_000);
+  });
+  const r = await checkGoal(goal(), 0.1);
+  assert.equal(r.ok, false);
+  assert.match(r.said, /ran out/);
+});

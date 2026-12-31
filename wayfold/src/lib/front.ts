@@ -1,4 +1,5 @@
 import type { AgentId } from "./crew";
+import type { Goal } from "./goals";
 import type { Kept, KeptUpdate } from "./kept";
 import { plain } from "./lists";
 import { current, type Chat, type Msg } from "./store";
@@ -45,7 +46,7 @@ export function ago(at: number, now = Date.now()): string {
   return say(Math.floor(d / DAY), "day");
 }
 
-export type To = { chat: string } | { kept: true } | { trip: string };
+export type To = { chat: string } | { kept: true } | { goal: string };
 export type Story = {
   key: string; // what to remember when you set it aside
   kind: "asks" | "changed" | "back" | "going";
@@ -58,12 +59,17 @@ export type Story = {
 export const changeOf = (k: Kept): KeptUpdate | undefined => k.updates.find((u) => u.verdict === "changed");
 
 /** Up to two things for the front page, most pressing first. */
-export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now()): Story[] {
+export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now(), goals: Goal[] = []): Story[] {
   const news: (Story & { rank: number; at: number })[] = [];
   for (const k of kept) {
     const u = changeOf(k);
     if (!u || now - u.at > STALE) continue;
     news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", title: gist(u.body, 110), note: k.question, to: { kept: true } });
+  }
+  for (const g of goals) {
+    const to = { goal: g.id };
+    if (g.need) news.push({ rank: 0, at: g.need.at, key: `need:${g.id}:${g.need.at}`, kind: "asks", title: g.need.title, note: `${g.name}. ${gist(g.need.text, 110)}`, to });
+    else if (g.at && now - g.at < STALE) news.push({ rank: 1, at: g.at, key: goalKey(g), kind: "back", title: `News on “${g.name}”`, note: gist(g.did.find((d) => d.found === "changed")?.text ?? "", 150), to });
   }
   for (const c of chats) {
     const m: Msg | undefined = current(c.messages).findLast((x) => x.trip?.stops.length);
@@ -83,6 +89,12 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
     .slice(0, 2)
     .map(({ rank: _r, at: _a, ...s }) => s);
 }
+
+const goalKey = (g: Goal) => `goal:${g.id}:${g.at}`;
+/** What to remember once you've looked at a goal. */
+export const seenGoal = (g: Goal): string[] => (g.at ? [goalKey(g)] : []);
+/** How many goals need you, or have news you haven't seen. */
+export const goalCount = (goals: Goal[], aside: ReadonlySet<string>) => goals.filter((g) => g.need || (g.at && !aside.has(goalKey(g)))).length;
 
 /** How many kept answers have changed since you last looked. */
 export const changedCount = (kept: Kept[], aside: ReadonlySet<string>) => kept.filter((k) => ((u) => u && !aside.has(`kept:${u.id}`))(changeOf(k))).length;

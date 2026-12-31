@@ -59,6 +59,7 @@ type Props = {
   onSend: (as?: AgentId, marks?: [number, number][]) => void;
   onOpen: (chat: string) => void;
   onKept: () => void;
+  onGoal: (id: string) => void;
   onChats: () => void;
 };
 
@@ -89,13 +90,13 @@ export function Home(p: Props) {
   const { news, recent } = useMemo(() => {
     if (second) return { news: [], recent: [] }; // the first screen has them
     try {
-      const news = stories(sh.chats, sh.kept, sh.trips.live, sh.aside);
+      const news = stories(sh.chats, sh.kept, sh.trips.live, sh.aside, Date.now(), sh.goals.list);
       return { news, recent: recentOf(sh.chats, new Set(news.map(chatOf))) };
     } catch (e) {
       console.error("The news couldn't be read", e); // whatever is wrong with an old chat, you can still write
       return { news: [], recent: [] };
     }
-  }, [second, sh.chats, sh.kept, sh.trips.live, sh.aside]);
+  }, [second, sh.chats, sh.kept, sh.trips.live, sh.aside, sh.goals.list]);
   // Not until the chats are in: the server can't know what time it is where you are.
   const ideas = useMemo(() => (waiting ? [] : ideasFor(picked, turn)), [waiting, picked, turn]);
 
@@ -160,11 +161,12 @@ export function Home(p: Props) {
   function putAside(s: Story) {
     sh.setAside(s.key);
     next.current = "h1";
-    sh.setToast({ text: `Set aside. It’s still in ${s.kind === "changed" ? "Kept" : "Chats"}.`, undo: () => sh.bringBack(s.key) });
+    sh.setToast({ text: `Set aside. It’s still in ${"chat" in s.to ? "Chats" : "On it"}.`, undo: () => sh.bringBack(s.key) });
   }
   function go(s: Story) {
     sh.setAside(s.key);
     if ("chat" in s.to) p.onOpen(s.to.chat);
+    else if ("goal" in s.to) p.onGoal(s.to.goal);
     else p.onKept();
   }
 

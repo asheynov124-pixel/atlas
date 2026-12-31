@@ -177,16 +177,9 @@ export function KeptView(props: {
   for (const k of sorted) if (!place.current.has(k.id)) place.current.set(k.id, place.current.size);
   const cards = sorted.sort((a, b) => place.current.get(a.id)! - place.current.get(b.id)!);
   return (
-    <div ref={list} className="kept" tabIndex={-1}>
-      {cards.length > 0 ? (
-        <p className="kept-intro">Answers you’re following. Press Check for changes to search the web again. A check costs about as much as an answer.</p>
-      ) : (
-        <div className="kept-none">
-          <Icon d={I.kept} size={26} />
-          <h2>Nothing kept yet</h2>
-          <p>Ask Research a question, then press the three dots under the answer and choose Keep. It’s saved here, and you can have it checked for changes whenever you like.</p>
-        </div>
-      )}
+    <div ref={list} className="kept kept-list" tabIndex={-1}>
+      <h2 className="goal-cap">Answers you kept</h2>
+      <p className="kept-intro">Press Check for changes to search the web again. A check costs about as much as an answer.</p>
       {cards.map((k, i) => (
         <Card
           key={k.id}
@@ -201,7 +194,6 @@ export function KeptView(props: {
           onOpenChat={() => props.onOpenChat(k.chatId)}
         />
       ))}
-      <p className="fine">Keep news and general topics here: no client names or facts.</p>
     </div>
   );
 }
