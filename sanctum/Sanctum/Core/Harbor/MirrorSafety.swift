@@ -85,7 +85,7 @@ struct MirrorVaultListing: Sendable, Equatable {
 
     init(items: [MediaItem]) {
         ids = Set(items.map(\.id))
-        required = Set(items.flatMap { Self.requiredVariants(of: $0).map { variant in (id: $0, variant: variant) } }
+        required = Set(items.flatMap { item in Self.requiredVariants(of: item).map { variant in (id: item, variant: variant) } }
             .map { MirrorPaths.blob($0.id.id, $0.variant) })
     }
 
