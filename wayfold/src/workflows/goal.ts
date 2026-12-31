@@ -16,6 +16,7 @@ async function due(id: string, turn: number): Promise<number | null> {
   const g = (await readGoals()).find((x) => x.id === id);
   return g && alarmOf(g) === turn ? g.next : null;
 }
+due.maxRetries = 8;
 
 /** Claim the check. If there's none to do, `next` is the alarm to set instead. */
 async function claim(id: string, turn: number): Promise<{ go: boolean; next: number | null }> {
@@ -23,6 +24,7 @@ async function claim(id: string, turn: number): Promise<{ go: boolean; next: num
   const g = (await changeGoal(id, (x) => take(x, turn, Date.now()))) ?? (await readGoals()).find((x) => x.id === id) ?? null;
   return { go: g?.run?.turn === turn, next: alarmOf(g) };
 }
+claim.maxRetries = 8;
 
 async function check(id: string, turn: number): Promise<Result> {
   "use step";
