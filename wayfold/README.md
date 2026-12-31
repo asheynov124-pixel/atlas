@@ -82,7 +82,7 @@ After Research, Write and Second opinion answer, a fourth request weighs them an
 
 ## Kept questions
 
-Tap Keep under a Research answer to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
+Press the three dots under a Research answer, then Keep, to follow that question. In Kept, "Check for changes" searches the web again and shows only what is new since the last check, with sources. Nothing runs on its own: each check happens when you tap, and costs about as much as a Research question. A check that fails or can't tell says so; it never reports "nothing new". Kept questions live in the browser, like chats.
 
 ## Bigger jobs
 

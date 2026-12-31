@@ -33,6 +33,9 @@ export function gist(text: string, most = 150): string {
   return t.slice(0, t.lastIndexOf(" ", most - 1)).replace(/[,;:(–—-]+$/, "").trim() + "…";
 }
 
+/** What Wayfold calls a chat until you or Claude name it: its first words, ending at a whole one. */
+export const firstWords = (text: string) => (gist(text, 60) || text).slice(0, 61);
+
 export function ago(at: number, now = Date.now()): string {
   const d = Math.max(0, now - at);
   const say = (n: number, one: string) => (n === 1 ? `${/^h/.test(one) ? "an" : "a"} ${one} ago` : `${n} ${one}s ago`);

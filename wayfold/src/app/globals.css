@@ -80,7 +80,7 @@ p .txt, small .txt { min-height: 0; padding: 12px 0; margin: -12px 0; }
 @media (hover: hover) {
   .btn:not(.go, :disabled):hover, .pill:hover, .ib:not(:disabled):hover { background: var(--press); }
   .btn.bare:not(:disabled):hover, .main .bar .ib:hover { background: var(--quiet); }
-  .on-home .bar .ib:hover { background: var(--press); }
+  .on-home .bar :is(.ib, .btn.bare):hover { background: var(--press); }
   .btn.go:not(:disabled):hover { background: color-mix(in oklab, var(--go) 88%, #000); }
   .txt:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
@@ -229,7 +229,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .rail .bar .btn:hover { background: var(--hover); }
   .rail { --hover: color-mix(in oklab, var(--ink) 6%, transparent); }
   .rail .find { min-height: 36px; margin: 0 12px; border-radius: 10px; background: color-mix(in oklab, var(--ink) 7%, transparent); } .rail .find input { min-height: 36px; font-size: 15px; }
-  .links { padding: 8px 12px 2px; }
+  .links { padding: 8px 12px; }
   .links button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 9px; border-radius: 10px; font-size: 15px; font-weight: 500; }
   .links svg { width: 20px; color: var(--link); } .links button > span + span { margin-left: auto; } .links .plain { color: var(--soft); font-size: 14px; font-weight: 400; }
   .links [aria-current] { background: color-mix(in oklab, var(--ink) 9%, transparent); font-weight: 600; }
@@ -238,7 +238,7 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
   .rail .chatrow, .rail .chatrow:is(:first-child, :last-child), .rail .cap + .chatrow { border-radius: 10px; background: none; } .rail .chatrow::before { content: none; }
   .rail .chatrow .open { min-height: 36px; padding: 4px 0 4px 9px; font-size: 15px; border-radius: 10px; }
   .rail .chatrow b { font-weight: 500; letter-spacing: -.006em; } .rail .chatrow.on b { font-weight: 600; }
-  .rail .chatrow.on { background: color-mix(in oklab, var(--ink) 9%, transparent); }
+  .rail .chatrow.on { background: color-mix(in oklab, var(--ink) 9%, transparent); } .rail .chatrow.on small, .links [aria-current] .plain { color: color-mix(in oklab, var(--ink) 76%, transparent); }
   .rail .chatrow:not(.tells) small, .rail .chatrow time { display: none; } .rail .chatrow small { font-size: 13px; }
   .rail .find:has(input:not(:placeholder-shown)) + .chats small { display: revert; }
   .rail .chatrow .ib { width: 34px; height: 34px; opacity: 0; } .rail .chatrow:is(:hover, :focus-within) .ib { opacity: 1; }
@@ -247,7 +247,8 @@ details.field { display: block; margin: 6px 0 0 !important; padding: 6px 10px; b
     .rail .chatrow .open { padding-right: 8px; } .rail .chatrow:is(:hover, :focus-within) .open { padding-right: 38px; }
   }
   .rail .chatrow:not(.on):hover, .links button:not([aria-current]):hover { background: var(--hover); }
-  .rail-foot { font-size: 15px; font-weight: 500; border-top: .5px solid var(--edge); } .rail-foot.wide-only { display: flex !important; } .rail .me > .dot { border-color: var(--side); }
+  .row-me { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 10px 0 5px; border-radius: 10px; font-size: 15px; text-align: left; } .row-me b { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .row-me svg { color: var(--soft); } .row-me > .dot { left: 29px; right: auto; } .row-me:hover { background: var(--hover); }
+  .rail-foot { border-top: .5px solid var(--edge); } .rail-foot.wide-only { display: flex !important; } .rail .me > .dot { border-color: var(--side); }
   .main { border-left: .5px solid var(--edge); }
   .main.on-home { background: var(--bench); }
   .bar { min-height: 56px; padding: 8px 12px 8px 26px; } .bar h1 { font-size: 28px; }

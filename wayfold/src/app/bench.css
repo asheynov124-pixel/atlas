@@ -130,3 +130,5 @@
   @keyframes appear { from { opacity: 0; } }
 }
 @media (forced-colors: active) { .bench, .bench-page, .bench-live, .app-view { border: 1px solid CanvasText; } }
+
+.bench > header .btn { min-width: 44px; }

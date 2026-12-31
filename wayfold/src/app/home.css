@@ -10,34 +10,31 @@
 
 /* Room to write. A note about who answers, or something you've added, takes its place out of that room, so the page under it stays still. */
 .home .box-words { min-height: 92px; max-height: max(96px, min(40dvh, var(--vvh, 100dvh) - 220px)); }
-.home .box { min-width: 0; } .home .box:has(.chip, .file) .box-words { min-height: 64px; }
-.main:not(.wide, .mid) .home .box:has(.box-note) .box-words { min-height: 60px; }
-.slip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 8px 8px 16px; border-radius: 16px; background: var(--panel); font-size: 15px; line-height: 1.4; }
-.slip .btn { flex: none; min-height: 38px; }
+.home .box { min-width: 0; } .home .box:has(.chip, .file) .box-words { min-height: 38px; padding-top: 9px; }
+.main:not(.wide, .mid) .home .box:has(.box-note) .box-words { min-height: 50px; }
 
 /* What's new since you were last here */
-.news { margin-top: -10px; border-radius: 20px; background: var(--panel); overflow: hidden; }
+.news { margin-top: 10px; border-radius: 20px; background: var(--panel); overflow: hidden; }
 .news li { position: relative; display: flex; align-items: flex-start; } .news li + li { border-top: .5px solid var(--line); }
 .news .open { flex: 1; display: grid; gap: 1px; padding: 12px 0 12px 16px; border-radius: 0; }
-.news b { line-height: 1.3; letter-spacing: -.012em; } .news small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; line-height: 1.38; color: var(--soft); }
+.news b { line-height: 1.3; letter-spacing: -.012em; } .news small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14.5px; line-height: 1.38; color: var(--soft); }
 .news .open > span { margin-top: 2px; font-size: 15px; font-weight: 500; color: var(--link); }
 .news .ib { color: var(--soft); }
 
 /* The kinds of help, laid out like the apps on a phone. Whoever will answer is lit, and the others step back. */
-.kinds h2 { padding: 0 2px; }
+.home section > h2 { padding: 0 2px; }
 .kinds ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px 4px; margin-top: 14px; }
 .kinds button { display: grid; justify-items: center; align-content: start; gap: 7px; width: 100%; height: 100%; border-radius: 14px; font-size: 12.5px; line-height: 1.2; font-weight: 500; letter-spacing: -.006em; text-align: center; }
 .kinds .badge { box-shadow: 0 2px 6px rgb(0 0 0 / .1); }
-.kinds li { transition: opacity var(--t); }
-.judged li:not(.on, .could):not(:hover, :focus-within) { opacity: .42; }
+.judged li:not(.on, .could):not(:hover, :focus-within) .badge { opacity: .42; }
 .kinds :is(.on, .could) .badge { outline: 2.5px solid var(--go); outline-offset: 2.5px; } .kinds .could .badge { outline-color: color-mix(in srgb, var(--go) 40%, transparent); }
 .kinds .on button { font-weight: 700; color: var(--link); }
 
 /* Things to ask, with their blanks standing out */
 .ideas > p { margin: 2px 2px 0; font-size: 15.5px; color: var(--soft); }
-.ideas ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); gap: 10px; margin-top: 12px; }
+.ideas ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr)); gap: 10px; margin-top: 12px; }
 .ideas li { display: grid; }
-.idea { display: flex; flex-direction: column; gap: 5px; padding: 14px 14px 13px; border-radius: 20px; background: var(--panel); transition: background-color var(--t), opacity var(--t); }
+.idea { display: flex; flex-direction: column; gap: 5px; padding: 14px 14px 13px; border-radius: 20px; background: var(--panel); transition: box-shadow var(--t), opacity var(--t); }
 .idea b { font-size: 16px; line-height: 1.25; letter-spacing: -.014em; }
 .idea span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 14px; line-height: 1.38; color: var(--soft); overflow-wrap: anywhere; }
 .idea mark { color: var(--link); font-weight: 500; }
@@ -49,7 +46,10 @@
 .recent li button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 9px 16px; }
 .recent span { flex: 1; } .recent :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent b { line-height: 1.32; letter-spacing: -.012em; } .recent small { font-size: 14.5px; line-height: 1.35; color: var(--soft); } .recent time { flex: none; font-size: 14px; color: var(--soft); }
-@media (hover: hover) { .recent li button:hover, .idea:hover, .news .open:hover { background: color-mix(in oklab, var(--press) 45%, var(--panel)); } }
+@media (hover: hover) { .recent li button:hover, .news .open:hover { background: color-mix(in oklab, var(--press) 45%, var(--panel)); }
+  .idea:hover { box-shadow: 0 0 0 1px var(--edge), 0 6px 18px -8px rgb(0 0 0 / .22); } .kinds button:hover .badge { filter: brightness(1.08); }
+}
+:is(.news, .recent) button:focus-visible { outline-offset: -3px; border-radius: 17px; }
 
 /* With more room: one column in the middle, and the kinds of help in one row */
 .main:is(.wide, .mid) .home-in { width: min(780px, 100% - 48px); margin: 0 auto; padding: 5vh 0 40px; gap: 32px; }

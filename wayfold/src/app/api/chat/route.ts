@@ -70,7 +70,7 @@ function skillBlock(skillId: string, has: { build: boolean; web: boolean }): str
   if (!info || !body) return "";
   return [
     `## Skill in use: ${info.name}`,
-    "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
+    "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely.",
     `${has.build ? "You have only the four build tools here." : `Wayfold is a chat app: ${has.web ? "you can search the web, but you can't run scripts, open files or call other tools or connectors here." : "you can't run scripts, open files, browse, or call tools or connectors here."}`} Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.`,
     "If the skill needs material the user hasn't given yet (a draft, facts, a record), ask for it before you start.",
     "",

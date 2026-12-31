@@ -268,6 +268,28 @@ test("an idea fills the box and picks the kind of help, and isn't sent until its
   await settle();
 });
 
+test("an idea never costs you your own words, and leaves no trace once it's gone", async () => {
+  requests.length = 0;
+  await press("New chat");
+  // Brackets in a message of your own hold nothing back.
+  (await ask("Improve this: Hi [name], see you on [date].")).finish({ t: "Done." }, { done: true, cost: 0 });
+  await settle();
+  await press("New chat");
+  await type("My landlord hasn’t fixed the heat");
+  await press("Second opinion");
+  await press("Talk me out of it");
+  await press("Undo");
+  assert.equal(box().props.value, "My landlord hasn’t fixed the heat");
+  // Three takes from the menu waits for the blank as well.
+  await press("Talk me out of it");
+  requests.length = 0;
+  await press("Add to your message");
+  await press("Three takes", "last");
+  assert.equal(requests.length, 0);
+  assert.match(box().props.value, /\[the plan\]/);
+  await type("");
+});
+
 test("another way under an older answer leaves this chat as it is", async () => {
   (await ask("First?")).finish({ t: "One." }, { done: true, cost: 0 });
   await settle();

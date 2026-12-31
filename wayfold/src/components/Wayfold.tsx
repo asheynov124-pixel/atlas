@@ -495,7 +495,8 @@ export default function Wayfold() {
   const apps = useMemo(() => allApps(chats), [chats]);
   const page = using.route.view === "chat" && loaded && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
-  const me = <Me name={name} alert={synced.trouble ? "Syncing needs a look" : left !== null && left < 1 ? "Your credit is low" : undefined} onClick={() => setSheet({ is: "me" })} />;
+  const meProps = { name, alert: synced.trouble ? "Syncing needs a look" : left !== null && left < 1 ? "Your credit is low" : undefined, onClick: () => setSheet({ is: "me" }) };
+  const me = <Me {...meProps} />;
   const sh: Shared = {
     chats,
     apps,
@@ -566,8 +567,7 @@ export default function Wayfold() {
         </nav>
         <ChatList chats={chats} running={running} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
         <div className="rail-foot wide-only">
-          {me}
-          <span>{name || "You"}</span>
+          <Me {...meProps} row />
         </div>
       </aside>
       <input

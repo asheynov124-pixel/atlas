@@ -82,12 +82,15 @@ export const ASKS: Record<Kind, string> = {
   trip: "What’s the job?",
 };
 
-const BLANKS = new Set(IDEAS.flatMap((i) => i.text.match(/\[[^\]]+\]/g) ?? []));
+const PASTE = "[paste it here]";
 
-/** Where the first blank that's still to fill in is. Only one of ours: brackets you wrote yourself are left alone. */
-export function blankIn(text: string): [number, number] | undefined {
-  for (const m of text.matchAll(/\[[^\]]+\]/g)) if (BLANKS.has(m[0])) return [m.index, m.index + m[0].length];
+/** Where the first blank that's still to fill in is, in words that began as `idea`. Brackets of your own are left alone. */
+export function blankIn(text: string, idea: string): [number, number] | undefined {
+  for (const m of text.matchAll(/\[[^\]]+\]/g)) if (idea.includes(m[0])) return [m.index, m.index + m[0].length];
 }
+
+/** An idea that asks you to paste something, once you've attached it instead. */
+export const attached = (text: string) => text.replace(PASTE, "").trim();
 
 /** What to send next, once an answer is there: short things people ask for all the time. */
 export const NEXT: Record<AgentId, string[]> = {

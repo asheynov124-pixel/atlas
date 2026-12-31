@@ -12,7 +12,8 @@
 .wide .turn:has(> .reply > .takes) > * { width: min(100%, 1000px); margin-left: calc((100% - min(100%, 1000px)) / 2); }
 .thread-top { display: grid; gap: 4px; padding-bottom: 16px; }
 .nexts { display: flex; flex-wrap: wrap; gap: 8px; width: var(--col); margin: 18px 0 0 calc((100% - var(--all)) / 2); }
-.nexts .btn { min-height: 38px; padding: 0 14px; font-size: 15px; font-weight: 500; background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--link); }
+.nexts.away { visibility: hidden; } /* it keeps its room, so the answer stays where it is while you write */
+.nexts .btn { min-height: 44px; padding: 0 14px; font-size: 15px; font-weight: 500; background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--link); }
 
 /* The message box stays at the foot, in line with the words above it */
 .foot { flex: none; position: relative; padding: 3px 10px 8px; }

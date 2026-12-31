@@ -39,6 +39,7 @@ export type BoxProps = {
 type Props = BoxProps & {
   face: Face; // whose colour it takes
   docked?: boolean;
+  told?: boolean; // who answers is said over your words already
   plain?: boolean; // only words: what shapes an answer does nothing for a plan
   holder: string;
   who: Pick; // on the button that says who answers
@@ -93,7 +94,7 @@ export function Composer(p: Props) {
           onBlur={p.onBlur}
         />
       </div>
-      <div className="box-rail">
+      <div className={`box-rail${name.length < 6 || p.told ? " short" : ""}`}>
         {p.plain ? (
           <span className="box-gap" />
         ) : (
@@ -101,15 +102,15 @@ export function Composer(p: Props) {
             <button className="ib" onClick={() => p.onMenu("plus")} aria-label="Add to your message" aria-expanded={p.menu === "plus"} {...more}>
               <Icon d={I.plus} />
             </button>
-            <button className="tool who-btn" onClick={() => p.onMenu("who")} aria-label={`Who answers: ${name}`} aria-expanded={p.menu === "who"} {...more}>
+            {!p.told && <button className="tool who-btn" onClick={() => p.onMenu("who")} aria-label={`Who answers: ${name}`} aria-expanded={p.menu === "who"} {...more}>
               <Figure who={p.who} size={24} />
               <span>{name}</span>
               <Icon d={I.down} size={14} />
-            </button>
+            </button>}
             {p.note ? <p className="box-note">{p.note}</p> : <span className="box-gap" />}
             <button className={`tool think${p.think === "auto" ? "" : " set"}`} onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} title="How hard to think" aria-expanded={p.menu === "think"} {...more}>
               <Levels k={p.think} />
-              <span>{level}</span>
+              <span>{p.think === "auto" ? "Thinking" : level}</span>
             </button>
             {p.hasSkills && (
               <button className={`tool skill${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>

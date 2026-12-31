@@ -144,12 +144,18 @@ export function SkillsSheet({ skills, chosen, typed, onPick, onClose }: { skills
 }
 
 /** The button that opens the menu: your initial, as on your phone. It has a dot when something in there needs a look. */
-export function Me({ name, alert, onClick }: { name: string; alert?: string; onClick: () => void }) {
+export function Me({ name, alert, row, onClick }: { name: string; alert?: string; row?: boolean; onClick: () => void }) {
   const first = /[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase();
   return (
-    <button className="me" aria-label={`Menu${alert ? `. ${alert}` : ""}`} title="Menu" onClick={onClick}>
+    <button className={`me${row ? " row-me" : ""}`} aria-label={`Menu${alert ? `. ${alert}` : ""}`} title="Menu" onClick={onClick}>
       <span aria-hidden="true">{first ?? <Icon d={I.you} size={19} />}</span>
       {alert && <i className="dot" />}
+      {row && (
+        <>
+          <b>{name || "Menu"}</b>
+          <Icon d={I.down} size={16} />
+        </>
+      )}
     </button>
   );
 }

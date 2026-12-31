@@ -38,12 +38,13 @@ test("every kind of help has ideas, something to ask for in the box, and what to
   assert.equal(new Set(IDEAS.map((i) => i.title)).size, IDEAS.length);
 });
 
-test("only our own blanks hold a message back", () => {
-  assert.deepEqual(blankIn("Is [thing] worth the money?"), [3, 10]);
-  assert.equal(blankIn("Is it worth the money?"), undefined);
-  assert.equal(blankIn("Fix this: const a = [1, 2]; see [1] and [link](x)"), undefined);
+test("only the blanks of the idea you took hold a message back", () => {
+  const idea = "Is [thing] worth the money?";
+  assert.deepEqual(blankIn(idea, idea), [3, 10]);
+  assert.equal(blankIn("Is it worth the money?", idea), undefined);
+  assert.equal(blankIn("Hi [name], see [1] and [link](x)", idea), undefined);
   const two = "I’m going to Porto in [month].";
-  assert.equal(two.slice(...blankIn(two)), "[month]");
+  assert.equal(two.slice(...blankIn(two, "I’m going to [place] in [month].")), "[month]");
 });
 
 test("nobody has a name of their own, on screen or in what Claude is told", () => {

@@ -26,6 +26,7 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
     setText(null);
     requestAnimationFrame(() => pencil.current?.focus({ preventScroll: true }));
   };
+  const files = m.files ?? [];
   if (text !== null && onEdit) {
     const ready = !busy && (!!text.trim() || !!m.files?.length);
     return (
@@ -43,6 +44,13 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
           else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) e.currentTarget.requestSubmit();
         }}
       >
+        {files.length > 0 && (
+          <div className="asked-files">
+            {files.map((f) => (
+              <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
+            ))}
+          </div>
+        )}
         <textarea ref={atEnd} value={text} onChange={(e) => (setText(e.target.value), keepEdit(m.id, e.target.value, m.content))} rows={Math.min(10, text.split("\n").length + Math.floor(text.length / 60) + 1)} aria-label="Change your message" autoFocus />
         <div className="acts">
           <button className="btn go" type="submit" disabled={!ready}>
@@ -55,7 +63,6 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
       </form>
     );
   }
-  const files = m.files ?? [];
   const many = files.length > FEW;
   const long = m.content.length > LONG || m.content.split("\n").length > 9;
   const whole = (long || many) && (

@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { AGENTS, COUNCIL, CREW, type AgentId, type Pick } from "@/lib/crew";
 import { gist, sameSubject, stories, type Face, type Story } from "@/lib/front";
 import { guess, missing } from "@/lib/guess";
-import { ASKS, blankIn, ideasFor, type Idea, type Kind } from "@/lib/ideas";
+import { ASKS, ideasFor, type Idea, type Kind } from "@/lib/ideas";
 import { snippetOf, whenShort } from "@/lib/lists";
 import { current, type Chat } from "@/lib/store";
 import { Composer, type BoxProps } from "./Composer";
@@ -33,6 +33,9 @@ function recentOf(chats: Chat[], told: Set<string | undefined>): Chat[] {
 
 const LABEL = (k: Kind) => (k === "three" ? "Three takes" : k === "trip" ? "Bigger job" : AGENTS[k].name);
 
+/** An idea read out loud: the colour that marks a blank can't be heard. */
+const heardAs = (i: Idea) => `${i.title}. ${LABEL(i.for)}. ${i.text.replace(/\[([^\]]+)\]/g, "(blank: $1)")}`;
+
 /** An idea's words, with its blanks standing out. */
 const Blanks = ({ text }: { text: string }) => text.split(/(\[[^\]]+\])/).map((t, i) => (i % 2 ? <mark key={i}>{t.slice(1, -1)}</mark> : t));
 
@@ -48,6 +51,7 @@ type Props = {
   onTrip: () => void;
   three: boolean;
   onThree: () => void;
+  onIdea: (i: Idea) => void; // fills the box, and picks who it's for
   onSkills: () => void;
   files: boolean;
   ready: boolean;
@@ -61,7 +65,7 @@ type Props = {
 /** The front page: somewhere to write, the kinds of help, things to ask, and the chats you were in. What you write lights up whoever should answer. */
 export function Home(p: Props) {
   const { sh, pick, tripping, three, waiting, second } = p;
-  const { draft, box, onDraft } = p.box;
+  const { draft, box } = p.box;
   const [choosing, setChoosing] = useState(false); // you asked to see every kind again
   const [turn, setTurn] = useState(0); // how often you asked for other ideas
   const page = useRef<HTMLDivElement>(null);
@@ -129,12 +133,6 @@ export function Home(p: Props) {
   }, [says, tells]);
 
   const write = () => !touch() && box.current?.focus(); // on a phone that would bring up the keyboard
-  /** The cursor over the first blank, so what you type takes its place. */
-  function toBlank(text: string) {
-    const [a, b] = blankIn(text) ?? [text.length, text.length];
-    box.current?.focus();
-    box.current?.setSelectionRange(a, b);
-  }
   function take(id: Pick) {
     setChoosing(false);
     p.onPick(id);
@@ -150,22 +148,15 @@ export function Home(p: Props) {
     // At once, still inside your press: a phone only brings up its keyboard then.
     flushSync(() => {
       setChoosing(false);
-      if (i.for === "three") p.onThree();
-      else if (i.for === "trip") p.onTrip();
-      else p.onPick(i.for);
-      onDraft(i.text);
+      p.onIdea(i);
     });
     page.current?.scrollTo({ top: 0 });
-    toBlank(i.text);
+    // The cursor over the first blank, so what you type takes its place.
+    const at = i.text.indexOf("[");
+    box.current?.focus();
+    box.current?.setSelectionRange(at < 0 ? i.text.length : at, at < 0 ? i.text.length : i.text.indexOf("]", at) + 1);
   }
-  function send() {
-    const left = blankIn(draft);
-    if (left) {
-      sh.setToast({ text: `Fill in “${draft.slice(left[0] + 1, left[1] - 1)}” first.` });
-      return toBlank(draft);
-    }
-    p.onSend(auto ? sure : undefined, sure ? marks : undefined);
-  }
+  const send = () => p.onSend(auto ? sure : undefined, sure ? marks : undefined);
   function putAside(s: Story) {
     sh.setAside(s.key);
     next.current = "h1";
@@ -177,43 +168,63 @@ export function Home(p: Props) {
     else p.onKept();
   }
 
-  // What you picked yourself is on the button already.
-  const note = tripping || three || !auto ? undefined : sure || lean ? (
+  // One line inside the box, so nothing under it moves. What's missing comes first, then a chat you had about
+  // this, then who will answer. What you picked yourself is on the button already.
+  const note = gone ? (
     <>
-      {sure ? `${name} will answer${words.length ? `, because you wrote ${listOf(words)}` : ""}.` : `Probably ${AGENTS[lean!].name}.`}{" "}
+      The {gone} isn’t here yet. Paste it or{" "}
+      <button className="txt" onClick={p.onFile}>
+        add it
+      </button>
+    </>
+  ) : before ? (
+    <>
+      You have a chat on this<span className="why">: “{gist(before.title, 28)}”</span>.{" "}
+      <button className="txt" onClick={() => p.onOpen(before.id)}>
+        Open it
+      </button>
+    </>
+  ) : tripping || three || !auto ? undefined : sure || lean ? (
+    <>
+      {sure ? <>{name} will answer{words.length > 0 && <span className="why">, because you wrote {listOf(words)}</span>}.</> : `Probably ${AGENTS[lean!].name}.`}{" "}
       <button className="txt" onClick={everyone}>
         Change
       </button>
     </>
   ) : pair ? (
     <>
-      {pair.map((x) => AGENTS[x].name).join(" or ")}. Wayfold picks when you send.{" "}
+      {pair.map((x) => AGENTS[x].name).join(" or ")}.<span className="why"> Wayfold picks when you send.</span>{" "}
       <button className="txt" onClick={pair.includes("milo") ? p.onThree : everyone}>
-        {pair.includes("milo") ? "Get three takes instead" : "Choose"}
+        {pair.includes("milo") ? "Get three takes" : "Choose"}
       </button>
     </>
   ) : choosing ? (
-    "Pick a kind of help below, or leave it to Wayfold."
-  ) : undefined;
-
-  const slip = gone ? (
-    <p>
-      The {gone} isn’t here yet.{" "}
-      <span>
-        Paste it or{" "}
-        <button className="txt" onClick={p.onFile}>
-          add it
-        </button>
-      </span>
-    </p>
-  ) : before ? (
     <>
-      <p>You have a chat called “{before.title}”.</p>
-      <button className="btn" onClick={() => p.onOpen(before.id)}>
-        Open it
-      </button>
+      Pick a kind of help below<span className="why">, or leave it to Wayfold</span>.
     </>
   ) : undefined;
+
+  // Below the ideas, unless a job is waiting for you.
+  const whatsNew = news.length > 0 && (
+    <section>
+      <h2>What’s new</h2>
+      <ul className="news">
+        {news.map((s) => (
+          <li key={s.key} data-chat={chatOf(s)}>
+            <button className="open" onClick={() => go(s)}>
+              <b>{s.kind === "changed" ? CHANGED : s.title}</b>
+              <small>{s.kind === "changed" ? `${s.title} You asked: “${s.note}”` : curly(s.note)}</small>
+              <span>{OPEN[s.kind]}</span>
+            </button>
+            <button className="ib" aria-label={`Set aside: ${s.title}`} title="Set aside" onClick={() => putAside(s)}>
+              <Icon d={I.close} size={16} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+  const urgent = news.some((s) => s.kind === "asks");
 
   const chosen = !!sure || three || tripping;
   const kind = (who: Face, label: string, does: string, onTake: () => void) => {
@@ -246,26 +257,10 @@ export function Home(p: Props) {
           </div>
 
           <div>
-            <Composer {...p.box} face={face} who={sure ?? "auto"} holder={picked ? ASKS[picked] : "Ask anything, or describe an app"} marks={marks} note={note} say={tripping ? "Make the plan" : three ? "Ask all three" : "Send"} ready={p.ready} onFocus={keep} onSend={send} />
-            {slip && <div className="slip">{slip}</div>}
+            <Composer {...p.box} face={face} who={sure ?? "auto"} told={three || tripping} holder={picked ? ASKS[picked] : "Ask anything, or describe an app"} marks={marks} note={note} say={tripping ? "Make the plan" : three ? "Ask all three" : "Send"} ready={p.ready} onFocus={keep} onSend={send} />
           </div>
 
-          {news.length > 0 && (
-            <ul className="news" aria-label="News">
-              {news.map((s) => (
-                <li key={s.key} data-chat={chatOf(s)}>
-                  <button className="open" onClick={() => go(s)}>
-                    <b>{s.kind === "changed" ? CHANGED : s.title}</b>
-                    <small>{s.kind === "changed" ? `“${s.note}” ${s.title}` : curly(s.note)}</small>
-                    <span>{OPEN[s.kind]}</span>
-                  </button>
-                  <button className="ib" aria-label={`Set aside: ${s.title}`} title="Set aside" onClick={() => putAside(s)}>
-                    <Icon d={I.close} size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          {urgent && whatsNew}
 
           {(!second || choosing) && (
             <section className="kinds">
@@ -300,7 +295,7 @@ export function Home(p: Props) {
               <ul key={`${picked}${turn}`}>
                 {ideas.map((i) => (
                   <li key={i.title}>
-                    <button className={`idea c-${i.for}`} onClick={() => use(i)}>
+                    <button className={`idea c-${i.for}`} aria-label={heardAs(i)} onClick={() => use(i)}>
                       <b>{i.title}</b>
                       <span>
                         <Blanks text={i.text} />
@@ -312,6 +307,8 @@ export function Home(p: Props) {
               </ul>
             </section>
           )}
+
+          {!urgent && whatsNew}
 
           {recent.length > 0 && (
             <section className="recent">

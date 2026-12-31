@@ -184,7 +184,7 @@ export function KeptView(props: {
         <div className="kept-none">
           <Icon d={I.kept} size={26} />
           <h2>Nothing kept yet</h2>
-          <p>Ask Research a question, then press Keep under the answer. It’s saved here, and you can have it checked for changes whenever you like.</p>
+          <p>Ask Research a question, then press the three dots under the answer and choose Keep. It’s saved here, and you can have it checked for changes whenever you like.</p>
         </div>
       )}
       {cards.map((k, i) => (

@@ -88,7 +88,7 @@ export function SyncSheet({ info, count, onToast, onClose }: { info: sync.Info; 
 
         <section>
           <b>Add a device</b>
-          <small>Open Wayfold there, tap Chats, then Sync, and enter this code. On an iPhone or iPad, do it inside the app on your Home Screen if that&apos;s the one you use.</small>
+          <small>Open Wayfold there, press the round button for the menu, then Sync, and enter this code. On an iPhone or iPad, do it inside the app on your Home Screen if that&apos;s the one you use.</small>
           {shown ? <output className="code">{showCode(info.code)}</output> : null}
           <div className="pair">
             <button className="btn" onClick={() => setShown(!shown)}>
