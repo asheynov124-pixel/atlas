@@ -165,3 +165,4 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .kept.goal { padding-top: 18px; }
 .goal-need .acts .btn { white-space: normal; padding-block: 8px; line-height: 1.25; }
 @media (hover: hover) { .sky .goal-need .btn.bare:not(:disabled):hover { background: rgb(255 255 255 / .16); } .goal-need .btn.go:not(:disabled):hover { background: #dfe6f0; } }
+.sky .goal-need .btn { padding-inline: 14px; } .sky .goal-need .btn.bare { padding-inline: 6px; } .sky .goal-need .acts { gap: 7px; }
