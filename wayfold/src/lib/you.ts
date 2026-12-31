@@ -1,5 +1,7 @@
 "use client";
 
+import { noMarks } from "./work";
+
 // Your notes about yourself. They stay in this browser and go along with every message.
 
 const KEY = "wf_you_v1";
@@ -44,7 +46,7 @@ export function withNote(you: You, note: string): You | null {
 const OPEN = "<remember>";
 
 /**
- * When you ask the crew to remember something, the reply ends with <remember>…</remember>.
+ * When you ask for something to be remembered something, the reply ends with <remember>…</remember>.
  * Take it out of what's shown, even while it is only half written.
  */
 export function splitRemember(text: string): { text: string; remember?: string } {
@@ -52,7 +54,7 @@ export function splitRemember(text: string): { text: string; remember?: string }
   if (at >= 0) {
     const [note, rest] = text.slice(at + OPEN.length).split("</remember>");
     if (rest !== undefined && rest.trim()) return { text }; // in the middle of an answer: not for us
-    return { text: text.slice(0, at).trimEnd(), remember: rest === undefined ? undefined : note.trim().slice(0, 300) || undefined };
+    return { text: text.slice(0, at).trimEnd(), remember: rest === undefined ? undefined : noMarks(note).trim().slice(0, 300) || undefined };
   }
   for (let n = Math.min(OPEN.length - 1, text.length); n > 0; n--) if (text.endsWith(OPEN.slice(0, n))) return { text: text.slice(0, -n) };
   return { text };

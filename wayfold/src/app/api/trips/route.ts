@@ -18,6 +18,6 @@ export async function POST(request: Request) {
   } catch (err) {
     if (HookConflictError.is(err)) return Response.json({ run: err.conflictingRunId });
     console.error("trip didn't start", err instanceof Error ? err.message : String(err));
-    return Response.json({ error: "The trip couldn't set off. Try again in a moment." }, { status: 503 });
+    return Response.json({ error: "The job couldn’t start. Try again in a moment." }, { status: 503 });
   }
 }

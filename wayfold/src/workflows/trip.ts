@@ -51,13 +51,14 @@ export async function trip(t: Launch) {
   for (let i = 0; i < stops.length && !ending; i++) {
     if (stops[i].text !== undefined) continue; // done on an earlier leg
     let sofar = "";
+    let pages: Piece["pages"];
     let pieces = 0;
     let hiccups = 0;
     while (!ending) {
       const ctl = new AbortController();
-      const lost = (): Piece => ({ end: "trouble", text: "", cost: 0, said: "The server lost this stop partway, so it has to start over." });
+      const lost = (): Piece => ({ end: "trouble", text: "", cost: 0, said: "The server lost this step partway, so it has to start over." });
       // A step can't outlive the five minutes a server gets. One that goes quiet for longer has died.
-      const doing = Promise.race([work({ trip: { name: t.name, goal: t.goal, you: t.you, stops }, i, sofar, left: cap - paid }, cap, ctl.signal).catch(lost), sleep(QUIET).then(lost)]);
+      const doing = Promise.race([work({ trip: { name: t.name, goal: t.goal, you: t.you, stops }, i, sofar, pages, left: cap - paid }, cap, ctl.signal).catch(lost), sleep(QUIET).then(lost)]);
       let piece: Piece | null = null;
       while (!piece) {
         const got = await listen(doing);
@@ -71,6 +72,7 @@ export async function trip(t: Launch) {
       }
       paid += piece.cost;
       sofar += piece.text;
+      pages = piece.pages ?? pages;
       pieces++;
       if (ending) break;
       if (piece.end === "done") {
@@ -88,7 +90,7 @@ export async function trip(t: Launch) {
       // Not something it can settle alone. The step has said why, except in these cases.
       if (piece.soon || why === "more" || (!piece.cost && !piece.text && why === "trouble")) {
         why = "trouble";
-        await tell({ k: "end", i, end: "trouble", cost: piece.cost, said: piece.said ?? "This stop is taking very long. You can let it go on." });
+        await tell({ k: "end", i, end: "trouble", cost: piece.cost, said: piece.said ?? "This step is taking very long. You can let it go on." });
       }
       let waiting = true;
       while (waiting && !ending) {

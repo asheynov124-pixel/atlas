@@ -92,6 +92,7 @@ test("only a sensible launch or order gets through", () => {
 test("a plan is read out of whatever Claude wraps it in", async () => {
   const json = JSON.stringify({ name: "Lisbon", stops: [...STOPS, { who: "bob", task: "?" }, { who: "pip", task: "" }] });
   assert.deepEqual(T.readPlan("Here you go:\n```json\n" + json + "\n```").stops, STOPS);
+  assert.deepEqual(T.readPlan(JSON.stringify({ name: "Lisbon", steps: STOPS })).stops, STOPS); // the words it's asked in call them steps
   for (const bad of ["", "no", "{", '{"stops":[]}', '{"stops":[{"who":"bob","task":"x"}]}']) assert.equal(T.readPlan(bad), null);
   claude.script.push(oneWord(json), oneWord("sorry"), refuse(402, "no credit"));
   const plan = await planTrip("Four days in Lisbon", "");
@@ -112,7 +113,7 @@ test("between two copies of a chat, the trip that is further along wins", () => 
     assert.equal(mergeChat(chat(late), chat({ ...late, held: undefined }), tie).messages[0].trip.held, undefined, "once let go, it stays let go");
     assert.equal(mergeChat(chat(trip({ state: "plan", at: 5, cap: 2 })), chat(trip({ state: "plan", at: 3 })), tie).messages[0].trip.cap, 2, "the latest change to a plan wins");
   }
-  assert.equal(snippetOf(chat(early)), "On a trip: stop 2 of 3");
+  assert.equal(snippetOf(chat(early)), "Working on step 2 of 3");
   assert.equal(findChats([chat(late, { content: "Day 1, day 2" })], "belem").length, 1, "search looks inside every stop");
 });
 
@@ -134,18 +135,18 @@ const writes = (text, stop = "end_turn", u = {}) => (res) => {
   s.end(stop, { input_tokens: 1000, output_tokens: 500, ...u });
 };
 
-test("a stop gets the goal, the route and the work before it, and nothing after it", async () => {
+test("a stop gets the goal, the plan and the work before it, and nothing after it", async () => {
   claude.script.push(writes("Day 1: Alfama"));
   const r = await go(job(1));
   const sent = claude.seen.at(-1);
   assert.deepEqual([r.end, r.text], ["done", "Day 1: Alfama"]);
-  assert.match(sent.messages[0].content, /Four days in Lisbon[\s\S]*you are here[\s\S]*<work stop="1" by="Dr. Voss">\nWork 1/);
+  assert.match(sent.messages[0].content, /Four days in Lisbon[\s\S]*you are here[\s\S]*<work step="1" by="Research">\nWork 1/);
   assert.match(sent.system, /never ask a question/);
-  assert.match(sent.system, /goes to the next stop/);
+  assert.match(sent.system, /goes to the next step/);
   assert.ok(Math.abs(r.cost - (1000 * 2 + 500 * 10) / 1e6) < 1e-9);
   claude.script.push(writes("page"));
   await go(job(2));
-  assert.match(claude.seen.at(-1).system, /Yours is the last stop/);
+  assert.match(claude.seen.at(-1).system, /Yours is the last step/);
 });
 
 test("a stop never starts without the money for it, and can't write past the limit", async () => {
@@ -242,5 +243,13 @@ test("a redo shows the earlier version and your note", async () => {
 
 test("a plan with one stop is said in the singular", () => {
   const plan = (n) => T.whereIs({ state: "plan", stops: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, who: "voss", task: "Look" })) });
-  assert.deepEqual([plan(1), plan(3)], ["A trip with 1 stop, ready to go", "A trip with 3 stops, ready to go"]);
+  assert.deepEqual([plan(1), plan(3)], ["A plan with 1 step, ready to start", "A plan with 3 steps, ready to start"]);
+});
+
+test("whoever is asked about a waiting plan gets its steps", async () => {
+  const { toApiMessages } = await import("../src/lib/store.ts");
+  const stops = [{ id: "a", who: "voss", task: "Find what is open" }, { id: "b", who: "pip", task: "Put it in order" }];
+  const list = (state) => toApiMessages([{ id: "1", role: "user", content: "Four days in Lisbon" }, { id: "2", role: "assistant", content: "", trip: { state, stops } }, { id: "3", role: "user", content: "Too much walking?" }], { voss: "Research", pip: "Admin" });
+  assert.equal(list("plan")[1].content, "The plan, not started yet:\n1. Research: Find what is open\n2. Admin: Put it in order");
+  assert.equal(list("going").length, 1);
 });

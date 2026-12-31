@@ -1,187 +1,253 @@
 "use client";
 
-import { memo, useMemo, useState, type ReactNode } from "react";
-import { AGENTS, MODELS, THINKING } from "@/lib/crew";
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { AGENTS, MODELS } from "@/lib/crew";
+import { filesOf, findApp, titleOf } from "@/lib/apps";
+import { whenShort } from "@/lib/lists";
 import type { Msg } from "@/lib/store";
 import { latestOf, type Trip } from "@/lib/trips";
-import { findApp } from "@/lib/apps";
-import { AppCard, AppComing, type AppAct } from "./AppCard";
-import { Figure, Glyph, I, Icon } from "./Figures";
-import { Markdown, Sources } from "./Markdown";
+import { restsOn, samePage } from "@/lib/pages";
+import { pagesOf } from "@/lib/work-log";
+import { Figure, I, Icon } from "./Figures";
+import { hostOf, Markdown, Sources, type OnSource } from "./Markdown";
+import { Sheet } from "./Sheet";
 import { Takes } from "./Takes";
 import { TripCard, isStuck, type TripActs } from "./TripCard";
+import { Doing, NowStep, Pages, Work } from "./Work";
 
-export type ReplyAct = "copy" | "keep" | "portal" | "retry" | "remember" | "forget" | AppAct;
+export type ReplyAct = "copy" | "word" | "more" | "keep" | "portal" | "retry" | "remember" | "forget" | "open-app";
 
-function lastLine(t: string): string {
-  const lines = t.trim().split(/\n+/).filter((l) => l.trim());
-  const l = (lines[lines.length - 1] ?? "").replace(/[*_#`>]/g, "").trim();
-  return l.length > 140 ? "…" + l.slice(-140) : l;
-}
+type Props = {
+  m: Msg;
+  chatId?: string;
+  wide: boolean; // room for sources beside the answer
+  since?: ReactNode;
+  bar?: boolean;
+  app?: number; // this answer made that version of the chat's app
+  appOpen?: boolean; // and it is the one showing
+  bench?: ReactNode; // the workspace, when it is shown inside the chat
+  last: boolean;
+  past?: boolean; // in an earlier version of the chat
+  busy: boolean;
+  copied: boolean;
+  skillName?: string;
+  act: (what: ReplyAct, id: string) => void;
+  trips?: TripActs;
+  live?: Trip;
+  trouble?: string;
+};
 
-type Props = { m: Msg; app?: { n: number; newest: boolean; store: string }; last: boolean; past?: boolean; busy: boolean; kept: boolean; copied: boolean; skillName?: string; act: (what: ReplyAct, id: string, extra?: string) => void; trips?: TripActs; live?: Trip; trouble?: string; since?: ReactNode; bar?: boolean };
+const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the plan", going: "Working on it", paused: "Waiting for you", done: "Finished", stopped: "Stopped" };
 
-/** The words of an answer, with any app in it running. */
-function Body({ m, app, busy, copied, act }: Pick<Props, "m" | "app" | "busy" | "copied" | "act">) {
-  const found = useMemo(() => findApp(m.content), [m.content]);
-  const text = (t: string, more = false) =>
-    (t || more) && (
-      <div className="prose">
-        <Markdown text={t} />
-        {more && <span className="caret" />}
-      </div>
-    );
-  if (!found || (!found.done && !m.streaming) || (found.done && !m.streaming && !app)) return text(m.content, m.streaming);
+/** One source by itself, where there's no room for them beside the answer. */
+function SourceSheet({ n, url, m, onClose }: { n: number; url: string; m: Msg; onClose: () => void }) {
+  const s = m.sources?.find((x) => samePage(x.url, url));
+  const at = s?.url ?? url;
   return (
-    <>
-      {text(found.before)}
-      {m.streaming || !app ? <AppComing app={found} /> : <AppCard app={found} {...app} busy={busy} copied={copied} act={(what, extra) => act(what, m.id, extra)} />}
-      {text(found.after)}
-    </>
+    <Sheet title={`Source ${n}`} beside onClose={onClose}>
+      <div className="one-source">
+        {s?.quote && <q>{s.quote}</q>}
+        <p>
+          {s?.title && <b>{s.title}</b>}
+          <small>{hostOf(at)}</small>
+        </p>
+        <a className="btn go wide" href={at} target="_blank" rel="noreferrer">
+          Open the page
+        </a>
+      </div>
+    </Sheet>
   );
 }
 
-const TRIP_SAYS: Record<Trip["state"], string> = { plan: "Here’s the route", going: "The crew is on its way", paused: "The crew is waiting for you", done: "The crew is back", stopped: "The crew turned back" };
+/** What everything about three takes cost together, once it is all known. */
+export const costOf = (m: Msg) => m.cost ?? (m.council && !m.streaming ? [...m.council, ...(m.verdict ? [m.verdict] : [])].reduce((n, p) => n + (p.cost ?? 0), 0) : 0);
 
-/** One answer, or three takes, with what you can do next. */
-export const Reply = memo(function Reply({ m, app, last, past, busy, kept, copied, skillName, act, trips, live, trouble, since, bar }: Props) {
-  const [open, setOpen] = useState(false);
+/** What else there is for an answer, behind its three dots. */
+export const moreFor = (m: Msg, app?: number) => ({
+  word: !!(m.content || m.council?.some((p) => p.content)) && !app && !m.build,
+  keep: !!m.sources?.length && !!m.content,
+  cost: m.trip ? 0 : costOf(m), // a job's card has its own
+});
+
+/** What you can do with an answer. */
+function Acts({ m, app, last, busy, copied, act }: Pick<Props, "m" | "app" | "last" | "busy" | "copied" | "act">) {
+  if (m.streaming) return null;
   const again = last && !m.trip?.stops.length && (
-    <button className="btn" onClick={() => act("retry", m.id)} disabled={busy}>
+    <button className="btn bare" onClick={() => act("retry", m.id)} disabled={busy}>
       <Icon d={I.retry} size={17} />
       Retry
     </button>
   );
-  const acts = past ? null : m.error ? (
-    <div className="acts">{again}</div>
-  ) : !m.streaming && (
-    <div className={`acts${last ? "" : " past"}`}>
-      {m.sources && m.sources.length > 0 && m.content && (
-        <button className="btn" onClick={() => act("keep", m.id)}>
-          <Icon d={I.kept} size={17} />
-          {kept ? "Kept" : "Keep"}
+  if (m.error) return again && <div className="acts">{again}</div>;
+  return (
+    <div className={`acts${last ? "" : " older"}`}>
+      {(m.content || m.council?.some((p) => p.content)) && (
+        <button className="btn bare" onClick={() => act("copy", m.id)}>
+          <Icon d={copied ? I.check : I.copy} size={17} />
+          {copied ? "Copied" : "Copy"}
         </button>
       )}
-      <button className="btn" onClick={() => act("copy", m.id)}>
-        <Icon d={copied ? I.check : I.copy} size={17} />
-        {copied ? "Copied" : "Copy"}
-      </button>
       {again}
-      {last ? (
-        <button className="corner" onClick={() => act("portal", m.id)} disabled={busy}>
-          <b>Portal</b>
-          <span>Ask someone else, get three takes, or copy this chat</span>
-        </button>
-      ) : (
-        <button className="btn" onClick={() => act("portal", m.id)} disabled={busy}>
-          <Icon d={I.road} size={17} />
-          Portal
+      <button className="btn bare" onClick={() => act("portal", m.id)} disabled={busy} title="Ask for another kind of help, get three takes, or copy this chat">
+        <Icon d={I.road} size={17} />
+        Another way
+      </button>
+      {Object.values(moreFor(m, app)).some(Boolean) && (
+        <button className="ib" onClick={() => act("more", m.id)} aria-label="More for this answer" title="More" aria-haspopup="dialog">
+          <Icon d={I.more} size={18} />
         </button>
       )}
     </div>
   );
+}
 
-  if (m.trip?.stops.length) {
-    const t = latestOf(m.trip, live);
-    const says = isStuck(t, trouble) && t.state === "going" ? "The crew lost touch" : TRIP_SAYS[t.state];
-    return (
-      <article className="reply tripping" aria-label={says}>
-        <div className="who">
-          <span className="trio">
-            {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
-              <Figure key={who} who={who} size={34} />
-            ))}
-          </span>
-          <span className="who-name">
-            <h3 tabIndex={-1}>{says}</h3>
-          </span>
-        </div>
-        {t.state === "done" &&
-          (m.content ? (
-            <>
-              <Body m={m} app={app} busy={busy} copied={copied} act={act} />
-              {m.sources && <Sources list={m.sources} />}
-              {acts}
-              <h3 className="cap">How they got there</h3>
-            </>
-          ) : (
-            <div className="note">Every stop was skipped, so there&apos;s nothing to show.</div>
-          ))}
-        <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} bar={bar} acts={trips!} />
-      </article>
-    );
-  }
+/** One answer, or three takes, with what was done for it, what it rests on and what you can do next. */
+export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, appOpen, bench, last, past, busy, copied, skillName, act, trips, live, trouble }: Props) {
+  const ref = useRef<HTMLElement>(null);
+  const [lit, setLit] = useState<number>();
+  const [shown, setShown] = useState<{ n: number; url: string }>();
+  const [watched] = useState(!!m.streaming); // you saw it being written
+  const { sources } = m;
+  const onSource = useCallback<OnSource>((n, url) => {
+    // By its address: a number Claude wrote itself can be any number.
+    const at = (sources?.findIndex((s) => samePage(s.url, url)) ?? -1) + 1;
+    const card = ref.current?.querySelector<HTMLElement>(`.rests [data-n="${at}"]`);
+    if (!card) return setShown({ n, url });
+    setLit(at);
+    card.scrollIntoView({ block: "nearest" });
+    card.focus({ preventScroll: true });
+  }, [sources]);
+  // An older answer holds its whole page in its words. The workspace shows that part.
+  const words = useMemo(() => {
+    const old = app && !m.build && !m.streaming ? findApp(m.content) : null;
+    return old?.done ? [old.before, old.after].filter(Boolean).join("\n\n") : m.content;
+  }, [m.content, m.build, m.streaming, app]);
+  const acts = !past && <Acts {...{ m, app, last, busy, copied, act }} />;
 
   if (m.council)
     return (
-      <article className="reply" aria-label="Three takes">
-        <h3 className="sr">Three takes</h3>
-        <Takes m={m} council={m.council} />
+      <article className="reply c-three" aria-label="Three takes">
+        <h3 className="sr" tabIndex={-1}>
+          Three takes
+        </h3>
+        <Takes m={m} council={m.council} wide={wide} />
+        {m.note && <div className="note">{m.note}</div>}
         {acts}
       </article>
     );
 
+  const t = m.trip?.stops.length ? latestOf(m.trip, live) : null;
   const a = m.agentId ? AGENTS[m.agentId] : null;
-  const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
-  const showThinking = m.thinking && (!m.streaming || m.content);
-  const name = a?.name ?? (m.trip ? "The crew" : "Wayfold");
+  // One you've since asked to change, or set aside, is only there to read.
+  const says = t && (t.state === "plan" && (past || !trips) ? "An earlier plan" : TRIP_SAYS[isStuck(t, trouble) ? "paused" : t.state]);
+  const name = says || (a?.name ?? (m.trip ? "A bigger job" : "Wayfold"));
+  const extra = [a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
+  const beside = wide && !!m.sources?.length;
+  const rests = m.sources && restsOn(m.content, m.sources) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
+  const room = beside || (wide && watched && a?.method === "research"); // kept from the start, so nothing moves over when the sources arrive
+  const found = wide && m.streaming && a?.method === "research" ? pagesOf(m.did).slice(0, 10) : [];
+  const answer = (
+    <>
+      {words && (
+        <div className={`prose${m.streaming ? " writing" : ""}`} data-top={app || m.build ? "" : undefined}>
+          <Markdown text={words} onSource={onSource} />
+        </div>
+      )}
+      {m.streaming && <NowStep m={m} chatId={chatId} />}
+      {bench}
+      {app && !appOpen && !bench && !m.streaming && !past && (
+        <div className="app-row">
+          <span className="badge c-chassis">
+            <Icon d={I.play} />
+          </span>
+          <span className="row-text">
+            <b>{titleOf(filesOf(m) ?? [])}</b>
+            <small>Version {app}</small>
+          </span>
+          <button className="btn" onClick={() => act("open-app", m.id)}>
+            Open
+          </button>
+        </div>
+      )}
+      {m.sources && !beside && <Sources list={m.sources} label={rests} />}
+    </>
+  );
+
   return (
-    <article className="reply" aria-label={name}>
-      <div className="who">
-        {a ? <Glyph who={a.id} className={m.streaming ? "thinking" : ""} /> : <Figure who={m.trip ? "trip" : "auto"} size={44} thinking={m.streaming} />}
-        <span className="who-name">
-          <h3>{name}</h3>
-          <small>{[a?.role, extra].filter(Boolean).join(". ") || (m.trip ? "Trip" : m.streaming ? "Choosing who answers" : "")}</small>
-        </span>
+    <article
+      ref={ref}
+      className={`reply c-${a?.id ?? "auto"}${t ? " tripping" : ""}${room ? " with-rests" : ""}`}
+      aria-label={name}
+    >
+      <div className="read">
+        <div className="by">
+          {t ? (
+            <span className="trio">
+              {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
+                <Figure key={who} who={who} size={28} />
+              ))}
+            </span>
+          ) : (
+            <Figure who={a?.id ?? (m.trip ? "trip" : "auto")} size={28} />
+          )}
+          <span className="by-name">
+            <h3 tabIndex={-1}>{name}</h3>
+            {!t && extra && <small>{extra}</small>}
+          </span>
+          {m.streaming ? <Doing m={m} chatId={chatId} /> : m.at && <time className="by-time">{whenShort(m.at)}</time>}
+        </div>
+        {t ? (
+          <>
+            {t.state === "done" &&
+              (words ? (
+                <>
+                  {answer}
+                  {acts}
+                </>
+              ) : (
+                <div className="note">Every step was skipped, so there’s nothing to show.</div>
+              ))}
+            <TripCard msgId={m.id} trip={t} trouble={trouble} past={past || !trips} bar={bar} acts={trips!} />
+          </>
+        ) : (
+          <>
+            {since}
+            <Work m={m} />
+            {m.error ? <div className="err">{m.error}</div> : answer}
+            {!m.content && !m.streaming && !m.error && !m.note && !m.partial && !app && <div className="note">Nothing came back.</div>}
+            {m.note && <div className="note">{m.note}</div>}
+            {m.partial && <div className="note">Unfinished. Either the app closed before this reply was done, or it’s still being written in another window.</div>}
+            {m.remember && !past && (
+              <div className="memo">
+                <span>
+                  <small>Add this to your notes?</small>
+                  {m.remember}
+                </span>
+                <button className="btn go" onClick={() => act("remember", m.id)}>
+                  Add
+                </button>
+                <button className="btn" onClick={() => act("forget", m.id)}>
+                  No
+                </button>
+              </div>
+            )}
+            {acts}
+          </>
+        )}
       </div>
-      {since}
-      {showThinking && (
-        <button className="thought-tog" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-          <Icon d={I.brain} size={16} />
-          {open ? "Hide thinking" : "Show thinking"}
-          {m.think && m.think !== "auto" && <span>{THINKING[m.think].label}</span>}
-        </button>
-      )}
-      {showThinking && open && (
-        <div className="thought">
-          <Markdown text={m.thinking!} />
-        </div>
-      )}
-      {m.streaming && !m.content && (
-        <div className="live">
-          <b>
-            {(m.status === "Searching the web" || m.status === "Reading sources") && <Icon d={I.globe} size={16} />}
-            {m.status || "Thinking"}…
-          </b>
-          {m.thinking && <span>{lastLine(m.thinking)}</span>}
-        </div>
-      )}
-      {m.error ? (
-        <div className="err">{m.error}</div>
+      {beside ? (
+        <aside className="rests">
+          <Sources list={m.sources!} label={rests} all lit={lit} />
+        </aside>
       ) : (
-        (m.content || !m.streaming) && (
-          <Body m={m} app={app} busy={busy} copied={copied} act={act} />
+        found.length > 0 && (
+          <aside className="rests">
+            <p className="cap">Found so far</p>
+            <Pages list={found} />
+          </aside>
         )
       )}
-      {m.streaming && m.content && m.status && <div className="live-inline">{m.status}…</div>}
-      {m.sources && <Sources list={m.sources} />}
-      {m.remember && !past && (
-        <div className="card memo">
-          <span>
-            <small>Add this to your notes?</small>
-            {m.remember}
-          </span>
-          <button className="btn go" onClick={() => act("remember", m.id)}>
-            Add
-          </button>
-          <button className="btn" onClick={() => act("forget", m.id)}>
-            No
-          </button>
-        </div>
-      )}
-      {m.note && <div className="note">{m.note}</div>}
-      {m.partial && <div className="note">Unfinished. Either the app closed before this reply was done, or it&apos;s still being written in another window.</div>}
-      {acts}
+      {shown && <SourceSheet {...shown} m={m} onClose={() => setShown(undefined)} />}
     </article>
   );
 });

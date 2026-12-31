@@ -3,6 +3,7 @@
 import type { AgentId, ModelKey, ThinkKey } from "./crew";
 import type { FileRef } from "./files";
 import type { Trip } from "./trips";
+import { noMarks, type Build, type Did } from "./work";
 
 export type CouncilPart = { agentId: AgentId; content: string; done: boolean; error?: string; note?: string; cost?: number };
 
@@ -23,13 +24,17 @@ export type Msg = {
   thinking?: string; // summary of Claude's reasoning
   think?: ThinkKey; // depth or mode used
   status?: string; // live: Thinking, Searching the web…
-  sources?: { url: string; title: string }[];
-  picked?: boolean; // Auto chose this crew member
+  sources?: { url: string; title: string; quote?: string }[]; // quote: the words on the page an answer rests on
+  did?: Did[]; // what was done for it, in order
+  took?: number; // how long it took, in milliseconds
+  build?: Build; // the app or files it made
+  view?: { n: number; newest?: string }; // the older version it was asked to change: Retry starts from the same one
+  picked?: boolean; // Auto chose who answered
   at?: number; // when the reply finished
   files?: FileRef[]; // what you attached
   marks?: [number, number][]; // the words that decided who answered, as places in the text
-  trip?: Trip; // a bigger job the crew does in stops. No stops yet: still being planned.
-  remember?: string; // something the crew offers to add to your notes
+  trip?: Trip; // a bigger job, done in stops. No stops yet: still being planned.
+  remember?: string; // something Claude offers to add to your notes
   old?: boolean; // replaced by an edit or a retry. Kept, so you can go back to it.
   oldAt?: number; // when that last changed. Messages replaced together share it.
   oldAfter?: string; // the message they followed, or "" at the start of the chat
@@ -44,7 +49,7 @@ export type Chat = {
   rootId: string; // all roads of one conversation share a root
   forkedFrom?: string; // title of the road this split from
   skillId?: string; // a skill switched on for this conversation
-  autoPick?: boolean; // Auto picks the crew member on the next message
+  autoPick?: boolean; // Auto picks who answers the next message
   think?: ThinkKey; // thinking depth or mode for this conversation
   pinned?: boolean;
   createdAt: number;
@@ -108,6 +113,9 @@ export function toApiMessages(messages: Msg[], names: Record<string, string>): A
         .concat(m.verdict?.content ? `**Verdict:** ${m.verdict.content}` : [])
         .join("\n\n");
     }
+    const steps = m.trip?.state === "plan" && !content.trim() ? m.trip.stops : [];
+    if (steps.length) content = `The plan, not started yet:\n${steps.map((s, i) => `${i + 1}. ${names[s.who] ?? s.who}: ${s.task}`).join("\n")}`;
+    if (m.role === "assistant") content = noMarks(content); // or Claude starts writing them itself
     if ((!content.trim() && !m.files?.length) || m.error) continue;
     const last = out[out.length - 1];
     if (last && last.role === m.role) {

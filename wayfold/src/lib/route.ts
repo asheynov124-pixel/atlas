@@ -2,16 +2,17 @@
 
 import type { FileRef } from "./files";
 
-export type Route = { view: "home" | "chats" | "kept" } | { view: "chat"; id: string };
+type Page = "home" | "chats" | "kept" | "apps";
+export type Route = { view: Page } | { view: "chat" | "app" | "goal"; id: string }; // an app goes by the chat it was made in
 
 export function hashOf(r: Route): string {
-  return r.view === "home" ? "#/" : r.view === "chat" ? `#/c/${r.id}` : `#/${r.view}`;
+  return r.view === "home" ? "#/" : r.view === "chat" ? `#/c/${r.id}` : r.view === "app" ? `#/a/${r.id}` : r.view === "goal" ? `#/g/${r.id}` : `#/${r.view}`;
 }
 
 export function parseHash(hash: string): Route {
-  const [, view, id] = /^#\/(?:(chats|kept)|c\/([a-z0-9]+))$/i.exec(hash) ?? [];
-  if (id) return { view: "chat", id };
-  return { view: view === "chats" || view === "kept" ? view : "home" };
+  const [, view, kind, id] = /^#\/(?:(chats|kept|apps)|([acg])\/([a-z0-9]+))$/i.exec(hash) ?? [];
+  if (id) return { view: ({ a: "app", c: "chat", g: "goal" } as const)[kind.toLowerCase() as "a" | "c" | "g"], id };
+  return { view: view === "chats" || view === "kept" || view === "apps" ? view : "home" };
 }
 
 /** One of the screens side by side. */
@@ -21,7 +22,7 @@ export type Screen = {
   fresh: number; // goes up each time "New chat" is pressed here
   draft?: string; // what a closed screen had, when it's brought back
   files?: FileRef[];
-  from?: "home" | "chats" | "kept"; // the page this chat was opened from
+  from?: Page; // the page this chat was opened from
 };
 
 /** The screens for a page address. Each keeps the screen that already shows it, wherever that sits; what's left goes by position. */

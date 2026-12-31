@@ -9,6 +9,6 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => null)) as { goal?: unknown; notes?: unknown } | null;
   const goal = typeof b?.goal === "string" ? b.goal.trim() : "";
   if (!goal) return Response.json({ error: "Bad request." }, { status: 400 });
-  if (goal.length > GOAL_MAX) return Response.json({ error: "That's too long for a trip. Say it in under a page.", cost: 0 });
+  if (goal.length > GOAL_MAX) return Response.json({ error: "That’s too long for one job. Say it in under a page.", cost: 0 });
   return Response.json(await planTrip(goal, typeof b?.notes === "string" ? b.notes.slice(0, 2000) : "", request.signal));
 }

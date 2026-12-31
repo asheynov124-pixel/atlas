@@ -1,7 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { BetaContentBlockParam, BetaMessageParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type { BetaContentBlockParam, BetaMessageParam, BetaTextBlockParam, BetaToolUnion } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { BUILD_LOOP } from "@/lib/build-prompt";
+import { buildTurn } from "@/lib/build-turn";
+import { noon, readBuild } from "@/lib/build-wire";
 import { AGENTS, MODELS, ROUTER_PROMPT, THINKING, costUSD, isAgentId, isModelKey, isThinkKey, type AgentId, type ModelKey, type ThinkKey } from "@/lib/crew";
-import { DIRECT, claudeErrorMessage, collectSources, makeClient, modelId, webSearchTools } from "@/lib/claude-server";
+import { CITE_LINE, DIRECT, claudeErrorMessage, followReply, kept, makeClient, modelId, noteFor, webSearchTools } from "@/lib/claude-server";
 import { meter } from "@/lib/meter";
 import { skillsPack } from "@/lib/skills-server";
 
@@ -40,7 +43,7 @@ function toBlocks(m: InMsg, cache: boolean): BetaMessageParam {
     else blocks.push({ type: "image", source: { type: "base64", media_type: f.type as "image/jpeg", data: f.data } });
   }
   if (m.content.trim()) blocks.push({ type: "text", text: m.content });
-  // Files are sent again with every message in the chat. Cached, that costs a tenth as much.
+  // Files are sent again with every message in the chat. Cached, that costs a small part as much.
   if (cache) {
     const last = blocks[blocks.length - 1];
     if (last.type === "text" || last.type === "image" || last.type === "document") last.cache_control = { type: "ephemeral" };
@@ -50,22 +53,25 @@ function toBlocks(m: InMsg, cache: boolean): BetaMessageParam {
 
 type You = { name: string; notes: string };
 
-/** What you've told the crew about yourself. A new device uses the name set on the server. */
+/** What you've told Wayfold about yourself. A new device uses the name set on the server. */
 function readYou(x: unknown): You {
   const v = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
   const name = typeof v.name === "string" ? v.name : (process.env.WAYFOLD_NAME ?? "");
   return { name: name.replace(/\s+/g, " ").trim().slice(0, 40), notes: typeof v.notes === "string" ? v.notes.trim().slice(0, 2000) : "" };
 }
 
-function skillBlock(skillId: string): string {
+/** Three takes and the verdict on them stay short and fast, so they skip web search. */
+const canSearch = (method: ThinkKey, mode: string | undefined) => !!THINKING[method].web && mode !== "council" && mode !== "verdict";
+
+function skillBlock(skillId: string, has: { build: boolean; web: boolean }): string {
   const pack = skillsPack();
   const info = pack.index.find((k) => k.id === skillId);
   const body = pack.bodies[skillId];
   if (!info || !body) return "";
   return [
     `## Skill in use: ${info.name}`,
-    "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely, in your own crew voice.",
-    "Wayfold is a chat app: you can't run scripts, open files, browse, or call tools or connectors here. Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.",
+    "The user switched on this skill for this conversation. Treat it as your operating instructions and follow its method, steps and output format closely.",
+    `${has.build ? "You have only the four build tools here." : `Wayfold is a chat app: ${has.web ? "you can search the web, but you can't run scripts, open files or call other tools or connectors here." : "you can't run scripts, open files, browse, or call tools or connectors here."}`} Do every step that can be done in conversation. When a step needs a tool, file or another skill you don't have, say in one line what the user should do instead (for example, run it in Claude Code), then carry on.`,
     "If the skill needs material the user hasn't given yet (a draft, facts, a record), ask for it before you start.",
     "",
     `<skill name="${skillId}">`,
@@ -74,9 +80,10 @@ function skillBlock(skillId: string): string {
   ].join("\n");
 }
 
-function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You): string {
+/** `buildDay` is set when Build has its tools. The prompt can't change during a build, not even at midnight. */
+function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You, buildDay?: string): string {
   const agent = AGENTS[agentId];
-  const today = new Date().toLocaleDateString("en-US", {
+  const today = (buildDay ? noon(buildDay) : new Date()).toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
     month: "long",
@@ -85,7 +92,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   });
   if (mode === "verdict") {
     return [
-      "Three members of an assistant crew each answered the same question. You read their takes and make one call for the user.",
+      "Three specialists each answered the same question. You read their takes and make one call for the user.",
       `Today is ${today}.`,
       "Weigh the reasons, not the votes. Be decisive, and never invent facts the takes don't contain.",
       "Write in plain English, in exactly this shape. First line: the call itself in under 12 words, with no label, no Markdown and no quotation marks. Then a blank line, then one or two sentences on the reason that settles it. Then, only if they truly disagree about something that matters, a new paragraph that starts with **Where they split:** and says who thinks what, in one or two sentences.",
@@ -95,12 +102,12 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   const lines = [
     agent.prompt,
     "",
-    "You are one of seven agents in Wayfold, a chat app where a conversation can split into separate roads. " + (you.name ? `The user is ${you.name}.` : "You don't know the user's name."),
+    "You are one of the seven kinds of help in Wayfold, the user's own AI app. You have no name of your own: never introduce yourself or sign off. " + (you.name ? `The user is ${you.name}.` : "You don't know the user's name."),
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
   if (you.notes) {
-    lines.push("", "The user wrote these notes about themselves for the whole crew. Use them when they help, without pointing them out:", "<notes>", you.notes.replace(/<\/?notes>/g, ""), "</notes>");
+    lines.push("", "The user wrote these notes about themselves. Use them when they help, without pointing them out:", "<notes>", you.notes.replace(/<\/?notes>/g, ""), "</notes>");
   }
   if (mode !== "council") {
     lines.push(
@@ -111,17 +118,20 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   if (mode === "council") {
     lines.push(
       "",
-      "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
+      "Right now you are one of three specialists answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the others.",
     );
   }
   if (mode === "second") {
     lines.push(
       "",
-      "Another crew member has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
+      "Another specialist has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
     );
   }
-  const methodPrompt = method ? THINKING[method].prompt : undefined;
+  const web = !!method && !!THINKING[method].web;
+  const cantSearch = web && !canSearch(method, mode);
+  const methodPrompt = buildDay ? BUILD_LOOP : cantSearch ? "You can't search the web this time. Answer from what you know, and say in a few words what may have changed or should be looked up." : method ? THINKING[method].prompt : undefined;
   if (methodPrompt) lines.push("", methodPrompt);
+  if (web && !cantSearch) lines.push(CITE_LINE);
   if (mode === "reroll") {
     lines.push("", "This is another angle on the same question: answer the last message afresh, from a noticeably different angle than an obvious first answer.");
   }
@@ -129,7 +139,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
 }
 
 export async function POST(request: Request) {
-  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown; you?: unknown };
+  let body: { agentId?: unknown; model?: unknown; messages?: unknown; mode?: unknown; skillId?: unknown; thinking?: unknown; you?: unknown; build?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -140,7 +150,6 @@ export async function POST(request: Request) {
   let agentId: AgentId = isAgentId(body.agentId) ? body.agentId : "blip";
   const askedModel: ModelKey | undefined = isModelKey(body.model) ? body.model : undefined;
   const mode = typeof body.mode === "string" ? body.mode : undefined;
-  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId) : "";
   const think: ThinkKey = isThinkKey(body.thinking) ? body.thinking : "auto";
 
   const raw = Array.isArray(body.messages) ? body.messages : [];
@@ -159,6 +168,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "This chat is too long to go on. Start a new one." }, { status: 413 });
   }
 
+  const build = readBuild(body.build);
+  if (typeof build === "string") {
+    console.error("build refused", build);
+    return Response.json({ error: "This build got out of step. Send your message again." }, { status: 400 });
+  }
+
   let client: Anthropic;
   try {
     client = await makeClient();
@@ -167,7 +182,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Wayfold can't reach Claude: no AI Gateway credentials on the server." }, { status: 500 });
   }
 
-  // Auto: a quick Haiku call picks the crew member, who then answers on their own model.
+  // Auto: a quick Haiku call picks the kind of help, which then answers on its own model.
   let routeCost = 0;
   if (wantsAuto) {
     const asked = messages[messages.length - 1];
@@ -199,43 +214,58 @@ export async function POST(request: Request) {
 
   const model = MODELS[modelKey];
   const encoder = new TextEncoder();
-  const bill = meter(modelKey, routeCost);
-  // Every line carries what the reply has cost so far, in case it is the last one the browser sees.
-  const send = (controller: ReadableStreamDefaultController, obj: object) =>
-    controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: bill.total() }) + "\n"));
-
   // Depth comes from the thinking picker; the method (web search, build plan…) comes from the
-  // crew member, unless an older chat saved a specialist mode in its thinking setting.
+  // kind of help, unless an older chat saved a specialist mode in its thinking setting.
   const opt = THINKING[think];
   const method: ThinkKey | undefined = opt.kind === "mode" ? think : agent.method;
   const methodOpt = method ? THINKING[method] : undefined;
-  const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? methodOpt?.effort ?? model.effort;
-  const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : effort === "max" || effort === "xhigh" ? 64000 : 32000;
-  // The skill block is large and identical turn to turn, so it's cached.
-  const sys = systemPrompt(agentId, mode, method, readYou(body.you));
-  const system = skill
-    ? [
-        { type: "text" as const, text: sys },
-        { type: "text" as const, text: skill, cache_control: { type: "ephemeral" as const } },
-      ]
-    : sys;
+  // A build goes a turn at a time: the browser runs the tools and posts again. Without one, Build answers in one go.
+  const building = method === "build" && mode !== "council" && mode !== "verdict" ? build : null;
+  const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? (building ? "medium" : methodOpt?.effort) ?? model.effort;
+  const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : building?.again || effort === "max" || effort === "xhigh" ? 64000 : 32000;
+  const sys = systemPrompt(agentId, mode, method, readYou(body.you), building?.day);
+  const skill = typeof body.skillId === "string" ? skillBlock(body.skillId, { build: !!building, web: !!method && canSearch(method, mode) }) : "";
+  // A skill is large and the same from message to message, and a build sends everything again each turn, so those are cached.
+  const system: BetaTextBlockParam[] = [{ type: "text", text: sys }, ...(skill ? [{ type: "text" as const, text: skill }] : [])];
+  if (skill || building) system[system.length - 1].cache_control = { type: "ephemeral" };
   // Server-side refusal fallback is a beta of the Anthropic API itself; use it when calling Anthropic directly.
   const fallback = DIRECT && modelKey !== "haiku";
 
   const lastFiles = messages.findLastIndex((m) => m.files?.length);
 
+  const bill = meter(modelKey, routeCost + (building?.spent ?? 0));
+  // Every line carries what the reply has cost so far, in case it is the last one the browser sees.
+  const send = (controller: ReadableStreamDefaultController, obj: object) =>
+    controller.enqueue(encoder.encode(JSON.stringify({ ...obj, spent: bill.total() }) + "\n"));
+
   const stream = new ReadableStream({
     async start(controller) {
+      let reply: ReturnType<typeof followReply> | undefined;
       try {
         const convo: BetaMessageParam[] = messages.map((m, i) => toBlocks(m, i === lastFiles));
-        // Three-takes answers stay short and fast, so they skip web search.
-        let useWeb = !!methodOpt?.web && mode !== "council" && mode !== "verdict";
+        let useWeb = !!method && canSearch(method, mode);
         if (wantsAuto) send(controller, { agent: agentId, model: modelKey });
+        if (building) {
+          await buildTurn({
+            client,
+            model: modelId(model.id),
+            system,
+            history: convo,
+            build: building,
+            effort,
+            maxTokens,
+            fallback,
+            direct: DIRECT,
+            signal: request.signal,
+            see: bill.see,
+            send: (line) => send(controller, "done" in line ? { ...line, cost: bill.total(), model: modelKey } : line),
+          });
+          return;
+        }
         let inTok = 0;
         let outTok = 0;
         let note: string | undefined;
-        const sources = new Map<string, string>();
-        const found = new Map<string, string>();
+        reply = followReply((line) => send(controller, line), !DIRECT && useWeb);
         const runTurn = (tools: BetaToolUnion[] | undefined) =>
           client.beta.messages.stream(
             {
@@ -244,14 +274,14 @@ export async function POST(request: Request) {
               system,
               thinking: { type: "adaptive", display: "summarized" },
               output_config: { effort },
-              messages: convo,
+              messages: tools ? kept(convo) : convo,
               ...(tools ? { tools } : {}),
               ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
             },
             { signal: request.signal },
           );
 
-        const webTools = webSearchTools();
+        const webTools = webSearchTools().map((t) => (effort === "low" ? ({ ...t, max_uses: 2 } as BetaToolUnion) : t)); // Quick: each search adds a lot to read
         let webStep = 0;
 
         // Web search can pause a long turn (stop_reason "pause_turn"); continue it a few times.
@@ -261,15 +291,7 @@ export async function POST(request: Request) {
             s = runTurn(useWeb ? [webTools[webStep]] : undefined);
             for await (const event of s) {
               bill.see(event);
-              if (event.type === "content_block_delta") {
-                if (event.delta.type === "text_delta") send(controller, { t: event.delta.text });
-                else if (event.delta.type === "thinking_delta") send(controller, { th: event.delta.thinking });
-              } else if (event.type === "content_block_start") {
-                if (event.content_block.type === "server_tool_use") send(controller, { st: "Searching the web" });
-                else if (event.content_block.type === "web_search_tool_result") send(controller, { st: "Reading sources" });
-                else if (event.content_block.type === "thinking") send(controller, { st: "Thinking" });
-                else if (event.content_block.type === "text") send(controller, { st: "" });
-              }
+              reply.see(event);
             }
           } catch (err) {
             // If the route to Claude can't run web search, answer without it rather than fail.
@@ -291,15 +313,14 @@ export async function POST(request: Request) {
           inTok += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
           outTok += u.output_tokens;
           send(controller, {});
-          collectSources(final.content, sources, found);
           if (final.stop_reason === "pause_turn") {
             convo.push({ role: "assistant", content: final.content });
             continue;
           }
-          if (final.stop_reason === "refusal") note = "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
-          if (final.stop_reason === "max_tokens") note = "The reply hit its length limit. Ask to continue.";
+          note = noteFor(final.stop_reason) ?? note;
           break;
         }
+        reply.end();
         send(controller, {
           done: true,
           cost: bill.total(),
@@ -307,12 +328,15 @@ export async function POST(request: Request) {
           outTok,
           model: modelKey,
           note,
-          sources: [...(sources.size ? sources : found)].slice(0, sources.size ? 12 : 6).map(([url, title]) => ({ url, title })),
+          sources: reply.sources(),
         });
       } catch (err) {
         const message = claudeErrorMessage(err);
         // The browser may already be gone if the owner pressed Stop.
-        if (!request.signal.aborted) send(controller, { error: message, cost: bill.total() });
+        if (!request.signal.aborted) {
+          reply?.end();
+          send(controller, { error: message, cost: bill.total() });
+        }
       } finally {
         if (!request.signal.aborted) controller.close();
       }

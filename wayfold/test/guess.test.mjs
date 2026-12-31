@@ -25,6 +25,13 @@ test("a plain request goes to the person whose job it is", () => {
   }
 });
 
+test("asked to build you something, it's the one who builds, unless it's built out of words", () => {
+  const surely = (t) => { const g = guess(t); return g.state === "sure" && g.who; };
+  for (const t of ["Build me a to-do list for the week", "Build me a packing list", "Can you build me a schedule for the kids", "Build us a quiz about birds", "Build me a case tracker for my files", "build me a meal plan app", "Build me an app to plan meals", "Build me a letter-writing app please", "Build me a page about my case"]) assert.equal(surely(t), "chassis", t);
+  for (const t of ["Build me a case for buying", "Build me a case", "build us a plan for the garden", "Build me a strong argument against moving", "build trust with my team", "Build me a cross-examination outline", "Build me a two-week plan", "Build me a memo on the new lease", "Build me a brief", "Build me an argument in favor of moving"]) assert.notEqual(surely(t), "chassis", t);
+  assert.equal(surely("Plan a trip to Lisbon"), "pip");
+});
+
 test("it doesn't claim to know when there is nothing to go on", () => {
   for (const text of ["", "   ", "hi", "ok", "thanks!", "👍", "…", "?", "asdf qwer zxcv", "おはようございます", "1234"])
     assert.notEqual(guess(text).state, "sure", JSON.stringify(text));

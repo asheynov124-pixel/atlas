@@ -1,6 +1,7 @@
 import type { AgentId } from "./crew";
+import { stuck, type Goal } from "./goals";
 import type { Kept, KeptUpdate } from "./kept";
-import { plain, snippetOf, whenShort } from "./lists";
+import { plain } from "./lists";
 import { current, type Chat, type Msg } from "./store";
 import { latestOf, type Trip } from "./trips";
 import { AGENTS } from "./crew";
@@ -22,10 +23,6 @@ export function faceOf(c: Chat): Face {
   return m?.agentId ?? (c.autoPick ? "auto" : c.agentId);
 }
 
-/** That in words, for beside a title. */
-export const faceName = (f: Face): string => (f === "trip" ? "Trip" : f === "three" ? "Three takes" : f === "auto" ? "" : AGENTS[f].name);
-const nameOf = (f: Face) => (faceName(f) ? `${faceName(f)}, ` : "");
-
 /** The first sentence or two of an answer, as plain words. */
 export function gist(text: string, most = 150): string {
   const t = plain(text.replace(/^#+ .*$/gm, " ")).trim();
@@ -37,6 +34,9 @@ export function gist(text: string, most = 150): string {
   return t.slice(0, t.lastIndexOf(" ", most - 1)).replace(/[,;:(–—-]+$/, "").trim() + "…";
 }
 
+/** What Wayfold calls a chat until you or Claude name it: its first words, ending at a whole one. */
+export const firstWords = (text: string) => (gist(text, 60) || text).slice(0, 61);
+
 export function ago(at: number, now = Date.now()): string {
   const d = Math.max(0, now - at);
   const say = (n: number, one: string) => (n === 1 ? `${/^h/.test(one) ? "an" : "a"} ${one} ago` : `${n} ${one}s ago`);
@@ -46,28 +46,31 @@ export function ago(at: number, now = Date.now()): string {
   return say(Math.floor(d / DAY), "day");
 }
 
-export type To = { chat: string } | { kept: true } | { trip: string };
+export type To = { chat: string } | { kept: true } | { goal: string };
 export type Story = {
   key: string; // what to remember when you set it aside
-  kind: "asks" | "changed" | "back" | "going" | "chat";
-  who: Face;
+  kind: "asks" | "changed" | "back" | "going";
   title: string;
   note: string;
-  why?: string; // why it comes first
   to: To;
 };
 
 /** The latest change found to a kept answer. */
 export const changeOf = (k: Kept): KeptUpdate | undefined => k.updates.find((u) => u.verdict === "changed");
 
-/** Up to three things for the front page: news first, most pressing first, then where you left off. */
-export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now()): Story[] {
+/** Up to two things for the front page, most pressing first. */
+export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now(), goals: Goal[] = []): Story[] {
   const news: (Story & { rank: number; at: number })[] = [];
-  const told = new Set<string>(); // chats whose latest news is already here, or was set aside
   for (const k of kept) {
     const u = changeOf(k);
     if (!u || now - u.at > STALE) continue;
-    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", who: "voss", title: gist(u.body, 110), note: k.question, why: `First because a change was found ${ago(u.at, now)}`, to: { kept: true } });
+    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", title: gist(u.body, 110), note: k.question, to: { kept: true } });
+  }
+  for (const g of goals) {
+    const to = { goal: g.id };
+    if (g.need) news.push({ rank: 0, at: g.need.at, key: `need:${g.id}:${g.need.at}`, kind: "asks", title: g.need.title, note: `${g.name}. ${gist(g.need.text, 110)}`, to });
+    else if (stuck(g)) news.push({ rank: 0, at: g.did[0]?.at ?? now, key: `stuck:${g.id}:${g.turn}:${g.did[0]?.id}`, kind: "asks", title: `“${g.name}” has stopped`, note: "Its last three checks failed.", to });
+    else if (g.at && now - g.at < STALE) news.push({ rank: 1, at: g.at, key: goalKey(g), kind: "back", title: `News on “${g.name}”`, note: gist(g.did.find((d) => d.found === "changed")?.text ?? "", 150), to });
   }
   for (const c of chats) {
     const m: Msg | undefined = current(c.messages).findLast((x) => x.trip?.stops.length);
@@ -77,33 +80,25 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
     const name = t.name || c.title;
     const back = m.at ?? t.at;
     const on = t.stops.find((s) => s.state === "going");
-    const had = news.length;
-    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", who: "trip", title: `The crew needs you on “${name}”`, note: t.why === "limit" ? "They've come to the spending limit you set." : "One stop couldn't be finished.", why: "First because they can't go on without you", to });
-    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", who: "trip", title: `The crew is back from “${name}”`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, why: `First because it finished ${ago(back, now)}`, to });
-    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", who: on?.who ?? "trip", title: on ? `${AGENTS[on.who].name} is working on “${name}”` : `The crew is off on “${name}”`, note: on ? gist(on.task, 110) : "Just setting off.", why: "First because it's under way now", to });
-    // Setting it aside mustn't bring it back lower down as a chat to pick up. Going on with it there does.
-    if (news.length > had && current(c.messages).at(-1) === m) told.add(c.id);
+    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", title: `“${name}” needs you`, note: t.why === "limit" ? "It has reached the spending limit you set." : "One step couldn’t be finished.", to });
+    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", title: `“${name}” is finished`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, to });
+    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", title: `“${name}” is under way`, note: on ? `${AGENTS[on.who].name}: ${gist(on.task, 96)}` : "Just starting.", to });
   }
-  const first = news.filter((n) => !aside.has(n.key)).sort((a, b) => a.rank - b.rank || b.at - a.at);
-  for (const n of first) if ("chat" in n.to) told.add(n.to.chat);
-  const roots = new Set<string>();
-  const left = [...chats]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .filter((c) => c.messages.length && !told.has(c.id) && !roots.has(c.rootId) && roots.add(c.rootId))
-    .map((c): Story => ({ key: `chat:${c.id}`, kind: "chat", who: faceOf(c), title: c.title, note: `${nameOf(faceOf(c))}${whenShort(c.updatedAt, now)}. ${snippetOf(c)}`, to: { chat: c.id } }));
-  return [...first.map(({ rank: _r, at: _a, ...s }) => s), ...left].slice(0, 3);
+  return news
+    .filter((n) => !aside.has(n.key))
+    .sort((a, b) => a.rank - b.rank || b.at - a.at)
+    .slice(0, 2)
+    .map(({ rank: _r, at: _a, ...s }) => s);
 }
+
+const goalKey = (g: Goal) => `goal:${g.id}:${g.at}`;
+/** What to remember once you've looked at a goal. */
+export const seenGoal = (g: Goal): string[] => (g.at ? [goalKey(g)] : []);
+/** How many goals need you, or have news you haven't seen. */
+export const goalCount = (goals: Goal[], aside: ReadonlySet<string>) => goals.filter((g) => g.need || stuck(g) || (g.at && !aside.has(goalKey(g)))).length;
 
 /** How many kept answers have changed since you last looked. */
 export const changedCount = (kept: Kept[], aside: ReadonlySet<string>) => kept.filter((k) => ((u) => u && !aside.has(`kept:${u.id}`))(changeOf(k))).length;
-
-/** What an answer from this person usually costs you, from your own chats. Undefined until there are enough to say. */
-export function usualFor(who: AgentId, chats: Chat[]): number | undefined {
-  const costs = chats.flatMap((c) => c.messages.filter((m) => m.role === "assistant" && m.agentId === who && !m.council && !m.trip && !m.error && m.cost).map((m) => m.cost!));
-  if (costs.length < 3) return undefined;
-  costs.sort((a, b) => a - b);
-  return costs[Math.floor((costs.length - 1) / 2)];
-}
 
 const COMMON = new Set(
   "about after again all also and any are ask asked been before best better between but can could did does doing done each every few find for from get gets getting give going good got had has have help her here him his how into its just keep know less let like list long look made make makes making many maybe more most much need new next not now off one only other our out over own part place plan put quick really right same say see should show some still such sure take tell than thank thanks that the their them then there these they thing things think this time today tomorrow too try two under until use used using very want was way week well were what when where which while who why will with work works would write year years yes yet you your".split(" "),

@@ -1,0 +1,134 @@
+/* The workspace. Everything made here sits on a dark ground of its own (--stage): --dip is a step down into it, --up a step
+   out of it. The app keeps its own looks on purpose: it isn't part of Wayfold. */
+.bench {
+  --stage: #1f1f22;
+  --dip: #131315; --up: color-mix(in oklab, #fff 15%, var(--stage)); --dim: color-mix(in oklab, #fff 84%, var(--stage));
+  --code: #eef6f4; --code-c: color-mix(in oklab, #fff 72%, var(--stage));
+  --code-s: #ffe08a; --code-k: #ffc4a3; --code-f: #a9dcff; --code-t: #a9dcff; --code-a: #c9e8a6; --code-n: #ffb8d4; --rule: color-mix(in oklab, #fff 68%, var(--stage));
+  --plus: color-mix(in oklab, #a8f0c0 17%, var(--dip)); --minus: color-mix(in oklab, #ff5c6c 30%, var(--dip));
+  flex: 1; display: flex; flex-direction: column; border-radius: var(--r); background: var(--stage); color: #fff; overflow: clip;
+}
+/* Buttons and rings on the ground. Not the sheets that open from here, which are ordinary ones. */
+.bench > header, .bench-live, .bench-files { --c: #fff; --quiet: var(--up); --press: var(--up); }
+.bench :is(.bench-code, .app-frame iframe):focus-visible { outline: 2.5px solid #fff; outline-offset: -3px; border-radius: 10px; }
+
+.bench > header { flex: none; display: flex; align-items: center; gap: 2px; padding: 7px 8px; container: bench-bar / inline-size; }
+.bench > header .gap { flex: 1; }
+.bench > header > :not(.gap) { flex: none; }
+.bench > header .seg { margin-right: 4px; gap: 0; grid-auto-columns: auto; border-radius: var(--r2); background: var(--dip); }
+.bench > header .seg button { min-height: 32px; padding: 0 13px; border-radius: 7px; font-size: 14px; color: #fff; }
+.bench > header .seg [aria-pressed="true"] { background: #636368; color: #fff; }
+.bench :is(header, .bench-live, .bench-files) .btn { min-height: 38px; padding: 0 10px; font-size: 14px; gap: 7px; color: #fff; }
+.bench > header .btn.on { background: var(--up); }
+.bench > header .which { gap: 4px; line-height: 1.15; text-align: left; } .bench > header p.which { padding: 0 10px; font-size: 14px; font-weight: 600; }
+.bench > header .which small { display: block; font-size: 13px; font-weight: 400; color: var(--dim); }
+.bench > header .ib { width: 38px; height: 38px; }
+.bench > header .tight { display: none; } .bench > header .ib.tight svg { stroke-width: 3; }
+@container bench-bar (max-width: 655px) {
+  .bench > header .roomy { display: none; }
+  .bench > header .btn.tight, .bench > header .btn .tight { display: revert; } .bench > header .ib.tight { display: grid; }
+}
+@container bench-bar (max-width: 400px) {
+  .bench > header .seg { margin: 0; } .bench > header .seg button { padding: 0 8px; }
+  .bench > header .which { padding: 0 3px 0 7px; gap: 1px; } .bench.at-full > header .which { display: none; } .bench > header .which svg { width: 14px; }
+}
+@container bench-bar (max-width: 359px) { /* most phones: everything still fits, just */
+  .bench > header .seg button { padding: 0 6px; } .bench > header > :not(.gap, :first-child) { margin-left: -2px; }
+  .bench > header .which.long { display: none; }
+}
+@container bench-bar (max-width: 337px) { .bench > header .seg:has(:nth-child(3)) ~ .which { display: none; } } /* it's behind the three dots */
+
+.bench-in { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 8px 8px; }
+
+/* ---------- the app ---------- */
+
+.app-view { position: relative; flex: 1 1 0; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--panel); color: var(--ink); }
+.app-frame { position: relative; height: 100%; }
+.app-frame::before { content: ""; position: absolute; inset: 1px; border-radius: 9px; background: #fff; } /* for an app with no ground of its own */
+.app-frame:empty::before { content: none; }
+.app-frame iframe { position: relative; display: block; width: 100%; height: 100%; border: 0; }
+/* Out of sight at the size it had: an app that is taken off the page, or squeezed to nothing, would notice. */
+.app-view.away { position: absolute; inset: 0 8px 8px; visibility: hidden; }
+.app-view.small { flex: none; height: 300px; }
+.app-view.small iframe { width: calc(100% / var(--z, 1)); height: calc(100% / var(--z, 1)); transform: scale(var(--z, 1)); transform-origin: 0 0; }
+.app-say { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; overflow: auto; }
+.app-say p { max-width: 30ch; font-size: 17px; line-height: 1.4; text-wrap: balance; }
+.app-say div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.app-full { position: absolute; inset: 0 0 auto; padding: 8px 12px; background: var(--deep); color: var(--deep-ink); font-size: 14px; line-height: 1.35; }
+
+.bench-problem { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 10px 10px 14px; border-radius: 10px; background: var(--panel); color: var(--ink); }
+.bench-problem > svg, .bench-problem b { color: var(--bad); }
+.bench-problem p { flex: 1 1 200px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.bench-problem b { font-weight: 600; }
+
+/* ---------- the work ---------- */
+
+.bench-live { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; }
+.bench-live:is(.deep, .away) { background: var(--dip); }
+.app-view:not(.away) ~ .bench-live { flex: 0 0 41%; } .app-view ~ .bench-live.away { flex: none; }
+.bench-now { flex: none; display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 3px 13px; font-size: 14px; line-height: 1.35; }
+.bench-now .ring { width: 14px; height: 14px; border-color: rgb(255 255 255 / .3); border-top-color: #fff; }
+.bench-now p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bench-now b { font-weight: 600; } .bench-now span { margin-left: 4px; color: var(--dim); }
+.inline .bench-now { min-height: 50px; } .inline .bench-now span { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.bench-now small { flex: none; font: 400 13px/1 var(--mono); color: var(--dim); }
+.bench-now .btn { flex: none; margin-right: -9px; background: var(--up); }
+.bench-room { flex: 1; min-height: 0; padding: 10px; border-radius: 10px; background: var(--dip); }
+/* The test is drawn over this as large as it fits, 390 by 700. No larger: it would be blurred. */
+.bench-room > div { position: relative; left: max(0px, 50% - 195px); top: max(0px, 50% - 350px); height: 100%; max-width: 390px; max-height: 700px; display: grid; place-content: center; padding: 14px; text-align: center; color: var(--dim); font-size: 15px; }
+#wf-lab iframe { clip-path: inset(1px round 10px); } /* 1px: the white it stands on shows at the edges of a dark app */
+
+/* ---------- code ---------- */
+
+.bench-page { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; background: var(--dip); overflow: hidden; }
+.bench-files { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 6px 4px; }
+.bench-files > div { flex: 1; display: flex; gap: 2px; overflow: hidden; font: 500 13px/1.2 var(--mono); }
+.bench-files > div button { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 9px; border-radius: 7px; font: inherit; white-space: nowrap; color: #fff; }
+.bench-files > div :is([aria-pressed="true"], .pick) { background: var(--up); }
+.bench-files .pick span { overflow: hidden; text-overflow: ellipsis; }
+.bench-files > .btn { flex: none; }
+.bench-note { flex: none; padding: 4px 16px 8px; font-size: 14px; color: var(--dim); }
+.bench-note:first-child { padding-top: 13px; }
+.bench-note + .bench-note { padding-top: 0; }
+.bench-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #fff; overflow-wrap: anywhere; }
+
+.bench-code { flex: 1; min-height: 0; overflow: auto; overscroll-behavior-x: contain; padding: 2px 0 12px; font: 400 13px/21px var(--mono); tab-size: 2; color: var(--code); scrollbar-width: thin; scrollbar-color: var(--up) transparent; }
+.bench-code code { font: inherit; white-space: pre; padding-right: 16px; }
+.bench-code :is(.piece, .line) { display: grid; min-width: 100%; width: max-content; }
+.bench-code .piece { position: relative; grid-template-columns: auto 1fr; }
+.bench-code .mark { position: absolute; inset: 0 0 auto; height: 21px; background: var(--plus); } .bench-code .piece > code { position: relative; }
+.bench-code :is(.piece, .line) > span { position: sticky; left: 0; min-width: calc(4ch + 16px); padding: 0 14px 0 2px; text-align: right; white-space: pre; background: var(--dip); color: var(--rule); user-select: none; -webkit-user-select: none; }
+.bench-code .caret { width: 7px; height: 15px; margin: 0 0 0 1px; border-radius: 1px; vertical-align: -3px; }
+.bench-code code i:not(.caret) { font-style: normal; }
+
+.bench-code section { width: max-content; min-width: 100%; padding-bottom: 18px; }
+.bench-code h3 { position: sticky; left: 0; width: fit-content; padding: 4px 16px 6px; font: 600 14px/1.4 var(--mono); color: #fff; }
+.bench-code h3 span { margin-left: 8px; font-weight: 400; color: var(--dim); }
+.bench-code .line { grid-template-columns: auto 2ch 1fr; text-decoration: none; }
+.bench-code .line b { font-weight: 600; user-select: none; -webkit-user-select: none; }
+.bench-code ins, .bench-code ins.line > span { background: var(--plus); color: #fff; } .bench-code del, .bench-code del.line > span { background: var(--minus); color: #fff; }
+.bench-code hr { width: 100%; height: 0; margin: 9px 0; border: 0; border-top: 1px solid var(--up); }
+.bench-versions .row-icon { display: none; } .bench-versions .row-text { grid-template-columns: minmax(0, 1fr); }
+.bench-versions small span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- where it sits ---------- */
+
+.bench.inline { flex: none; height: max(300px, min(540px, 62dvh)); margin: 12px 0; }
+/* Under the log, while it works: short, so the log can be read above it. There is nothing to choose from yet the first time. */
+.bench.inline.at-work:not(.at-full) { height: max(270px, min(400px, 44dvh)); } .bench.inline.first > header { display: none; } .bench.inline.first .bench-in { padding-top: 8px; }
+.bench.at-full { position: fixed; inset: var(--vvtop, 0) 0 auto; z-index: 15; height: var(--vvh, 100dvh); margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-radius: 0; }
+
+@media (hover: hover) {
+  .bench > header .seg button:not([aria-pressed="true"]):hover, .bench-files > div button:hover { background: var(--up); }
+}
+@media (pointer: coarse) {
+  .bench > header .seg button, .bench :is(header, .bench-live, .bench-files) .btn, .bench-files > div button { min-height: 44px; }
+  .bench > header .ib { width: 42px; height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-frame iframe { animation: appear .2s ease-out; }
+  @keyframes appear { from { opacity: 0; } }
+}
+@media (forced-colors: active) { .bench, .bench-page, .bench-live, .app-view { border: 1px solid CanvasText; } }
+
+.bench > header .btn { min-width: 44px; }

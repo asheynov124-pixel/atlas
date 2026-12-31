@@ -51,7 +51,7 @@ export const useSyncExternalStore = (listen, get) => { const c = cell(() => ({})
 `;
 const REACT = "data:text/javascript," + encodeURIComponent(HOOKS);
 registerHooks({
-  resolve: (spec, context, next) => (spec === "react" && context.parentURL?.includes("/src/components/") ? { url: REACT, shortCircuit: true } : next(spec, context)),
+  resolve: (spec, context, next) => (spec === "react" && context.parentURL?.includes("/src/") ? { url: REACT, shortCircuit: true } : next(spec, context)),
 });
 
 const every = globalThis.setInterval;
@@ -60,12 +60,15 @@ globalThis.setInterval = (...a) => every(...a).unref(); // the app's clock shoul
 const stored = new Map();
 globalThis.localStorage ??= { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, String(v)), removeItem: (k) => void stored.delete(k) };
 globalThis.requestAnimationFrame ??= (f) => setTimeout(f, 0);
-globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), location: {}, scrollY: 0 });
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+globalThis.IntersectionObserver ??= globalThis.ResizeObserver;
+globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), location: {}, scrollY: 0 });
 globalThis.document = Object.assign(new EventTarget(), {
   visibilityState: "visible",
   getElementById: () => null,
   querySelector: () => null,
-  documentElement: { classList: { add() {}, remove() {}, toggle() {} }, style: { setProperty() {} } },
+  querySelectorAll: () => [],
+  documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, style: { setProperty() {} } },
 });
 
 /** Requests to /api/chat, newest last. Each can be answered a line at a time. */

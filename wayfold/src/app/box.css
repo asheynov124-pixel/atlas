@@ -1,0 +1,60 @@
+/* The message box: your words, and under them everything that shapes the answer. */
+.box { container: box / inline-size; flex: none; display: flex; flex-direction: column; border-radius: 30px; transition: outline-color var(--t); overflow: hidden; outline: 2px solid transparent; }
+.box:focus-within { outline-color: color-mix(in srgb, var(--go) 80%, transparent); }
+.box-words { flex: none; display: grid; overflow-y: auto; overscroll-behavior: contain; padding: 19px 21px 4px; max-height: 40dvh; cursor: text; scrollbar-width: thin; }
+.box-words > * { grid-area: 1 / 1; font: 400 19px/1.38 var(--sans); letter-spacing: -.014em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mirror { visibility: hidden; pointer-events: none; }
+.box-words textarea { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; caret-color: var(--go); resize: none; overflow: hidden; position: relative; }
+.mirror mark { visibility: visible; color: transparent; border-radius: 4px; background: color-mix(in oklab, var(--tile) 22%, transparent); box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--tile) 22%, transparent); }
+.box-rail { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px; }
+.box-gap { flex: 1; } .box-rail > * { flex-shrink: 0; } .box-rail > .box-note { flex-shrink: 1; }
+.box-rail > .ib { width: 42px; height: 42px; }
+.tool { position: relative; flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px; border-radius: 99px; font-size: 15.5px; font-weight: 550; letter-spacing: -.012em; white-space: nowrap; transition: background-color var(--t); }
+.tool > svg:last-child:not(:first-child) { opacity: .55; margin-left: -2px; } .tool .badge, .think .levels { display: none; }
+.tool.set { color: var(--link); font-weight: 620; }
+.box-rail :is(.ib, .tool, .btn)::after { content: ""; position: absolute; inset: -4px 0; } .box-rail :is(.ib, .btn) { position: relative; } /* a finger's height */
+.box .send { min-height: 44px; margin-left: 2px; }
+.box .send:disabled { opacity: 1; background: var(--press); color: var(--soft); }
+.send.round { width: 44px; padding: 0; } .send.round > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .send svg { stroke-width: 2.5; }
+.send:not(.round) svg { display: none; }
+.box .stop-it { min-height: 40px; margin-left: 2px; padding: 0 14px; background: var(--ink); color: var(--panel); } .stop-it svg { fill: currentColor; }
+.box-note { flex: 1; padding: 0 8px; font-size: 14.5px; line-height: 1.35; color: var(--soft); }
+.docked { border-radius: 27px; }
+.docked .box-words { padding: 12px 17px 0; max-height: 30dvh; } .docked .box-words > * { font-size: 17px; } .typing .docked .box-words { max-height: calc(var(--vvh, 100dvh) * .3); }
+@media (hover: hover) {
+  .tool:hover, .box-rail > .ib:hover { background: var(--press); }
+  .stop-it:not(:disabled):hover { background: color-mix(in oklab, var(--ink) 84%, var(--panel)) !important; }
+}
+
+/* What you've added, over your words */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; max-height: 26dvh; overflow-y: auto; } .typing .docked .chips { max-height: calc(var(--vvh, 100dvh) * .2); }
+.chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px; padding-left: 13px; border-radius: 20px; background: var(--quiet); font-size: 14.5px; }
+.chip > span:not(.ring) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 4px 0; } .chip:not(:has(button)) { padding-right: 12px; }
+.file { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 12px 6px 6px; border-radius: 14px; background: var(--quiet); font-size: 14.5px; position: relative; }
+.file-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: var(--raise); color: var(--soft); }
+.file .row-text { max-width: 230px; } .file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file small { font-size: 13px; }
+.file.pic:has(img) { padding: 0; background: none; }
+.file img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 14px; }
+.file .drop { margin: -6px -12px -6px 0; } .file.pic .drop { position: absolute; top: 0; right: 0; margin: 0; }
+.file.pic .drop svg { padding: 3px; width: 22px; height: 22px; border-radius: 50%; background: rgb(0 0 0 / .62); color: #fff; }
+img.big { display: block; max-width: 100%; max-height: 70dvh; margin: 0 auto 8px; border-radius: 10px; }
+
+/* Less room, on a phone or beside the workspace. Skills are behind the + there, and the bars say how hard it thinks unless you've changed it. */
+@container box (max-width: 560px) {
+  .tool { padding: 0 7px; gap: 5px; } .tool.skill { display: none; }
+  .box-rail > .who-btn { flex-shrink: 1; min-width: 40px; overflow: hidden; } .who-btn > span:not(.badge) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .box-rail:has(.stop-it, .send:not(.round)) .think, .why { display: none; }
+  .box-rail:has(.box-note) { flex-wrap: wrap; } .box-note { order: -1; flex: 0 0 100%; padding: 2px 10px 6px; }
+  .box-rail:has(.box-note) .who-btn { margin-right: auto; }
+}
+@container box (max-width: 349px) {
+  .box-rail { gap: 2px; } .box-rail:not(.short) .think > span:not(.levels), .box-rail:not(.short) .think > svg { display: none; } .box-rail:not(.short) .think .levels { display: flex; }
+  .box-rail:has(.stop-it):has(.send) .who-btn { flex: none; padding: 0 8px; } .box-rail:has(.stop-it):has(.send) .who-btn > :not(.badge) { display: none; } .box-rail:has(.stop-it):has(.send) .who-btn > .badge { display: grid; }
+}
+
+/* Sending from the front page on a computer: the box moves to its place in the chat. */
+.sending .main.on .box { view-transition-name: box; }
+::view-transition-group(box) { animation-duration: .28s; animation-timing-function: cubic-bezier(.3, .7, .2, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+::view-transition-old(box) { display: none; }
+::view-transition-new(box) { animation: none; width: 100%; height: 100%; object-fit: none; object-position: 0 100%; overflow: clip; }

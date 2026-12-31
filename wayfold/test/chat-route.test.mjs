@@ -7,6 +7,8 @@ import { fakeClaude, oneWord, refuse, sse } from "./helpers/fake-claude.mjs";
 const claude = await fakeClaude();
 const { POST: chat } = await import("../src/app/api/chat/route.ts");
 const { POST: check } = await import("../src/app/api/check/route.ts");
+const { skillsPack } = await import("../src/lib/skills-server.ts");
+const { doStop } = await import("../src/lib/trip-server.ts");
 after(claude.close);
 
 const post = (route, body, signal) => route(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify(body), signal }));
@@ -181,11 +183,264 @@ test("your notes go to the crew, and your name isn't in the code", async (t) => 
   assert.match(system(claude.seen.at(-1)), /The user is Robin\./);
 });
 
-test("the verdict is written by nobody on the crew, in a set shape", async () => {
+test("the verdict is written by none of the three, in a set shape", async () => {
   claude.script.push(reply("Rent for now.", 10, 10));
   await events(await post(chat, ask("Read the three takes and give me the verdict.", { agentId: "blip", model: "sonnet", mode: "verdict" })));
   const body = claude.seen.at(-1);
   assert.match(system(body), /make one call for the user/);
-  assert.doesNotMatch(system(body), /You are Blip/);
+  assert.doesNotMatch(system(body), /You are the everyday helper/);
   assert.ok(!body.tools?.length);
+});
+
+// Searches and sources
+
+const page = (n, more) => ({ url: `https://site${n}.com/a`, title: `Page ${n}`, ...more });
+const cite = (n, cited_text = `Words from page ${n}.`) => ({ ...page(n), cited_text });
+const said = (out) => out.map((l) => l.t ?? "").join("");
+const written = (script) => (res) => {
+  const s = sse(res);
+  s.start(10);
+  script(s);
+  s.end("end_turn", { input_tokens: 10, output_tokens: 10 });
+};
+
+test("each search says what it asked, then what came back", async () => {
+  claude.script.push(
+    written((s) => {
+      s.look("srv_1", "solid-state batteries 2026");
+      s.back("srv_1", Array.from({ length: 10 }, (_, i) => page(i)));
+      s.look("srv_2", "who makes them");
+      s.back("srv_2", "max_uses_exceeded");
+      s.text("Not yet.");
+    }),
+  );
+  const out = await events(await post(chat, ask("research this", { agentId: "voss" })));
+  const told = out.filter((l) => l.q || l.did || (l.st && l.st !== "Thinking")).map(({ spent, ...l }) => l);
+  assert.ok(out.every((l) => typeof l.spent === "number"));
+  assert.deepEqual(told, [
+    { st: "Searching the web" },
+    { q: "solid-state batteries 2026" },
+    { st: "Reading sources" },
+    { did: { k: "search", q: "solid-state batteries 2026", found: 10, pages: [0, 1, 2, 3, 4, 5].map((n) => page(n)) } },
+    { st: "Searching the web" },
+    { q: "who makes them" },
+    { st: "Reading sources" },
+    { did: { k: "search", q: "who makes them", found: 0, pages: [] } },
+  ]);
+  assert.deepEqual(out.at(-1).sources, [0, 1, 2, 3, 4, 5].map((n) => page(n)), "nothing was cited, so these are the first few found");
+});
+
+test("claims are numbered in the order pages are first cited, and the sources follow the same order", async () => {
+  claude.script.push(
+    written((s) => {
+      s.text("Toyota says 2027", [cite(2), cite(5)]);
+      s.text(", and ");
+      s.text("so does Samsung", [cite(5, "Something else on page 5.")]);
+      s.text(". ");
+      s.text("Prices are high", [cite(2), { url: "https://x.com/a (b)", title: "", cited_text: `${"word ".repeat(60)}` }]);
+      s.text(".");
+    }),
+  );
+  const out = await events(await post(chat, ask("research this", { agentId: "voss" })));
+  assert.equal(
+    said(out),
+    "Toyota says 2027 [1](https://site2.com/a) [2](https://site5.com/a), and so does Samsung. Prices are high [1](https://site2.com/a) [3](https://x.com/a%20%28b%29).",
+  );
+  const { sources } = out.at(-1);
+  assert.deepEqual(sources.map((s) => [s.url, s.title]), [["https://site2.com/a", "Page 2"], ["https://site5.com/a", "Page 5"], ["https://x.com/a (b)", "x.com"]]);
+  assert.equal(sources[1].quote, "Words from page 5.", "the first words cited from it");
+  assert.match(sources[2].quote, /word…$/);
+  assert.ok(sources[2].quote.length <= 220);
+});
+
+test("what words rest on is understood when it comes with them all at once", async () => {
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "rate");
+    s.back("s1", [{ url: "https://a.com/x", title: "A" }]);
+    s.open({ type: "text", text: "", citations: [{ type: "web_search_result_location", url: "https://a.com/x", title: "A", cited_text: "It is 5.", encrypted_index: "x" }] });
+    s.add({ type: "text_delta", text: "Five" });
+    s.close();
+    s.end("end_turn", { input_tokens: 10, output_tokens: 5 });
+  });
+  const out = await events(await post(chat, ask("rate?", { agentId: "voss" })));
+  assert.equal(out.map((l) => l.t ?? "").join(""), "Five [1](https://a.com/x)");
+  assert.deepEqual(out.at(-1).sources, [{ url: "https://a.com/x", title: "A", quote: "It is 5." }]);
+});
+
+test("a search with nothing cited is noted in the log, without a word of what was asked or said", async (t) => {
+  const lines = [];
+  t.mock.method(console, "warn", (...a) => lines.push(a.join(" ")));
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.look("s1", "private words");
+    s.back("s1", [{ url: "https://a.com/x", title: "Secret title" }]);
+    s.text("An answer.");
+    s.end("end_turn", { input_tokens: 10, output_tokens: 5 });
+  });
+  await events(await post(chat, ask("private question", { agentId: "voss" })));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /nothing was cited.*web_search_tool_result/);
+  assert.doesNotMatch(lines[0], /private|Secret|answer\.|a\.com/i);
+});
+
+test("whoever searches marks the end of the question, so going back over it is cheap. Quick searches less", async () => {
+  const before = claude.seen.length;
+  claude.script.push(reply("Yes.", 10, 5), reply("Yes.", 10, 5), reply("Yes.", 10, 5));
+  await events(await post(chat, ask("rate?", { agentId: "voss" })));
+  await events(await post(chat, ask("rate?", { agentId: "voss", thinking: "quick" })));
+  await events(await post(chat, ask("rate?", { agentId: "quill" })));
+  const [usual, quick, none] = claude.seen.slice(before);
+  assert.deepEqual(usual.messages.at(-1).content, [{ type: "text", text: "rate?", cache_control: { type: "ephemeral" } }]);
+  assert.ok(usual.tools[0].max_uses > 2);
+  assert.equal(quick.tools[0].max_uses, 2);
+  assert.equal(none.messages.at(-1).content, "rate?");
+});
+
+test("numbers carry on after a pause, and none points at a source that isn't listed", async () => {
+  const some = (from, to) => (s) => {
+    for (let n = from; n <= to; n++) s.text(`Claim ${n}`, [cite(n)]);
+  };
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    some(1, 13)(s);
+    s.end("pause_turn", { input_tokens: 10, output_tokens: 10 });
+  }, written(some(14, 24)));
+  const out = await events(await post(chat, ask("research this", { agentId: "voss" })));
+  const { sources } = out.at(-1);
+  assert.equal(sources.length, 20);
+  const marks = [...said(out).matchAll(/ \[(\d+)\]\(([^)]*)\)/g)];
+  assert.deepEqual(marks.map((m) => Number(m[1])), Array.from({ length: 20 }, (_, i) => i + 1));
+  for (const [, n, url] of marks) assert.equal(sources[n - 1].url, url);
+});
+
+test("a researcher isn't asked for links of its own, except in three takes, which don't search", async () => {
+  claude.script.push(reply("Hi.", 1, 1), reply("Hi.", 1, 1));
+  await events(await post(chat, ask("research this", { agentId: "voss" })));
+  assert.doesNotMatch(system(claude.seen.at(-1)), /Link sources inline/);
+  assert.match(system(claude.seen.at(-1)), /don't write links or source numbers yourself/);
+  await events(await post(chat, ask("research this", { agentId: "voss", mode: "council" })));
+  assert.doesNotMatch(system(claude.seen.at(-1)), /numbered link/);
+});
+
+test("on a trip there are no numbers, so a researcher puts in the links", async () => {
+  claude.script.push(reply("Alfama.", 1, 1));
+  const trip = { name: "Lisbon", goal: "Four days", stops: [{ who: "voss", task: "Find sights" }], you: { name: "", notes: "" } };
+  await doStop({ trip, i: 0, sofar: "", left: 5 }, async () => {}, new AbortController().signal);
+  assert.match(system(claude.seen.at(-1)), /Link sources inline at the claim they support/);
+  assert.doesNotMatch(system(claude.seen.at(-1)), /numbered link/);
+});
+
+// Builds
+
+const today = new Date().toISOString().slice(0, 10);
+const build = (more) => ({ id: "11111111-2222", day: today, files: [], version: 0, steps: [], spent: 0, wrap: false, again: false, ...more });
+const ran = (n) => ({
+  content: [{ type: "thinking", thinking: "", signature: "sig==" }, { type: "tool_use", id: `t${n}`, name: "run_app", input: {} }],
+  results: [{ id: `t${n}`, text: "It started." }],
+});
+const useTool = (res) => {
+  const s = sse(res);
+  s.start(1000);
+  s.call("t9", "write_file", { path: "index.html", content: "<p>Hi" });
+  s.end("tool_use", { input_tokens: 1000, output_tokens: 100 });
+};
+
+test("Build works a turn at a time, with its own tools", async () => {
+  claude.script.push(oneWord("chassis"), useTool, reply("It works.", 1000, 100));
+  const first = await events(await post(chat, ask("Build me an app", { agentId: "auto", build: build() })));
+  assert.deepEqual([first[0].agent, first[0].model], ["chassis", "sonnet"]);
+  assert.ok(first.some((l) => l.tool === "write_file"));
+  const { turn, spent } = first.at(-1);
+  assert.deepEqual(turn.content[0].input, { path: "index.html", content: "<p>Hi" });
+  near(spent, (1000 * 2 + 100 * 10 + 500 * 0.1 + 5 * 0.5) / 1e6);
+
+  const steps = [{ content: turn.content, results: [{ id: "t9", text: "Created index.html, 1 line." }] }];
+  const last = await events(await post(chat, ask("Build me an app", { agentId: "chassis", model: "sonnet", build: build({ steps, spent }) })));
+  assert.deepEqual(last.at(-1), { done: true, cost: last.at(-1).spent, model: "sonnet", spent: last.at(-1).spent });
+  near(last.at(-1).cost, spent + (1000 * 2 + 100 * 10) / 1e6);
+
+  const [a, b] = claude.seen.slice(-2);
+  assert.deepEqual([a.system, a.tools], [b.system, b.tools], "what Claude read first is the same in both turns");
+  assert.deepEqual(b.messages.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.deepEqual([a.output_config.effort, a.max_tokens], ["medium", 32000]);
+  assert.match(system(a), /with four tools/);
+  assert.doesNotMatch(system(a), /ONE complete HTML file/);
+});
+
+test("a build has at most four cache marks, and room for a longer try", async () => {
+  claude.script.push(useTool);
+  const file = { kind: "image", name: "menu.jpg", type: "image/jpeg", data: "QUJD" };
+  const messages = [{ role: "user", content: "Look", files: [file] }, { role: "assistant", content: "Nice." }, { role: "user", content: "Make it an app" }];
+  await events(await post(chat, { agentId: "chassis", messages, build: build({ steps: [ran(1), ran(2)], files: [{ path: "index.html", text: "<p>" }], version: 1, again: true }) }));
+  assert.equal(JSON.stringify(claude.seen.at(-1)).match(/"cache_control":\{/g).length, 4);
+  assert.equal(claude.seen.at(-1).max_tokens, 64000);
+});
+
+test("the date in a build is the day it was asked for", async () => {
+  claude.script.push(useTool);
+  const yesterday = new Date(Date.now() - 24 * 3600_000).toISOString().slice(0, 10);
+  await events(await post(chat, ask("Build me an app", { agentId: "chassis", build: build({ day: yesterday }) })));
+  assert.match(system(claude.seen.at(-1)), new RegExp(`Today is \\w+, \\w+ ${Number(yesterday.slice(8))}, ${yesterday.slice(0, 4)}\\.`));
+});
+
+test("a build that got out of step is refused before it costs anything", async (t) => {
+  quietly(t);
+  const before = claude.seen.length;
+  const res = await post(chat, ask("Build me an app", { agentId: "auto", build: build({ day: "2020-01-01" }) }));
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, "This build got out of step. Send your message again.");
+  assert.equal(claude.seen.length, before);
+});
+
+test("without a build, in three takes, or with someone else, all is as it was", async () => {
+  const asks = [{ agentId: "chassis" }, { agentId: "chassis", mode: "council", build: build() }, { agentId: "blip", build: build() }];
+  for (const more of asks) {
+    claude.script.push(reply("Here it is.", 10, 10));
+    const out = await events(await post(chat, ask("Build me an app", more)));
+    const body = claude.seen.at(-1);
+    assert.ok(!body.tools && !body.tool_choice, JSON.stringify(more));
+    assert.doesNotMatch(system(body), /with four tools/);
+    assert.deepEqual(out.at(-1).sources, []);
+  }
+  assert.match(system(claude.seen.at(-3)), /ONE complete HTML file/);
+  assert.equal(claude.seen.at(-3).output_config.effort, "xhigh");
+});
+
+test("stopping a build ends the request to Claude, quietly", async (t) => {
+  const log = quietly(t);
+  const gone = new AbortController();
+  let closed = false;
+  claude.script.push((res) => {
+    const s = sse(res);
+    s.start(10);
+    s.open({ type: "tool_use", id: "t1", name: "write_file", input: {} });
+    s.add({ type: "input_json_delta", partial_json: '{"path":"a.js"' });
+    res.on("close", () => (closed = true));
+  });
+  const res = await post(chat, ask("Build me an app", { agentId: "chassis", build: build() }), gone.signal);
+  const reader = res.body.getReader();
+  let text = "";
+  while (!text.includes("a.js")) text += new TextDecoder().decode((await reader.read()).value);
+  const before = claude.seen.length;
+  gone.abort();
+  await until(() => closed);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(claude.seen.length, before, "and it isn't asked for again");
+  assert.deepEqual(log, []);
+});
+
+test("a skill knows whether it has the build tools", async () => {
+  const pack = skillsPack();
+  pack.index.push({ id: "made-up", name: "Made up" });
+  pack.bodies["made-up"] = "Do it neatly.";
+  claude.script.push(reply("Ok.", 1, 1), useTool);
+  await events(await post(chat, ask("Build me an app", { agentId: "chassis", skillId: "made-up" })));
+  assert.match(system(claude.seen.at(-1)), /can't run scripts, open files/);
+  await events(await post(chat, ask("Build me an app", { agentId: "chassis", skillId: "made-up", build: build() })));
+  assert.match(system(claude.seen.at(-1)), /You have only the four build tools here\. Do every step[\s\S]*Do it neatly\./);
+  assert.doesNotMatch(system(claude.seen.at(-1)), /can't run scripts/);
 });

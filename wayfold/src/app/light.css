@@ -1,0 +1,45 @@
+/* The light. Every page opens under the same sky, and the message box sits on its horizon. It follows the time of day:
+   daylight.ts puts data-light on the page. --sky is the top, which is also the colour of the bars; --l1 to --l6 run down to the horizon. */
+:root, [data-light="dawn"] { --sky: #0a2048; --l1: #103472; --l2: #1f5cb8; --l3: #6fa3e6; --l4: #cfdcf2; --l5: #ffe3c0; --l6: #fff6e8; --wash: 255 226 190; --sun: 24%; }
+[data-light="noon"] { --sky: #003f7a; --l1: #0054a0; --l2: #0067b8; --l3: #45aeea; --l4: #8fd2f6; --l5: #c6ebfd; --l6: #fff; --wash: 178 224 250; --sun: 50%; }
+[data-light="dusk"] { --sky: #17143a; --l1: #2a1f58; --l2: #593069; --l3: #c25a62; --l4: #f2976a; --l5: #ffc98c; --l6: #fff0d6; --wash: 255 206 156; --sun: 76%; }
+[data-light="night"] { --sky: #070f22; --l1: #0c2048; --l2: #143d78; --l3: #2f70be; --l4: #6ea9e8; --l5: #b3d5fb; --l6: #f0f7ff; --wash: 176 208 246; --sun: 64%; }
+@media (prefers-color-scheme: dark) { :root, [data-light] { --sky: #070f22; --l1: #0a1a3a; --l2: #0f2f5e; --l3: #1f5da4; --l4: #3c7dca; --l5: #6aa8ec; --l6: #cfe4ff; --wash: 30 84 154; --sun: 64%; } }
+
+/* What stands in the light: the words at the top of a page. The sky is as tall as they are, plus --dip, which is how far
+   down behind the box the horizon lies. --fall is the room under it for the light that spills on the ground. */
+.sky { --dip: 72px; --fall: 210px; --fade: 46px; --rx: 780px; --ry: 300px; position: relative; flex: none; color: #fff; }
+.light { position: absolute; inset: 0 0 calc(-1 * (var(--dip) + var(--fall))); overflow: hidden; pointer-events: none; z-index: -1; }
+.scroll, .rail, .login { isolation: isolate; } /* the light lies on the ground of the page, under everything else on it */
+.light i { position: absolute; inset: 0; }
+.spill { background: radial-gradient(calc(var(--rx) * .62) calc(var(--fall) * .94) at var(--sun) calc(100% - var(--fall)), rgb(var(--wash) / .72), rgb(var(--wash) / .5) 30%, rgb(var(--wash) / .22) 62%, rgb(var(--wash) / .06) 85%, rgb(var(--wash) / 0)); }
+.air { --y: calc(100% - var(--fall)); mask-image: linear-gradient(#000 calc(var(--y) - var(--fade)), rgb(0 0 0 / .82) calc(var(--y) - var(--fade) * .5), rgb(0 0 0 / .4) var(--y), rgb(0 0 0 / .1) calc(var(--y) + var(--fade) * .5), transparent calc(var(--y) + var(--fade))); }
+.light .sun { inset: -40px -8% 0; background: radial-gradient(var(--rx) var(--ry) at calc(6.9% + var(--sun) * .862) calc(100% - var(--fall) - 8px), var(--l6), var(--l5) 7%, var(--l4) 13%, var(--l3) 20%, var(--l2) 32%, var(--l1) 60%, var(--sky)); }
+.air::after { content: ""; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(var(--sky), transparent); } /* it meets the bar above without a seam */
+.light .grain { inset: 0 0 var(--fall); background: url(./grain.png) 0 0 / 128px; opacity: .13; mask-image: linear-gradient(transparent, #000 90px, #000 70%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .sun { animation: rise 1.1s cubic-bezier(.2, .7, .1, 1) both; }
+  .spill { animation: spill 1.1s ease-out both; }
+  @keyframes rise { from { transform: translateY(36px); } } @keyframes spill { from { opacity: 0; } }
+}
+@media (forced-colors: active) { .light { display: none; } }
+
+/* The bars at the top are the top of the sky. On a page with its name in the sky, the bar says it once you've scrolled past. */
+.app { --onsky: rgb(255 255 255 / .78); }
+:is(.main, .home, .chat-side, .rail) > .bar { position: relative; z-index: 3; background: var(--sky); color: #fff; }
+:is(.main, .home, .chat-side) > .bar :is(.ib, .btn.bare, .pill) { color: #fff; }
+.main .bar .btn:not(.bare, .go) { background: rgb(255 255 255 / .16); color: #fff; }
+@media (hover: hover) { .main .bar :is(.ib, .btn, .pill):not(:disabled):hover { background: rgb(255 255 255 / .16) !important; } }
+:is(.main, .rail) > .bar :focus-visible, .home > .bar :focus-visible, .chat-side > .bar :focus-visible, .sky :focus-visible { outline-color: #fff; }
+.main > .bar h1.low, .chat-side > .bar h1 { transition: opacity .2s; } .main:not([data-low]) :is(h1.low, .chat-title) { opacity: 0; }
+.bar .me > span { background: none; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .6); color: #fff; font-size: 14px; } .bar .me > .dot { border-color: var(--sky); }
+.sky-in { padding: 14px 22px 30px; }
+.sky-name { font-size: 38px; line-height: 1.08; font-weight: 700; letter-spacing: -.038em; text-wrap: balance; overflow-wrap: anywhere; }
+.sky-say { margin-top: 8px; font-size: 17px; line-height: 1.4; letter-spacing: -.01em; color: #fff; text-wrap: pretty; }
+.main:is(.wide, .mid) .sky { --rx: 1500px; --ry: 310px; --dip: 74px; --fall: 300px; --fade: 56px; } .main:is(.wide, .mid) .sky.short { --ry: 170px; --dip: 6px; --fall: 220px; --fade: 32px; }
+.main:is(.wide, .mid) .sky-in { width: min(100%, 792px); margin: 0 auto; }
+@media (min-width: 860px) { .main:is(.wide, .mid) .sky-in { padding: 26px 24px 38px; } .sky-name { font-size: 46px; } .sky-say { font-size: 18px; } }
+
+/* A white box on the horizon: the message box, and those like it */
+.box, .goal-box, .afloat { --cast: 16 38 84; background: var(--boxed); box-shadow: 0 0 0 .5px rgb(var(--cast) / .14), 0 2px 4px rgb(var(--cast) / .06), 0 12px 24px -8px rgb(var(--cast) / .16), 0 34px 56px -26px rgb(var(--cast) / .3); }
+@media (prefers-color-scheme: dark) { .box, .goal-box, .afloat { box-shadow: 0 0 0 1px rgb(170 205 255 / .17), 0 24px 50px -18px rgb(0 0 0 / .8); } }

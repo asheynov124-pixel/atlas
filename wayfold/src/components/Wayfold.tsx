@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { savedKey } from "@/lib/apps";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { allApps, savedKey } from "@/lib/apps";
 import { loadAside, saveAside } from "@/lib/aside";
 import { filesIn, loadData, saveData, tidy } from "@/lib/files";
-import { changedCount } from "@/lib/front";
+import { changedCount, goalCount } from "@/lib/front";
 import { applyCheck, runCheck, type Kept } from "@/lib/kept";
 import { readBackup, settle } from "@/lib/merge";
 import { hashOfAll, matchScreens, parseAll, roomFor, type Route, type Screen } from "@/lib/route";
@@ -14,13 +14,18 @@ import type { Chat } from "@/lib/store";
 import * as sync from "@/lib/sync";
 import { useTrips } from "./useTrips";
 import * as vault from "@/lib/vault";
+import { backAgain, pickUp, putBy, type ByChat, type Next } from "@/lib/waiting";
 import { loadYou, saveYou, type You } from "@/lib/you";
 import { ChatList } from "./ChatList";
+import { Light, useDaylight } from "./Light";
 import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
+import { spentThisMonth } from "@/lib/goals";
 import type { CheckNote, Checking } from "./KeptView";
+import { useAlerts } from "./useAlerts";
+import { useGoals } from "./useGoals";
 import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
-import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
+import { ChatMenu, Me, MenuSheet, SpendSheet, YouSheet } from "./Sheets";
 import { SyncSheet } from "./SyncSheet";
 
 const NO_CHATS: Chat[] = [];
@@ -34,14 +39,15 @@ const showing = (s: Screen) => (s.route.view === "chat" ? s.route.id : undefined
 
 const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
   low: "Storage on this device is almost full. Back up your chats, then delete a few old ones.",
-  full: "There's no room left on this device, so your newest messages aren't saved. Back them up, then delete a few old chats.",
-  off: "This browser isn't saving your chats right now. Back them up before you close this page.",
+  full: "There’s no room left on this device, so your newest messages aren’t saved. Back them up, then delete a few old chats.",
+  off: "This browser isn’t saving your chats right now. Back them up before you close this page.",
 };
 
-type Open = { is: "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
+type Open = { is: "me" | "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
 
 /** The frame: your chats on the left, and one or more screens beside them. */
 export default function Wayfold() {
+  useDaylight();
   const chats = useSyncExternalStore(vault.subscribe, vault.chats.getList, () => NO_CHATS);
   const kept = useSyncExternalStore(vault.subscribe, vault.kept.getList, () => NO_KEPT);
   const saving = useSyncExternalStore(vault.subscribe, vault.getStatus, () => "ok" as const);
@@ -50,6 +56,7 @@ export default function Wayfold() {
   const [at, setAt] = useState(1); // the key of the screen you're using
   const [most, setMost] = useState(1); // how many fit side by side
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const [nexts, setNexts] = useState<ByChat>({});
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const [spent, setSpent] = useState(0);
@@ -65,6 +72,9 @@ export default function Wayfold() {
   const fileRef = useRef<HTMLInputElement>(null);
   const checkAbort = useRef<AbortController | null>(null);
   const runs = useRef(new Map<string, AbortController>());
+  const broke = useRef(new Set<string>()); // chats whose last reply was stopped or went wrong
+  const waiting = useRef(nexts); // what waits to go, right even before the next render
+  const away = useRef(""); // under this name it has been put by, while the window is out of sight
   const keys = useRef(1);
   const unsent = useRef(new Map<number, Pick<Screen, "draft" | "files">>()); // what each screen has in its box
   const shut = useRef<Shut[]>([]); // screens closed with something still in the box, newest last
@@ -91,6 +101,7 @@ export default function Wayfold() {
     if (!vv) return;
     let width = 0;
     let tallest = 0;
+    const installed = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
     const fit = () => {
       if (window.innerWidth !== width) [width, tallest] = [window.innerWidth, 0]; // turned sideways
       // Pinching to zoom shrinks what is visible too. That mustn't squeeze the app.
@@ -99,7 +110,14 @@ export default function Wayfold() {
       tallest = Math.max(tallest, height);
       // The keyboard is up: hide the tabs to make room. Going by focus instead would bring them back
       // under your finger as you tap Send, and the tap would miss.
-      document.documentElement.classList.toggle("typing", touch() && tallest - height > 150);
+      const typing = touch() && tallest - height > 150;
+      document.documentElement.classList.toggle("typing", typing);
+      // Opened from the home screen, some iPhones start the app one status bar short and leave a bare strip under it, where
+      // nothing can be drawn (WebKit bug 301994). The page's own height usually cures it: see globals.css. Until it does,
+      // the bar for swiping home sits in that strip, so the tabs don't have to leave room for it too.
+      const top = parseFloat(getComputedStyle(document.querySelector(".app")!).paddingTop) || 0;
+      const missing = window.screen.height - window.innerHeight - (top > 20 ? 0 : 62);
+      document.documentElement.classList.toggle("short", installed && !typing && touch() && window.innerHeight > window.innerWidth && missing > 30);
       document.documentElement.style.setProperty("--vvh", `${height}px`);
       document.documentElement.style.setProperty("--vvtop", `${zoomed ? 0 : vv.offsetTop}px`);
       if (window.scrollY !== 0) window.scrollTo(0, 0);
@@ -120,6 +138,7 @@ export default function Wayfold() {
     setSeen(loadAside());
     void vault.start().then(() => {
       setLoaded(true);
+      for (const [id, next] of Object.entries(pickUp(localStorage))) if (vault.chats.get(id)) setNext(id, next);
       void sync.start(setYou);
       // Only when every chat could be read: otherwise their files would look unused.
       if (vault.getStatus() === "ok") void tidy(new Set(vault.chats.getList().flatMap((c) => [savedKey(c.rootId), ...filesIn(c.messages).map((f) => f.id)])));
@@ -171,7 +190,7 @@ export default function Wayfold() {
     if (awake) document.documentElement.classList.remove("elsewhere");
   }, [awake]);
 
-  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route, from: s.route.view === "chat" ? s.from : s.route.view } : s)), live.current.at), [show]);
+  const go = useCallback((key: number, route: Route) => show(live.current.screens.map((s) => (s.key === key ? { ...s, route, from: s.route.view === "chat" ? s.from : s.route.view === "app" ? "apps" : s.route.view === "goal" ? "kept" : s.route.view } : s)), live.current.at), [show]);
   const leave = useCallback((key: number) => {
     const from = live.current.screens.find((s) => s.key === key);
     setSheet((s) => (s?.is === "menu" && from && s.id === showing(from) ? null : s)); // its menu would open again if the chat came back
@@ -216,7 +235,7 @@ export default function Wayfold() {
     const added: Screen = { ...kept, key: ++keys.current, fresh: 0 };
     const spare = (s: Screen) => !hasWords(unsent.current.get(s.key));
     const swap = now.length < roomFor(window.innerWidth) ? undefined : (now.find((s) => s.route.view === "home" && spare(s)) ?? now.find(spare));
-    if (!swap && now.length >= roomFor(window.innerWidth)) return setToast({ text: "There's no room for that screen. Close another one first.", undo: () => reopen(kept, place) });
+    if (!swap && now.length >= roomFor(window.innerWidth)) return setToast({ text: "There’s no room for that screen. Close another one first.", undo: () => reopen(kept, place) });
     shut.current = shut.current.filter((x) => x !== kept);
     show(swap ? now.map((s) => (s === swap ? added : s)) : now.toSpliced(place, 0, added), added.key);
     toBox();
@@ -252,10 +271,46 @@ export default function Wayfold() {
     setRunning(new Set(runs.current.keys()));
     return ctrl;
   }, []);
-  const end = useCallback((chatId: string, ctrl: AbortController) => {
+  const end = useCallback((chatId: string, ctrl: AbortController, wrong: boolean) => {
     if (runs.current.get(chatId) !== ctrl) return;
     runs.current.delete(chatId);
+    if (wrong) broke.current.add(chatId);
+    else broke.current.delete(chatId);
     setRunning(new Set(runs.current.keys()));
+  }, []);
+  /** Another window opened while this one was out of sight, and took what waited here. */
+  const lost = () => {
+    if (!away.current || backAgain(localStorage, away.current)) return false;
+    waiting.current = {};
+    return true;
+  };
+  const setNext = useCallback((chatId: string, next?: Next) => {
+    if (lost()) away.current = "";
+    const { [chatId]: was, ...rest } = waiting.current;
+    waiting.current = next ? { ...rest, [chatId]: next } : rest;
+    if (away.current && !putBy(localStorage, away.current, waiting.current)) away.current = "";
+    setNexts(waiting.current);
+    return was;
+  }, []);
+  // A phone closes what is out of sight without a word, and a reload forgets.
+  useEffect(() => {
+    const go = () => {
+      const name = away.current || crypto.randomUUID();
+      if (putBy(localStorage, name, waiting.current)) away.current = name;
+    };
+    const look = () => {
+      if (document.hidden) return go();
+      if (lost()) setNexts({});
+      away.current = "";
+    };
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pagehide", go);
+    window.addEventListener("pageshow", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("pagehide", go);
+      window.removeEventListener("pageshow", look);
+    };
   }, []);
 
   useEffect(() => {
@@ -322,7 +377,7 @@ export default function Wayfold() {
     if (r.ok) {
       setKept((list) => list.map((x) => (x.id === k.id ? applyCheck(x, r, startedAt) : x)));
       if (r.verdict !== "changed") {
-        const text = r.verdict === "none" ? "I didn't find anything new." : "Only minor news. It's under Details.";
+        const text = r.verdict === "none" ? "I didn’t find anything new." : "Only minor news. It’s under Details.";
         setCheckNotes((n) => ({ ...n, [k.id]: { text } }));
       }
     } else if (r.error) {
@@ -391,12 +446,12 @@ export default function Wayfold() {
 
   async function restoreFrom(file: File) {
     const b = readBackup(await file.text().catch(() => ""));
-    if (!b) return setToast({ text: "That file isn't a Wayfold backup." });
+    if (!b) return setToast({ text: "That file isn’t a Wayfold backup." });
     let full = false;
-    for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data))) full = true;
+    for (const [id, data] of Object.entries(b.files ?? {})) if (data && (await loadData(id)) === null && !(await saveData(id, data, id.startsWith(savedKey("")) ? b.savedAt : undefined))) full = true; // an app's data keeps the backup's date, so newer data on another device wins
     if (b.you && you.name === undefined && !you.notes) changeYou(b.you);
     const n = vault.restoreBackup(b);
-    if (full) return setToast({ text: "Your chats are back, but there wasn't room for every photo and file in them." });
+    if (full) return setToast({ text: "Your chats are back, but there wasn’t room for every photo and file in them." });
     const parts = [n.chats && count(n.chats, "chat"), n.kept && count(n.kept, "kept question")].filter(Boolean);
     setToast({ text: parts.length ? `Brought back ${parts.join(" and ")}.` : "Everything in that backup is already here." });
   }
@@ -419,12 +474,13 @@ export default function Wayfold() {
     });
   }, []);
 
-  /** A trip finished while you were elsewhere. Not worth saying when the front page is already telling you. */
-  function onBack(trip: string, chatId: string) {
+  /** A bigger job finished while you were elsewhere. Not worth saying when the front page is already telling you. */
+  function onBack(job: string, chatId: string) {
     // The front page needs a moment to show it, and a short screen may not have room to.
     setTimeout(() => {
-      if (live.current.screens.some((s) => showing(s) === chatId) || document.querySelector(`.desk.rest [data-chat="${CSS.escape(chatId)}"]`)) return;
-      setToast({ text: `The crew is back from “${trip}”.`, open: () => openChat(chatId) });
+      const told = [...document.querySelectorAll(`.home [data-chat="${CSS.escape(chatId)}"]`)].some((el) => ((r) => r.height > 0 && r.top < window.innerHeight - 90)(el.getBoundingClientRect()));
+      if (told || live.current.screens.some((s) => showing(s) === chatId)) return;
+      setToast({ text: `“${job}” is finished.`, open: () => openChat(chatId) });
     }, 150);
   }
 
@@ -432,7 +488,7 @@ export default function Wayfold() {
     const next = { ...notes, at: Date.now() };
     setYou(next);
     sync.changedYou();
-    if (!saveYou(next)) setToast({ text: "This browser didn't save your notes. They'll last until you close Wayfold." });
+    if (!saveYou(next)) setToast({ text: "This browser didn’t save your notes. They’ll last until you close Wayfold." });
   }
 
   const name = you.name ?? owner;
@@ -440,11 +496,18 @@ export default function Wayfold() {
   const using = screens.find((s) => s.key === at) ?? screens[0];
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
-  const changed = changedCount(kept, aside);
+  const goals = useGoals(charge);
+  const alerts = useAlerts();
+  const changed = changedCount(kept, aside) + goalCount(goals.list, aside);
+  const under = goals.list.filter((g) => g.state === "on").length;
+  const apps = useMemo(() => allApps(chats), [chats]);
   const page = using.route.view === "chat" && loaded && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
+  const meProps = { name, alert: synced.trouble ? "Syncing needs a look" : left !== null && left < 1 ? "Your credit is low" : undefined, onClick: () => setSheet({ is: "me" }) };
+  const me = <Me {...meProps} />;
   const sh: Shared = {
     chats,
+    apps,
     kept,
     loaded,
     skills,
@@ -459,6 +522,9 @@ export default function Wayfold() {
     begin,
     end,
     stop: (id) => runs.current.get(id)?.abort(),
+    broke: (id) => broke.current.has(id),
+    nexts,
+    setNext,
     go,
     leave,
     mine: (id) => deleted.current.has(id),
@@ -466,11 +532,14 @@ export default function Wayfold() {
     openChat,
     openMenu,
     openSpend: (paused) => setSheet({ is: "spend", paused }),
+    me,
     charge,
     setToast,
     changeYou,
     hand,
     trips,
+    goals,
+    alerts,
     checkKept,
     stopCheck: () => checkAbort.current?.abort(),
     removeKept,
@@ -480,57 +549,52 @@ export default function Wayfold() {
   };
 
   return (
-    <div className={`app at-${page}${screens.length > 1 ? " split" : ""}`}>
+    <div className={`app at-${page === "goal" ? "kept" : page}${screens.length > 1 ? " split" : ""}`}>
       <aside className="rail" aria-label="Chats">
         <div className="bar">
-          <h1 className="phone-only">Chats</h1>
+          <span className="phone-only rail-gap" />
           <button className="brand wide-only" onClick={newChat} aria-label="Wayfold home">
             <Mark />
             Wayfold
           </button>
-          <button className="btn go" onClick={newChat}>
+          <button className="btn new" onClick={newChat}>
+            <Icon d={I.write} size={19} />
             New chat
           </button>
+          <span className="phone-only">{me}</span>
+        </div>
+        <div className="sky rail-sky phone-only">
+          <Light />
+          <h1 className="sky-name">Chats</h1>
         </div>
         <nav className="links wide-only" aria-label="Places">
-          <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-            Kept
-            {(changed > 0 || kept.length > 0) && <span>{changed ? `${changed} changed` : kept.length}</span>}
+          <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" || page === "goal" ? "page" : undefined}>
+            <Icon d={I.onit} size={18} />
+            <span>On it</span>
+            {(changed > 0 || under > 0) && <span className={changed ? "count" : "plain"}>{changed ? `${changed} new` : under}</span>}
+          </button>
+          <button onClick={() => sh.go(at, { view: "apps" })} aria-current={page === "apps" || page === "app" ? "page" : undefined}>
+            <Icon d={I.apps} size={18} />
+            <span>Your apps</span>
+            {apps.length > 0 && <span className="plain">{apps.length}</span>}
           </button>
         </nav>
-        <ChatList chats={chats} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
-        <div className="rail-foot">
-          <button className="btn" onClick={() => setSheet({ is: "you" })}>
-            <Icon d={I.you} size={17} />
-            About you
-          </button>
-          <button className="btn" onClick={() => setSheet({ is: "sync" })}>
-            <Icon d={I.sync} size={17} />
-            Sync
-            {synced.trouble && <span className="dot" role="img" aria-label="needs a look" />}
-          </button>
-          <button className="btn" onClick={() => void backUp()}>
-            <Icon d={I.save} size={17} />
-            Back up
-          </button>
-          <button className="btn" onClick={() => fileRef.current?.click()}>
-            <Icon d={I.open} size={17} />
-            Restore
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void restoreFrom(f);
-            }}
-          />
-          <p className="fine">Wayfold can make mistakes. Powered by Claude.</p>
+        <ChatList chats={chats} running={running} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
+        <div className="rail-foot wide-only">
+          <Me {...meProps} row />
         </div>
       </aside>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void restoreFrom(f);
+        }}
+      />
 
       <main className="body">
         {saving !== "ok" && (
@@ -565,24 +629,44 @@ export default function Wayfold() {
 
       <nav className="tabs" aria-label="Pages">
         <button onClick={newChat} aria-current={page === "home" ? "page" : undefined}>
-          <Icon d={I.ask} size={22} />
-          Ask
+          <Icon d={I.home} size={24} />
+          Home
         </button>
         <button onClick={() => sh.go(at, { view: "chats" })} aria-current={page === "chats" ? "page" : undefined}>
-          <Icon d={I.chats} size={22} />
+          <Icon d={I.chats} size={24} />
           Chats
         </button>
-        <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-          <Icon d={I.kept} size={22} />
-          Kept
-          {changed > 0 && <span className="badge" aria-label={`${changed} changed`}>{changed}</span>}
+        <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" || page === "goal" ? "page" : undefined}>
+          <Icon d={I.onit} size={24} />
+          On it
+          {changed > 0 && <em aria-label={`${changed} new`}>{changed}</em>}
+        </button>
+        <button onClick={() => sh.go(at, { view: "apps" })} aria-current={page === "apps" || page === "app" ? "page" : undefined}>
+          <Icon d={I.apps} size={24} />
+          Apps
         </button>
       </nav>
 
+      {sheet?.is === "me" && (
+        <MenuSheet
+          name={name}
+          spent={spent}
+          left={left}
+          synced={synced.trouble ? sync.SAY[synced.trouble] : synced.on ? "On. Your chats are on every device" : "Off. Your chats are only here"}
+          trouble={!!synced.trouble}
+          onSpend={() => setSheet({ is: "spend", paused: false })}
+          onYou={() => setSheet({ is: "you" })}
+          onSync={() => setSheet({ is: "sync" })}
+          onBackUp={() => (setSheet(null), void backUp())}
+          onRestore={() => (setSheet(null), fileRef.current?.click())}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet?.is === "spend" && (
         <SpendSheet
           spent={spent}
           left={left}
+          goals={goals.list.length ? spentThisMonth(goals.list) : undefined}
           limit={limit}
           paused={sheet.paused}
           onLimit={(n) => {

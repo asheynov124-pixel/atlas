@@ -1,12 +1,13 @@
 import { current, type Chat, type Msg } from "./store";
 import { whereIs } from "./trips";
+import { noMarks } from "./work";
 
 // Finding and arranging chats.
 
 const DAY = 24 * 60 * 60 * 1000;
 
 export const plain = (t: string) =>
-  t
+  noMarks(t)
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
@@ -16,13 +17,14 @@ export const plain = (t: string) =>
 
 const textOf = (m: Msg) => [m.council ? [m.verdict?.content ?? "", ...m.council.map((p) => p.content)].join("\n") : m.content, ...(m.trip?.stops ?? []).map((s) => (s.text === m.content ? "" : (s.text ?? ""))), ...(m.files ?? []).map((f) => f.name)].filter(Boolean).join("\n");
 // Same length in and out, so a match in the folded text points at the same place in the original.
-const fold = (t: string) => Array.from(t, (c) => c.normalize("NFD")[0].toLowerCase()[0] ?? c).join("");
+// Only the letters that aren't plain ones are taken one by one: with years of chats, taking them all held up typing.
+const fold = (t: string) => t.replace(/[^\x00-\x7f]/gu, (c) => c.normalize("NFD")[0].toLowerCase()[0] ?? c).toLowerCase();
 
 /** One line about a chat: the latest thing said in it. */
 export function snippetOf(c: Chat): string {
   for (const m of current(c.messages).reverse()) {
     if (m.trip?.stops.length && m.trip.state !== "done") return whereIs(m.trip);
-    const t = plain(textOf(m).slice(0, 600));
+    const t = plain(noMarks(textOf(m)).slice(0, 600));
     if (t) return t.slice(0, 120);
     if (m.content.includes("```")) return /```html/i.test(m.content) ? "An app you can open." : "Some code.";
   }

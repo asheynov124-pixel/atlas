@@ -74,11 +74,14 @@ export function allowMore() {
   if (limit) write(MORE_KEY, { day: today(), upTo: loadSpent() + limit });
 }
 
-/** Whether a new message may start. A reply already on its way always finishes. */
-export function roomToday(): boolean {
+/** Dollars left of today's limit. */
+export function leftToday(): number {
   const limit = loadLimit();
-  return limit === null || loadSpent() < Math.max(limit, readToday(MORE_KEY, "upTo") ?? 0);
+  return limit === null ? Infinity : Math.max(limit, readToday(MORE_KEY, "upTo") ?? 0) - loadSpent();
 }
+
+/** Whether a new message may start. A reply already on its way always finishes. */
+export const roomToday = () => leftToday() > 0;
 
 export function money(usd: number): string {
   return usd > 0 && usd < 0.01 ? "under 1¢" : `$${usd.toFixed(2)}`;

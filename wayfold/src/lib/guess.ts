@@ -31,7 +31,7 @@ const PEOPLE: Record<AgentId, Record<Kind, string[]>> = {
     clue: [r`latest|studies|proven|visa|rules (on|for)|interest rate|election|is it true|going rate|the research say|(real|actual) (\w+ )?(cost|number|range|figure)|numbers please|confirmed (by|any)|official(ly)?|minimum wage|set percentage`, r`vs|cheapest|news|side effect|current|right now|these days|rates?|how do(es)? ~(actually|even|work)|do .{3,40} really|against the`, "how (much|long|many|safe)|when|did"],
   },
   chassis: {
-    ask: [r`code|automate|debug|(alert|text|email) me ~(when|if)|why (won'?t|does|is|doesn'?t|isn'?t) ~(run|script|formula|site|app|page|total)|keep track of`,
+    ask: [r`code|automate|debug|(alert|text|email) me ~(when|if)|why (won'?t|does|is|doesn'?t|isn'?t) ~(run|script|formula|site|app|page|total)|keep track of|build (me|us)(?! ([\w'-]+ ){0,3}(case|argument|plan|itinerary|outline|strategy|speech|story|letter|resume|cv|memo|brief|report|essay|proposal|pitch)( ?$| ?[^\w ]| (for|to|of|on|about|against|that|so|if|before|by|and|with|in|under|from|this)\b))`,
       "build|fix|(some)?thing that"],
     thing: [r`app|web ?(site|page)|calculator|tracker|spreadsheet|excel|formula|regex|python|javascript|html|code|dashboard|bot|csv|macro|google sheet`, "sheet|page|quiz|game|tool|form|site|timer|button|files"],
     clue: [r`(page|thing|tool|game|script) (for ~ )?(where|that)|column [a-z]|automatically|(something|\w+) (that )?i can ~(tick|tap|search|spin|filter|drag|drop|share|stick)|keep (re)?(typing|retyping|copying)|spits? out|like (trello|notion|excel|wordle) but|by hand every|[xvh]lookup|pivot|css|sql|null|undefined|404|cop(y|ying) .{3,50} into`, "error"],
@@ -138,7 +138,9 @@ function weigh(hits: Hit[]) {
       points += used.some((u) => u.kind === h.kind) ? h.points / 4 : h.points;
       used.push(h);
     }
-    return { who, points, marks: used.map((h) => h.mark) };
+    // Shown as the reason: the words that weighed most. A lone "but" is one only when there is nothing better.
+    const told = used.filter((h) => h.points > POINTS.clue[1]);
+    return { who, points, marks: (told.length ? told : used.slice(0, 1)).map((h) => h.mark) };
   }).sort((x, y) => y.points - x.points);
   const lead = a.points - b.points;
   return { state: a.points >= SURE && lead >= SURE_LEAD ? "sure" : a.points < FLOOR ? "unsure" : lead >= LEAN ? "probably" : "either", a, b } as const;

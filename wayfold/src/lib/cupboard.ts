@@ -7,7 +7,11 @@ import { BlobPreconditionFailedError, BlobServiceRateLimited, BlobStoreSuspended
 // Where synced data is kept: a private Vercel Blob store, or a folder when WAYFOLD_SYNC_DIR is set
 // (for trying it on your own computer). It arrives locked and is never opened here.
 
-export class Moved extends Error {} // someone else saved first
+export class Moved extends Error {
+  constructor() {
+    super("Someone else saved first.");
+  }
+}
 export class Full extends Error {} // the storage plan's free limit is used up
 export class Busy extends Error {}
 
@@ -29,12 +33,17 @@ function explain(e: unknown): never {
   throw e;
 }
 
+// Vercel compresses what it sends, and then marks the tag as weak (W/"…"). A save checked against a weak tag is always
+// turned away, so ask for the plain file, and take the mark off if it's there anyway.
+const PLAIN = { "Accept-Encoding": "identity" };
+const strong = (tag: string) => tag.replace(/^W\//, "");
+
 const blob: Cupboard = {
   async read(path, fresh, have) {
-    const r = await get(path, { access: "private", token, useCache: !fresh, ifNoneMatch: have }).catch(explain);
+    const r = await get(path, { access: "private", token, useCache: !fresh, ifNoneMatch: have, headers: PLAIN }).catch(explain);
     if (!r) return null;
     if (r.statusCode === 304) return "same";
-    return { body: r.stream as ReadableStream<Uint8Array>, tag: r.blob.etag };
+    return { body: r.stream as ReadableStream<Uint8Array>, tag: strong(r.blob.etag) };
   },
   async write(path, data, was) {
     const r = await put(path, data, {
@@ -42,9 +51,9 @@ const blob: Cupboard = {
       token,
       contentType: "application/octet-stream",
       cacheControlMaxAge: 60,
-      ...(was === null ? {} : was === undefined ? { allowOverwrite: true } : { allowOverwrite: true, ifMatch: was }),
+      ...(was === null ? {} : was === undefined ? { allowOverwrite: true } : { allowOverwrite: true, ifMatch: strong(was) }),
     }).catch(explain);
-    return r.etag;
+    return strong(r.etag);
   },
   async remove(paths) {
     if (paths.length) await del(paths, { token }).catch(explain);

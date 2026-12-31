@@ -14,6 +14,7 @@ export type Stored = { data: string; at: number };
 export const ACCEPT = "image/*,application/pdf,.pdf,.docx,.txt,.md,.csv,.tsv,.json,.html,.css,.js,.ts,.tsx,.jsx,.py,.rb,.go,.rs,.java,.c,.cpp,.sql,.yml,.yaml,.xml,.log,.rtf";
 export const MOST = 5; // files in one message
 const ROOM = 3_800_000; // a request may weigh 4.5 MB in all: this much for files, the rest for words
+const BUILD_ROOM = 2_300_000; // a build also sends the app's files and every step so far
 const TEXT_ROOM = 300_000; // characters of text files in one request
 const EDGE = 1568; // Claude doesn't see more detail than this, in pixels
 const DAY = 24 * 60 * 60 * 1000;
@@ -57,16 +58,44 @@ async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDB
   }
 }
 
-/** False when it could only be kept until the page closes. */
-export async function saveData(id: string, data: string, at?: number): Promise<boolean> {
-  try {
-    await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id));
-    if (at === undefined) added?.();
-    return true;
-  } catch {
-    memory.set(id, data);
-    return false;
+/** False when it could only be kept until the page closes. `by`: the running app it came from. */
+export async function saveData(id: string, data: string, at?: number, by?: object): Promise<boolean> {
+  const ok = await run("readwrite", (s) => s.put({ data, at: at ?? Date.now() } satisfies Stored, id)).then(() => true, () => false);
+  if (ok) memory.delete(id); // what couldn't be saved before is older than this
+  else memory.set(id, data);
+  if (ok && at === undefined) added?.();
+  if (isApp(id)) {
+    for (const f of saved) f(id, data, by);
+    if (ok) windows()?.postMessage({ id, data });
   }
+  return ok;
+}
+
+/** Whether it only lasts until the page closes: there was no room to store it. */
+export const unsaved = (id: string) => memory.has(id);
+
+const isApp = (id: string) => id.startsWith("app:");
+type Heard = (id: string, data: string, by?: object) => void;
+const saved = new Set<Heard>();
+let channel: BroadcastChannel | undefined;
+/** Wayfold's other windows in this browser. */
+function windows(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel === "undefined") return;
+  if (!channel) {
+    channel = new BroadcastChannel("wayfold-apps");
+    channel.onmessage = ({ data: { id, data } }: MessageEvent<{ id: string; data: string }>) => {
+      memory.delete(id); // what is stored now is newer
+      for (const f of saved) f(id, data);
+    };
+  }
+  return channel;
+}
+
+/** Hears when what an app saved is stored: by an app running here or in another window, from another device, or from a backup. */
+export function onSaved(f: Heard): () => void {
+  saved.add(f);
+  windows();
+  return () => void saved.delete(f);
 }
 
 /** What this device has. */
@@ -190,7 +219,7 @@ export async function readFile(file: File): Promise<Added> {
   try {
     if (file.type.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(name)) {
       const data = await shrink(file);
-      return data ? pack("image", "image/jpeg", data) : { error: `This browser can't open ${name}. A JPEG or PNG will work.` };
+      return data ? pack("image", "image/jpeg", data) : { error: `This browser can’t open ${name}. A JPEG or PNG will work.` };
     }
     const buf = await file.arrayBuffer();
     const head = new TextDecoder("latin1").decode(buf.slice(0, 1024));
@@ -203,15 +232,15 @@ export async function readFile(file: File): Promise<Added> {
     }
     if (/\.docx$/i.test(name)) {
       const text = await docxText(buf);
-      return text ? asText(text) : { error: `${name} didn't open. If it has a password, save a copy without one.` };
+      return text ? asText(text) : { error: `${name} didn’t open. If it has a password, save a copy without one.` };
     }
-    if (/\.(doc|pages|xlsx?|pptx?|numbers|key|zip)$/i.test(name)) return { error: `Wayfold can't read ${name}. Save it as a PDF and add that.` };
+    if (/\.(doc|pages|xlsx?|pptx?|numbers|key|zip)$/i.test(name)) return { error: `Wayfold can’t read ${name}. Save it as a PDF and add that.` };
     const bytes = new Uint8Array(buf.slice(0, 4096));
-    if (bytes.includes(0)) return { error: `Wayfold can't read ${name}. Photos, PDFs, Word documents and text files work.` };
+    if (bytes.includes(0)) return { error: `Wayfold can’t read ${name}. Photos, PDFs, Word documents and text files work.` };
     const text = new TextDecoder().decode(buf);
     return text.trim() ? asText(text) : { error: `${name} is empty.` };
   } catch {
-    return { error: `${name} didn't open. It may be damaged or locked with a password.` };
+    return { error: `${name} didn’t open. It may be damaged or locked with a password.` };
   }
 }
 
@@ -227,8 +256,8 @@ export type Outgoing = { role: "user" | "assistant"; content: string; files?: Se
  * Put the files themselves into a request, newest first, until it is as heavy as a request may be.
  * `left` names the ones that didn't go, so the answer can say what it couldn't see.
  */
-export async function attach(messages: { role: "user" | "assistant"; content: string; files?: FileRef[] }[], load = loadData): Promise<{ messages: Outgoing[]; left: string[] }> {
-  let room = ROOM;
+export async function attach(messages: { role: "user" | "assistant"; content: string; files?: FileRef[] }[], load = loadData, building = false): Promise<{ messages: Outgoing[]; left: string[] }> {
+  let room = building ? BUILD_ROOM : ROOM;
   let words = TEXT_ROOM * 1.5;
   const left: string[] = [];
   const out: Outgoing[] = [];

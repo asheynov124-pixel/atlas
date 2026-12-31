@@ -53,6 +53,51 @@ test("a chat closed mid-reply opens as a finished, partial message", () => {
   assert.equal(settle(whole), whole); // untouched chats keep their identity, so they aren't saved again
 });
 
+const FILES = [{ path: "index.html", text: "<p>Hi" }];
+const did = (n) => Array.from({ length: n }, (_, i) => ({ k: "wrote", at: i, path: "index.html", lines: 1 }));
+
+test("a build closed partway opens as unfinished, with what it had made", () => {
+  const c = settle(chat("a", [msg("1", "", { streaming: true, did: did(1), build: { files: FILES } })]));
+  assert.deepEqual([c.messages[0].partial, c.messages[0].build], [true, { files: FILES, rough: true }]);
+});
+
+test("between two copies of a build, the one with more steps done wins, whatever its length", () => {
+  const early = chat("a", [msg("1", "A long line of words said first", { streaming: true, did: did(1), build: { files: [{ path: "a", text: "x".repeat(5000) }] } })]);
+  const later = chat("a", [msg("1", "", { streaming: true, did: did(2), build: { files: FILES } })]);
+  assert.equal(mergeChat(early, later).messages[0].did.length, 2);
+  assert.equal(mergeChat(later, early).messages[0].did.length, 2);
+});
+
+test("a chat with every kind of step comes through a backup as it was", async () => {
+  const { mend } = await import("../src/lib/merge.ts");
+  const all = [
+    { k: "thought", at: 1, ms: 1200 },
+    { k: "said", at: 2, text: "First the page." },
+    { k: "search", at: 3, q: "rain", found: 1, pages: [{ url: "https://a.b", title: "A" }] },
+    { k: "wrote", at: 4, path: "app.js", lines: 3, bad: "app.js line 1: no" },
+    { k: "edited", at: 5, path: "app.js", add: 1, del: 0, diff: "+a" },
+    { k: "missed", at: 6, path: "app.js" },
+    { k: "read", at: 7, path: "app.js", version: 1 },
+    { k: "ran", at: 8, ok: false, tried: [{ ok: false, say: "Tried to tap “Add”" }], problem: "There was no “Add” to tap", detail: "x" },
+  ];
+  const good = chat("a", [msg("1", "Done.", { did: all, took: 9000, build: { files: FILES, rough: true }, sources: [{ url: "https://a.b", title: "A", quote: "Rain." }] })]);
+  assert.equal(mend(good), good);
+  const back = readBackup(JSON.stringify({ app: "wayfold", version: 1, savedAt: 1, chats: [good], kept: [] }));
+  assert.deepEqual(back.chats[0], good);
+});
+
+test("damaged steps and files are dropped, and the good ones stay", async () => {
+  const { mend } = await import("../src/lib/merge.ts");
+  const fix = (x) => mend(chat("a", [msg("1", "Done.", x)])).messages[0];
+  const bad = [null, { k: "wrote", path: "a", lines: 1 }, { k: "danced", at: 1 }, { k: "toString", at: 1 }, { k: "ran", at: 1, ok: true, tried: [{}] }, { k: "search", at: 1, q: "x", found: 0 }, { k: "wrote", at: 1, path: "a", lines: 1, bad: {} }];
+  assert.deepEqual(fix({ did: [...bad, ...did(1)] }).did, did(1));
+  const none = fix({ did: "none", took: "long", build: "x" });
+  assert.deepEqual([none.content, none.did, none.took, none.build], ["Done.", undefined, undefined, undefined]);
+  assert.deepEqual(fix({ build: { files: [...FILES, { path: "a" }, null], rough: "yes" } }).build, { files: FILES, rough: undefined });
+  assert.equal(fix({ build: { files: "x" } }).build, undefined);
+  assert.deepEqual(fix({ sources: [{ url: "https://a.b", title: "A", quote: 5 }] }).sources, []);
+});
+
 test("kept questions keep the updates each window found", () => {
   const k = (updates, x = {}) => ({ id: "k", msgId: "1", chatId: "a", question: "q", answer: "", sources: [], answeredAt: 1, keptAt: 1, updates, ...x });
   const u = (id, at) => ({ id, at, verdict: "changed", body: id, sources: [], cited: true });
@@ -124,10 +169,15 @@ test("whatever is wrong with a trip, every part a screen reads is there", async 
   // One that lost its place is read again from the start, and ends up as it would have, not doubled.
   const { follow } = await import("../src/lib/trips.ts");
   const events = [{ k: "go", i: 0, cap: 1, fresh: true }, { k: "t", t: "Hello", cost: 0.1 }, { k: "end", i: 0, end: "done", cost: 0.2 }, { k: "go", i: 1, cap: 1, fresh: true }, { k: "t", t: "Next", cost: 0.05 }];
-  const start = { id: "t", leg: 1, name: "N", goal: "G", stops: [{ id: "a", who: "voss", task: "A" }, { id: "b", who: "pip", task: "B" }], cap: 1, paid: 0, now: 0, state: "going", read: 0, at: 1 };
+  const start = { id: "t", leg: 1, run: "r", name: "N", goal: "G", stops: [{ id: "a", who: "voss", task: "A" }, { id: "b", who: "pip", task: "B" }], cap: 1, paid: 0, now: 0, state: "going", read: 0, at: 1 };
   const { live } = follow(start, events);
   const again = follow(fix({ ...live, read: undefined }), events).live;
   assert.deepEqual([again.stops[0].text, again.stops[1].text, spentOf(again), again.read], ["Hello", "Next", spentOf(live), 5]);
+  // After carrying on, what it spent before that is kept.
+  const second = follow({ ...start, leg: 2, from: 0.4, paid: 0.4 }, events).live;
+  assert.equal(spentOf(follow(fix({ ...second, read: undefined }), events).live), spentOf(second));
+  // One that won't be followed again keeps its total, and so does one that can't say what came before.
+  for (const t of [{ state: "done" }, { state: "stopped" }, { held: true }, { run: undefined }, { leg: 2 }]) assert.equal(spentOf(fix({ ...live, ...t, read: undefined })), spentOf(live), JSON.stringify(t));
   assert.equal(fix({ id: "t", cap: 5, paid: 0.4, now: 0.1, state: "done", stops: [] }).cap, 5); // only what's wrong changes
   const m = mend(chat("a", [msg("1", "", { verdict: { done: true }, sources: [null, { url: "u", title: "T" }], files: [{}], marks: "x", note: {}, cost: "free" })])).messages[0];
   assert.deepEqual([m.verdict, m.sources.length, m.files, m.marks, m.note, m.cost], [undefined, 1, [], undefined, undefined, undefined]);

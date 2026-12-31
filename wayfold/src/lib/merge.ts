@@ -1,7 +1,8 @@
 import { AGENTS, MODELS, type AgentId } from "./crew";
 import type { Chat, Msg } from "./store";
 import type { Kept, KeptUpdate, Source } from "./kept";
-import { DEFAULT_CAP, further, type Trip, type TripStop } from "./trips";
+import { DEFAULT_CAP, away, further, type Trip, type TripStop } from "./trips";
+import type { AppFile, Build, Did } from "./work";
 import type { You } from "./you";
 
 // How two copies of the same chat become one. Every save goes through here, so two open
@@ -9,7 +10,9 @@ import type { You } from "./you";
 
 /** Finished beats still arriving, which beats a copy that was cut off when the app closed. */
 const rank = (m: Msg) => (m.partial ? 0 : m.streaming ? 1 : 2);
-const size = (m: Msg) => m.content.length + (m.council ?? []).reduce((n, p) => n + p.content.length, m.verdict?.content.length ?? 0);
+const long = (texts: { content?: string; text?: string }[] = []) => texts.reduce((n, x) => n + (x.content ?? x.text ?? "").length, 0);
+// Steps come first: they only ever add up, while the words of a build move into them and its files can get shorter.
+const size = (m: Msg) => (m.did?.length ?? 0) * 1_000_000 + m.content.length + long(m.council) + (m.verdict?.content.length ?? 0) + long(m.build?.files);
 
 /** Which copy decides when nothing else does. */
 type Tie = "saved" | "mine";
@@ -84,7 +87,28 @@ function only<T>(list: unknown, good: (x: Record<string, unknown>) => boolean): 
   const ok = list.filter((x) => isObj(x) && good(x));
   return ok.length === list.length ? list : ok;
 }
-const sources = (list: unknown) => only<Source>(list, (s) => typeof s.url === "string" && typeof s.title === "string");
+const maybeText = (x: unknown) => x === undefined || typeof x === "string";
+const sources = (list: unknown) => only<Source>(list, (s) => typeof s.url === "string" && typeof s.title === "string" && maybeText(s.quote));
+/** Whether every entry is a good one. */
+const each = (list: unknown, good: (x: Record<string, unknown>) => boolean) => Array.isArray(list) && list.every((x) => isObj(x) && good(x));
+
+/** What each kind of step needs before a screen can show it. */
+const STEPS: Record<Did["k"], (d: Record<string, unknown>) => boolean> = {
+  thought: (d) => num(d.ms) !== undefined,
+  said: (d) => typeof d.text === "string",
+  search: (d) => typeof d.q === "string" && num(d.found) !== undefined && each(d.pages, (p) => typeof p.url === "string" && typeof p.title === "string"),
+  wrote: (d) => typeof d.path === "string" && num(d.lines) !== undefined && maybeText(d.bad),
+  edited: (d) => typeof d.path === "string" && num(d.add) !== undefined && num(d.del) !== undefined && typeof d.diff === "string" && maybeText(d.bad),
+  missed: (d) => typeof d.path === "string",
+  read: (d) => typeof d.path === "string" && (d.version === undefined || num(d.version) !== undefined),
+  ran: (d) => typeof d.ok === "boolean" && each(d.tried, (t) => typeof t.say === "string" && typeof t.ok === "boolean") && maybeText(d.problem) && maybeText(d.detail),
+};
+const steps = (list: unknown) => only<Did>(list, (d) => num(d.at) !== undefined && Object.hasOwn(STEPS, String(d.k)) && STEPS[d.k as Did["k"]](d));
+
+function mendBuild(b: unknown): Build | undefined {
+  const files = isObj(b) ? only<AppFile>(b.files, (f) => typeof f.path === "string" && typeof f.text === "string") : undefined;
+  return files && right(b as Build, { files, rough: (b as Build).rough === true || undefined });
+}
 
 /** With these fields put right. The same object when they already were. */
 function right<T extends object>(was: T, now: Partial<T>): T {
@@ -107,15 +131,18 @@ function mendTrip(t: unknown): Trip | undefined {
       redo: isObj(s.redo) && typeof s.redo.note === "string" && typeof s.redo.text === "string" ? s.redo : undefined,
     }),
   );
+  const [paid, now, leg] = [num(trip.paid) ?? 0, num(trip.now) ?? 0, num(trip.leg) ?? 1];
+  // One under way that lost its place is followed again from where it set off, which adds up what it spent since then again.
+  const before = num(trip.read) === undefined && away(trip) && trip.run && !trip.held ? (num(trip.from) ?? (leg === 1 ? 0 : undefined)) : undefined;
   return right(trip, {
     name: text(trip.name) ?? "",
     goal: text(trip.goal) ?? "",
     stops: fixed.every((s, i) => s === had[i]) ? had : fixed,
     cap: num(trip.cap) ?? DEFAULT_CAP,
-    // With its place lost it's followed again from the start, which adds up what it spent again too.
-    paid: num(trip.read) === undefined ? 0 : (num(trip.paid) ?? 0),
-    now: num(trip.read) === undefined ? 0 : (num(trip.now) ?? 0),
-    leg: num(trip.leg) ?? 1,
+    paid: before ?? paid,
+    now: before === undefined ? now : 0,
+    from: num(trip.from),
+    leg,
     read: num(trip.read) ?? 0,
     at: num(trip.at) ?? 0,
     state: one(trip.state, "plan", "going", "paused", "done", "stopped") ?? "stopped",
@@ -137,6 +164,9 @@ const mendMsg = (m: Msg): Msg =>
     council: only(m.council, (p) => known(p.agentId) && typeof p.content === "string"),
     verdict: isObj(m.verdict) && typeof m.verdict.content === "string" ? m.verdict : undefined,
     sources: sources(m.sources),
+    did: steps(m.did),
+    took: num(m.took),
+    build: mendBuild(m.build),
     files: only(m.files, (f) => typeof f.id === "string" && typeof f.name === "string"),
     marks: Array.isArray(m.marks) && m.marks.every(Array.isArray) ? m.marks : undefined,
   });
@@ -169,13 +199,13 @@ export function mend(c: Chat): Chat {
   });
 }
 
-/** A reload mid-reply leaves a half-written message: show it as finished, but remember it was cut off. */
+/** A reload mid-reply leaves a half-written message: show it as finished, but remember it was cut off, and what it built too. */
 export function settle(c: Chat): Chat {
   if (!c.messages.some((m) => m.streaming)) return c;
   return {
     ...c,
     messages: c.messages.map((m) =>
-      m.streaming ? { ...m, streaming: false, partial: true, status: undefined, council: m.council?.map((p) => ({ ...p, done: true })), ...(m.verdict ? { verdict: { ...m.verdict, done: true } } : {}) } : m,
+      m.streaming ? { ...m, streaming: false, partial: true, status: undefined, council: m.council?.map((p) => ({ ...p, done: true })), ...(m.verdict ? { verdict: { ...m.verdict, done: true } } : {}), ...(m.build ? { build: { ...m.build, rough: true } } : {}) } : m,
     ),
   };
 }
