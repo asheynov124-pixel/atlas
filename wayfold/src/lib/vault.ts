@@ -160,7 +160,7 @@ class Shelf<T extends Item> {
 
   private schedule() {
     if (this.timer || !this.unsaved().length) return;
-    this.timer = setTimeout(() => void this.save(), Math.max(0, this.last + GAP - Date.now()));
+    this.timer = setTimeout(() => void this.save(), Math.min(GAP, Math.max(0, this.last + GAP - Date.now()))); // never longer, even if the clock was put back
   }
 
   /** Save whatever changed. One save at a time; changes made meanwhile go in the next one. */

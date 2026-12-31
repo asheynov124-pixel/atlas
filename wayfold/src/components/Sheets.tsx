@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AGENTS, CREW, MODELS, THINKING, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
-import { faceOf } from "@/lib/front";
+import { CREW, MODELS, THINKING, type AgentId, type ModelKey, type Pick, type ThinkKey } from "@/lib/crew";
 import type { Road } from "@/lib/lists";
 import { searchSkills, type SkillInfo } from "@/lib/skills";
 import { money } from "@/lib/spend";
@@ -16,22 +15,22 @@ import { Row, Sheet } from "./Sheet";
 
 export function PortalSheet({ onClose, onAngle, onElse, onThree, onRoad }: { onClose: () => void; onAngle: () => void; onElse: () => void; onThree: () => void; onRoad: () => void }) {
   return (
-    <Sheet title="Portal: try this another way" beside onClose={onClose}>
+    <Sheet title="Another way" beside onClose={onClose}>
       <Row icon={<Icon d={I.angle} />} title="Another angle" note="Same question, a fresh answer in a copy of this chat" onClick={onAngle} />
-      <Row icon={<Icon d={I.you} />} title="Ask someone else" note="Another of the crew answers too" onClick={onElse} />
-      <Row icon={<Figure who="three" size={32} />} title="Three takes" note="Dr. Voss, Quill and Milo, then one verdict" onClick={onThree} />
+      <Row icon={<Icon d={I.you} />} title="Ask for another kind of help" note="It answers too, and says what it would change" onClick={onElse} />
+      <Row icon={<Figure who="three" size={32} />} title="Three takes" note="Research, Write and Second opinion, then one verdict" onClick={onThree} />
       <Row icon={<Icon d={I.road} />} title="Copy this chat from here" note="Carry on in the copy. This one stays as it is." onClick={onRoad} />
     </Sheet>
   );
 }
 
-/** Choose a crew member. `without` leaves out the one who already answered. */
+/** Choose a kind of help. `without` leaves out the one that already answered. */
 export function WhoSheet({ title, pick, without, auto, onPick, onClose }: { title: string; pick?: Pick; without?: AgentId; auto?: boolean; onPick: (p: Pick) => void; onClose: () => void }) {
   return (
     <Sheet title={title} beside onClose={onClose}>
       {auto && <Row icon={<Figure who="auto" size={36} />} title="Auto" note="Picks the right one from what you ask" on={pick === "auto"} onClick={() => onPick("auto")} />}
       {CREW.filter((a) => a.id !== without).map((a) => (
-        <Row key={a.id} icon={<Figure who={a.id} size={36} />} title={<>{a.name}<i>{a.role}</i></>} note={a.does} on={pick === a.id} onClick={() => onPick(a.id)} />
+        <Row key={a.id} icon={<Figure who={a.id} size={36} />} title={a.name} note={a.does} on={pick === a.id} onClick={() => onPick(a.id)} />
       ))}
     </Sheet>
   );
@@ -41,7 +40,9 @@ type PlusProps = {
   skill?: SkillInfo;
   suggested?: SkillInfo;
   canThree: boolean;
+  skills: number; // how many there are to choose from
   onFiles: () => void;
+  onSkills: () => void;
   onSkill: (id: string) => void;
   onThree: () => void;
   onTrip?: () => void;
@@ -53,8 +54,9 @@ export function PlusSheet(p: PlusProps) {
     <Sheet title="Add to your message" beside onClose={p.onClose}>
       <Row icon={<Icon d={I.photo} />} title="Photo or file" note="Pictures, PDFs, Word documents, text" onClick={p.onFiles} />
       {p.suggested && !p.skill && <Row icon={<Icon d={I.skill} />} title={`Use ${p.suggested.name}`} note={<>Suggested. {p.suggested.blurb}</>} onClick={() => p.onSkill(p.suggested!.id)} />}
-      <Row icon={<Figure who="three" size={32} />} title="Three takes" note={p.canThree ? "Dr. Voss, Quill and Milo answer, then one verdict" : "Dr. Voss, Quill and Milo answer your next question"} onClick={p.onThree} />
-      {p.onTrip && <Row icon={<Figure who="trip" size={32} />} title="A bigger job" note="Several of them work on it in turn. You approve the plan first." onClick={p.onTrip} />}
+      {p.skills > 0 && <Row icon={<Figure who="skill" size={32} />} title={p.skill ? "Change the skill" : "Use a skill"} note={p.skill ? `Using ${p.skill.name}` : `${p.skills} ways of working you’ve added`} onClick={p.onSkills} />}
+      <Row icon={<Figure who="three" size={32} />} title="Three takes" note={p.canThree ? "Research, Write and Second opinion answer, then one verdict" : "Three separate answers to your next question, then one verdict"} onClick={p.onThree} />
+      {p.onTrip && <Row icon={<Figure who="trip" size={32} />} title="A bigger job" note="Several steps, done in turn while you’re away. You approve the plan first." onClick={p.onTrip} />}
     </Sheet>
   );
 }
@@ -141,6 +143,52 @@ export function SkillsSheet({ skills, chosen, typed, onPick, onClose }: { skills
   );
 }
 
+/** The button that opens the menu: your initial, as on your phone. It has a dot when something in there needs a look. */
+export function Me({ name, alert, onClick }: { name: string; alert?: string; onClick: () => void }) {
+  const first = /[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase();
+  return (
+    <button className="me" aria-label={`Menu${alert ? `. ${alert}` : ""}`} title="Menu" onClick={onClick}>
+      <span aria-hidden="true">{first ?? <Icon d={I.you} size={19} />}</span>
+      {alert && <i className="dot" />}
+    </button>
+  );
+}
+
+const Tile = ({ d, c }: { d: string; c: string }) => (
+  <span className="badge" style={{ "--size": "32px", "--tile": c } as React.CSSProperties} aria-hidden="true">
+    <svg viewBox="0 0 24 24">
+      <path d={d} />
+    </svg>
+  </span>
+);
+
+type MeProps = { name: string; spent: number; left: number | null; synced: string; trouble: boolean; onSpend: () => void; onYou: () => void; onSync: () => void; onBackUp: () => void; onRestore: () => void; onClose: () => void };
+
+/** Everything that isn't a chat: what it costs, what it knows about you, and where your chats are kept. */
+export function MenuSheet(p: MeProps) {
+  return (
+    <Sheet title={p.name || "Menu"} beside onClose={p.onClose}>
+      <Row go icon={<Tile d={I.money} c="#32a852" />} title="Spending" note={`${money(p.spent)} today${p.left === null ? "" : `, ${money(p.left)} left`}`} onClick={p.onSpend} />
+      <Row go icon={<Tile d={I.you} c="#1a8cec" />} title="About you" note="Your name, and what to keep in mind" onClick={p.onYou} />
+      <Row go icon={<Tile d={I.sync} c="#0ba394" />} title="Sync" note={p.trouble ? <span className="err">{p.synced}</span> : p.synced} onClick={p.onSync} />
+      <Row icon={<Tile d={I.save} c="#7259e6" />} title="Back up" note="Save every chat to a file" onClick={p.onBackUp} />
+      <Row icon={<Tile d={I.open} c="#8a8a92" />} title="Restore" note="Bring chats back from a backup" onClick={p.onRestore} />
+      <p className="fine pad">Wayfold can make mistakes. Powered by Claude.</p>
+    </Sheet>
+  );
+}
+
+/** What else you can do with an answer, and what it cost. */
+export function AnswerSheet({ word, keep, kept, cost, onWord, onKeep, onClose }: { word: boolean; keep: boolean; kept: boolean; cost: number; onWord: () => void; onKeep: () => void; onClose: () => void }) {
+  return (
+    <Sheet title="This answer" beside onClose={onClose}>
+      {word && <Row icon={<Icon d={I.file} />} title="Save as Word" note="A document, with its sources as footnotes" onClick={onWord} />}
+      {keep && <Row icon={<Icon d={I.kept} />} title={kept ? "Open in Kept" : "Keep"} note={kept ? "You’re following this one" : "Save it, and check it for changes later"} onClick={onKeep} />}
+      {cost > 0 && <p className="fine pad">This answer cost {money(cost)}.</p>}
+    </Sheet>
+  );
+}
+
 const LIMITS = [2, 5, 10, 20, null];
 
 export function SpendSheet({ spent, left, limit, paused, onLimit, onMore, onClose }: { spent: number; left: number | null; limit: number | null; paused: boolean; onLimit: (n: number | null) => void; onMore: () => void; onClose: () => void }) {
@@ -186,7 +234,7 @@ export function RoadsSheet({ roads, activeId, onOpen, onClose }: { roads: Road[]
   return (
     <Sheet title="Copies of this chat" beside onClose={onClose}>
       {roads.map((r) => (
-        <Row key={r.chat.id} icon={<Figure who={faceOf(r.chat)} size={34} />} title={r.chat.dim === 1 ? "The original" : `Copy ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
+        <Row key={r.chat.id} icon={<Icon d={I.road} />} title={r.chat.dim === 1 ? "The original" : `Copy ${r.chat.dim}`} note={r.asked} on={r.chat.id === activeId} onClick={() => onOpen(r.chat.id)} />
       ))}
     </Sheet>
   );
@@ -219,7 +267,7 @@ export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes:
   const [name, setName] = useState(you.name);
   const [notes, setNotes] = useState(you.notes);
   return (
-    <Sheet title="Notes about you" onClose={onClose}>
+    <Sheet title="About you" onClose={onClose}>
       <form
         className="you"
         onSubmit={(e) => {
@@ -228,14 +276,14 @@ export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes:
         }}
       >
         <label>
-          <b>What the crew calls you</b>
+          <b>What to call you</b>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="given-name" />
         </label>
         <label>
-          <b>What they should know</b>
+          <b>What to know about you</b>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={NOTES_MAX} rows={7} placeholder={"I like short answers.\nI’m vegetarian.\nI’m learning to code."} />
         </label>
-        <small>These go to Claude with every message, so keep client names and facts out. They’re saved on this device, and on your others if you sync. You can also tell anyone on the crew to remember something.</small>
+        <small>These go to Claude with every message, so keep client names and facts out. They’re saved on this device, and on your others if you sync. You can also say “remember this” in any chat.</small>
         <button className="btn go wide" type="submit">
           Save
         </button>
@@ -243,5 +291,3 @@ export function YouSheet({ you, onSave, onClose }: { you: { name: string; notes:
     </Sheet>
   );
 }
-
-export const roleOf = (p: Pick) => (p === "auto" ? "Auto" : AGENTS[p].name);

@@ -88,7 +88,7 @@ test("three takes under an answer asks your last question again, as often as you
   await settle();
   for (let i = 0; i < 2; i++) {
     requests.length = 0;
-    await press("Portal", "last");
+    await press("Another way", "last");
     await press("Three takes", "last");
     assert.equal(requests.length, 3);
     for (const r of requests) {
@@ -109,7 +109,7 @@ test("nothing else starts while a copy is opening", async () => {
   await settle();
   requests.length = 0;
   await type("and milk?");
-  await press("Portal");
+  await press("Another way");
   const { onClick: again } = button(FORK).props;
   await press("Another angle");
   await enter();
@@ -135,7 +135,7 @@ test("copying a chat twice makes one copy", async () => {
   (await ask("Copy me")).finish({ t: "Done." }, { done: true, cost: 0 });
   await settle();
   const chats = () => byClass("chatrow").filter((t) => t.includes("Copy me")).length;
-  await press("Portal");
+  await press("Another way");
   const { onClick } = button(FORK).props;
   onClick();
   onClick();
@@ -198,7 +198,9 @@ test("the day starts from zero again, without a reload", async (t) => {
   (await ask("hello")).finish({ t: "Hi." }, { done: true, cost: 2.5 });
   await settle();
   await press("New chat");
-  assert.match(byClass("spend")[0], /\$2\.50 today/);
+  assert.ok(!byClass("home").join().includes("$")); // no money on the front page: it's in the menu
+  await press("Menu");
+  assert.ok(button("Spending$2.50 today"));
   // A day later the stored day no longer matches.
   const Real = Date;
   t.after(() => (globalThis.Date = Real));
@@ -210,7 +212,8 @@ test("the day starts from zero again, without a reload", async (t) => {
   };
   document.dispatchEvent(new Event("visibilitychange"));
   await settle();
-  assert.match(byClass("spend")[0], /\$0\.00 today/);
+  assert.ok(button("Spending$0.00 today"));
+  await press("Close", "last");
 });
 
 test("the daily limit pauses the next message, keeps what you typed, and can be lifted for today", async () => {
@@ -226,34 +229,52 @@ test("the daily limit pauses the next message, keeps what you typed, and can be 
   assert.equal(requests.length, 1);
   requests[0].finish({ t: "Yes?" }, { done: true, cost: 5 });
   await settle();
-  // The Portal is held back too.
-  await press("Portal", "last");
+  // Another way is held back too.
+  await press("Another way", "last");
   await press("Three takes", "last");
   assert.equal(requests.length, 1);
   assert.ok(button("Allow $5.00 more today"));
 });
 
-test("asking someone else adds their answer to the same chat", async () => {
+test("asking for another kind of help adds their answer to the same chat", async () => {
   (await ask("Tea or coffee?")).finish({ agent: "blip", model: "haiku" }, { t: "Tea." }, { done: true, cost: 0 });
   await settle();
-  await press("Portal");
-  await press("Ask someone else");
-  await press("Milo", "last");
+  await press("Another way");
+  await press("Ask for another kind of help");
+  await press("Second opinion", "last");
   const { body } = requests.at(-1);
   assert.deepEqual([body.agentId, body.mode], ["milo", "second"]);
-  assert.deepEqual(body.messages.map((m) => m.content), ["Tea or coffee?", "Tea.", "What do you think, Milo?"]);
+  assert.deepEqual(body.messages.map((m) => m.content), ["Tea or coffee?", "Tea.", "Same question, for Second opinion."]);
   requests.at(-1).finish({ t: "Coffee." }, { done: true, cost: 0 });
   await settle();
   assert.deepEqual(byClass("prose"), ["Tea.", "Coffee."]);
 });
 
-test("the Portal under an older answer leaves this chat as it is", async () => {
+test("an idea fills the box and picks the kind of help, and isn't sent until its blanks are filled", async () => {
+  await press("Second opinion");
+  await press("Talk me out of it");
+  assert.match(box().props.value, /^I’m about to \[the plan\]\./);
+  await enter();
+  assert.equal(requests.length, 0);
+  assert.match(byClass("toast")[0], /Fill in “the plan” first/);
+  const { body } = await ask("I’m about to buy a boat. Talk me out of it.");
+  assert.equal(body.agentId, "milo");
+  requests.at(-1).finish({ t: "Don’t." }, { done: true, cost: 0 });
+  await settle();
+  // What people ask next is a press away, and goes as a message of yours.
+  await press("What should I do first?");
+  assert.deepEqual(requests.at(-1).body.messages.at(-1), { role: "user", content: "What should I do first?" });
+  requests.at(-1).finish({ t: "Wait a week." }, { done: true, cost: 0 });
+  await settle();
+});
+
+test("another way under an older answer leaves this chat as it is", async () => {
   (await ask("First?")).finish({ t: "One." }, { done: true, cost: 0 });
   await settle();
   (await ask("Second?")).finish({ t: "Two." }, { done: true, cost: 0 });
   await settle();
   requests.length = 0;
-  await press("Portal");
+  await press("Another way");
   await press("Three takes", "last");
   await wait(400);
   await settle();
@@ -329,7 +350,7 @@ const threeTakes = async (question) => {
   (await ask(question)).finish({ t: "Hm." }, { done: true, cost: 0 });
   await settle();
   requests.length = 0;
-  await press("Portal", "last");
+  await press("Another way", "last");
   await press("Three takes", "last");
 };
 

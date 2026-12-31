@@ -13,14 +13,14 @@ const day = () => new Date().toLocaleDateString("en-US", { weekday: "long", year
 
 const PLANNER: ModelKey = "sonnet";
 const PLAN = [
-  "You plan bigger jobs for a small assistant crew. A job is done in steps, one after another, while the user is away. Each step is one crew member doing one part of it and handing their work to the next.",
-  "The crew:",
+  "You plan bigger jobs for a small team of specialists. A job is done in steps, one after another, while the user is away. Each step is one specialist doing one part of it and handing their work to the next.",
+  "The specialists:",
   ...CREW.map((a) => roleLine(a.id)),
   "Use the fewest steps that do the job well: usually 3 or 4, never more than 6, and 2 or even 1 when that is enough. Use someone twice only when the job truly needs it.",
   "Put research first when the job depends on facts, prices, dates or places. Put a second opinion before the step it should improve, never last.",
   "The last step makes the finished thing the user asked for, using everything before it. If they want an app or a web page, that step is chassis. Don't use chassis otherwise.",
-  "Write each task as one or two plain sentences to that crew member: exactly what to do, and what to hand on. Carry over every limit the user gave (budget, dates, tastes) to the steps that need it.",
-  "The crew can search the web, write, and build single-page web apps. They can't send, book, buy, sign in anywhere or open the user's files, so never plan a step that needs that.",
+  "Write each task as one or two plain sentences to that specialist: exactly what to do, and what to hand on. Carry over every limit the user gave (budget, dates, tastes) to the steps that need it.",
+  "The specialists can search the web, write, and build single-page web apps. They can't send, book, buy, sign in anywhere or open the user's files, so never plan a step that needs that.",
   'Answer with only this JSON, where "stops" are the steps: {"name": "a short name for the job, up to 5 words", "stops": [{"who": "voss", "task": "..."}]}',
 ].join("\n");
 
@@ -74,11 +74,11 @@ function systemFor({ trip, i }: Job): string {
     a.prompt,
     method?.prompt,
     method?.web && "Link sources inline at the claim they support.", // a step's work has no numbered links, as an answer in a chat does
-    `You are doing one step of a bigger job, which the crew does in steps while the user is away. ${trip.you.name ? `The user is ${trip.you.name}. ` : ""}Today is ${day()}.`,
+    `You are doing one step of a bigger job, which is done in steps while the user is away. ${trip.you.name ? `The user is ${trip.you.name}. ` : ""}Today is ${day()}.`,
     "Nobody can answer you while you work, so never ask a question. Make a sensible choice and say in a line what you assumed.",
     "Do your own step only. Use the work from earlier steps: don't repeat it, and trust its sources, but correct it when it is wrong. Never invent facts, prices or links.",
     last
-      ? "Yours is the last step, so what you write is what the user gets. Make it complete and ready to use on its own: work in what the earlier steps found, and fix every problem they raised. No preamble about the job or the crew."
+      ? "Yours is the last step, so what you write is what the user gets. Make it complete and ready to use on its own: work in what the earlier steps found, and fix every problem they raised. No preamble about the job."
       : "Your work goes to the next step, not straight to the user. Hand on everything they need, with exact numbers, names, dates and links. Be compact: under 700 words unless the job needs more. No greeting and no sign-off.",
     "Start with the work itself: no opening remark about the question. If you search, write nothing until you have finished searching.",
     "Write in plain English, with Markdown where it helps.",
@@ -91,7 +91,7 @@ function systemFor({ trip, i }: Job): string {
 
 function promptFor({ trip, i }: Job): string {
   const stop = trip.stops[i];
-  const plan = trip.stops.map((s, n) => `${n + 1}. ${AGENTS[s.who].name} (${AGENTS[s.who].role}): ${s.task}${n === i ? "  <- you are here" : ""}`).join("\n");
+  const plan = trip.stops.map((s, n) => `${n + 1}. ${AGENTS[s.who].name}: ${s.task}${n === i ? "  <- you are here" : ""}`).join("\n");
   const work = trip.stops.slice(0, i).map((s, n) => (s.text?.trim() ? `<work step="${n + 1}" by="${AGENTS[s.who].name}">\n${s.text}\n</work>` : ""));
   return [
     `<goal>\n${trip.goal}\n</goal>`,

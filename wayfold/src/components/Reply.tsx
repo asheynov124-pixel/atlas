@@ -4,7 +4,6 @@ import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "re
 import { AGENTS, MODELS } from "@/lib/crew";
 import { filesOf, findApp, titleOf } from "@/lib/apps";
 import { whenShort } from "@/lib/lists";
-import { money } from "@/lib/spend";
 import type { Msg } from "@/lib/store";
 import { latestOf, type Trip } from "@/lib/trips";
 import { restsOn, samePage } from "@/lib/pages";
@@ -16,7 +15,7 @@ import { Takes } from "./Takes";
 import { TripCard, isStuck, type TripActs } from "./TripCard";
 import { Doing, NowStep, Pages, Work } from "./Work";
 
-export type ReplyAct = "copy" | "word" | "keep" | "portal" | "retry" | "remember" | "forget" | "open-app";
+export type ReplyAct = "copy" | "word" | "more" | "keep" | "portal" | "retry" | "remember" | "forget" | "open-app";
 
 type Props = {
   m: Msg;
@@ -30,7 +29,6 @@ type Props = {
   last: boolean;
   past?: boolean; // in an earlier version of the chat
   busy: boolean;
-  kept: boolean;
   copied: boolean;
   skillName?: string;
   act: (what: ReplyAct, id: string) => void;
@@ -62,12 +60,18 @@ function SourceSheet({ n, url, m, onClose }: { n: number; url: string; m: Msg; o
 }
 
 /** What everything about three takes cost together, once it is all known. */
-const costOf = (m: Msg) => m.cost ?? (m.council && !m.streaming ? [...m.council, ...(m.verdict ? [m.verdict] : [])].reduce((n, p) => n + (p.cost ?? 0), 0) : 0);
+export const costOf = (m: Msg) => m.cost ?? (m.council && !m.streaming ? [...m.council, ...(m.verdict ? [m.verdict] : [])].reduce((n, p) => n + (p.cost ?? 0), 0) : 0);
+
+/** What else there is for an answer, behind its three dots. */
+export const moreFor = (m: Msg, app?: number) => ({
+  word: !!(m.content || m.council?.some((p) => p.content)) && !app && !m.build,
+  keep: !!m.sources?.length && !!m.content,
+  cost: m.trip ? 0 : costOf(m), // a job's card has its own
+});
 
 /** What you can do with an answer. */
-function Acts({ m, app, last, busy, kept, copied, act }: Pick<Props, "m" | "app" | "last" | "busy" | "kept" | "copied" | "act">) {
+function Acts({ m, app, last, busy, copied, act }: Pick<Props, "m" | "app" | "last" | "busy" | "copied" | "act">) {
   if (m.streaming) return null;
-  const cost = m.trip ? 0 : costOf(m); // a job's card has its own
   const again = last && !m.trip?.stops.length && (
     <button className="btn bare" onClick={() => act("retry", m.id)} disabled={busy}>
       <Icon d={I.retry} size={17} />
@@ -83,30 +87,22 @@ function Acts({ m, app, last, busy, kept, copied, act }: Pick<Props, "m" | "app"
           {copied ? "Copied" : "Copy"}
         </button>
       )}
-      {(m.content || m.council?.some((p) => p.content)) && !app && !m.build && (
-        <button className="btn bare" onClick={() => act("word", m.id)} aria-label="Save as a Word document" title="Save as a Word document">
-          <Icon d={I.file} size={17} />
-          Word
-        </button>
-      )}
       {again}
-      {m.sources && m.sources.length > 0 && m.content && (
-        <button className={`btn bare${kept ? " on" : ""}`} onClick={() => act("keep", m.id)}>
-          <Icon d={I.kept} size={17} />
-          {kept ? "Kept" : "Keep"}
+      <button className="btn bare" onClick={() => act("portal", m.id)} disabled={busy} title="Ask for another kind of help, get three takes, or copy this chat">
+        <Icon d={I.road} size={17} />
+        Another way
+      </button>
+      {Object.values(moreFor(m, app)).some(Boolean) && (
+        <button className="ib" onClick={() => act("more", m.id)} aria-label="More for this answer" title="More" aria-haspopup="dialog">
+          <Icon d={I.more} size={18} />
         </button>
       )}
-      <button className="btn bare" onClick={() => act("portal", m.id)} disabled={busy} title="Ask someone else, get three takes, or copy this chat">
-        <Icon d={I.road} size={17} />
-        Portal
-      </button>
-      {cost > 0 && <span className="cost">{money(cost)}</span>}
     </div>
   );
 }
 
 /** One answer, or three takes, with what was done for it, what it rests on and what you can do next. */
-export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, appOpen, bench, last, past, busy, kept, copied, skillName, act, trips, live, trouble }: Props) {
+export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, appOpen, bench, last, past, busy, copied, skillName, act, trips, live, trouble }: Props) {
   const ref = useRef<HTMLElement>(null);
   const [lit, setLit] = useState<number>();
   const [shown, setShown] = useState<{ n: number; url: string }>();
@@ -126,7 +122,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
     const old = app && !m.build && !m.streaming ? findApp(m.content) : null;
     return old?.done ? [old.before, old.after].filter(Boolean).join("\n\n") : m.content;
   }, [m.content, m.build, m.streaming, app]);
-  const acts = !past && <Acts {...{ m, app, last, busy, kept, copied, act }} />;
+  const acts = !past && <Acts {...{ m, app, last, busy, copied, act }} />;
 
   if (m.council)
     return (
@@ -145,7 +141,7 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
   // One you've since asked to change, or set aside, is only there to read.
   const says = t && (t.state === "plan" && (past || !trips) ? "An earlier plan" : TRIP_SAYS[isStuck(t, trouble) ? "paused" : t.state]);
   const name = says || (a?.name ?? (m.trip ? "A bigger job" : "Wayfold"));
-  const extra = [m.picked && "Wayfold picked", a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
+  const extra = [a && m.model && m.model !== a.model && MODELS[m.model].label, skillName].filter(Boolean).join(", ");
   const beside = wide && !!m.sources?.length;
   const rests = m.sources && restsOn(m.content, m.sources) ? "What this rests on" : "Pages it found"; // no numbers in the answer: it can't be said which it used
   const room = beside || (wide && watched && a?.method === "research"); // kept from the start, so nothing moves over when the sources arrive
@@ -188,15 +184,15 @@ export const Reply = memo(function Reply({ m, chatId, wide, since, bar, app, app
           {t ? (
             <span className="trio">
               {[...new Set(t.stops.map((s) => s.who))].slice(0, 4).map((who) => (
-                <Figure key={who} who={who} />
+                <Figure key={who} who={who} size={28} />
               ))}
             </span>
           ) : (
-            <Figure who={a?.id ?? (m.trip ? "trip" : "auto")} />
+            <Figure who={a?.id ?? (m.trip ? "trip" : "auto")} size={28} />
           )}
           <span className="by-name">
             <h3 tabIndex={-1}>{name}</h3>
-            {!t && <small>{[a?.role, extra].filter(Boolean).join(". ")}</small>}
+            {!t && extra && <small>{extra}</small>}
           </span>
           {m.streaming ? <Doing m={m} chatId={chatId} /> : m.at && <time className="by-time">{whenShort(m.at)}</time>}
         </div>

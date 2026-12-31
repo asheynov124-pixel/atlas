@@ -17,7 +17,7 @@ const chat = {
     { id: "2", role: "assistant", content: "", streaming: false, council: [part("voss", "Tea.", { cost: 0.1 }), part("quill", "Cof"), part("milo", "")] },
   ],
 };
-// And one closed while Chassis was still building: the first version is whole, the second was under way.
+// And one closed while an app was still being built: the first version is whole, the second was under way.
 const app = (text) => ({ files: [{ path: "index.html", text: `<!doctype html><title>Tip jar</title><p>${text}` }] });
 const build = {
   ...chat,

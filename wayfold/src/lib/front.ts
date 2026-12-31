@@ -1,6 +1,6 @@
 import type { AgentId } from "./crew";
 import type { Kept, KeptUpdate } from "./kept";
-import { plain, snippetOf, whenShort } from "./lists";
+import { plain } from "./lists";
 import { current, type Chat, type Msg } from "./store";
 import { latestOf, type Trip } from "./trips";
 import { AGENTS } from "./crew";
@@ -21,10 +21,6 @@ export function faceOf(c: Chat): Face {
   if (m?.council) return "three";
   return m?.agentId ?? (c.autoPick ? "auto" : c.agentId);
 }
-
-/** That in words, for beside a title. */
-export const faceName = (f: Face): string => (f === "trip" ? "Bigger job" : f === "three" ? "Three takes" : f === "auto" ? "" : AGENTS[f].name);
-const nameOf = (f: Face) => (faceName(f) ? `${faceName(f)}, ` : "");
 
 /** The first sentence or two of an answer, as plain words. */
 export function gist(text: string, most = 150): string {
@@ -49,25 +45,22 @@ export function ago(at: number, now = Date.now()): string {
 export type To = { chat: string } | { kept: true } | { trip: string };
 export type Story = {
   key: string; // what to remember when you set it aside
-  kind: "asks" | "changed" | "back" | "going" | "chat";
-  who: Face;
+  kind: "asks" | "changed" | "back" | "going";
   title: string;
   note: string;
-  why?: string; // why it comes first
   to: To;
 };
 
 /** The latest change found to a kept answer. */
 export const changeOf = (k: Kept): KeptUpdate | undefined => k.updates.find((u) => u.verdict === "changed");
 
-/** Up to three things for the front page: news first, most pressing first, then where you left off. */
+/** Up to two things for the front page, most pressing first. */
 export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>, aside: ReadonlySet<string>, now = Date.now()): Story[] {
   const news: (Story & { rank: number; at: number })[] = [];
-  const told = new Set<string>(); // chats whose latest news is already here, or was set aside
   for (const k of kept) {
     const u = changeOf(k);
     if (!u || now - u.at > STALE) continue;
-    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", who: "voss", title: gist(u.body, 110), note: k.question, why: `First because a change was found ${ago(u.at, now)}`, to: { kept: true } });
+    news.push({ rank: 1, at: u.at, key: `kept:${u.id}`, kind: "changed", title: gist(u.body, 110), note: k.question, to: { kept: true } });
   }
   for (const c of chats) {
     const m: Msg | undefined = current(c.messages).findLast((x) => x.trip?.stops.length);
@@ -77,34 +70,19 @@ export function stories(chats: Chat[], kept: Kept[], live: Record<string, Trip>,
     const name = t.name || c.title;
     const back = m.at ?? t.at;
     const on = t.stops.find((s) => s.state === "going");
-    const had = news.length;
-    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", who: "trip", title: `“${name}” needs you`, note: t.why === "limit" ? "It has reached the spending limit you set." : "One step couldn’t be finished.", why: "First because it can’t go on without you", to });
-    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", who: "trip", title: `“${name}” is finished`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, why: `First because it finished ${ago(back, now)}`, to });
-    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", who: on?.who ?? "trip", title: on ? `${AGENTS[on.who].name} is working on “${name}”` : `“${name}” is under way`, note: on ? gist(on.task, 110) : "Just starting.", why: "First because it’s under way now", to });
-    // Setting it aside mustn't bring it back lower down as a chat to pick up. Going on with it there does.
-    if (news.length > had && current(c.messages).at(-1) === m) told.add(c.id);
+    if (t.state === "paused") news.push({ rank: 0, at: now, key: `asks:${t.id}:${t.leg}:${t.read}`, kind: "asks", title: `“${name}” needs you`, note: t.why === "limit" ? "It has reached the spending limit you set." : "One step couldn’t be finished.", to });
+    else if (t.state === "done" && now - back < STALE) news.push({ rank: 2, at: back, key: `back:${t.id}:${t.leg}`, kind: "back", title: `“${name}” is finished`, note: gist(m.content, 110) || `Finished ${ago(back, now)}`, to });
+    else if (t.state === "going") news.push({ rank: 3, at: t.at, key: `going:${t.id}:${t.leg}`, kind: "going", title: `“${name}” is under way`, note: on ? `${AGENTS[on.who].name}: ${gist(on.task, 96)}` : "Just starting.", to });
   }
-  const first = news.filter((n) => !aside.has(n.key)).sort((a, b) => a.rank - b.rank || b.at - a.at);
-  for (const n of first) if ("chat" in n.to) told.add(n.to.chat);
-  const roots = new Set<string>();
-  const left = [...chats]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .filter((c) => c.messages.length && !told.has(c.id) && !roots.has(c.rootId) && roots.add(c.rootId))
-    .slice(0, 3)
-    .map((c): Story => ({ key: `chat:${c.id}`, kind: "chat", who: faceOf(c), title: c.title, note: `${nameOf(faceOf(c))}${whenShort(c.updatedAt, now)}. ${snippetOf(c)}`, to: { chat: c.id } }));
-  return [...first.map(({ rank: _r, at: _a, ...s }) => s), ...left].slice(0, 3);
+  return news
+    .filter((n) => !aside.has(n.key))
+    .sort((a, b) => a.rank - b.rank || b.at - a.at)
+    .slice(0, 2)
+    .map(({ rank: _r, at: _a, ...s }) => s);
 }
 
 /** How many kept answers have changed since you last looked. */
 export const changedCount = (kept: Kept[], aside: ReadonlySet<string>) => kept.filter((k) => ((u) => u && !aside.has(`kept:${u.id}`))(changeOf(k))).length;
-
-/** What an answer from this person usually costs you, from your own chats. Undefined until there are enough to say. */
-export function usualFor(who: AgentId, chats: Chat[]): number | undefined {
-  const costs = chats.flatMap((c) => c.messages.filter((m) => m.role === "assistant" && m.agentId === who && !m.council && !m.trip && !m.error && m.cost).map((m) => m.cost!));
-  if (costs.length < 3) return undefined;
-  costs.sort((a, b) => a - b);
-  return costs[Math.floor((costs.length - 1) / 2)];
-}
 
 const COMMON = new Set(
   "about after again all also and any are ask asked been before best better between but can could did does doing done each every few find for from get gets getting give going good got had has have help her here him his how into its just keep know less let like list long look made make makes making many maybe more most much need new next not now off one only other our out over own part place plan put quick really right same say see should show some still such sure take tell than thank thanks that the their them then there these they thing things think this time today tomorrow too try two under until use used using very want was way week well were what when where which while who why will with work works would write year years yes yet you your".split(" "),

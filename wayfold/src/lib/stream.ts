@@ -7,7 +7,7 @@ import { numberedPages } from "./pages";
 import type { Did, Now } from "./work";
 import { splitRemember, type You } from "./you";
 
-// Sends a message to the crew and reads the reply as it is written.
+// Sends a message and reads the reply as it is written.
 
 export type StreamResult = { text: string; cost: number; note?: string; error?: string; thinking?: string; sources?: Source[]; remember?: string; did?: Did[]; took?: number; broke?: boolean }; // broke: it was stopped or cut off
 export type Live = { text: string; thinking: string; status: string; agent?: AgentId; model?: ModelKey };

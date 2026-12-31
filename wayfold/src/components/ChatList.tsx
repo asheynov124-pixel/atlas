@@ -1,12 +1,12 @@
 "use client";
 
 import { memo, useDeferredValue, useMemo, useState } from "react";
-import { faceName, faceOf } from "@/lib/front";
+import { faceOf } from "@/lib/front";
 import { findChats, groupChats, whenShort } from "@/lib/lists";
 import { useNowSay } from "@/lib/now";
 import type { Chat } from "@/lib/store";
 import { nowSay } from "@/lib/work";
-import { Figure, Glyph, I, Icon } from "./Figures";
+import { I, Icon } from "./Figures";
 
 const underWay = (c: Chat) => ["going", "paused"].includes(c.messages.findLast((m) => !m.old)?.trip?.state ?? "");
 
@@ -15,23 +15,15 @@ function ChatRow({ c, on, live, snippet, onOpen, onMenu }: { c: Chat; on: boolea
   const doing = useNowSay(c.id, nowSay);
   const tells = live || (face === "trip" && c.messages.at(-1)?.trip?.state !== "done"); // what it's doing, or where the trip is
   return (
-    <div className={`chatrow c-${face}${tells ? " tells" : ""}${on ? " on" : ""}`}>
+    <div className={`chatrow${tells ? " tells" : ""}${on ? " on" : ""}`}>
       <button className="open" onClick={() => onOpen(c.id)} aria-current={on ? "page" : undefined}>
-        <span className="phone-only">
-          <Figure who={face} size={36} />
-        </span>
-        <span className="wide-only">
-          <Glyph who={face} size={20} />
-        </span>
         <span className="row-text">
           <b>{c.title}</b>
-          {faceName(face) && <span className="sr wide-only">, {faceName(face)}</span>}
           <small>
             {doing ? (
               doing
             ) : (
               <>
-                {faceName(face) && !tells && <i>{faceName(face)}. </i>}
                 {c.dim > 1 && <i>Copy {c.dim}. </i>}
                 {snippet}
               </>
@@ -63,7 +55,7 @@ export const ChatList = memo(function ChatList({ chats, running, activeId, also 
     <>
       <label className="find">
         <Icon d={I.search} size={18} />
-        <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search every chat" aria-label="Search every chat" enterKeyHint="search" />
+        <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search" aria-label="Search every chat" enterKeyHint="search" />
       </label>
       <div className="chats">
         {/* Always here: a screen reader only speaks up when words change inside something it already knew. */}

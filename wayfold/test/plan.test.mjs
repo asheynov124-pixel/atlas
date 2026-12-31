@@ -66,7 +66,7 @@ test("while a plan waits you can say what to change, and get a new one", async (
   assert.deepEqual([requests.length, plans.length, starts.length], [0, 2, 0], "a new plan, and nothing is started");
   const { goal } = plans[1];
   assert.ok(goal.startsWith("Plan a week in Lisbon\n"));
-  assert.match(goal, /1\. Dr\. Voss: Find flights\n2\. Quill: Write it up/);
+  assert.match(goal, /1\. Research: Find flights\n2\. Write: Write it up/);
   assert.match(goal, /- Leave out the flights$/);
   assert.equal(starters(), 0, "the first plan can't be started while the next is being made");
   await answer(plan("Lisbon by train", "Find trains", "Write it up"));
@@ -76,7 +76,7 @@ test("while a plan waits you can say what to change, and get a new one", async (
 
   await type("And the food");
   await enter();
-  assert.match(plans[2].goal, /1\. Dr\. Voss: Find trains/);
+  assert.match(plans[2].goal, /1\. Research: Find trains/);
   assert.doesNotMatch(plans[2].goal, /Find flights/, "only the plan you were looking at");
   assert.match(plans[2].goal, /- Leave out the flights\n- And the food$/);
   await answer(plan("Lisbon to eat", "Find food"));

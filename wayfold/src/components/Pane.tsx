@@ -12,6 +12,7 @@ import type { Kept } from "@/lib/kept";
 import { roadsOf } from "@/lib/lists";
 import type { Route, Screen } from "@/lib/route";
 import { suggestSkill, type SkillInfo } from "@/lib/skills";
+import { NEXT } from "@/lib/ideas";
 import { leftToday, money, roomToday } from "@/lib/spend";
 import { bringBack, current, replaceFrom, startedAt as chatStart, toApiMessages, uid, versionsAfter, type Chat, type CouncilPart, type Msg } from "@/lib/store";
 import { streamReply } from "@/lib/stream";
@@ -31,9 +32,9 @@ import { BigPicture, FileCard } from "./Files";
 import { Home } from "./Home";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Question } from "./Question";
-import { Reply, type ReplyAct } from "./Reply";
+import { moreFor, Reply, type ReplyAct } from "./Reply";
 import { Sheet } from "./Sheet";
-import { PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, ThinkSheet, WhoSheet } from "./Sheets";
+import { AnswerSheet, PlusSheet, PortalSheet, RoadsSheet, SkillsSheet, ThinkSheet, WhoSheet } from "./Sheets";
 import { CapChoice, TripAsks, dollars, isStuck, type TripActs } from "./TripCard";
 
 const NAMES = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
@@ -102,7 +103,7 @@ function glide(fn: () => void) {
   t.ready.catch(() => {}); // skipped, such as when the window is resized: the page is right either way
 }
 
-type Open = { is: Exclude<Menu, "skills"> | "roads" | "cap" } | { is: "picture"; file: FileRef } | { is: "skills"; typed?: string } | { is: "portal" | "else"; msg: string };
+type Open = { is: Exclude<Menu, "skills"> | "roads" | "cap" } | { is: "picture"; file: FileRef } | { is: "skills"; typed?: string } | { is: "portal" | "else" | "more"; msg: string };
 
 /** An older version of the app you chose to look at, and the last answer with files at the time. Once there's a newer one, that shows. */
 type View = { n: number; newest?: string };
@@ -136,6 +137,7 @@ export type Shared = {
   openChat: (id: string, key?: number) => void;
   openMenu: (id: string) => void;
   openSpend: (paused: boolean) => void;
+  me: ReactNode; // the button that opens the menu
   charge: (usd: number) => void;
   setToast: (t: Toast) => void;
   changeYou: (y: You) => void;
@@ -170,7 +172,7 @@ function Earlier({ name, messages, open, busy, onToggle, onUse, onPicture, act }
       </button>
       {open && (
         <>
-          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy wide={false} kept={false} copied={false} act={act} />))}
+          {messages.map((m) => (m.role === "user" ? <Question key={m.id} m={m} busy onPicture={onPicture} /> : <Reply key={m.id} m={m} last={false} past busy wide={false} copied={false} act={act} />))}
           <button className="btn" onClick={onUse} disabled={busy}>
             Go back to this version
           </button>
@@ -201,7 +203,7 @@ function Since({ k, at, onOpen }: { k?: Kept; at?: number; onOpen: () => void })
 /** One screen: the front page, a chat or your kept questions. */
 export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClose }: Props) {
   const chats = sh.chats;
-  const { kept, skills, you, name, left, spent } = sh;
+  const { kept, skills, you, name } = sh;
   const [draft, setDraft] = useState(screen.draft ?? "");
   const [adding, setAdding] = useState<FileRef[]>(screen.files ?? []);
   const [newAgent, setNewAgent] = useState<Pick>("auto");
@@ -209,7 +211,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   const [newSkill, setNewSkill] = useState<string | undefined>(undefined);
   const [newThink, setNewThink] = useState<ThinkKey>("auto");
   const [three, setThree] = useState(false); // your next question goes to all three
-  const [tripping, setTripping] = useState(false); // your next message is a bigger job for the crew
+  const [tripping, setTripping] = useState(false); // your next message is a bigger job
   const [folding, setFolding] = useState(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -690,8 +692,8 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }
 
   /** Send what's in the box. `as` is who the front page said would answer. */
-  function send(as?: AgentId, marks?: Msg["marks"]) {
-    const text = draft.trim();
+  function send(as?: AgentId, marks?: Msg["marks"], said = draft) {
+    const text = said.trim();
     if (sending.current || (!text && !adding.length) || reading || (route.view === "chat" && !active)) return;
     const was = active && busy ? sh.nexts[active.id] : undefined;
     const job = !three && (active ? planned(active.messages) : tripping); // a bigger job, or a change to its plan
@@ -831,7 +833,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   }
 
   function askElse(msg: string, id: AgentId) {
-    fromAnswer(msg, (c) => void runReply(commitUser(`What do you think, ${AGENTS[id].name}?`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
+    fromAnswer(msg, (c) => void runReply(commitUser(`Same question, for ${AGENTS[id].name}.`, c, { agentId: id, autoPick: false, model: AGENTS[id].model }), "second"));
   }
 
   /** Three takes on what's in the box, or on your last question if it's empty. With nothing to ask yet, they wait for it. */
@@ -866,12 +868,12 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
   function onReply(what: ReplyAct, id: string) {
     const m = active?.messages.find((x) => x.id === id);
     if (!active || !m) return;
-    if (what === "portal") setSheet({ is: "portal", msg: id });
+    if (what === "portal" || what === "more") setSheet({ is: what, msg: id });
     else if (what === "retry") redo(id);
     else if (what === "remember" || what === "forget") {
       const next = what === "remember" && m.remember ? withNote(you, m.remember) : null;
       if (next) sh.changeYou(next);
-      if (what === "remember") sh.setToast({ text: next ? "Added to your notes. You can change them in Chats." : "Your notes are full, or already say that." });
+      if (what === "remember") sh.setToast({ text: next ? "Added to your notes. You can change them in the menu, under About you." : "Your notes are full, or already say that." });
       patchMsg(active.id, id, (x) => ({ ...x, remember: undefined }));
       keepCursor();
     }
@@ -973,7 +975,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
             : "";
     if (says) setTold((many && active ? `${active.title}: ` : "") + says.trim());
   }, [lastReply?.id, crew?.state, steps]); // eslint-disable-line react-hooks/exhaustive-deps
-  const spending = left === null || many ? `${money(spent)} today` : `${money(spent)} today, ${money(left)} left`;
   const lastSaid = shown[lastQuestion(shown)]?.content ?? "";
   const ready = !!draft.trim() || !!adding.length;
   const canThree = !busy && (ready || !!lastSaid);
@@ -1032,11 +1033,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         />
       );
     });
-  const spendButton = (
-    <button className={`pill spend${left !== null && left < 1 ? " low" : ""}`} onClick={() => sh.openSpend(false)}>
-      {sh.loaded ? spending : "…"}
-    </button>
-  );
 
   const sinceOf = useMemo(() => new Map(kept.flatMap((k) => (changeOf(k) ? [[k.msgId, k] as const] : []))), [kept]);
   /** Each question with what came back, and who it came from. */
@@ -1092,6 +1088,9 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
     const el = e.currentTarget;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
+  const more = sheet?.is === "more" ? shown.find((m) => m.id === sheet.msg) : undefined;
+  // Short things people ask for next, under the newest answer. Pressing one sends it.
+  const doneBy = !busy && !folding && !out && !three && !draft && !adding.length && newestReply === newest && newest && !newest.error && !newest.trip && !newest.council && (newest.content || newest.build) ? newest.agentId : undefined;
   const holder = busy
     ? "Add what comes next"
     : three
@@ -1104,9 +1103,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           ? `Say what to change in version ${older.n}`
           : versions.length && pick === "chassis"
             ? "Say what to change"
-            : agent
-              ? `Ask ${agent.name} a follow-up`
-              : "Ask a follow-up";
+            : "Ask a follow-up";
   const menuOf = (is: Menu) => () => setSheet({ is });
   const boxProps: BoxProps = { draft, onDraft: onType, box: taRef, onKey, onPaste, chips, think, skill, hasSkills: skills.length > 0, menu: sheet && ["plus", "who", "think", "skills"].includes(sheet.is) ? (sheet.is as Menu) : undefined, onMenu: (is) => menuOf(is)() };
 
@@ -1217,7 +1214,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                             trips={m.trip?.state === "plan" && m !== newestJob ? undefined : tripActs}
                             live={sh.trips.live[m.id]}
                             trouble={sh.trips.trouble[m.id]}
-                            kept={keptIds.has(m.id)}
                             copied={copied === m.id}
                             skillName={m.skillId ? skills.find((k) => k.id === m.skillId)?.name : undefined}
                             act={act}
@@ -1227,6 +1223,17 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                       ))}
                     </section>
                   ))}
+                  {doneBy && (
+                    <ul className="nexts" aria-label="Ask next">
+                      {NEXT[doneBy].map((t) => (
+                        <li key={t}>
+                          <button className="btn" onClick={() => send(undefined, undefined, t)}>
+                            {t}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
               <div className="foot">
@@ -1297,7 +1304,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           <>
             <header className="bar">
               <h1>Kept</h1>
-              {spendButton}
               {screenButtons}
             </header>
             <div className="scroll" ref={scrollRef}>
@@ -1317,7 +1323,6 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
         ) : (
           <Home
             sh={sh}
-            screen={screen.key}
             second={place > 1}
             header={
               <header className="bar">
@@ -1328,13 +1333,11 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
                   <span className="phone-only">Wayfold</span>
                   <span className="sr wide-only">Wayfold</span>
                 </h1>
-                {spendButton}
                 {screenButtons}
+                {place === 1 && <span className="phone-only">{sh.me}</span>}
               </header>
             }
             box={boxProps}
-            roomy={roomy}
-            width={width}
             waiting={!sh.loaded}
             pick={newAgent}
             onPick={setAgent}
@@ -1348,12 +1351,14 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               setTripping(false);
               setThree(true);
             }}
+            onSkills={() => setSheet({ is: "skills" })}
             files={adding.length > 0}
             ready={ready && !reading && !folding}
             onFile={() => addRef.current?.click()}
             onSend={send}
             onOpen={openChat}
             onKept={() => go({ view: "kept" })}
+            onChats={() => go({ view: "chats" })}
           />
         )}
 
@@ -1366,18 +1371,29 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
           onRoad={() => active && branch(active, shown.findIndex((m) => m.id === sheet.msg))}
         />
       )}
-      {sheet?.is === "else" && <WhoSheet title="Ask someone else" without={active?.messages.find((m) => m.id === sheet.msg)?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.msg, p)} onClose={() => setSheet(null)} />}
-      {sheet?.is === "who" && <WhoSheet title="Who answers?" auto pick={pick} onPick={setAgent} onClose={() => setSheet(null)} />}
+      {more && sheet?.is === "more" && (
+        <AnswerSheet
+          {...moreFor(more, apps.get(more.id))}
+          kept={keptIds.has(more.id)}
+          onWord={() => (setSheet(null), onReply("word", more.id))}
+          onKeep={() => (setSheet(null), onReply("keep", more.id))}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.is === "else" && <WhoSheet title="Ask for another kind of help" without={active?.messages.find((m) => m.id === sheet.msg)?.agentId} onPick={(p) => p !== "auto" && askElse(sheet.msg, p)} onClose={() => setSheet(null)} />}
+      {sheet?.is === "who" && <WhoSheet title="What kind of help?" auto pick={pick} onPick={setAgent} onClose={() => setSheet(null)} />}
       {sheet?.is === "plus" && (
         <PlusSheet
           skill={skill}
           suggested={suggestSkill(skills, draft || lastSaid)}
+          skills={skills.length}
           canThree={canThree}
           onFiles={() => {
             setSheet(null);
             addRef.current?.click();
           }}
           onSkill={setSkill}
+          onSkills={() => setSheet({ is: "skills" })}
           onThree={threeTakes}
           onTrip={active || tripping ? undefined : () => {
             setSheet(null);

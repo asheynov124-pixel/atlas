@@ -48,7 +48,7 @@ export function Takes({ m, council, wide }: { m: Msg; council: CouncilPart[]; wi
               <Figure who={p.agentId} />
               <span className="by-name">
                 <b>{name}</b>
-                <small>{answering ? "Answering" : p.error ? "Didn’t answer" : cutOff(p, m.streaming) && !on ? "Unfinished" : AGENTS[p.agentId].role}</small>
+                <small>{answering ? "Answering" : p.error ? "Didn’t answer" : cutOff(p, m.streaming) && !on ? "Unfinished" : ""}</small>
               </span>
               {answering && <span className="ring" />}
             </>

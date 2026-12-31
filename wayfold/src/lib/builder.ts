@@ -227,7 +227,7 @@ export function peek(raw: string): { path: string; text: string; edits?: Edit[] 
   }
 }
 
-/** Whether the crew member could be one who builds. The server has the last word. */
+/** Whether this kind of help could be the one that builds. The server has the last word. */
 const mayBuild = ({ agentId, thinking }: Ask) => agentId === "auto" || thinking === "build" || AGENTS[agentId].method === "build";
 
 /** An older answer without the page in it: the files go with the request on their own. */

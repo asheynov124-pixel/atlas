@@ -15,7 +15,7 @@ export function AppsView({ apps, onOpen, onBuild }: { apps: Made[]; onOpen: (cha
       <div className="kept-none">
         <Icon d={I.apps} size={26} />
         <h2>No apps yet</h2>
-        <p>Describe an app and Chassis builds it. Each one you make is kept here, ready to open.</p>
+        <p>Describe an app and Wayfold builds it, tries it and fixes it. Each one you make is kept here, ready to open.</p>
         <button className="btn go" onClick={onBuild}>
           Build one
         </button>
@@ -68,7 +68,7 @@ export function OneApp({ app, onBack, onChange, onSave, children }: { app: Made;
       {problem && (
         <div className="bench-problem" role="status">
           <Icon d={I.warn} />
-          <p>{problem === NO_ROOM ? NO_ROOM : <><b>Something went wrong.</b> {problem === TOO_MUCH ? TOO_MUCH : plainly(problem)}. Press Change it and Chassis can fix it.</>}</p>
+          <p>{problem === NO_ROOM ? NO_ROOM : <><b>Something went wrong.</b> {problem === TOO_MUCH ? TOO_MUCH : plainly(problem)}. Press Change it to have it fixed.</>}</p>
         </div>
       )}
     </>

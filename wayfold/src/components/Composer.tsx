@@ -38,7 +38,6 @@ export type BoxProps = {
 };
 type Props = BoxProps & {
   face: Face; // whose colour it takes
-  lit?: boolean; // the controls take it too: you know who will answer
   docked?: boolean;
   plain?: boolean; // only words: what shapes an answer does nothing for a plan
   holder: string;
@@ -77,7 +76,7 @@ export function Composer(p: Props) {
   const level = THINKING[p.think].label;
   const more = { "aria-haspopup": "dialog" as const };
   return (
-    <div className={`box c-${p.face}${p.lit ? " lit" : ""}${p.docked ? " docked" : ""}${p.busy ? " busy" : ""}`}>
+    <div className={`box c-${p.face}${p.docked ? " docked" : ""}${p.busy ? " busy" : ""}`}>
       {p.chips}
       <div className="box-words" onClick={(e) => e.target === e.currentTarget && p.box.current?.focus()}>
         <Mirror text={p.draft || p.holder} marks={p.draft ? (p.marks ?? []) : []} />
@@ -103,17 +102,17 @@ export function Composer(p: Props) {
               <Icon d={I.plus} />
             </button>
             <button className="tool who-btn" onClick={() => p.onMenu("who")} aria-label={`Who answers: ${name}`} aria-expanded={p.menu === "who"} {...more}>
-              <Figure who={p.who} size={26} />
+              <Figure who={p.who} size={24} />
               <span>{name}</span>
-              <Icon d={I.down} size={15} />
+              <Icon d={I.down} size={14} />
             </button>
             {p.note ? <p className="box-note">{p.note}</p> : <span className="box-gap" />}
-            <button className="tool" onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} aria-expanded={p.menu === "think"} {...more}>
+            <button className={`tool think${p.think === "auto" ? "" : " set"}`} onClick={() => p.onMenu("think")} aria-label={`How hard to think: ${level}`} title="How hard to think" aria-expanded={p.menu === "think"} {...more}>
               <Levels k={p.think} />
               <span>{level}</span>
             </button>
             {p.hasSkills && (
-              <button className={`tool${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>
+              <button className={`tool skill${p.skill ? " set" : ""}`} onClick={() => p.onMenu("skills")} aria-label={p.skill ? `Skill: ${p.skill.name}` : "Use a skill"} aria-expanded={p.menu === "skills"} {...more}>
                 <Icon d={I.skill} size={18} />
                 <span>Skill</span>
               </button>
@@ -122,14 +121,14 @@ export function Composer(p: Props) {
         )}
         {p.busy && (
           <button className="btn go stop-it" onClick={p.onStop}>
-            <Icon d={I.stop} size={16} />
+            <Icon d={I.stop} size={15} />
             Stop
           </button>
         )}
         {(!p.busy || p.ready) && (
-          <button className="btn go send" onClick={p.onSend} aria-label={p.say === "Send" ? "Send" : `Send: ${p.say}`} disabled={!p.ready}>
+          <button className={`btn go send${p.say === "Send" ? " round" : ""}`} onClick={p.onSend} aria-label={p.say === "Send" ? "Send" : `Send: ${p.say}`} disabled={!p.ready}>
             <span>{p.say}</span>
-            <Icon d={I.send} size={18} />
+            <Icon d={I.send} size={20} />
           </button>
         )}
       </div>

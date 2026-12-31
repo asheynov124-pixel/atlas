@@ -140,7 +140,7 @@ test("a stop gets the goal, the plan and the work before it, and nothing after i
   const r = await go(job(1));
   const sent = claude.seen.at(-1);
   assert.deepEqual([r.end, r.text], ["done", "Day 1: Alfama"]);
-  assert.match(sent.messages[0].content, /Four days in Lisbon[\s\S]*you are here[\s\S]*<work step="1" by="Dr. Voss">\nWork 1/);
+  assert.match(sent.messages[0].content, /Four days in Lisbon[\s\S]*you are here[\s\S]*<work step="1" by="Research">\nWork 1/);
   assert.match(sent.system, /never ask a question/);
   assert.match(sent.system, /goes to the next step/);
   assert.ok(Math.abs(r.cost - (1000 * 2 + 500 * 10) / 1e6) < 1e-9);
@@ -249,7 +249,7 @@ test("a plan with one stop is said in the singular", () => {
 test("whoever is asked about a waiting plan gets its steps", async () => {
   const { toApiMessages } = await import("../src/lib/store.ts");
   const stops = [{ id: "a", who: "voss", task: "Find what is open" }, { id: "b", who: "pip", task: "Put it in order" }];
-  const list = (state) => toApiMessages([{ id: "1", role: "user", content: "Four days in Lisbon" }, { id: "2", role: "assistant", content: "", trip: { state, stops } }, { id: "3", role: "user", content: "Too much walking?" }], { voss: "Dr. Voss", pip: "Pip" });
-  assert.equal(list("plan")[1].content, "The plan, not started yet:\n1. Dr. Voss: Find what is open\n2. Pip: Put it in order");
+  const list = (state) => toApiMessages([{ id: "1", role: "user", content: "Four days in Lisbon" }, { id: "2", role: "assistant", content: "", trip: { state, stops } }, { id: "3", role: "user", content: "Too much walking?" }], { voss: "Research", pip: "Admin" });
+  assert.equal(list("plan")[1].content, "The plan, not started yet:\n1. Research: Find what is open\n2. Admin: Put it in order");
   assert.equal(list("going").length, 1);
 });

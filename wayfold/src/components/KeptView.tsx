@@ -29,7 +29,7 @@ function Words({ title, u }: { title?: string; u: Pick<KeptUpdate, "body" | "sou
       <div className="prose">
         <Markdown text={u.body} />
       </div>
-      <Sources list={u.sources} label={u.cited ? "Sources" : "Pages Dr. Voss read"} />
+      <Sources list={u.sources} label={u.cited ? "Sources" : "Pages it read"} />
     </section>
   );
 }
@@ -179,12 +179,12 @@ export function KeptView(props: {
   return (
     <div ref={list} className="kept" tabIndex={-1}>
       {cards.length > 0 ? (
-        <p className="kept-intro">Answers you’re following. Press Check for changes and Dr. Voss searches the web again. A check costs about as much as an answer.</p>
+        <p className="kept-intro">Answers you’re following. Press Check for changes to search the web again. A check costs about as much as an answer.</p>
       ) : (
         <div className="kept-none">
           <Icon d={I.kept} size={26} />
           <h2>Nothing kept yet</h2>
-          <p>Ask Dr. Voss a question, then press Keep under the answer. It’s saved here, and you can have it checked for changes whenever you like.</p>
+          <p>Ask Research a question, then press Keep under the answer. It’s saved here, and you can have it checked for changes whenever you like.</p>
         </div>
       )}
       {cards.map((k, i) => (

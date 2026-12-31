@@ -173,7 +173,7 @@ export function AppView({ files, store, title, compact, hidden, round = 0, onPro
                 </button>
                 {onFix && (
                   <button className="btn" onClick={() => onFix("The app stopped responding as it started.")}>
-                    Ask Chassis to fix it
+                    Fix it
                   </button>
                 )}
               </div>

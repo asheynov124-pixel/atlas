@@ -1,65 +1,46 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { filesOf, isWeb, savedKey, titleOf, versionsOf } from "@/lib/apps";
+import { flushSync } from "react-dom";
 import { AGENTS, COUNCIL, CREW, type AgentId, type Pick } from "@/lib/crew";
-import { faceOf, gist, sameSubject, stories, usualFor, type Face, type Story } from "@/lib/front";
+import { gist, sameSubject, stories, type Face, type Story } from "@/lib/front";
 import { guess, missing } from "@/lib/guess";
-import { whenShort } from "@/lib/lists";
-import { money } from "@/lib/spend";
+import { ASKS, blankIn, ideasFor, type Idea, type Kind } from "@/lib/ideas";
+import { snippetOf, whenShort } from "@/lib/lists";
 import { current, type Chat } from "@/lib/store";
-import { latestOf, whereIs, type Trip, type TripStop } from "@/lib/trips";
-import { AppView } from "./AppView";
 import { Composer, type BoxProps } from "./Composer";
 import { Figure, I, Icon } from "./Figures";
 import { touch, type Shared } from "./Pane";
 
-const STARTERS: AgentId[] = ["chassis", "voss"]; // something to try, until there are chats
-const OPEN: Record<Story["kind"], string> = { asks: "Choose what to do", changed: "See what changed", back: "Read it", going: "See how it’s going", chat: "Open" };
+const OPEN: Record<Story["kind"], string> = { asks: "Choose what to do", changed: "See what changed", back: "Read it", going: "See how it’s going" };
 const CHANGED = "An answer you kept has changed";
+const RECENT = 4;
 
 const curly = (t: string) => t.replaceAll("'", "’");
 const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 const chatOf = (s?: Story) => (s && "chat" in s.to ? s.to.chat : undefined);
 
-function greeting(): string {
+function greeting(name: string): string {
   const h = new Date().getHours();
-  return h < 5 || h >= 18 ? "Good evening." : h < 12 ? "Good morning." : "Good afternoon.";
+  return `Good ${h < 5 || h >= 18 ? "evening" : h < 12 ? "morning" : "afternoon"}${name ? `, ${name}` : ""}`;
 }
 
-/** The time today, the day this week, or the date. */
-function dayOf(at: number): string {
-  const short = whenShort(at);
-  return /^[A-Z][a-z]{2}$/.test(short) ? new Date(at).toLocaleDateString("en-US", { weekday: "long" }) : short;
+/** The chats you were last in, one for each conversation, without those the news is about. */
+function recentOf(chats: Chat[], told: Set<string | undefined>): Chat[] {
+  const roots = new Set<string>();
+  return [...chats].sort((a, b) => b.updatedAt - a.updatedAt).filter((c) => current(c.messages).length && !told.has(c.id) && !roots.has(c.rootId) && roots.add(c.rootId)).slice(0, RECENT);
 }
 
-/** Every trip on this device, as it stands now. */
-const tripsIn = (chats: Chat[], live: Record<string, Trip>) =>
-  chats.flatMap((c) => {
-    const m = current(c.messages).findLast((x) => x.trip?.stops.length);
-    return m?.trip ? [{ c, t: latestOf(m.trip, live[m.id]) }] : [];
-  });
+const LABEL = (k: Kind) => (k === "three" ? "Three takes" : k === "trip" ? "Bigger job" : AGENTS[k].name);
 
-const stateOf = (s: TripStop, t: Trip) => (s.skipped ? "Skipped" : s.state === "done" ? "Done" : s.state === "cut" ? "Not finished" : s.state !== "going" ? "Still to come" : t.state === "going" ? "Working on it" : "Paused");
-
-/** The newest version of the web app you were last working on. */
-function newestApp(chats: Chat[]) {
-  for (const c of [...chats].sort((a, b) => b.updatedAt - a.updatedAt)) {
-    const ids = [...versionsOf(c.messages.filter((m) => !m.streaming)).keys()];
-    const m = c.messages.find((x) => x.id === ids.at(-1));
-    const files = m && filesOf(m);
-    if (files && isWeb(files)) return { c, files, who: m.agentId ?? "chassis", title: titleOf(files), version: ids.length, at: m.at ?? c.updatedAt };
-  }
-}
+/** An idea's words, with its blanks standing out. */
+const Blanks = ({ text }: { text: string }) => text.split(/(\[[^\]]+\])/).map((t, i) => (i % 2 ? <mark key={i}>{t.slice(1, -1)}</mark> : t));
 
 type Props = {
   sh: Shared;
-  screen: number;
   second?: boolean; // opened beside another: just the question and the box
   header: ReactNode;
   box: BoxProps;
-  roomy: boolean;
-  width: number; // 0 until it has been measured
   waiting: boolean; // chats are still loading
   pick: Pick;
   onPick: (p: Pick) => void;
@@ -67,19 +48,22 @@ type Props = {
   onTrip: () => void;
   three: boolean;
   onThree: () => void;
+  onSkills: () => void;
   files: boolean;
   ready: boolean;
   onFile: () => void;
   onSend: (as?: AgentId, marks?: [number, number][]) => void;
   onOpen: (chat: string) => void;
   onKept: () => void;
+  onChats: () => void;
 };
 
-/** The front page: what's new, somewhere to write, and who does what. What you write lights up whoever should answer. */
+/** The front page: somewhere to write, the kinds of help, things to ask, and the chats you were in. What you write lights up whoever should answer. */
 export function Home(p: Props) {
   const { sh, pick, tripping, three, waiting, second } = p;
   const { draft, box, onDraft } = p.box;
-  const [choosing, setChoosing] = useState(false); // you asked to see everyone again
+  const [choosing, setChoosing] = useState(false); // you asked to see every kind again
+  const [turn, setTurn] = useState(0); // how often you asked for other ideas
   const page = useRef<HTMLDivElement>(null);
   const next = useRef(""); // where the cursor goes once the page has changed
 
@@ -94,30 +78,22 @@ export function Home(p: Props) {
   const marks = judging && (sure || maybe.length) ? g.marks : [];
   const words = [...new Set(marks.map(([a, b]) => `“${draft.slice(a, b).trim()}”`))].slice(0, 2);
   const name = sure && AGENTS[sure].name;
+  const picked: Kind | undefined = tripping ? "trip" : three ? "three" : auto ? undefined : pick;
 
   const gone = useMemo(() => (draft && !tripping ? missing(draft, p.files) : null), [draft, p.files, tripping]);
   const before = useMemo(() => (judging && draft.length > 12 ? sameSubject(draft, sh.chats) : undefined), [judging, draft, sh.chats]);
-  const { front, trips, app } = useMemo(() => {
-    if (second) return { front: [], trips: [], app: undefined }; // the first screen has the news
+  const { news, recent } = useMemo(() => {
+    if (second) return { news: [], recent: [] }; // the first screen has them
     try {
-      return { front: stories(sh.chats, sh.kept, sh.trips.live, sh.aside), trips: tripsIn(sh.chats, sh.trips.live), app: newestApp(sh.chats) };
+      const news = stories(sh.chats, sh.kept, sh.trips.live, sh.aside);
+      return { news, recent: recentOf(sh.chats, new Set(news.map(chatOf))) };
     } catch (e) {
       console.error("The news couldn't be read", e); // whatever is wrong with an old chat, you can still write
-      return { front: [], trips: [], app: undefined };
+      return { news: [], recent: [] };
     }
   }, [second, sh.chats, sh.kept, sh.trips.live, sh.aside]);
-
-  const lead = front[0]?.kind === "chat" ? undefined : front[0];
-  // The trip in the news, or one under way that you've set aside.
-  const trip = trips.find((x) => front.some((s) => s.kind !== "chat" && chatOf(s) === x.c.id)) ?? trips.find((x) => x.t.state === "going");
-  const away = trips.filter((x) => x.t.state === "going" && x !== trip && !front.some((s) => chatOf(s) === x.c.id));
-  const rest = (lead ? front.slice(1) : front.slice(0, 2)).filter((s) => !trip || chatOf(s) !== trip.c.id);
-  const one = trip && trip.c.id !== chatOf(lead) ? { id: trip.c.id, who: "trip" as Face, title: trip.t.name || trip.c.title, note: whereIs(trip.t) } : app && { id: app.c.id, who: app.who as Face, title: app.title, note: `Version ${app.version}, ${dayOf(app.at)}` };
-  const fresh = !waiting && !second && !sh.chats.length;
-
-  const about = !second && !auto && sure && !gone ? sure : undefined;
-  const usual = useMemo(() => (about ? usualFor(about, sh.chats) : undefined), [about, sh.chats]);
-  const past = useMemo(() => (about ? [...sh.chats].filter((c) => faceOf(c) === about).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2) : []), [about, sh.chats]);
+  // Not until the chats are in: the server can't know what time it is where you are.
+  const ideas = useMemo(() => (waiting ? [] : ideasFor(picked, turn)), [waiting, picked, turn]);
 
   // Start afresh once the box is empty again.
   useEffect(() => {
@@ -144,7 +120,7 @@ export function Home(p: Props) {
   }, [box, keep]);
 
   // Say who will answer, once you pause. Not on every letter.
-  const says = !draft && (auto || touch()) ? "" : sure ? `${name}, ${AGENTS[sure].role}, will answer.` : lean ? `Probably ${AGENTS[lean].name}. Wayfold picks when you send.` : pair ? `${listOf(pair.map((x) => AGENTS[x].name))} could both take this. Wayfold picks when you send.` : "";
+  const says = !draft && (auto || touch()) ? "" : sure ? `${name} will answer.` : lean ? `Probably ${AGENTS[lean].name}. Wayfold picks when you send.` : pair ? `${listOf(pair.map((x) => AGENTS[x].name))} could both take this. Wayfold picks when you send.` : "";
   const tells = gone ? ` The ${gone} isn’t here yet.` : before ? ` You have a chat called ${before.title}.` : "";
   const [heard, setHeard] = useState("");
   useEffect(() => {
@@ -153,11 +129,12 @@ export function Home(p: Props) {
   }, [says, tells]);
 
   const write = () => !touch() && box.current?.focus(); // on a phone that would bring up the keyboard
-  const fill = (text: string) => {
-    onDraft(text);
-    if (touch()) next.current = ".send"; // what you pressed has gone
-    else write();
-  };
+  /** The cursor over the first blank, so what you type takes its place. */
+  function toBlank(text: string) {
+    const [a, b] = blankIn(text) ?? [text.length, text.length];
+    box.current?.focus();
+    box.current?.setSelectionRange(a, b);
+  }
   function take(id: Pick) {
     setChoosing(false);
     p.onPick(id);
@@ -166,13 +143,28 @@ export function Home(p: Props) {
   function everyone() {
     setChoosing(true);
     p.onPick("auto");
-    if (touch()) next.current = ".who h2";
+    if (touch()) next.current = ".kinds h2";
     else write();
   }
-  function tryOut(id: AgentId) {
-    const { example } = AGENTS[id];
-    take(guess(example).who === id ? "auto" : id); // so whoever's example it is always answers it
-    fill(example);
+  function use(i: Idea) {
+    // At once, still inside your press: a phone only brings up its keyboard then.
+    flushSync(() => {
+      setChoosing(false);
+      if (i.for === "three") p.onThree();
+      else if (i.for === "trip") p.onTrip();
+      else p.onPick(i.for);
+      onDraft(i.text);
+    });
+    page.current?.scrollTo({ top: 0 });
+    toBlank(i.text);
+  }
+  function send() {
+    const left = blankIn(draft);
+    if (left) {
+      sh.setToast({ text: `Fill in “${draft.slice(left[0] + 1, left[1] - 1)}” first.` });
+      return toBlank(draft);
+    }
+    p.onSend(auto ? sure : undefined, sure ? marks : undefined);
   }
   function putAside(s: Story) {
     sh.setAside(s.key);
@@ -185,30 +177,23 @@ export function Home(p: Props) {
     else p.onKept();
   }
 
-  // A trip and three takes say what they are in the box already, as something you can take off.
-  const note = tripping || three ? undefined : sure || lean ? (
+  // What you picked yourself is on the button already.
+  const note = tripping || three || !auto ? undefined : sure || lean ? (
     <>
-      {sure ? `${name} will answer${words.length ? `, because you wrote ${listOf(words)}` : ""}.` : `Probably ${AGENTS[lean!].name}. Wayfold picks when you send.`}{" "}
+      {sure ? `${name} will answer${words.length ? `, because you wrote ${listOf(words)}` : ""}.` : `Probably ${AGENTS[lean!].name}.`}{" "}
       <button className="txt" onClick={everyone}>
-        Someone else
+        Change
       </button>
     </>
   ) : pair ? (
     <>
       {pair.map((x) => AGENTS[x].name).join(" or ")}. Wayfold picks when you send.{" "}
       <button className="txt" onClick={pair.includes("milo") ? p.onThree : everyone}>
-        {pair.includes("milo") ? "Get three takes instead" : "Choose someone"}
+        {pair.includes("milo") ? "Get three takes instead" : "Choose"}
       </button>
     </>
   ) : choosing ? (
-    "Pick someone, or Wayfold picks when you send."
-  ) : draft ? (
-    <>
-      Wayfold picks when you send.{" "}
-      <button className="txt" onClick={everyone}>
-        Choose someone
-      </button>
-    </>
+    "Pick a kind of help below, or leave it to Wayfold."
   ) : undefined;
 
   const slip = gone ? (
@@ -231,18 +216,14 @@ export function Home(p: Props) {
   ) : undefined;
 
   const chosen = !!sure || three || tripping;
-  const row = (who: Face, role: string, does: string, onTake: () => void, id?: AgentId) => {
+  const kind = (who: Face, label: string, does: string, onTake: () => void) => {
     const on = who === face && chosen;
     const could = maybe.includes(who) || (three && COUNCIL.some((x) => x === who));
     return (
       <li key={who} className={`c-${who}${on ? " on" : could ? " could" : ""}`}>
-        <button className="pick" aria-pressed={on} onClick={on && !(judging && sure) ? () => take("auto") : onTake}>
-          <Figure who={who} size={40} />
-          <span className="name">
-            <b>{role}</b>
-            {id && <small>{maybe.includes(id) ? `${lean ? "Probably" : "Maybe"} ${AGENTS[id].name}` : AGENTS[id].name}</small>}
-          </span>
-          <span className="does">{does}</span>
+        <button aria-pressed={on} title={does} onClick={on && !(judging && sure) ? () => take("auto") : onTake}>
+          <Figure who={who} size={54} />
+          <span>{label}</span>
         </button>
       </li>
     );
@@ -252,157 +233,52 @@ export function Home(p: Props) {
     <div className="home">
       {p.header}
       <div ref={page} className="scroll">
-        <div className={`home-in${trip || app || about ? " has-side" : ""}`}>
+        <div className="home-in">
           <div className="hello">
-            <div>
-              <h1 tabIndex={-1}>
-                {!waiting && !second && <span>{greeting()} </span>}
-                {lead ? `${lead.kind === "changed" ? CHANGED : lead.title}.` : "What do you need?"}
-              </h1>
-              {lead ? <p>{lead.kind === "changed" ? `“${lead.note}” ${lead.title}` : curly(lead.note)}</p> : !second && <p>An answer, cited research, or a working app.</p>}
-            </div>
-            {lead && (
-              <div className="acts" data-chat={chatOf(lead)}>
-                <button className="btn" onClick={() => go(lead)}>
-                  {OPEN[lead.kind]}
-                </button>
-                <button className="btn bare" onClick={() => putAside(lead)}>
-                  Set aside
-                </button>
-              </div>
+            {second ? (
+              <h1 tabIndex={-1}>What can I help with?</h1>
+            ) : (
+              <>
+                <h1 tabIndex={-1}>{waiting ? "\u00a0" : greeting(sh.name)}</h1>
+                <p>What can I help with?</p>
+              </>
             )}
           </div>
 
-          <Composer
-            {...p.box}
-            face={face}
-            lit={chosen}
-            who={sure ?? "auto"}
-            holder={tripping ? "What’s the job?" : three ? "What should all three answer?" : name ? `Ask ${name}` : "Ask anything, or describe an app to build"}
-            marks={marks}
-            note={note}
-            say={tripping ? "Make the plan" : three ? "Ask all three" : name ? `Ask ${name}` : "Send"}
-            ready={p.ready}
-            onFocus={keep}
-            onSend={() => p.onSend(auto ? sure : undefined, sure ? marks : undefined)}
-          />
+          <div>
+            <Composer {...p.box} face={face} who={sure ?? "auto"} holder={picked ? ASKS[picked] : "Ask anything, or describe an app"} marks={marks} note={note} say={tripping ? "Make the plan" : three ? "Ask all three" : "Send"} ready={p.ready} onFocus={keep} onSend={send} />
+            {slip && <div className="slip">{slip}</div>}
+          </div>
 
-          {fresh && !draft && !about && !three && !tripping && (
-            <ul className="starters" aria-label="Things to try">
-              {STARTERS.map((id) => (
-                <li key={id}>
-                  <button onClick={() => tryOut(id)}>
-                    <Figure who={id} size={28} />
-                    {AGENTS[id].example}
+          {news.length > 0 && (
+            <ul className="news" aria-label="News">
+              {news.map((s) => (
+                <li key={s.key} data-chat={chatOf(s)}>
+                  <button className="open" onClick={() => go(s)}>
+                    <b>{s.kind === "changed" ? CHANGED : s.title}</b>
+                    <small>{s.kind === "changed" ? `“${s.note}” ${s.title}` : curly(s.note)}</small>
+                    <span>{OPEN[s.kind]}</span>
+                  </button>
+                  <button className="ib" aria-label={`Set aside: ${s.title}`} title="Set aside" onClick={() => putAside(s)}>
+                    <Icon d={I.close} size={16} />
                   </button>
                 </li>
               ))}
             </ul>
           )}
 
-          <div className="side">
-            {slip && <div className="slip">{slip}</div>}
-            {about && (
-              <section className={`card about${draft ? " typed" : ""}`} aria-label={AGENTS[about].name}>
-                <p className="says">“{curly(AGENTS[about].hello)}”</p>
-                {usual !== undefined && <p>An answer usually costs you {usual < 0.01 ? "under 1¢" : `about ${money(usual)}`}.</p>}
-                <ul className="short">
-                  {past.map((c) => (
-                    <li key={c.id}>
-                      <button onClick={() => p.onOpen(c.id)}>
-                        <span>
-                          <b>{c.title}</b>
-                          <small>{dayOf(c.updatedAt)}</small>
-                        </span>
-                        <Icon d={I.right} size={17} />
-                      </button>
-                    </li>
-                  ))}
-                  {!draft && (
-                    <li>
-                      <button onClick={() => fill(AGENTS[about].example)}>
-                        <span>
-                          <b>{AGENTS[about].example}</b>
-                          <small>Try this one</small>
-                        </span>
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              </section>
-            )}
-            {trip ? (
-              <section className="card trip-card" hidden={!!slip || !!about} data-chat={trip.c.id}>
-                <button className="card-head" onClick={() => p.onOpen(trip.c.id)}>
-                  <Figure who="trip" size={30} />
-                  <span>
-                    <b>{trip.t.name || trip.c.title}</b>
-                    <small>{whereIs(trip.t)}</small>
-                  </span>
-                  <Icon d={I.right} size={17} />
-                </button>
-                <ol>
-                  {trip.t.stops.map((s) => {
-                    const says = stateOf(s, trip.t);
-                    return (
-                      <li key={s.id} className={`c-${s.who}`}>
-                        <Figure who={s.who} size={26} />
-                        <span>
-                          <b>{AGENTS[s.who].name}</b>
-                          <small>{gist(s.task, 70)}</small>
-                        </span>
-                        {says === "Done" ? <Icon d={I.check} size={17} /> : says === "Working on it" ? <span className="ring" /> : null}
-                        <small className={["Skipped", "Not finished", "Paused"].includes(says) ? "state" : "sr"}>{says}</small>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-            ) : (
-              app && (
-                <section className={`card app-card c-${app.who}`} hidden={!!slip || !!about}>
-                  <button className="card-head" onClick={() => p.onOpen(app.c.id)}>
-                    <Figure who={app.who} size={30} />
-                    <span>
-                      <b>{app.title}</b>
-                      <small>
-                        Version {app.version}, {dayOf(app.at)}
-                      </small>
-                    </span>
-                    <span className="open">
-                      Open
-                      <Icon d={I.right} size={17} />
-                    </span>
-                  </button>
-                  {/* Only run where it can be seen: a phone shows it as a tile in the list. */}
-                  <div className="app-in">{p.width >= 860 && <AppView files={app.files} store={savedKey(app.c.rootId)} title={app.title} compact />}</div>
-                </section>
-              )
-            )}
-          </div>
-
           {(!second || choosing) && (
-            <section className="who">
-              <div className="who-head">
-                <h2 tabIndex={-1}>{choosing || pair ? "Who should answer?" : chosen || maybe.length ? "Or pick someone else" : "Who does what"}</h2>
-                {away.length > 0 && !slip && (
-                  <button className="txt" onClick={() => (away.length > 1 ? sh.go(p.screen, { view: "chats" }) : p.onOpen(away[0].c.id))}>
-                    {away.length} more {away.length > 1 ? "jobs" : "job"} under way
-                  </button>
-                )}
-              </div>
-              <ul className={`crew${chosen || maybe.length ? " judged" : ""}`}>
-                {CREW.map((a) => row(a.id, a.role, a.does, () => take(a.id), a.id))}
-                {row("three", "Three takes", "Dr. Voss, Quill and Milo each answer, then one verdict.", p.onThree)}
-                {row("trip", "A bigger job", "Several of them work on it in turn. You approve the plan first.", p.onTrip)}
-                {one && (
-                  <li className={`one c-${one.who}`} data-chat={one.id === trip?.c.id ? one.id : undefined}>
-                    <button className="pick" onClick={() => p.onOpen(one.id)}>
-                      <Figure who={one.who} size={40} />
-                      <span className="name">
-                        <b>{one.title}</b>
-                        <small>{one.note}</small>
-                      </span>
+            <section className="kinds">
+              <h2 tabIndex={-1}>What kind of help?</h2>
+              <ul className={chosen || maybe.length ? "judged" : undefined}>
+                {CREW.map((a) => kind(a.id, a.name, a.does, () => take(a.id)))}
+                {kind("three", "Three takes", "Research, Write and Second opinion each answer, then one verdict.", p.onThree)}
+                {kind("trip", "Bigger job", "Several steps, done in turn while you’re away. You approve the plan first.", p.onTrip)}
+                {p.box.hasSkills && (
+                  <li className="c-skill">
+                    <button title="Your own ways of working" onClick={p.onSkills}>
+                      <Figure who="skill" size={54} />
+                      <span>Skills</span>
                     </button>
                   </li>
                 )}
@@ -410,18 +286,50 @@ export function Home(p: Props) {
             </section>
           )}
 
-          {rest.length > 0 && (
-            <section className={`also${rest.every((s) => s.kind === "chat") ? " past" : ""}`}>
-              <h2>{rest.every((s) => s.kind === "chat") ? "Where you left off" : "Also"}</h2>
-              <ul className="short">
-                {rest.map((s) => (
-                  <li key={s.key} className={s.kind === "chat" ? "past" : undefined} data-chat={chatOf(s)}>
-                    <button onClick={() => go(s)}>
-                      <Figure who={s.who} size={28} />
+          {!second && ideas.length > 0 && (
+            <section className="ideas">
+              <div className="head">
+                <h2>{picked ? LABEL(picked) : "Try one of these"}</h2>
+                {!picked && (
+                  <button className="txt" onClick={() => setTurn(turn + 1)}>
+                    More ideas
+                  </button>
+                )}
+              </div>
+              {picked && <p>{picked === "three" ? "Three separate answers, then one verdict." : picked === "trip" ? "Several steps, done in turn while you’re away. You approve the plan first." : AGENTS[picked].does}</p>}
+              <ul key={`${picked}${turn}`}>
+                {ideas.map((i) => (
+                  <li key={i.title}>
+                    <button className={`idea c-${i.for}`} onClick={() => use(i)}>
+                      <b>{i.title}</b>
                       <span>
-                        <b>{s.kind === "changed" ? CHANGED : s.title}</b>
-                        <small>{s.kind === "changed" ? s.title : curly(s.note)}</small>
+                        <Blanks text={i.text} />
                       </span>
+                      {!picked && <i>{LABEL(i.for)}</i>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {recent.length > 0 && (
+            <section className="recent">
+              <div className="head">
+                <h2>Recent chats</h2>
+                <button className="txt" onClick={p.onChats}>
+                  See all
+                </button>
+              </div>
+              <ul>
+                {recent.map((c) => (
+                  <li key={c.id} data-chat={c.id}>
+                    <button onClick={() => p.onOpen(c.id)}>
+                      <span>
+                        <b>{c.title}</b>
+                        <small>{gist(snippetOf(c), 90)}</small>
+                      </span>
+                      <time>{whenShort(c.updatedAt)}</time>
                     </button>
                   </li>
                 ))}

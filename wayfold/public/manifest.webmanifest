@@ -1,12 +1,12 @@
 {
   "name": "Wayfold",
   "short_name": "Wayfold",
-  "description": "Your own AI crew. Ask, research, write and build.",
+  "description": "Your own AI. Ask, research, write and build.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#dfe5ec",
-  "theme_color": "#dfe5ec",
+  "background_color": "#f5f5f7",
+  "theme_color": "#f5f5f7",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },

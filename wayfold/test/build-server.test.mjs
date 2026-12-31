@@ -325,7 +325,7 @@ test("Claude gets its old answers back without the numbers, and your words as yo
       { id: "c", role: "user", content: "And?" },
       { id: "d", role: "assistant", content: "", council: [{ agentId: "milo", content: mark, done: true }], verdict: { content: mark, done: true } },
     ],
-    { milo: "Milo" },
+    { milo: "Second opinion" },
   );
-  assert.deepEqual(got.map((m) => m.content), [mark, "Yes.", "And?", "**Milo:** Yes.\n\n**Verdict:** Yes."]);
+  assert.deepEqual(got.map((m) => m.content), [mark, "Yes.", "And?", "**Second opinion:** Yes.\n\n**Verdict:** Yes."]);
 });

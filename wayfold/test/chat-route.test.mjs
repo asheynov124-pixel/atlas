@@ -183,12 +183,12 @@ test("your notes go to the crew, and your name isn't in the code", async (t) => 
   assert.match(system(claude.seen.at(-1)), /The user is Robin\./);
 });
 
-test("the verdict is written by nobody on the crew, in a set shape", async () => {
+test("the verdict is written by none of the three, in a set shape", async () => {
   claude.script.push(reply("Rent for now.", 10, 10));
   await events(await post(chat, ask("Read the three takes and give me the verdict.", { agentId: "blip", model: "sonnet", mode: "verdict" })));
   const body = claude.seen.at(-1);
   assert.match(system(body), /make one call for the user/);
-  assert.doesNotMatch(system(body), /You are Blip/);
+  assert.doesNotMatch(system(body), /You are the everyday helper/);
   assert.ok(!body.tools?.length);
 });
 
@@ -349,7 +349,7 @@ const useTool = (res) => {
   s.end("tool_use", { input_tokens: 1000, output_tokens: 100 });
 };
 
-test("Chassis builds a turn at a time, with its own tools", async () => {
+test("Build works a turn at a time, with its own tools", async () => {
   claude.script.push(oneWord("chassis"), useTool, reply("It works.", 1000, 100));
   const first = await events(await post(chat, ask("Build me an app", { agentId: "auto", build: build() })));
   assert.deepEqual([first[0].agent, first[0].model], ["chassis", "sonnet"]);

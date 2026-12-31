@@ -46,7 +46,7 @@ export function withNote(you: You, note: string): You | null {
 const OPEN = "<remember>";
 
 /**
- * When you ask the crew to remember something, the reply ends with <remember>…</remember>.
+ * When you ask for something to be remembered something, the reply ends with <remember>…</remember>.
  * Take it out of what's shown, even while it is only half written.
  */
 export function splitRemember(text: string): { text: string; remember?: string } {

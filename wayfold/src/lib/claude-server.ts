@@ -266,7 +266,7 @@ export function followReply(send: (line: { t: string } | { th: string } | { st: 
 
 /** Why an answer stopped early, in words for the user. */
 export function noteFor(stop: string | null): string | undefined {
-  if (stop === "refusal") return "Claude declined to continue this one. Try rephrasing, or ask another crew member.";
+  if (stop === "refusal") return "Claude declined to continue this one. Try rephrasing, or ask for another kind of help.";
   if (stop === "max_tokens") return "The reply hit its length limit. Ask to continue.";
 }
 

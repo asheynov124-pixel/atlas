@@ -1,4 +1,4 @@
-// Apps the crew builds run right in Wayfold, in a locked frame.
+// Apps made here run right in Wayfold, in a locked frame.
 
 import { current, type Chat, type Msg } from "./store";
 import { fileName, type AppFile } from "./work";

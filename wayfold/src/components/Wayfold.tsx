@@ -21,7 +21,7 @@ import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
 import type { CheckNote, Checking } from "./KeptView";
 import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
-import { ChatMenu, SpendSheet, YouSheet } from "./Sheets";
+import { ChatMenu, Me, MenuSheet, SpendSheet, YouSheet } from "./Sheets";
 import { SyncSheet } from "./SyncSheet";
 
 const NO_CHATS: Chat[] = [];
@@ -39,7 +39,7 @@ const SAVE_WARNING: Record<Exclude<vault.Status, "ok">, string> = {
   off: "This browser isn’t saving your chats right now. Back them up before you close this page.",
 };
 
-type Open = { is: "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
+type Open = { is: "me" | "you" | "sync" } | { is: "spend"; paused: boolean } | { is: "menu"; id: string };
 
 /** The frame: your chats on the left, and one or more screens beside them. */
 export default function Wayfold() {
@@ -96,6 +96,7 @@ export default function Wayfold() {
     if (!vv) return;
     let width = 0;
     let tallest = 0;
+    const installed = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
     const fit = () => {
       if (window.innerWidth !== width) [width, tallest] = [window.innerWidth, 0]; // turned sideways
       // Pinching to zoom shrinks what is visible too. That mustn't squeeze the app.
@@ -104,7 +105,14 @@ export default function Wayfold() {
       tallest = Math.max(tallest, height);
       // The keyboard is up: hide the tabs to make room. Going by focus instead would bring them back
       // under your finger as you tap Send, and the tap would miss.
-      document.documentElement.classList.toggle("typing", touch() && tallest - height > 150);
+      const typing = touch() && tallest - height > 150;
+      document.documentElement.classList.toggle("typing", typing);
+      // Opened from the home screen, some iPhones start the app one status bar short and leave a bare strip under it, where
+      // nothing can be drawn (WebKit bug 301994). The page's own height usually cures it: see globals.css. Until it does,
+      // the bar for swiping home sits in that strip, so the tabs don't have to leave room for it too.
+      const top = parseFloat(getComputedStyle(document.querySelector(".app")!).paddingTop) || 0;
+      const missing = window.screen.height - window.innerHeight - (top > 20 ? 0 : 62);
+      document.documentElement.classList.toggle("short", installed && !typing && touch() && window.innerHeight > window.innerWidth && missing > 30);
       document.documentElement.style.setProperty("--vvh", `${height}px`);
       document.documentElement.style.setProperty("--vvtop", `${zoomed ? 0 : vv.offsetTop}px`);
       if (window.scrollY !== 0) window.scrollTo(0, 0);
@@ -487,6 +495,7 @@ export default function Wayfold() {
   const apps = useMemo(() => allApps(chats), [chats]);
   const page = using.route.view === "chat" && loaded && !chats.some((c) => c.id === activeId) ? "home" : using.route.view; // it was deleted
   const menuChat = sheet?.is === "menu" ? chats.find((c) => c.id === sheet.id) : undefined;
+  const me = <Me name={name} alert={synced.trouble ? "Syncing needs a look" : left !== null && left < 1 ? "Your credit is low" : undefined} onClick={() => setSheet({ is: "me" })} />;
   const sh: Shared = {
     chats,
     apps,
@@ -514,6 +523,7 @@ export default function Wayfold() {
     openChat,
     openMenu,
     openSpend: (paused) => setSheet({ is: "spend", paused }),
+    me,
     charge,
     setToast,
     changeYou,
@@ -536,10 +546,11 @@ export default function Wayfold() {
             <Mark />
             Wayfold
           </button>
-          <button className="btn go" onClick={newChat}>
-            <Icon d={I.plus} size={17} />
+          <button className="btn new" onClick={newChat}>
+            <Icon d={I.write} size={19} />
             New chat
           </button>
+          <span className="phone-only">{me}</span>
         </div>
         <nav className="links wide-only" aria-label="Places">
           <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
@@ -554,38 +565,22 @@ export default function Wayfold() {
           </button>
         </nav>
         <ChatList chats={chats} running={running} activeId={activeId} also={openIds} ready={loaded} onOpen={onOpen} onMenu={openMenu} />
-        <div className="rail-foot">
-          <button className="btn" onClick={() => setSheet({ is: "you" })}>
-            <Icon d={I.you} size={17} />
-            About you
-          </button>
-          <button className="btn" onClick={() => setSheet({ is: "sync" })}>
-            <Icon d={I.sync} size={17} />
-            Sync
-            {synced.trouble && <span className="dot" role="img" aria-label="needs a look" />}
-          </button>
-          <button className="btn" onClick={() => void backUp()}>
-            <Icon d={I.save} size={17} />
-            Back up
-          </button>
-          <button className="btn" onClick={() => fileRef.current?.click()}>
-            <Icon d={I.open} size={17} />
-            Restore
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void restoreFrom(f);
-            }}
-          />
-          <p className="fine">Wayfold can make mistakes. Powered by Claude.</p>
+        <div className="rail-foot wide-only">
+          {me}
+          <span>{name || "You"}</span>
         </div>
       </aside>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void restoreFrom(f);
+        }}
+      />
 
       <main className="body">
         {saving !== "ok" && (
@@ -620,24 +615,39 @@ export default function Wayfold() {
 
       <nav className="tabs" aria-label="Pages">
         <button onClick={newChat} aria-current={page === "home" ? "page" : undefined}>
-          <Icon d={I.ask} size={22} />
-          Ask
+          <Icon d={I.home} size={24} />
+          Home
         </button>
         <button onClick={() => sh.go(at, { view: "chats" })} aria-current={page === "chats" ? "page" : undefined}>
-          <Icon d={I.chats} size={22} />
+          <Icon d={I.chats} size={24} />
           Chats
         </button>
         <button onClick={() => sh.go(at, { view: "kept" })} aria-current={page === "kept" ? "page" : undefined}>
-          <Icon d={I.kept} size={22} />
+          <Icon d={I.kept} size={24} />
           Kept
           {changed > 0 && <em aria-label={`${changed} changed`}>{changed}</em>}
         </button>
         <button onClick={() => sh.go(at, { view: "apps" })} aria-current={page === "apps" || page === "app" ? "page" : undefined}>
-          <Icon d={I.apps} size={22} />
+          <Icon d={I.apps} size={24} />
           Apps
         </button>
       </nav>
 
+      {sheet?.is === "me" && (
+        <MenuSheet
+          name={name}
+          spent={spent}
+          left={left}
+          synced={synced.trouble ? sync.SAY[synced.trouble] : synced.on ? "On. Your chats are on every device" : "Off. Your chats are only here"}
+          trouble={!!synced.trouble}
+          onSpend={() => setSheet({ is: "spend", paused: false })}
+          onYou={() => setSheet({ is: "you" })}
+          onSync={() => setSheet({ is: "sync" })}
+          onBackUp={() => (setSheet(null), void backUp())}
+          onRestore={() => (setSheet(null), fileRef.current?.click())}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet?.is === "spend" && (
         <SpendSheet
           spent={spent}

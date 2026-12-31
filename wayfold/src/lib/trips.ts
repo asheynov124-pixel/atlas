@@ -1,4 +1,4 @@
-// A trip: a bigger job the crew does in stops, on the server, while the app can be closed.
+// A trip: a bigger job done in stops, on the server, while the app can be closed.
 // The server writes down what happens as a list of events, and every device adds them up the same way.
 
 import { AGENTS, isAgentId, type AgentId } from "./crew";
@@ -239,4 +239,4 @@ export function readOrder(x: unknown): Order | null {
   return b.do === "skip" || b.do === "stop" || b.do === "got" || b.do === "drop" ? { do: b.do } : null;
 }
 
-export const roleLine = (id: AgentId) => `${id}: ${AGENTS[id].name}, ${AGENTS[id].role}. ${AGENTS[id].does}`;
+export const roleLine = (id: AgentId) => `${id}: ${AGENTS[id].name}. ${AGENTS[id].does}`;

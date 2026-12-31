@@ -20,7 +20,7 @@ const changed = (add: number, del: number) => (add === del ? `${count(add)} chan
 // What is open in the workspace on the page now. Turning a tablet moves it from under the answer to beside the chat, and this goes along.
 let onPage: { store: string; inline: boolean; picked?: Look; path: string; full: boolean } | undefined;
 
-/** The workspace: the app this chat has made, its code, and Chassis working on it. Beside the chat, or `inline` under an answer. */
+/** The workspace: the app this chat has made, its code, and the work on it. Beside the chat, or `inline` under an answer. */
 export function Bench({ chatId, making, versions, at, store, inline, busy, onAt, onFix, onSave, onSay, onClose }: { chatId: string; making?: { id: string; files: AppFile[] }; versions: Version[]; at: number; store: string; inline: boolean; busy: boolean; onAt: (n: number) => void; onFix: (problem: string) => void; onSave: (file: File) => void; onSay: (text: string) => void; onClose: () => void }) {
   const root = useRef<HTMLElement>(null);
   const cursor = useRef<Element>(undefined); // what has it in here
@@ -142,7 +142,7 @@ export function Bench({ chatId, making, versions, at, store, inline, busy, onAt,
               <b>Something went wrong.</b> {app.problem === TOO_MUCH ? TOO_MUCH : plainly(app.problem)}.
             </p>
             <button className="btn" disabled={busy} onClick={() => onFix(app.problem)}>
-              Ask Chassis to fix it
+              Fix it
             </button>
           </div>
         )}
@@ -227,7 +227,7 @@ function useFull(root: React.RefObject<HTMLElement | null>, full: boolean, leave
   return out;
 }
 
-/* ---------- while Chassis works ---------- */
+/* ---------- while it is being built ---------- */
 
 type Written = Extract<Now, { k: "writing" }>;
 

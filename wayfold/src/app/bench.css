@@ -1,7 +1,8 @@
-/* The workspace. Everything made here sits on the deep ground of whoever makes it: --dip is a step down into it, --up a step
+/* The workspace. Everything made here sits on a dark ground of its own (--stage): --dip is a step down into it, --up a step
    out of it. The app keeps its own looks on purpose: it isn't part of Wayfold. */
 .bench {
-  --dip: color-mix(in oklab, #000 26%, var(--stage)); --up: color-mix(in oklab, #fff 15%, var(--stage)); --dim: color-mix(in oklab, #fff 84%, var(--stage));
+  --stage: #1f1f22;
+  --dip: #131315; --up: color-mix(in oklab, #fff 15%, var(--stage)); --dim: color-mix(in oklab, #fff 84%, var(--stage));
   --code: #eef6f4; --code-c: color-mix(in oklab, #fff 72%, var(--stage));
   --code-s: #ffe08a; --code-k: #ffc4a3; --code-f: #a9dcff; --code-t: #a9dcff; --code-a: #c9e8a6; --code-n: #ffb8d4; --rule: color-mix(in oklab, #fff 68%, var(--stage));
   --plus: color-mix(in oklab, #a8f0c0 17%, var(--dip)); --minus: color-mix(in oklab, #ff5c6c 30%, var(--dip));
@@ -16,7 +17,7 @@
 .bench > header > :not(.gap) { flex: none; }
 .bench > header .seg { margin-right: 4px; gap: 0; grid-auto-columns: auto; border-radius: var(--r2); background: var(--dip); }
 .bench > header .seg button { min-height: 32px; padding: 0 13px; border-radius: 7px; font-size: 14px; color: #fff; }
-.bench > header .seg [aria-pressed="true"] { background: #fff; color: #14191f; }
+.bench > header .seg [aria-pressed="true"] { background: #636368; color: #fff; }
 .bench :is(header, .bench-live, .bench-files) .btn { min-height: 38px; padding: 0 10px; font-size: 14px; gap: 7px; color: #fff; }
 .bench > header .btn.on { background: var(--up); }
 .bench > header .which { gap: 4px; line-height: 1.15; text-align: left; } .bench > header p.which { padding: 0 10px; font-size: 14px; font-weight: 600; }
@@ -60,7 +61,7 @@
 .bench-problem p { flex: 1 1 200px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .bench-problem b { font-weight: 600; }
 
-/* ---------- Chassis at work ---------- */
+/* ---------- the work ---------- */
 
 .bench-live { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; }
 .bench-live:is(.deep, .away) { background: var(--dip); }

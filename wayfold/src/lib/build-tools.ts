@@ -1,4 +1,4 @@
-// Chassis's four tools, their limits, and the check on what Claude sends to them. Shared by the browser and the server.
+// Build's four tools, their limits, and the check on what Claude sends to them. Shared by the browser and the server.
 export type { AppFile } from "./work";
 
 export const LIMITS = { path: 80, files: 12, file: 120_000, all: 300_000, edits: 20, actions: 25, result: 60_000, turns: 16 };

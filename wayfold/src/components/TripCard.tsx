@@ -117,13 +117,13 @@ function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip;
         }}
       >
         <label>
-          <b>Who does it</b>
+          <b>Kind of help</b>
           <span className="trip-who">
             <Figure who={who} size={48} />
             <select value={who} onChange={(e) => setWho(e.target.value as AgentId)}>
               {CREW.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.role}: {a.name}
+                  {a.name}
                 </option>
               ))}
             </select>
@@ -131,7 +131,7 @@ function StopSheet({ trip, i, onSave, onRemove, onMove, onClose }: { trip: Trip;
           <small>{AGENTS[who].does}</small>
         </label>
         <label>
-          <b>What they do</b>
+          <b>What to do</b>
           <textarea rows={4} maxLength={TASK_MAX} value={task} onChange={(e) => setTask(e.target.value)} />
         </label>
         {stop && trip.stops.length > 1 && (
@@ -164,7 +164,7 @@ function RedoSheet({ trip, i, first, onNote, onRedo, onClose }: { trip: Trip; i:
     <Sheet title={`Redo step ${i + 1}`} onClose={onClose}>
       <form className="trip-form" onSubmit={(e) => e.preventDefault()}>
         <label>
-          <b>What should {AGENTS[trip.stops[i].who].name} change?</b>
+          <b>What should change?</b>
           <textarea rows={3} maxLength={2000} value={note} placeholder="Leave it empty for a fresh try" onChange={(e) => (setNote(e.target.value), onNote(e.target.value))} />
         </label>
         <button className="btn go wide" onClick={() => onRedo(note.trim(), false)}>
@@ -195,10 +195,10 @@ function Now({ trip, trouble, waiting, onStop, onCarryOn }: { trip: Trip; troubl
   const next = on ?? stops[at];
   let title = `Step ${place}`;
   let who = on ? `${nameOf(on)}: ${doing(on)}` : next ? `${nameOf(next)} is next` : "Finishing";
-  let note = "You can close Wayfold. They’ll keep going.";
+  let note = "You can close Wayfold. It keeps going.";
   if (state === "stopped") {
     title = "You stopped this job";
-    who = stops.some((s) => s.text) ? "What they did is below." : "Nothing was finished.";
+    who = stops.some((s) => s.text) ? "What was done is below." : "Nothing was finished.";
     note = "";
   } else if (state === "paused") {
     title = `Paused at step ${place}`;
@@ -342,13 +342,13 @@ export function TripCard({ msgId, trip: real, trouble, past, bar, acts }: Props)
         <ol className="trip-plan" aria-label="The steps of this job">
           {stops.map((s, i) => (
             <li key={s.id}>
-              <button className="trip-stop" onClick={() => setEditing(i)} aria-label={`Change step ${i + 1}: ${nameOf(s)}, ${AGENTS[s.who].role}. ${s.task}`}>
+              <button className="trip-stop" onClick={() => setEditing(i)} aria-label={`Change step ${i + 1}: ${nameOf(s)}. ${s.task}`}>
                 <i>{i + 1}</i>
                 <Figure who={s.who} size={36} />
                 <span className="row-text">
                   <b>{s.task}</b>
                   <small>
-                    {nameOf(s)}, {AGENTS[s.who].role}
+                    {nameOf(s)}
                   </small>
                 </span>
                 <Icon d={I.down} size={18} />

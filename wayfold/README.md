@@ -1,14 +1,14 @@
 # Wayfold
 
-Your own AI crew: an assistant that answers, researches with sources, and builds working apps. Seven Claude-powered agents, each with a job. Say what you need and the right one answers, or pick one yourself. The Portal under any answer tries another angle, asks someone else, gets three takes at once, or copies the chat from there so you can carry on in the copy.
+Your own AI: it answers, researches with sources, and builds working apps. Say what you need and Wayfold picks the right kind of help, or pick one yourself. Another way, under any answer, tries another angle, asks for another kind of help, gets three takes at once, or copies the chat from there so you can carry on in the copy.
 
 ## The front page
 
-A box to write in, and under it who does what. As you type, the box takes the color of whoever will answer and says which of your words decided it. When two people could take it, it names both. When it isn't sure, Send leaves the choice to Auto. "Someone else" is always one press away.
+A greeting and the message box come first. While you type, Wayfold guesses which kind of help fits (Research, Build, Write, Social, Second opinion, Admin or Everyday), lights it up, and says which words decided it. Press another kind to change it, or leave it on Auto. Three takes, a bigger job and your skills are in the same grid.
 
-At the top is the one piece of news that matters most: a job that needs you, a kept answer that changed, a job that finished, or one under way. "Set aside" clears it, with Undo, and it comes back only if something new happens there. Below come up to two more, or your latest chats. A second screen opened beside the first has only the question and the box.
+Under that are things to ask, different each day and by the time of day. Pressing one fills the message box with its first blank selected, and Send waits until the blanks are filled. News sits right under the box: a bigger job that needs you or has finished, or a kept answer that changed. Your latest chats are at the bottom on a phone and down the side on a bigger screen.
 
-If Back closes a screen with words still in its box, Undo brings the screen and the words back. If one screen breaks, the others carry on.
+The round button with your initial opens the menu: spending and the daily limit, notes about you, sync, and backups. It gets a red dot when your credit is low or syncing needs a look.
 
 ## Run it
 
@@ -24,10 +24,10 @@ On Vercel no key is needed: the app authenticates to Vercel AI Gateway with the 
 | Variable | What it does |
 |---|---|
 | `WAYFOLD_PASSCODE` | The passcode that unlocks the app (required). Make it long: 16 characters or more. Letter case doesn't matter |
-| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | The daily limit in dollars that a new device starts with (default 5). Tap the dollar amount in the app to change it |
+| `NEXT_PUBLIC_WAYFOLD_TANK_USD` | The daily limit in dollars that a new device starts with (default 5). Change it in the app, in the menu under Spending |
 | `AI_GATEWAY_API_KEY` | Optional; only needed outside Vercel. Claude models need AI Gateway credit (the free tier excludes them) |
 | `WAYFOLD_SKILLS_KEY` | Decrypts your bundled skills (sensitive). Without it the Skills picker is empty |
-| `WAYFOLD_NAME` | Optional; what the crew calls you on a new device. You can change it in the app under About you |
+| `WAYFOLD_NAME` | Optional; what Wayfold calls you on a new device. You can change it in the app, in the menu under About you |
 | `BLOB_READ_WRITE_TOKEN` | Optional; a private Vercel Blob store for syncing devices. Vercel adds it when you connect the store. Without it, Sync says it isn't set up |
 | `WAYFOLD_SYNC_DIR` | Optional; keep synced data in this folder instead, to try syncing on your own computer |
 | `ANTHROPIC_API_KEY` | Optional; when set, Wayfold calls the Anthropic API directly with your own key and skips the gateway |
@@ -66,7 +66,7 @@ Retry answers again in place, and the pencil changes what you asked. What was th
 
 ## Apps in the chat
 
-Ask Chassis for a small web app. It writes the files, tries the app by using it, fixes what it finds, and shows each step as it happens. The app opens beside the chat on a wide screen, under the answer on a phone, or full screen, with its code and what changed between versions. Each change is a new version, and versions share what the app has saved. Save gives you the app as one HTML file.
+Ask Build for a small web app. It writes the files, tries the app by using it, fixes what it finds, and shows each step as it happens. The app opens beside the chat on a wide screen, under the answer on a phone, or full screen, with its code and what changed between versions. Each change is a new version, and versions share what the app has saved. Save gives you the app as one HTML file.
 
 An answer that has started always finishes, but a build stops at your daily limit and keeps what it has made.
 
@@ -78,7 +78,7 @@ On a tablet or computer, the button at the top right adds a screen: two on an iP
 
 ## Three takes and a verdict
 
-After Dr. Voss, Quill and Milo answer, a fourth request weighs them and makes one call. It's shown under the three, which fold away to make room for it. Choose it before typing and it waits for your next question.
+After Research, Write and Second opinion answer, a fourth request weighs them and makes one call. It's shown under the three, which fold away to make room for it. Choose it before typing and it waits for your next question.
 
 ## Kept questions
 
@@ -86,7 +86,7 @@ Tap Keep under a Research answer to follow that question. In Kept, "Check for ch
 
 ## Bigger jobs
 
-For work that takes several people, choose "A bigger job" on the front page and say what you want done. Claude plans up to six steps, each one crew member's part of it. You can change, move, add or remove steps, and set the most the job can spend. Nothing starts until you press Start. Then they work through it on the server, whether or not Wayfold is open.
+For work with several parts, choose "A bigger job" on the front page and say what you want done. Claude plans up to six steps, each done by one kind of help. You can change, move, add or remove steps, and set the most the job can spend. Nothing starts until you press Start. Then they work through it on the server, whether or not Wayfold is open.
 
 - **How it runs.** `src/workflows/trip.ts` is a [Vercel Workflow](https://vercel.com/docs/workflows) in which each step of the job hands its work to the next. One that needs longer than a server call allows carries on in another. `src/lib/trip-server.ts` does the work with Claude, and `src/lib/trips.ts` holds the rules both sides share. In the code a job is a `trip` and its steps are `stops`: saved chats use those names, so they stay.
 - **The limit.** Before each step, Wayfold works out how much Claude can write for the money left, and never asks for more. At the limit the job pauses until you raise it or end the job. Reading web pages can take it a few cents over.
@@ -98,7 +98,7 @@ Bigger jobs need no setup on Vercel and fit in its free plan. On your own comput
 
 ## Syncing your devices
 
-Open Sync in Chats and turn it on. You get a code: enter it once on each other device. Chats, kept questions, notes, photos, files and what your apps have saved then stay the same everywhere. The daily spending limit stays separate on each device.
+Open Sync in the menu and turn it on. You get a code: enter it once on each other device. Chats, kept questions, notes, photos, files and what your apps have saved then stay the same everywhere. The daily spending limit stays separate on each device.
 
 - **Private.** Everything is encrypted in the browser with a key made from the code (`src/lib/locker.ts`), and the code is never sent. The server keeps records it can't read. Lose every device and the code, and nobody can open them.
 - **Nothing gets overwritten.** Each device adds its changes to the shared copy, and saves only if nobody else saved in between; otherwise it takes theirs in and tries again. Messages from both sides are kept. The latest rename wins. A delete reaches every device, unless you went on with that chat somewhere after deleting it.
@@ -109,7 +109,7 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 
 ## What's where
 
-- `src/lib/crew.ts`: the seven agents, their prompts, models and prices
+- `src/lib/crew.ts`: the seven kinds of help, their prompts, models and prices
 - `src/app/api/chat/route.ts`: streams a reply from Claude through AI Gateway and reports its cost
 - `src/app/api/check/route.ts`: checks one kept question for changes
 - `src/lib/files.ts`, `docx.ts`: reading, storing and sending what you attach (tested)
@@ -122,12 +122,13 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 - `src/workflows/trip.ts`, `src/lib/trips.ts`, `src/lib/trip-server.ts`, `src/app/api/trips`: bigger jobs. `TripCard` and `useTrips` in `src/components` show them
 - `src/lib/vault.ts`: saving chats, syncing open windows, backups
 - `src/lib/merge.ts`: how two copies of a chat become one (tested)
-- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `Pane` (one screen), `Home` (the front page), `Composer` (the message box), `Question`, `Reply`, `Work` (what was done for an answer), `Takes` (three takes and the verdict), `Bench` and `AppView` (an app, its code and its changes), `ChatList`, `Sheets`, `Figures` (the crew's symbols), `Guard` (keeps one broken screen from taking the rest with it)
-- `src/lib/builder.ts`, `build-*.ts`: how Chassis builds an app: its tools, the files, and trying the app out (tested)
+- `src/components/Wayfold.tsx`: the app's state and layout. Its parts sit beside it: `Pane` (one screen), `Home` (the front page), `Composer` (the message box), `Question`, `Reply`, `Work` (what was done for an answer), `Takes` (three takes and the verdict), `Bench` and `AppView` (an app, its code and its changes), `ChatList`, `Sheets`, `Figures` (the symbols), `Guard` (keeps one broken screen from taking the rest with it)
+- `src/lib/builder.ts`, `build-*.ts`: how Build makes an app: its tools, the files, and trying the app out (tested)
 - `src/lib/work.ts`, `work-log.ts`: what a reply really did, step by step (tested)
 - `src/lib/guess.ts`: who your words point to while you type. A word list on your device: nothing is sent, and it says so when it isn't sure (tested)
 - `src/lib/front.ts`, `aside.ts`: what news the front page shows, and what you set aside (tested)
-- `src/lib/glyphs.ts`: the crew's symbols
+- `src/lib/ideas.ts`: the things to ask on the front page, and what to ask next under an answer (tested)
+- `src/lib/glyphs.ts`: the symbol of each kind of help
 - `src/app/globals.css`: colors for day and night, and what everything shares. `box`, `home`, `chat`, `bench` and `more` beside it style their own parts
 - `src/lib/lists.ts`, `skills.ts`, `spend.ts`, `route.ts`: chat search and copies, skill search, the daily limit, page addresses (tested)
 - `src/app/api/credits/route.ts`: what's left in your Vercel AI Gateway credit
@@ -137,6 +138,6 @@ Open Sync in Chats and turn it on. You get a code: enter it once on each other d
 
 Chats and kept questions are stored in the browser, in IndexedDB (`src/lib/vault.ts`), one record each. Every save merges with the stored copy (`src/lib/merge.ts`), so two open windows add to each other's work instead of erasing it. If the browser can't save, the app says so and tries again on the next change. Deleting can be undone for a few seconds.
 
-"Back up" in Chats saves everything as one readable JSON file, and "Restore" adds back whatever is missing.
+"Back up" in the menu saves everything as one readable JSON file, and "Restore" adds back whatever is missing.
 
 Older versions kept chats in localStorage. They are moved over on first open, and the old copy is left in place as a safety net.

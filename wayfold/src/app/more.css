@@ -7,7 +7,7 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .trip-stop > i { flex: none; width: 1.1em; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; color: var(--soft); }
 .trip-stop > svg { color: var(--soft); transition: rotate var(--t); }
 .trip-plan { display: grid; gap: 6px; }
-.trip-plan .trip-stop { min-height: 66px; padding: 11px 12px; border-radius: 12px; background: var(--quiet); transition: background-color var(--t); }
+.trip-plan .trip-stop { min-height: 66px; padding: 11px 12px; border-radius: 18px; background: var(--quiet); transition: background-color var(--t); }
 .trip-plan .trip-stop > svg { rotate: -90deg; }
 .trip-plan b { font-size: 16.5px; }
 .trip-own { display: grid; gap: 10px; justify-items: start; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -19,10 +19,10 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .trip-head { display: flex; align-items: center; gap: 12px; }
 .trip-head > div { flex: 1; display: grid; }
 .trip-head b { font-size: 18px; line-height: 1.3; letter-spacing: -.012em; } .trip-head div span { color: var(--soft); font-size: 15px; line-height: 1.35; }
-.trip-now .btn:not(.go) { background: var(--panel); }
+.trip-now .btn:not(.go) { background: var(--raise); }
 .trip-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
-.trip-blocks i { height: 10px; border-radius: 3px; background: var(--press); overflow: hidden; }
-.trip-blocks .done { background: var(--c); }
+.trip-blocks i { height: 6px; border-radius: 3px; background: var(--press); overflow: hidden; }
+.trip-blocks .done { background: var(--tile); }
 .trip-blocks :is(.going, .cut) { background: color-mix(in oklab, var(--c) 30%, var(--panel)); } .trip-blocks .cut { box-shadow: inset 0 0 0 1.5px var(--c); } /* begun, and not finished */
 .trip-blocks .going::before { content: ""; display: block; height: 100%; background: var(--c); opacity: .5; }
 .trip-blocks .skip { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
@@ -42,17 +42,17 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .trip-work { display: grid; gap: 14px; justify-items: start; padding: 6px 12px 18px var(--in); }
 .trip-work > :not(.btn) { justify-self: stretch; }
 .trip-work > p { color: var(--soft); font-size: 15px; line-height: 1.45; }
-.trip-live { display: grid; margin: 4px 0; border-radius: 12px; background: var(--tint); }
+.trip-live { display: grid; margin: 4px 0; border-radius: 18px; background: var(--tint); }
 .trip-live .trip-stop { padding-top: 10px; align-items: flex-start; } .trip-live .trip-stop > i { padding-top: 6px; }
 .trip-live .trip-line { flex-wrap: wrap; gap: 0 9px; } .trip-live .trip-line > :not(.sr) { flex: 1 0 100%; }
 .trip-live .trip-line > span:not(.sr) { white-space: normal; color: var(--ink); font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .trip-words { display: flex; flex-direction: column-reverse; max-height: min(17em, 40dvh); overflow-y: auto; margin: 6px 12px 0 var(--in); padding-top: 12px; mask-image: linear-gradient(transparent, #000 14px); scrollbar-width: thin; } /* it fades where there's more above */
 .trip-doing { display: flex; align-items: center; gap: 9px; padding: 8px 12px 0 var(--in); font-weight: 500; color: var(--c); }
 .trip-live > :last-child { padding-bottom: 14px; }
-.trip-fold { border-radius: 12px; background: var(--quiet); }
+.trip-fold { border-radius: 18px; background: var(--quiet); }
 .trip-fold > summary { display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 8px 14px; border-radius: 12px; }
 .trip-fold h4 { font-weight: 600; }
-.trip-fold .btn { background: var(--panel); }
+.trip-fold .btn { background: var(--raise); }
 .trip-fold > .trip-road { padding: 0 4px 6px; }
 /* On a phone what came of it goes under the name */
 @container (max-width: 480px) {
@@ -68,9 +68,9 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .trip-ask > span { color: var(--deep-soft); font-size: 15.5px; line-height: 1.45; }
 .trip-ask .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
 .trip-ask .btn { background: none; box-shadow: inset 0 0 0 1.5px var(--deep-line); }
-.trip-ask .btn.go { background: var(--deep-ink); color: var(--deep); box-shadow: none; }
+.trip-ask .btn.go { background: var(--go); color: #fff; box-shadow: none; }
 .trip-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; max-width: 720px; margin: 0 auto; }
-.trip-bar:not(.needs) { padding: 12px 12px 12px 16px; border-radius: var(--r); background: var(--panel); box-shadow: 0 0 0 1.5px var(--edge); }
+.trip-bar:not(.needs) { padding: 12px 12px 12px 16px; border-radius: var(--r); background: var(--panel); box-shadow: 0 0 0 1px var(--edge); }
 .trip-bar .fine { flex: 999 1 260px; } .trip-bar .err { flex: 1 0 100%; }
 .trip-bar > .acts { flex: 1 1 auto; display: flex; gap: 8px; } .trip-bar > .acts .go { flex: 1; }
 .trip-bar .trip-ask { flex: 1; }
@@ -79,8 +79,8 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .trip-form { display: grid; gap: 16px; padding: 6px 10px 4px; }
 .trip-form label { display: grid; gap: 7px; } .trip-form small { font-size: 14px; line-height: 1.4; color: var(--soft); }
 .trip-form textarea { resize: vertical; line-height: 1.45; }
-.trip-form :is(select, textarea):focus { outline: 2px solid var(--ink); border-color: transparent; }
-.trip-who { display: flex; gap: 10px; } .trip-who select { flex: 1; }
+.trip-form :is(select, textarea):focus { outline: 3px solid color-mix(in srgb, var(--go) 45%, transparent); border-color: transparent; }
+.trip-who { display: flex; align-items: center; gap: 10px; } .trip-who select { flex: 1; }
 
 /* Kept answers: questions you follow */
 .kept { display: grid; gap: 12px; max-width: 792px; margin: 0 auto; padding: 4px 16px 32px; outline: 0; overflow-wrap: anywhere; container-type: inline-size; }
@@ -88,10 +88,9 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .kept > .fine { padding: 4px 2px; }
 .kept-card { display: grid; gap: 12px; padding: 18px; border-radius: var(--r); background: var(--quiet); }
 .kept-card.changed { background: var(--tint); overflow: hidden; }
-.kept-card h2 { font-size: 19px; line-height: 1.32; font-weight: 600; letter-spacing: -.012em; text-wrap: pretty; }
-.kept-found { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: -18px -18px 2px; padding: 0 18px; background: var(--c); color: var(--on); }
-.kept-found .badge { background: var(--on); color: var(--c); }
-.kept-card .btn:not(.go, .bare) { background: var(--panel); }
+.kept-card h2 { font-size: 20px; line-height: 1.28; font-weight: 700; letter-spacing: -.02em; text-wrap: pretty; }
+.kept-found { display: flex; align-items: center; gap: 9px; margin-bottom: -3px; font-size: 15.5px; color: var(--c); }
+.kept-card .btn:not(.go, .bare) { background: var(--raise); }
 .kept-when, .kept-ok { color: var(--soft); font-size: 15px; line-height: 1.45; }
 .kept-words { display: grid; gap: 12px; } .kept-words h3 { font-size: 14px; font-weight: 600; color: var(--soft); }
 .kept-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; } .kept-foot svg { transition: rotate var(--t); }
@@ -100,20 +99,20 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
 .kept-live { display: flex; align-items: center; gap: 9px; font-weight: 500; color: var(--c); }
 .kept-details { display: grid; gap: 22px; padding-top: 18px; border-top: 1px solid color-mix(in oklab, var(--c) 18%, var(--line)); }
 .kept-edit { display: grid; gap: 10px; }
-.kept-edit textarea { width: 100%; padding: 11px 13px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--panel); font-size: 18px; line-height: 1.35; resize: vertical; } .kept-edit textarea:focus { outline: 2px solid var(--ink); border-color: transparent; }
+.kept-edit textarea { width: 100%; padding: 11px 13px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--panel); font-size: 18px; line-height: 1.35; resize: vertical; } .kept-edit textarea:focus { outline: 3px solid color-mix(in srgb, var(--go) 45%, transparent); border-color: transparent; }
 .kept-none { display: grid; justify-items: center; gap: 8px; padding: 12vh 12px 32px; text-align: center; color: var(--soft); }
-.kept-none h2 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); } .kept-none p { max-width: 42ch; line-height: 1.5; text-wrap: balance; } .kept-none + .fine { text-align: center; }
-.kept-none svg { box-sizing: content-box; padding: 14px; margin-bottom: 6px; border-radius: 13px; background: var(--quiet); color: var(--ink); }
+.kept-none h2 { font-size: 26px; font-weight: 700; letter-spacing: -.024em; color: var(--ink); } .kept-none p { max-width: 42ch; line-height: 1.5; text-wrap: balance; } .kept-none + .fine { text-align: center; }
+.kept-none svg { box-sizing: content-box; padding: 17px; margin-bottom: 8px; border-radius: 16px; background: var(--quiet); color: var(--link); }
 
 /* Your apps, all of them, and one by itself */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px; padding: 6px 16px 32px; }
 @media (min-width: 860px) { .shelf { padding-inline: 22px; } }
 .shelf-app { display: flex; align-items: center; gap: 14px; min-height: 84px; padding: 12px 14px; border-radius: var(--r); background: var(--quiet); text-align: left; transition: background-color var(--t); }
 .shelf-app b { font-size: 16.5px; line-height: 1.3; }
-.shelf-icon { flex: none; display: grid; place-content: center; width: 56px; height: 56px; border-radius: 13px; background: var(--c); color: #fff; font-size: 26px; font-weight: 700; line-height: 1; }
+.shelf-icon { flex: none; display: grid; place-content: center; width: 56px; height: 56px; border-radius: 13.5px; background: var(--tile); color: #fff; font-size: 26px; font-weight: 700; line-height: 1; }
 .kept-none .btn { margin-top: 12px; }
-.on-app > .bar { gap: 4px; padding-left: 4px; container-type: inline-size; } .on-app .bar h1 { font-size: 16.5px; }
-.on-app > .app-view { margin: 0 8px max(8px, env(safe-area-inset-bottom)); box-shadow: 0 0 0 1px var(--line); }
+.on-app > .bar { gap: 4px; container-type: inline-size; }
+.on-app > .app-view { margin: 8px 8px max(8px, env(safe-area-inset-bottom)); box-shadow: 0 0 0 1px var(--line); }
 .on-app > .bench-problem { margin: 0 8px 8px; background: var(--quiet); }
 @container (max-width: 560px) { .on-app .roomy { display: none; } .on-app .bar .btn.bare { padding: 0 11px; } }
 
@@ -123,6 +122,5 @@ h3.cap:has(+ .trip > .trip-fold) { display: none; } /* the fold says it too */
   .trip-road summary:hover { background: var(--quiet); } .trip-fold .trip-road summary:hover { background: var(--press); }
   :is(.trip-now, .trip-fold, .kept-card) .btn:not(.go, :disabled):hover { background: var(--press); }
   .trip-ask .btn:not(.go):not(:disabled):hover { background: color-mix(in oklab, var(--deep-ink) 12%, transparent); }
-  .trip-ask .btn.go:not(:disabled):hover { background: color-mix(in oklab, var(--deep-ink) 88%, var(--deep)); }
 }
 @media (prefers-reduced-motion: no-preference) { .trip-blocks .going::before { animation: at-work 1.8s ease-in-out infinite alternate; } @keyframes at-work { from { opacity: .15; } to { opacity: 1; } } }

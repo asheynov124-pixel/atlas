@@ -53,7 +53,7 @@ function toBlocks(m: InMsg, cache: boolean): BetaMessageParam {
 
 type You = { name: string; notes: string };
 
-/** What you've told the crew about yourself. A new device uses the name set on the server. */
+/** What you've told Wayfold about yourself. A new device uses the name set on the server. */
 function readYou(x: unknown): You {
   const v = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
   const name = typeof v.name === "string" ? v.name : (process.env.WAYFOLD_NAME ?? "");
@@ -80,7 +80,7 @@ function skillBlock(skillId: string, has: { build: boolean; web: boolean }): str
   ].join("\n");
 }
 
-/** `buildDay` is set when Chassis has the build tools. The prompt can't change during a build, not even at midnight. */
+/** `buildDay` is set when Build has its tools. The prompt can't change during a build, not even at midnight. */
 function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, method: ThinkKey | undefined, you: You, buildDay?: string): string {
   const agent = AGENTS[agentId];
   const today = (buildDay ? noon(buildDay) : new Date()).toLocaleDateString("en-US", {
@@ -92,7 +92,7 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   });
   if (mode === "verdict") {
     return [
-      "Three members of an assistant crew each answered the same question. You read their takes and make one call for the user.",
+      "Three specialists each answered the same question. You read their takes and make one call for the user.",
       `Today is ${today}.`,
       "Weigh the reasons, not the votes. Be decisive, and never invent facts the takes don't contain.",
       "Write in plain English, in exactly this shape. First line: the call itself in under 12 words, with no label, no Markdown and no quotation marks. Then a blank line, then one or two sentences on the reason that settles it. Then, only if they truly disagree about something that matters, a new paragraph that starts with **Where they split:** and says who thinks what, in one or two sentences.",
@@ -102,12 +102,12 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   const lines = [
     agent.prompt,
     "",
-    "You are one of seven agents in Wayfold, a chat app where a conversation can split into separate roads. " + (you.name ? `The user is ${you.name}.` : "You don't know the user's name."),
+    "You are one of the seven kinds of help in Wayfold, the user's own AI app. You have no name of your own: never introduce yourself or sign off. " + (you.name ? `The user is ${you.name}.` : "You don't know the user's name."),
     `Today is ${today}.`,
     "Write in plain, warm English. Use Markdown when it helps (short headings, lists, tables, code blocks), but keep everyday replies conversational and no longer than they need to be.",
   ];
   if (you.notes) {
-    lines.push("", "The user wrote these notes about themselves for the whole crew. Use them when they help, without pointing them out:", "<notes>", you.notes.replace(/<\/?notes>/g, ""), "</notes>");
+    lines.push("", "The user wrote these notes about themselves. Use them when they help, without pointing them out:", "<notes>", you.notes.replace(/<\/?notes>/g, ""), "</notes>");
   }
   if (mode !== "council") {
     lines.push(
@@ -118,13 +118,13 @@ function systemPrompt(agentId: keyof typeof AGENTS, mode: string | undefined, me
   if (mode === "council") {
     lines.push(
       "",
-      "Right now you are one of three crew members answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the other agents.",
+      "Right now you are one of three specialists answering the same question side by side. Give your own take from your specialty in under 200 words. Don't mention the others.",
     );
   }
   if (mode === "second") {
     lines.push(
       "",
-      "Another crew member has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
+      "Another specialist has just answered, and the user wants you as well. Give your own answer to their question from your specialty. Say plainly where you agree, what you'd change and what was missed. Don't repeat what's already covered.",
     );
   }
   const web = !!method && !!THINKING[method].web;
@@ -182,7 +182,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Wayfold can't reach Claude: no AI Gateway credentials on the server." }, { status: 500 });
   }
 
-  // Auto: a quick Haiku call picks the crew member, who then answers on their own model.
+  // Auto: a quick Haiku call picks the kind of help, which then answers on its own model.
   let routeCost = 0;
   if (wantsAuto) {
     const asked = messages[messages.length - 1];
@@ -215,11 +215,11 @@ export async function POST(request: Request) {
   const model = MODELS[modelKey];
   const encoder = new TextEncoder();
   // Depth comes from the thinking picker; the method (web search, build plan…) comes from the
-  // crew member, unless an older chat saved a specialist mode in its thinking setting.
+  // kind of help, unless an older chat saved a specialist mode in its thinking setting.
   const opt = THINKING[think];
   const method: ThinkKey | undefined = opt.kind === "mode" ? think : agent.method;
   const methodOpt = method ? THINKING[method] : undefined;
-  // A build goes a turn at a time: the browser runs the tools and posts again. Without one, Chassis answers in one go.
+  // A build goes a turn at a time: the browser runs the tools and posts again. Without one, Build answers in one go.
   const building = method === "build" && mode !== "council" && mode !== "verdict" ? build : null;
   const effort = mode === "verdict" ? "medium" : (opt.kind === "depth" ? opt.effort : null) ?? (building ? "medium" : methodOpt?.effort) ?? model.effort;
   const maxTokens = mode === "verdict" ? 8000 : mode === "council" ? 16000 : building?.again || effort === "max" || effort === "xhigh" ? 64000 : 32000;

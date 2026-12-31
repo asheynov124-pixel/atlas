@@ -2,29 +2,18 @@ import { AGENTS, type AgentId } from "@/lib/crew";
 import type { Face } from "@/lib/front";
 import { GLYPH } from "@/lib/glyphs";
 
-// The crew's symbols, and the app's own.
+// The symbol of each kind of help, and the app's own.
 
 const MARK = "M3 6.500 8 18 12 8.500 16 18 21 6.500";
 const TRIP = "M5 20a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M7.500 17.500H16a4 4 0 0 0 0-8H9.500a3.250 3.250 0 0 1 0-6.500H19";
 const THREE = "M4.500 19 7 5M12 19V5M19.500 19 17 5";
 
-const shape = (who: Face) => (who in AGENTS ? GLYPH[who as AgentId] : who === "trip" ? TRIP : who === "three" ? THREE : MARK);
+const shape = (who: Face | "skill") => (who === "skill" ? I.skill : who in AGENTS ? GLYPH[who as AgentId] : who === "trip" ? TRIP : who === "three" ? THREE : MARK);
 
-/** A person as a badge on their own colour. Decorative: whoever uses it says the name in words too. */
-export function Figure({ who, size = 36 }: { who: Face; size?: number }) {
+/** A kind of help as a tile in its own colour. Decorative: whoever uses it says the name in words too. */
+export function Figure({ who, size = 36 }: { who: Face | "skill"; size?: number }) {
   return (
     <span className={`badge c-${who}`} data-who={who} style={{ "--size": `${size}px` } as React.CSSProperties} aria-hidden="true">
-      <svg viewBox="0 0 24 24">
-        <path d={shape(who)} />
-      </svg>
-    </span>
-  );
-}
-
-/** Their symbol by itself, in their colour. */
-export function Glyph({ who, size = 22 }: { who: Face; size?: number }) {
-  return (
-    <span className={`sym c-${who}`} data-who={who} style={{ "--size": `${size}px` } as React.CSSProperties} aria-hidden="true">
       <svg viewBox="0 0 24 24">
         <path d={shape(who)} />
       </svg>
@@ -47,7 +36,7 @@ export function Mark({ size = 28 }: { size?: number }) {
 
 export function Icon({ d, size = 20 }: { d: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={d === I.more ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={d === I.more ? 3 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
@@ -61,7 +50,8 @@ export const I = {
   close: "M6 6l12 12M18 6 6 18",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
-  ask: "M4 20h16M6 15.500 16.500 5l2.500 2.500L8.500 18H6z",
+  home: "M4 11 12 4l8 7v9h-5.500v-5.500h-5V20H4z",
+  write: "M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l.500-3L18 3.500l2.500 2.500L13 13.500z",
   chats: "M4 5h16v11H10l-5 4v-4H4z",
   kept: "M7 4h10v16l-5-4-5 4z",
   apps: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -88,6 +78,8 @@ export const I = {
   trip: "M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 19h9a4 4 0 0 0 0-8H9a3.500 3.500 0 0 1 0-7h5M14 2v7l6-3.500z",
   down: "M6 9l6 6 6-6",
   right: "M5 12h14M13 6l6 6-6 6",
+  into: "M9.500 6l6 6-6 6",
+  money: "M3.500 7.500a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2zM3.500 10h17",
   skill: "M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6",
   warn: "M12 4 2.500 20h19zM12 10v4M12 17h.01",
   play: "M8 5v14l11-7z",

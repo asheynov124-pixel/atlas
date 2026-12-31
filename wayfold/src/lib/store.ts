@@ -29,12 +29,12 @@ export type Msg = {
   took?: number; // how long it took, in milliseconds
   build?: Build; // the app or files it made
   view?: { n: number; newest?: string }; // the older version it was asked to change: Retry starts from the same one
-  picked?: boolean; // Auto chose this crew member
+  picked?: boolean; // Auto chose who answered
   at?: number; // when the reply finished
   files?: FileRef[]; // what you attached
   marks?: [number, number][]; // the words that decided who answered, as places in the text
-  trip?: Trip; // a bigger job the crew does in stops. No stops yet: still being planned.
-  remember?: string; // something the crew offers to add to your notes
+  trip?: Trip; // a bigger job, done in stops. No stops yet: still being planned.
+  remember?: string; // something Claude offers to add to your notes
   old?: boolean; // replaced by an edit or a retry. Kept, so you can go back to it.
   oldAt?: number; // when that last changed. Messages replaced together share it.
   oldAfter?: string; // the message they followed, or "" at the start of the chat
@@ -49,7 +49,7 @@ export type Chat = {
   rootId: string; // all roads of one conversation share a root
   forkedFrom?: string; // title of the road this split from
   skillId?: string; // a skill switched on for this conversation
-  autoPick?: boolean; // Auto picks the crew member on the next message
+  autoPick?: boolean; // Auto picks who answers the next message
   think?: ThinkKey; // thinking depth or mode for this conversation
   pinned?: boolean;
   createdAt: number;

@@ -58,35 +58,39 @@ export const Question = memo(function Question({ m, busy, onEdit, onPicture }: {
   const files = m.files ?? [];
   const many = files.length > FEW;
   const long = m.content.length > LONG || m.content.split("\n").length > 9;
+  const whole = (long || many) && (
+    <button className="txt" onClick={() => setAll(!all)} aria-expanded={all}>
+      {all ? "Show less" : !many ? "Show all of it" : long ? `Show all of it, and all ${files.length} files` : `Show all ${files.length} files`}
+    </button>
+  );
   return (
     <div className="asked">
-      <div className="asked-in">
-        {files.length > 0 && (
-          <div className="asked-files">
-            {(all ? files : files.slice(0, FEW)).map((f) => (
-              <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
-            ))}
-          </div>
-        )}
-        {long && <h2 className="sr">You asked</h2>}
-        {m.content &&
-          (long ? (
+      {files.length > 0 && (
+        <div className="asked-files">
+          {(all ? files : files.slice(0, FEW)).map((f) => (
+            <FileCard key={f.id} f={f} onOpen={() => onPicture(f)} />
+          ))}
+        </div>
+      )}
+      {long && <h2 className="sr">You asked</h2>}
+      {onEdit && (
+        <button ref={pencil} className="ib" onClick={() => setText(unsaved.get(m.id) ?? m.content)} disabled={busy} aria-label="Change this message" title="Change this message">
+          <Icon d={I.pencil} size={16} />
+        </button>
+      )}
+      {m.content ? (
+        <div className="bubble">
+          {long ? (
             <div className={`q long${all ? "" : " cut"}`}>{m.content}</div>
           ) : (
             <h2 className="q" aria-label={`You asked: ${m.content}`}>
               {m.content}
             </h2>
-          ))}
-        {(long || many) && (
-          <button className="txt" onClick={() => setAll(!all)} aria-expanded={all}>
-            {all ? "Show less" : !many ? "Show all of it" : long ? `Show all of it, and all ${files.length} files` : `Show all ${files.length} files`}
-          </button>
-        )}
-      </div>
-      {onEdit && (
-        <button ref={pencil} className="ib" onClick={() => setText(unsaved.get(m.id) ?? m.content)} disabled={busy} aria-label="Change this message">
-          <Icon d={I.pencil} size={17} />
-        </button>
+          )}
+          {whole}
+        </div>
+      ) : (
+        whole
       )}
     </div>
   );

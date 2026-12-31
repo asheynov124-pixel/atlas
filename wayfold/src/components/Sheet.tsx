@@ -84,8 +84,8 @@ export function Sheet({ title, tall, beside, onClose, children }: { title: strin
   );
 }
 
-/** One choice in a sheet. */
-export function Row({ icon, title, note, on, onClick, disabled }: { icon: React.ReactNode; title: React.ReactNode; note?: React.ReactNode; on?: boolean; onClick: () => void; disabled?: boolean }) {
+/** One choice in a sheet. `go`: it leads to another. */
+export function Row({ icon, title, note, on, go, onClick, disabled }: { icon: React.ReactNode; title: React.ReactNode; note?: React.ReactNode; on?: boolean; go?: boolean; onClick: () => void; disabled?: boolean }) {
   return (
     <button className="row" onClick={onClick} disabled={disabled} aria-pressed={on}>
       <span className="row-icon">{icon}</span>
@@ -94,6 +94,7 @@ export function Row({ icon, title, note, on, onClick, disabled }: { icon: React.
         {note && <small>{note}</small>}
       </span>
       {on && <Icon d={I.check} />}
+      {go && <Icon d={I.into} size={17} />}
     </button>
   );
 }
