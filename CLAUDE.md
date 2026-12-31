@@ -20,7 +20,8 @@ Adi is a New Jersey litigator in Newark (admitted 2023; Rutgers economics and Ru
 
 | Folder | What it is, in one line | Status |
 |---|---|---|
-| `kept/` | **Kept**: a personal AI search engine. Answers carry numbered sources, and saved questions get re-checked over time, with Litigator mode for NJ/3d Cir./SCOTUS case law. | Being built. Read `kept/PROGRESS.md` first. |
+| `kept/claude-app/` | **Kept (Claude app, the one in use)**: the same idea rebuilt as a Claude artifact. No keys: Claude supplies the AI, web search and storage, and the CourtListener connector supplies case law. Re-checks run when the page is opened. Artifact: https://claude.ai/artifact/8jE2jzQgLt9SjnoKVv1SzT. Tests: `node kept/claude-app/test-harness.mjs`. | Live |
+| `kept/` | **Kept (website version, parked)**: a personal AI search engine. Answers carry numbered sources, and saved questions get re-checked over time, with Litigator mode for NJ/3d Cir./SCOTUS case law. | Parked: waiting on keys Adi chose not to add. Read `kept/PROGRESS.md`. |
 | `litigation-suite/` | Litigation workbench (Word task pane, PDF workspace, command line). Every sentence cites a page and line of the record or an opinion. | Earlier project, v0.3 |
 | `switchboard/` | One private console for all AI models: chat, side-by-side models, a terminal, bots. | Earlier project |
 | `earshot/` | Records anything and turns it into the document you need (notes, memo). | Earlier project |
@@ -29,6 +30,7 @@ Adi is a New Jersey litigator in Newark (admitted 2023; Rutgers economics and Ru
 | `self-improving-agent/` | Small agent that checks its own work and rewrites its instructions only when tests prove it helps. | Has CI |
 | `cookbook/basic-workflows/` | Claude Cookbook workflow patterns (chain, parallel, route) plus litigation versions and an NJ deadline checker. | Reference |
 | `jelly-loop/` | Phone puzzle game. | Side project |
+| *(artifact, not in repo)* | **Helm**: phone chat app with editable memory, jobs and a six-seat build council. https://claude.ai/artifact/5beCMZj9m8qDi7t935hSfq | Earlier project |
 | `src/`, `HOP.md` | The original Atlas "knowledge explorer" Expo app (hop policy, Odyssey demo). | Earlier project |
 
 Each folder has its own README. Projects don't share code. Work inside the one folder the task is about.
