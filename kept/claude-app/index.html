@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kept</title>
+<meta name="claude:search" content="Kept is a personal search page that answers a question with numbered sources and then keeps following it, showing an update only when something material changes. You ask in General or Litigator mode, keep Threads daily or weekly, rate updates in a feed and replay past questions. It looks like a quiet paper-coloured reading app with serif headlines and a bottom tab bar. Also called a question tracker or follow-up search.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#F6F1E7,#000000);
+  --surface:light-dark(#FFFDF8,#0E0E0E);
+  --ink:light-dark(#1C1A17,#EDEAE4);
+  --muted:light-dark(#6B6258,#9A948A);
+  --accent:light-dark(#8A5A2B,#D9A066);
+  --on-accent:light-dark(#FFFDF8,#000000);
+  --line:light-dark(#E4DCCD,#1F1F1F);
+  --control-line:light-dark(#B9AD98,#4A4A4A);
+  --chip:light-dark(#EFE7D8,#171717);
+  --warn:light-dark(#8E2F25,#E8907F);
+  --warn-bg:light-dark(#F8E6E0,#2A1512);
+  --ok:light-dark(#2F5D3A,#8FC79C);
+  --ok-bg:light-dark(#E3EFE2,#122016);
+  --radius:14px;
+  --serif:"New York",ui-serif,"Iowan Old Style",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip;display:flex;flex-direction:column}
+img{max-width:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{flex:0 0 36px;height:36px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.brand{display:flex;align-items:center;gap:8px;font:600 15px/1 var(--serif);text-decoration:none;color:var(--ink)}
+.mono{width:22px;height:22px;border-radius:6px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font:700 14px/1 var(--serif)}
+.top .spacer{flex:1}
+.hbtn{height:28px;border:0;background:transparent;color:var(--accent);font-size:14px;padding:0 8px;border-radius:8px;cursor:pointer}
+.hbtn:hover{background:var(--chip)}
+main{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.wrap{max-width:680px;margin:0 auto;padding:16px 16px 32px}
+.tabs{flex:0 0 auto;display:flex;border-top:1px solid var(--line);background:var(--surface)}
+.tabs a{flex:1;min-height:52px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--muted);font-size:14px;font-weight:500}
+.tabs a[aria-current=page]{color:var(--accent);font-weight:650}
+h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0}
+h1{font-size:34px;line-height:1.05;letter-spacing:-.01em}
+h2{font-size:22px;line-height:1.15;margin:28px 0 10px}
+h3{font-size:18px;line-height:1.2}
+p{margin:0 0 10px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:12px 0}
+.stack>*+*{margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--control-line);background:var(--surface);color:var(--ink);cursor:pointer;font-size:15px;font-weight:550}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.quiet{background:transparent;border-color:transparent;color:var(--accent);padding:0 10px}
+.btn.danger{color:var(--warn)}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn[aria-pressed=true]{background:var(--chip);border-color:var(--accent);color:var(--accent)}
+input[type=text],input[type=search],input[type=date],textarea,select{width:100%;font-size:16px;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--control-line);background:var(--surface)}
+textarea{min-height:110px;resize:vertical;line-height:1.45}
+label.lbl{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--control-line);border-radius:13px;padding:2px;background:var(--surface)}
+.seg button{min-height:44px;padding:0 14px;border:0;border-radius:11px;background:transparent;cursor:pointer;font-size:15px;color:var(--muted)}
+.seg button[aria-checked=true]{background:var(--accent);color:var(--on-accent)}
+.ask{display:flex;gap:8px;margin-top:12px}
+.ask input{flex:1}
+.greyline{color:var(--muted);font-size:14px;margin-top:8px}
+.banner{border-radius:12px;padding:10px 14px;margin:0 0 10px;font-size:15px;background:var(--chip);border:1px solid var(--line)}
+.banner.warn{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+.banner.ok{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.status{font-size:15px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:middle}
+.chip{display:inline-block;font-size:13px;line-height:1.3;padding:3px 8px;border-radius:999px;background:var(--chip);color:var(--muted);border:1px solid var(--line)}
+.chip.ok{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.chip.warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.chip.test{background:var(--ink);color:var(--bg);border-color:transparent;font-weight:700}
+.answer p{font-size:17px;line-height:1.55}
+.sent .note{color:var(--warn);font-size:14px}
+.cites{display:inline}
+.cites .chip{margin:0 2px}
+sup.ref{line-height:0}
+sup.ref button{position:relative;border:0;background:transparent;color:var(--accent);font-size:13px;font-weight:700;padding:2px 4px;cursor:pointer;min-width:22px}
+sup.ref button::after{content:"";position:absolute;inset:-14px -10px}
+ol.sources{list-style:none;margin:8px 0 0;padding:0}
+ol.sources li{padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px}
+ol.sources li.hl{background:var(--chip)}
+ol.sources .n{flex:0 0 22px;color:var(--muted);font-size:14px;font-weight:700;text-align:right}
+ol.sources .src{flex:1;overflow-wrap:anywhere}
+ol.sources .meta{font-size:13px;color:var(--muted)}
+.feedcard h3{margin:4px 0 8px}
+.cardhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.empty{padding:40px 8px;text-align:center}
+.empty h2{margin:0 0 8px;font-size:26px}
+.list a.item{display:block;text-decoration:none;color:var(--ink);padding:14px 0;border-top:1px solid var(--line)}
+.list a.item:first-child{border-top:0}
+.list .q{font-family:var(--serif);font-size:18px;line-height:1.25}
+.toolgrid a{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 4px;border-top:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:17px}
+.toolgrid a:first-child{border-top:0}
+.toolgrid a span{color:var(--muted);font-size:14px}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--line);padding:6px 0}
+.toggle:first-child{border-top:0}
+.toggle input{width:24px;height:24px;accent-color:var(--accent);flex:0 0 auto}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:15px}
+.kv .v{font-weight:650;text-align:right}
+.scroll-x{overflow-x:auto}
+details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--accent);font-weight:600}
+.timeline{border-left:2px solid var(--line);padding-left:14px;margin-left:4px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
+.modal .card{max-width:420px;width:100%}
+.toast{pointer-events:none;position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;z-index:11;max-width:calc(100% - 32px)}
+.back{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:15px}
+.subtle{font-size:14px;color:var(--muted);margin-top:24px;text-align:center}
+@media (prefers-reduced-motion:no-preference){.btn,.seg button{transition:background-color .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#home" aria-label="Kept home"><span class="mono" aria-hidden="true">K</span><span>Kept</span></a>
+  <span class="spacer"></span>
+  <button class="hbtn" id="hdr-check" type="button" hidden>Check due</button>
+</header>
+<main id="main"><div class="wrap"><div id="banners"></div><div id="view"><p class="muted">Loading Kept…</p></div></div></main>
+<nav class="tabs" aria-label="Main">
+  <a href="#home" data-tab="home">Home</a>
+  <a href="#threads" data-tab="threads">Threads</a>
+  <a href="#tools" data-tab="tools">Tools</a>
+  <a href="#prefs" data-tab="prefs">Settings</a>
+</nav>
+<div id="modal-root"></div>
+<script>
+{
+/* ---------- constants ---------- */
+const DAY = 86400000;
+const LIFETIME_DAYS = 180, DEEPER_PER_DAY = 5, MAX_PER_OPEN = 3, MAX_PER_CLICK = 10, MIN_CONF = 0.6, LEAN_DAYS = 14, MAX_ACTIVE = 100, REPLAY_MAX = 50, REPLAY_BATCH = 5;
+const CL_GAP_MS = window.__KEPT_TEST_FAST ? 0 : 15000;
+const COURTS = ["nj", "njsuperctappdiv", "njd", "ca3", "scotus"];
+const COURT_NAMES = { nj: "N.J. Supreme Court", njsuperctappdiv: "App. Div.", njd: "D.N.J.", ca3: "3d Cir.", scotus: "U.S. Supreme Court" };
+const COURTS_TEXT = "NJ Supreme Court, App. Div., D.N.J., 3d Cir., U.S. Supreme Court";
+const BL_KEY = "kept.blocklist.v1";
+const DEFAULT_MODES = [
+  { id: "general", name: "General", order: 0, courtlistener: false,
+    instructions: "Write for a smart reader who wants the answer first, then the key facts. Prefer primary sources (official sites, original reporting, documentation, data) over aggregators. Note dates. If sources disagree, say so.",
+    preferred: [], blocked: ["pinterest.com", "quora.com"] },
+  { id: "litigator", name: "Litigator", order: 1, courtlistener: true,
+    instructions: "The reader is a New Jersey litigator asking a public legal question. Answer in plain English: the rule, the leading authority, how New Jersey courts apply it, and open questions. Prefer New Jersey Supreme Court, Appellate Division, D.N.J., Third Circuit and U.S. Supreme Court authority, then statutes, court rules and bar publications. Never invent a case, citation, quotation or holding. Mark unpublished opinions as unpublished.",
+    preferred: ["njcourts.gov", "courtlistener.com", "law.justia.com", "nj.gov", "njleg.state.nj.us", "njsba.com", "law.cornell.edu"], blocked: [] }
+];
+const CASE_CITE_RE = /\b\d{1,4}\s+(?:U\.\s?S\.|S\.\s?Ct\.|N\.J\.(?:\s?Super\.)?(?:\s?Tax)?|A\.(?:\s?[23]d)?|F\.(?:\s?(?:2d|3d|4th))?|F\.\s?Supp\.(?:\s?(?:2d|3d))?|L\.\s?Ed\.(?:\s?2d)?)\s+\d{1,5}\b/;
+const STATUTE_RE = /\b(?:N\.J\.S\.A\.\s*\d+[A-Z]?:\d+[A-Z]?(?:-\d+(?:\.\d+)?)?|N\.J\.A\.C\.\s*\d+:\d+(?:-\d+(?:\.\d+)?)?|R\.\s*\d+:\d+(?:-\d+)?|\d+\s+U\.S\.C\.\s*§?\s*\d+[a-z]?)/g;
+
+/* ---------- state ---------- */
+const S = {
+  C: window.claude || null, started: false,
+  sample: null, canSearch: false, aiOff: null, aiChecked: false,
+  db: null, uid: null, owner: true, userKnown: false,
+  mcp: null, clStatus: "unknown", dl: null, dlChecked: false,
+  threads: [], updates: [], modes: [], missed: [], meta: {},
+  loaded: {}, loadSlow: false, dbMsg: null, autoRan: false,
+  route: { name: "home", id: null },
+  drafts: {},
+  ui: { modeId: "general", busy: null, status: "", answer: null, answerMsg: null, checking: null, checkStatus: "", checkMsg: null,
+        threadTab: "active", toast: null, replayPreview: null, replayBusy: null, threadMsg: {}, hl: null }
+};
+let P = null; // the viewer's private profile document
+
+/* ---------- small helpers ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const k of Object.keys(attrs)) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, "");
+    else el.setAttribute(k, String(v));
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : String(kid));
+  }
+  return el;
+}
+function sleep(ms, signal) {
+  return new Promise((res, rej) => {
+    const t = setTimeout(res, ms);
+    if (signal) signal.addEventListener("abort", () => { clearTimeout(t); rej({ code: "cancelled" }); }, { once: true });
+  });
+}
+function z2(n) { return String(n).padStart(2, "0"); }
+function ymd(d) { d = d || new Date(); return d.getFullYear() + "-" + z2(d.getMonth() + 1) + "-" + z2(d.getDate()); }
+function isYmd(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+function ymdToDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+function fmtYmd(s) { return isYmd(s) ? ymdToDate(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : ""; }
+function fmtMs(ms) { return ms ? new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "never"; }
+function fmtWhen(ms) { return ms ? new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never"; }
+function newId(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function clean(o) { return JSON.parse(JSON.stringify(o)); }
+function trunc(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+function normSpace(s) { return String(s).replace(/\s+/g, " ").trim(); }
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function siteOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } }
+function httpsOnly(u) { return typeof u === "string" && /^https:\/\//i.test(u) ? u : null; }
+function normUrl(u) {
+  try {
+    const x = new URL(String(u));
+    if (!/^https?:$/.test(x.protocol)) return null;
+    const host = x.hostname.toLowerCase().replace(/^www\./, "");
+    for (const k of [...x.searchParams.keys()]) if (/^utm_/i.test(k)) x.searchParams.delete(k);
+    const q = x.searchParams.toString();
+    return "https://" + host + (x.port ? ":" + x.port : "") + x.pathname.replace(/\/+$/, "") + (q ? "?" + q : "");
+  } catch (e) { return null; }
+}
+function parseLooseJSON(text) {
+  if (text == null) return undefined;
+  if (typeof text === "object") return text;
+  const t = String(text).trim();
+  try { return JSON.parse(t); } catch (e) {}
+  const m = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (m) { try { return JSON.parse(m[1]); } catch (e) {} }
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} }
+  return undefined;
+}
+function mergeSeen(seen, urls) {
+  const out = [...(seen || [])];
+  const have = new Set(out.map(normUrl));
+  for (const u of urls) { const n = normUrl(u); if (n && !have.has(n)) { have.add(n); out.push(n); } }
+  return out.slice(-400);
+}
+
+/* ---------- private blocklist (this device only) ---------- */
+const BL = { terms: [], where: "memory", ready: false };
+function normText(s) { return String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    try {
+      const req = indexedDB.open("kept", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onerror = () => rej(req.error);
+      req.onsuccess = () => {
+        try {
+          const tx = req.result.transaction("kv", mode);
+          const r = fn(tx.objectStore("kv"));
+          tx.oncomplete = () => res(r && r.result);
+          tx.onerror = () => rej(tx.error);
+        } catch (e) { rej(e); }
+      };
+    } catch (e) { rej(e); }
+  });
+}
+function withTimeout(p, ms) { return Promise.race([p, new Promise((res, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]); }
+async function blLoad() {
+  // Both stores are read. A list in IndexedDB is only there because a localStorage save failed, so it is the newer one.
+  let local, localOk = false, fromIdb, idbOk = false;
+  try { const raw = localStorage.getItem(BL_KEY); local = raw ? JSON.parse(raw) : []; localOk = true; } catch (e) {}
+  try { fromIdb = await withTimeout(idb("readonly", s => s.get(BL_KEY)), 2000); idbOk = true; } catch (e) {}
+  if (Array.isArray(fromIdb)) { BL.terms = fromIdb; BL.where = "idb"; }
+  else if (localOk) { BL.terms = Array.isArray(local) ? local : []; BL.where = "local"; }
+  else { BL.terms = []; BL.where = idbOk ? "idb" : "memory"; }
+  BL.ready = true;
+}
+async function blSave(terms) {
+  BL.terms = terms;
+  if (BL.where === "local") {
+    try { localStorage.setItem(BL_KEY, JSON.stringify(terms)); return; } catch (e) { BL.where = "idb"; }
+  }
+  if (BL.where === "idb") {
+    try {
+      await withTimeout(idb("readwrite", s => s.put(terms, BL_KEY)), 2000);
+      try { localStorage.removeItem(BL_KEY); } catch (e) {}
+      return;
+    } catch (e) { BL.where = "memory"; }
+  }
+}
+function blCheck(text) {
+  const t = " " + normText(text) + " ";
+  for (const term of BL.terms) {
+    const n = normText(term);
+    if (n && t.includes(" " + n + " ")) return term;
+  }
+  return null;
+}
+
+/* ---------- db layer ---------- */
+const writeChains = new Map();
+function queueWrite(ref, fn) {
+  const prev = writeChains.get(ref.path) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  writeChains.set(ref.path, next);
+  return next.then(() => true, e => { dbError(e); return false; });
+}
+function dbError(e) {
+  const c = e && e.code;
+  if (c === "quota_exceeded") S.dbMsg = "Kept's storage is full. Delete old Threads or updates in Memory, then try again.";
+  else if (c === "revoked" || c === "not_granted" || c === "capability_disabled" || c === "capability_removed") S.dbMsg = "Saving isn't available right now. Your answers will show but won't be kept.";
+  else if (c === "resource_exhausted") S.dbMsg = "Kept is saving too fast. Wait a moment and try again.";
+  else S.dbMsg = "Something couldn't be saved (" + (c || "error") + "). Try again.";
+  scheduleRender();
+}
+const KINDS = ["threads", "updates", "modes", "missed", "meta"];
+function memPut(kind, obj) {
+  if (kind === "meta") { S.meta[obj.id] = obj; return; }
+  const arr = S[kind]; const i = arr.findIndex(x => x.id === obj.id);
+  if (i >= 0) arr[i] = obj; else arr.push(obj);
+}
+function memDel(kind, id) {
+  if (kind === "meta") { delete S.meta[id]; return; }
+  S[kind] = S[kind].filter(x => x.id !== id);
+}
+function put(kind, obj) {
+  const o = clean(obj);
+  memPut(kind, o);
+  scheduleRender();
+  if (!P) return Promise.resolve(true);
+  const { id, ...body } = o;
+  const ref = P.collection(kind).doc(id);
+  return queueWrite(ref, () => ref.set(body));
+}
+function del(kind, id) {
+  memDel(kind, id);
+  scheduleRender();
+  if (!P) return Promise.resolve(true);
+  const ref = P.collection(kind).doc(id);
+  return queueWrite(ref, () => ref.delete());
+}
+function subscribe() {
+  for (const kind of KINDS) {
+    S.loaded[kind] = false;
+    let q = P.collection(kind);
+    q = kind === "updates" ? q.orderBy("created_at", "desc").limit(500) : q.limit(1000);
+    q.onSnapshot(snap => {
+      const arr = snap.docs.map(d => Object.assign({}, d.data(), { id: d.id }));
+      if (kind === "meta") S.meta = Object.fromEntries(arr.map(x => [x.id, x])); else S[kind] = arr;
+      if (!(snap.metadata && snap.metadata.fromCache) && S.loaded[kind] === false) { S.loaded[kind] = true; onFirstLoad(kind, arr); }
+      scheduleRender();
+    }, err => { S.loaded[kind] = "error"; dbError(err); });
+  }
+  setTimeout(() => { if (KINDS.some(k => S.loaded[k] === false)) { S.loadSlow = true; scheduleRender(); } }, 10000);
+}
+function allLoaded() { return !P || KINDS.every(k => S.loaded[k] === true); }
+// True while saved data is still on its way (so empty states don't flash as if the account were empty).
+function loadingSaved() { if (!S.C) return false; if (!S.userKnown) return true; return !!P && !S.loadSlow && KINDS.some(k => S.loaded[k] === false); }
+function onFirstLoad(kind, arr) {
+  if (kind === "modes" && arr.length === 0) for (const m of DEFAULT_MODES) put("modes", m);
+  if (allLoaded()) afterLoad();
+}
+
+/* ---------- accessors ---------- */
+function modes() { const m = S.modes.length ? S.modes : DEFAULT_MODES; return [...m].sort((a, b) => (a.order || 0) - (b.order || 0)); }
+function modeById(id) { return modes().find(m => m.id === id) || modes()[0]; }
+function threadById(id) { return S.threads.find(t => t.id === id) || null; }
+function settings() { return Object.assign({ follow_quietly: true, test_mode: false, paused: false, auto_check: true }, S.meta.settings || {}); }
+function setSetting(k, v) { const s = Object.assign(settings(), { [k]: v, id: "settings" }); return put("meta", s); }
+function usageToday() { const u = S.meta.usage; return u && u.date === ymd() ? Object.assign({}, u) : { id: "usage", date: ymd(), calls: 0, deeper: 0 }; }
+function deeperLeft() { return Math.max(0, DEEPER_PER_DAY - (usageToday().deeper || 0)); }
+function bumpUsage(kind) { const u = usageToday(); u.calls = (u.calls || 0) + 1; if (kind === "deeper") u.deeper = (u.deeper || 0) + 1; u.id = "usage"; put("meta", u); }
+function health() { return Object.assign({ id: "health", failures: [] }, S.meta.health || {}); }
+function recordHealth(patch) {
+  const hh = health(); let changed = false;
+  for (const k of Object.keys(patch)) if (!hh[k] || patch[k] - hh[k] > 60000) { hh[k] = patch[k]; changed = true; }
+  if (changed) put("meta", hh);
+}
+function recordFailure(what, e) {
+  const hh = health();
+  hh.failures = [{ at: Date.now(), what, code: String((e && e.code) || "error") }, ...(hh.failures || [])].slice(0, 30);
+  put("meta", hh);
+}
+function ensureLeanStart() { if (!settings().lean_start) setSetting("lean_start", Date.now()); }
+function inLean() { const s = settings().lean_start; return !s || Date.now() - s < LEAN_DAYS * DAY; }
+function intervalFor(t) { return t.status === "active" ? (t.cadence === "weekly" ? 7 * DAY : DAY) : 30 * DAY; }
+function isDue(t, now) { now = now || Date.now(); if (t.status === "expired" || t.muted) return false; return now - (t.last_checked_at || t.asked_at || 0) >= intervalFor(t); }
+function dueThreads() { return S.threads.filter(t => isDue(t)).sort((a, b) => (a.last_checked_at || a.asked_at) - (b.last_checked_at || b.asked_at)); }
+
+/* ---------- Claude calls ---------- */
+function aiBlocked() {
+  if (!S.C) return "Open Kept inside Claude to ask questions.";
+  if (!S.sample) return S.aiChecked ? "Claude isn't available on this page right now, so Kept can't answer questions." : "Kept is still connecting to Claude. Try again in a moment.";
+  if (S.aiOff) return S.aiOff;
+  if (!BL.ready) return "Loading your private blocklist\u2026 Try again in a moment.";
+  if (settings().paused) return "Everything is paused. Turn off \u201cPause all checks and questions\u201d in Settings to continue.";
+  return null;
+}
+function stripOpts(o) { const c = Object.assign({}, o); delete c.kind; return c; }
+async function askText(prompt, opts) { const r = await S.sample(prompt, stripOpts(opts)); bumpUsage(opts.kind); return r; }
+async function askJSON(prompt, opts) {
+  let v;
+  if (typeof S.sample.json === "function") v = await S.sample.json(prompt, stripOpts(opts));
+  else { const r = await S.sample(prompt, stripOpts(opts)); v = parseLooseJSON(r.text); if (v === undefined) throw { code: "invalid_json" }; }
+  bumpUsage(opts.kind);
+  return v;
+}
+function aiErrorMsg(e) {
+  const c = (e && e.code) || "upstream_error";
+  switch (c) {
+    case "cancelled": return null;
+    case "not_granted": S.aiOff = "Claude access was declined for this page, so questions and checks are off for this visit."; return S.aiOff;
+    case "sampling_disabled": case "not_declared": case "capability_disabled": case "capability_removed":
+      S.aiOff = "Claude isn't available to this page right now, so questions and checks are off."; return S.aiOff;
+    case "web_search_unavailable": S.canSearch = false; return "Web search isn't available here any more, so Kept can't give sourced web answers.";
+    case "rate_limited": return e.reason === "usage_limit" ? "You've reached your Claude usage limit. Try again later." : "Too many requests at once. Wait a minute and try again.";
+    case "session_expired": return "Your Claude sign-in expired. Sign in again, then try once more.";
+    case "refused": return "Claude declined to answer this. Try rephrasing the question.";
+    case "empty_completion": return "Claude returned nothing. Try a shorter or simpler question.";
+    case "invalid_json": return "Claude's reply couldn't be read. Try again.";
+    case "invalid_request": case "prompt_too_large": case "transform_error": case "queue_overflow":
+      recordFailure("page", e); return "Something inside Kept went wrong (" + c + "). Ask Claude Code to look at it.";
+    default: return "A connection hiccup interrupted Claude. Try again.";
+  }
+}
+
+/* ---------- CourtListener (mcp) ---------- */
+let lastClAt = 0;
+function clReady() { return !!S.mcp && S.clStatus === "ok"; }
+function clUnavailableMsg(tail) {
+  tail = tail === undefined ? "This answer uses the web only." : tail;
+  let m;
+  switch (S.clStatus) {
+    case "not_connected": m = "CourtListener isn't connected \u2014 check claude.ai Settings \u2192 Connectors."; break;
+    case "needs_reauth": m = "Reconnect CourtListener in claude.ai Settings \u2192 Connectors."; break;
+    case "not_allowed": m = "CourtListener isn't allowed for this page."; break;
+    case "blocked": m = "CourtListener is unavailable."; break;
+    default: m = "CourtListener isn't available on this page.";
+  }
+  return tail ? m + " " + tail : m;
+}
+function clErrorMsg(e) {
+  const c = e && e.code;
+  const msg = String((e && e.message) || "");
+  if (/429|rate limit/i.test(msg) || c === "rate_limited") return "CourtListener is busy (it allows 5 searches a minute). Try again in a minute.";
+  if (c === "tool_error") return "CourtListener said: " + trunc(msg, 200);
+  if (c === "response_too_large") return "CourtListener sent back too much. Try a narrower question.";
+  if (c === "held_export") return msg || clUnavailableMsg();
+  if (c === "approval_required") return "CourtListener needs your approval for this call. Try again and approve it.";
+  if (["needs_reauth", "server_not_connected", "selection_required", "not_in_manifest", "blocked_by_policy", "not_granted", "capability_disabled", "capability_removed"].includes(c)) return clUnavailableMsg();
+  return "CourtListener couldn't be reached just now.";
+}
+// Every CourtListener call goes through one queue, so two flows (a check and a question) never call within the same 15 s.
+let clQueue = Promise.resolve();
+function clCall(tool, input, signal, opts) {
+  const run = clQueue.then(() => clCallNow(tool, input, signal, opts));
+  clQueue = run.catch(() => {});
+  return run;
+}
+async function clCallNow(tool, input, signal, opts) {
+  if (signal && signal.aborted) throw { code: "cancelled" };
+  const wait = lastClAt + CL_GAP_MS - Date.now();
+  if (wait > 0) { setStatus("Waiting " + Math.ceil(wait / 1000) + " s for CourtListener's rate limit\u2026"); await sleep(wait, signal); }
+  lastClAt = Date.now();
+  const o = { signal };
+  if (opts && opts.cache) o.cache = { staleTime: 3600000, gcTime: 86400000 };
+  try {
+    const r = await S.mcp.callTool("CourtListener", tool, input, o);
+    recordHealth({ last_cl_ok_at: Date.now() });
+    return r;
+  } catch (e) {
+    const c = e && e.code;
+    if (c === "needs_reauth") S.clStatus = "needs_reauth";
+    else if (c === "server_not_connected" || c === "selection_required") S.clStatus = "not_connected";
+    else if (c === "not_in_manifest") S.clStatus = "not_allowed";
+    else if (c === "blocked_by_policy") S.clStatus = "blocked";
+    else if (c === "not_granted" || c === "capability_disabled" || c === "capability_removed") S.clStatus = "none";
+    if (e && e.retryable && !(opts && opts.retried) && c !== "cancelled") {
+      await sleep(Math.max(Number(e.retryAfterMs) || 0, 1500 + Math.random() * 2000), signal);
+      return clCallNow(tool, input, signal, Object.assign({}, opts, { retried: true }));
+    }
+    if (c !== "cancelled") recordFailure("courtlistener", e);
+    throw e;
+  }
+}
+function clPayload(res) {
+  if (!res) return null;
+  if (res.payload && typeof res.payload === "object") return res.payload;
+  if (res.structuredContent && typeof res.structuredContent === "object") return res.structuredContent;
+  for (const b of res.content || []) if (b && b.type === "text") { const v = parseLooseJSON(b.text); if (v && typeof v === "object") return v; }
+  return null;
+}
+function stripTags(s) { return String(s || "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">"); }
+async function clSearch(q, { after, before, order, signal, cache }) {
+  const input = { q, type: "o", court: COURTS, fields: ["caseName", "dateFiled", "citation", "absolute_url", "court_id", "status", "cluster_id", "opinions"], num_results: 5, order_by: order || "score desc" };
+  if (after) input.filed_after = after;
+  if (before) input.filed_before = before;
+  const res = await clCall("search", input, signal, { cache });
+  const p = clPayload(res) || {};
+  return (Array.isArray(p.results) ? p.results : []).slice(0, 5).map(r => {
+    const ops = Array.isArray(r.opinions) ? r.opinions : [];
+    const snip = stripTags((ops[0] && ops[0].snippet) || r.syllabus || "");
+    const rel = typeof r.absolute_url === "string" && r.absolute_url.startsWith("/") ? r.absolute_url : null;
+    return {
+      caseName: String(r.caseName || "Untitled case"),
+      citation: Array.isArray(r.citation) && r.citation.length ? String(r.citation[0]) : "",
+      dateFiled: isYmd(r.dateFiled) ? r.dateFiled : null,
+      court: COURT_NAMES[r.court_id] || String(r.court_id || ""),
+      unpublished: r.status ? !/^published$/i.test(String(r.status)) : false,
+      cluster_id: Number(r.cluster_id) || null,
+      url: rel ? "https://www.courtlistener.com" + rel : (r.cluster_id ? "https://www.courtlistener.com/opinion/" + Number(r.cluster_id) + "/x/" : null),
+      snippet: trunc(snip, 400)
+    };
+  }).filter(x => x.url);
+}
+function removeCitation(s, cit) { return s.replace(new RegExp(",?\\s*" + escapeRe(cit) + "(\\s*\\([^)]*\\))?"), "").replace(/\s+([.,;])/g, "$1"); }
+async function citationCheck(sentences, signal) {
+  const out = { msg: null };
+  for (const x of sentences) {
+    x.cl = [];
+    const m = x.s.match(STATUTE_RE);
+    if (m) for (const c of m) x.cl.push({ citation: c.trim(), label: "verify", kind: "statute" });
+  }
+  const text = sentences.map(x => x.s).join(" ");
+  if (!CASE_CITE_RE.test(text)) return out;
+  const markUnchecked = () => {
+    for (const x of sentences) {
+      const re = new RegExp(CASE_CITE_RE.source, "g");
+      let mm; while ((mm = re.exec(x.s))) x.cl.push({ citation: mm[0], label: "verify" });
+    }
+  };
+  if (!clReady()) { out.msg = "Citations couldn't be checked: " + clUnavailableMsg(""); markUnchecked(); return out; }
+  try {
+    const p = clPayload(await clCall("analyze_citations", { text: trunc(text, 60000) }, signal)) || {};
+    const pending = Number(p.counts && p.counts.pending) > 0;
+    for (const c of Array.isArray(p.cases) ? p.cases : []) {
+      const cit = normSpace(c.citation || "");
+      if (!cit) continue;
+      const x = sentences.find(y => normSpace(y.s).includes(cit));
+      if (!x) continue;
+      const sim = typeof c.name_similarity === "number" ? c.name_similarity : null;
+      if (c.status === "found" && sim !== null && sim < 0.8) { x.s = removeCitation(normSpace(x.s), cit); x.note = "(citation did not match \u2014 removed)"; continue; }
+      if (c.status === "found" && !pending) x.cl.push({ citation: cit, label: "verified", case_name: String(c.case_name || ""), url: c.cluster_id ? "https://www.courtlistener.com/opinion/" + Number(c.cluster_id) + "/x/" : null });
+      else x.cl.push({ citation: cit, label: "verify" });
+    }
+  } catch (e) {
+    if (e && e.code === "cancelled") throw e;
+    out.msg = "Citations couldn't be checked: " + clErrorMsg(e);
+    markUnchecked();
+  }
+  return out;
+}
+
+/* ---------- prompts ---------- */
+function modeLines(mode) {
+  return "Mode instructions: " + mode.instructions + "\nPrefer these sites when they have the answer: " + ((mode.preferred || []).join(", ") || "none listed") + ". Never cite these sites: " + ((mode.blocked || []).join(", ") || "none") + ".";
+}
+function answerText(t) { return (t.answer || []).map(x => x.s).join(" "); }
+function clBlockText(hits) {
+  if (!hits.length) return "";
+  return "CourtListener results (retrieved by Kept; cite them by these numbers and do not list them again in \"sources\"):\n" +
+    hits.map((x, i) => "[" + (i + 1) + "] " + x.caseName + (x.citation ? ", " + x.citation : "") + " \u2014 " + x.court + ", filed " + (x.dateFiled || "date unknown") + ", " + (x.unpublished ? "unpublished" : "published") + (x.snippet ? ". Excerpt: " + x.snippet : "")).join("\n") +
+    "\nNumber any web sources you add starting at " + (hits.length + 1) + ".\n";
+}
+function P2(q, mode, hits, { stricter, before } = {}) {
+  return "Task: ANSWER\nYou are writing an answer for Kept, a personal search page." + (S.canSearch ? " Search the web as needed." : " Web search is not available; use only the numbered results below.") + "\n" +
+    modeLines(mode) + "\n" +
+    (before ? "Use only sources published before " + before + ". Do not use anything published on or after " + before + ".\n" : "") +
+    clBlockText(hits) +
+    "Rules:\n- Lead with the answer, in plain English, 3 to 8 sentences.\n- Every sentence that states a fact (a number, date, name, quotation, or what a source, court or law says) must cite at least one numbered source in \"cite\".\n- If the sources do not answer the question, say what is missing.\n- Never invent a case, citation, quotation, holding or URL. Only list web pages you actually found.\n" +
+    (stricter ? "- Be strict: leave out any sentence you cannot tie to a source.\n" : "") +
+    "Question: " + q + "\n" +
+    "Reply with ONLY JSON, no other text:\n{\"answer\":[{\"s\":\"One sentence, without bracketed numbers.\",\"cite\":[1]}],\"sources\":[{\"n\":1,\"url\":\"https://...\",\"title\":\"Page title\",\"site\":\"example.com\",\"date\":\"YYYY-MM-DD or null\"}]}";
+}
+function P6(text) {
+  return "Task: GUARD\nDoes this text appear to contain names of private parties, facts, dates or places tied to a particular dispute, or anything else that could identify a client or matter?\nText: \"\"\"" + text + "\"\"\"\nReply with ONLY JSON: {\"likely_client_info\": true or false, \"reason\": \"one short sentence\"}";
+}
+function CLQ(q) {
+  return "Task: CLQUERY\nWrite one CourtListener keyword query for this public legal question: 2 to 6 terms, Lucene syntax, quoted phrases allowed, no court names or dates.\nQuestion: " + q + "\nReply with ONLY JSON: {\"q\": \"...\"}";
+}
+function RECHECK(t, mode, cutoff) {
+  return "Task: RECHECK\nA user follows this question: " + t.question + "\n" + modeLines(mode) + "\n" +
+    "Search the web for items published after " + cutoff + " that bear on the question. Only report items published after " + cutoff + "; give each item's date.\n" +
+    "What the user already knows: " + trunc(answerText(t), 3000) + "\n" +
+    "Reply with ONLY JSON: {\"items\":[{\"url\":\"https://...\",\"title\":\"...\",\"site\":\"example.com\",\"date\":\"YYYY-MM-DD\",\"summary\":\"One plain sentence on what is new.\"}]}\nIf you find nothing new, reply {\"items\":[]}.";
+}
+function itemLines(items) { return items.map(it => "[" + it.n + "] " + it.title + " \u2014 " + (it.site || "") + ", " + (it.date || "date unknown") + (it.summary ? ". " + it.summary : "")).join("\n"); }
+function P3(t, items) {
+  return "Task: MATERIALITY\nA user follows this question: " + t.question + "\nCurrent answer: " + trunc(answerText(t), 3000) + "\nNew items since the last check:\n" + itemLines(items) + "\n" +
+    "Classify as MATERIAL (adds a new event, decision, number, release, price, official statement or correction that would change or add a sentence to the answer" +
+    (t.legal ? "; for legal questions also a new opinion from " + COURTS_TEXT + " addressing the issue, a court-rule or statute change adopted or proposed, or any authority that may cut against this position: " + (t.position || "none stated") : "") +
+    "), MINOR (relevant but adds nothing new) or DUPLICATE (same story or document as already known).\nReply with ONLY JSON: {\"verdict\":\"MATERIAL\",\"confidence\":0.8,\"reason\":\"one sentence\",\"material_item_ids\":[1]}";
+}
+function P4(t, items) {
+  return "Task: UPDATE\nQuestion: " + t.question + "\nCurrent answer: " + trunc(answerText(t), 3000) + "\nNew items:\n" + itemLines(items) + "\n" +
+    "Write a 2\u20134 sentence update saying what changed and why it matters to the question, citing the new items by number. Do not repeat the current answer. Never say there is no adverse authority.\n" +
+    (t.position ? "The user's position: " + t.position + ". Also give the effect on the position.\n" : "") +
+    "Reply with ONLY JSON: {\"update\":[{\"s\":\"sentence\",\"cite\":[1]}],\"effect\":" + (t.position ? "\"may cut against\" or \"supports\" or \"neutral\"" : "null") + ",\"why\":\"short reason or null\"}";
+}
+function P5(t) {
+  const k = (t.sources || []).length;
+  return "Task: DISAGREE\nQuestion: " + t.question + "\nAnswer: " + trunc(answerText(t), 3000) + "\nSources already cited:\n" + (t.sources || []).map(s => "[" + s.n + "] " + s.title + " \u2014 " + s.url).join("\n") + "\n" +
+    "State the strongest well-supported view that disagrees with or complicates the answer, in 2\u20134 sentences, citing sources by number (the numbers above, or new web sources numbered from " + (k + 1) + "). If none is credible, say so in one sentence with no citation.\n" +
+    "Reply with ONLY JSON: {\"sentences\":[{\"s\":\"...\",\"cite\":[1]}],\"sources\":[{\"n\":" + (k + 1) + ",\"url\":\"https://...\",\"title\":\"...\",\"site\":\"example.com\",\"date\":\"YYYY-MM-DD or null\"}]}";
+}
+
+/* ---------- answer post-processing (spec 8.1 step 4) ---------- */
+function isFactual(s) {
+  if (/\d/.test(s) || /["\u201c\u201d]/.test(s)) return true;
+  if (/\b(says?|said|held|holds|ruled|rules|reported|reports|according|states?|stated|found|finds|requires?|provides?|announced|adopted|decided|issued|approved)\b/i.test(s)) return true;
+  return /\s[A-Z][a-z]{2,}/.test(s.trim().replace(/^\S+/, ""));
+}
+function isBlockedSite(url, blocked) {
+  const host = siteOf(url).toLowerCase();
+  if (!host) return false;
+  return (blocked || []).some(b => { const d = String(b || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""); return d && (host === d || host.endsWith("." + d)); });
+}
+function verifiedSet(r) { return new Set(((r && r.sources) || []).map(s => normUrl(s.url)).filter(Boolean)); }
+function buildAnswer(raw, rawSources, r, trusted, { before, blocked } = {}) {
+  const ver = verifiedSet(r);
+  const titles = new Map(((r && r.sources) || []).map(s => [normUrl(s.url), s.title]));
+  const src = new Map();
+  for (const t of trusted) src.set(t.n, Object.assign({}, t));
+  for (const s of Array.isArray(rawSources) ? rawSources : []) {
+    const n = Number(s && s.n);
+    if (!Number.isFinite(n) || src.has(n)) continue;
+    const url = httpsOnly(String(s.url || ""));
+    const nu = url && normUrl(url);
+    if (!nu || !ver.has(nu)) continue;
+    if (isBlockedSite(url, blocked)) continue;
+    const date = isYmd(s.date) ? s.date : null;
+    if (before && date && date >= before) continue;
+    src.set(n, { n, url, title: String(s.title || titles.get(nu) || siteOf(url)), site: String(s.site || siteOf(url)), date, kind: "web" });
+  }
+  const list = Array.isArray(raw) ? raw : [];
+  let removed = 0, total = 0;
+  const kept = [];
+  for (const it of list) {
+    let s = String((it && it.s) || "").trim();
+    if (!s) continue;
+    total++;
+    let cites = Array.isArray(it.cite) ? it.cite.map(Number) : [];
+    s = s.replace(/\s*\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, g) => { cites.push(...g.split(",").map(Number)); return ""; }).trim();
+    cites = [...new Set(cites.filter(n => src.has(n)))];
+    if (isFactual(s) && cites.length === 0) { removed++; continue; }
+    kept.push({ s, cite: cites });
+  }
+  const order = [];
+  for (const k of kept) for (const n of k.cite) if (!order.includes(n)) order.push(n);
+  const remap = new Map(order.map((n, i) => [n, i + 1]));
+  return {
+    sentences: kept.map(k => ({ s: k.s, cite: k.cite.map(n => remap.get(n)) })),
+    sources: order.map(n => Object.assign({}, src.get(n), { n: remap.get(n) })),
+    removed, total,
+    tooThin: total === 0 || kept.length === 0 || removed * 2 > total
+  };
+}
+
+/* ---------- flows ---------- */
+function setStatus(text) {
+  S.ui.status = text;
+  const el = document.getElementById("status-text");
+  if (el) el.textContent = text; else scheduleRender();
+}
+async function guardText(text, signal) {
+  const g = await askJSON(P6(text), { modelTier: "quick", signal, cache: false, kind: "guard" });
+  return g && g.likely_client_info === true ? String(g.reason || "It mentions details that look tied to a particular matter.") : null;
+}
+async function runAsk({ q, modeId, deeper, stricter, threadId }) {
+  q = String(q || "").trim();
+  if (!q || S.ui.busy) return;
+  const blocked = aiBlocked();
+  if (blocked) { S.ui.answerMsg = { kind: "warn", text: blocked }; render(); return; }
+  const hit = blCheck(q);
+  if (hit) { S.ui.answerMsg = { kind: "warn", text: "Blocked on this device: \u201c" + hit + "\u201d is on your private blocklist. Nothing was sent." }; render(); return; }
+  if (deeper && deeperLeft() <= 0) { S.ui.answerMsg = { kind: "warn", text: "You've used today's " + DEEPER_PER_DAY + " deeper answers. They come back tomorrow." }; render(); return; }
+  const mode = modeById(modeId);
+  const ctl = new AbortController(), signal = ctl.signal;
+  S.ui.busy = { kind: "ask", ctl };
+  S.ui.answerMsg = null;
+  if (!threadId) S.ui.answer = null;
+  S.ui.status = "Thinking\u2026";
+  render();
+  try {
+    if (mode.courtlistener) {
+      setStatus("Checking the question for client details\u2026");
+      const flag = await guardText(q, signal);
+      if (flag) { S.ui.answerMsg = { kind: "warn", text: "Kept stopped before searching: " + flag + " Rephrase it as a general legal question, with no names, dates or places tied to a matter." }; return; }
+    }
+    let hits = [], clNote = null, clq = null;
+    if (mode.courtlistener) {
+      if (clReady()) {
+        setStatus("Writing a CourtListener search\u2026");
+        let qq = null;
+        try { qq = await askJSON(CLQ(q), { modelTier: "quick", signal, kind: "clquery" }); } catch (e) { if (e && e.code === "cancelled") throw e; }
+        clq = (qq && typeof qq.q === "string" && qq.q.trim()) || q;
+        setStatus("Searching CourtListener\u2026");
+        try { hits = await clSearch(clq, { signal, cache: true }); } catch (e) { if (e && e.code === "cancelled") throw e; clNote = clErrorMsg(e); }
+      } else clNote = clUnavailableMsg();
+    }
+    if (!S.canSearch && !hits.length) { S.ui.answerMsg = { kind: "warn", text: "Web search isn't available for this account here, so Kept can't give a sourced answer." }; return; }
+    setStatus(S.canSearch ? "Searching the web and writing the answer\u2026" : "Writing from the CourtListener results\u2026");
+    const trusted = hits.map((x, i) => ({ n: i + 1, url: x.url, title: x.caseName + (x.citation ? ", " + x.citation : ""), site: "courtlistener.com", date: x.dateFiled, kind: "cl", court: x.court, unpublished: x.unpublished, cl_cluster_id: x.cluster_id }));
+    const r = await askText(P2(q, mode, hits, { stricter }), {
+      webSearch: S.canSearch, modelTier: deeper ? "complex" : "default", cache: false, signal, kind: deeper ? "deeper" : "answer",
+      onText: ({ text }) => setStatus("Writing the answer\u2026 " + text.length + " characters so far")
+    });
+    const data = parseLooseJSON(r.text);
+    if (!data || typeof data !== "object") { S.ui.answerMsg = { kind: "warn", text: "Claude's reply couldn't be read. Try again." }; return; }
+    const ans = buildAnswer(data.answer, data.sources, r, trusted, { blocked: mode.blocked });
+    if (ans.tooThin) {
+      S.ui.answerMsg = { kind: "thin", text: "Not enough sourced material to answer well \u2014 try Deeper answer.", q, modeId: mode.id, canStricter: !stricter, removed: ans.removed };
+      return;
+    }
+    let cc = { msg: null };
+    if (mode.courtlistener) { setStatus("Checking citations in CourtListener\u2026"); cc = await citationCheck(ans.sentences, signal); }
+    const now = Date.now();
+    const old = threadId ? threadById(threadId) : null;
+    const t = old ? Object.assign({}, old) : { id: newId("t"), question: q, mode_id: mode.id, mode_name: mode.name, legal: !!mode.courtlistener, status: "dormant", cadence: null, asked_at: now, muted: false, position: "", seen: [], minor: [], verdicts: {} };
+    Object.assign(t, {
+      answer: ans.sentences, sources: ans.sources, removed_count: ans.removed, answered_at: now, deeper: !!deeper,
+      cl_q: clq || t.cl_q || null, cl_note: clNote || cc.msg || null, seen: mergeSeen(t.seen, ans.sources.map(s => s.url))
+    });
+    if (!old) { t.baseline_date = ymd(); t.last_checked_at = now; t.next_check_at = now + 30 * DAY; }
+    S.ui.answer = t;
+    if (old || settings().follow_quietly) { t.saved = true; await put("threads", t); } else t.saved = false;
+    ensureLeanStart();
+    recordHealth({ last_answer_ok_at: now });
+  } catch (e) {
+    const m = aiErrorMsg(e);
+    if (m) S.ui.answerMsg = { kind: "warn", text: m };
+  } finally {
+    S.ui.busy = null; S.ui.status = ""; render();
+  }
+}
+async function saveIfNeeded(t) { if (!t.saved || !threadById(t.id)) { t.saved = true; await put("threads", t); } return threadById(t.id) || t; }
+async function keepThread(t0, cadence) {
+  if (S.threads.filter(x => x.status === "active").length >= MAX_ACTIVE && t0.status !== "active") { toast("You're following " + MAX_ACTIVE + " Threads. Unkeep one first."); return; }
+  const t = Object.assign({}, await saveIfNeeded(t0));
+  const now = Date.now();
+  t.status = "active"; t.cadence = cadence; t.kept_at = now; t.muted = false;
+  t.next_check_at = (t.last_checked_at || now) + intervalFor(t);
+  await put("threads", t);
+  if (S.ui.answer && S.ui.answer.id === t.id) S.ui.answer = t;
+  toast("Following. Kept checks it " + cadence + " while this page is open.");
+  if (!t.disagreement) await runDisagree(t.id);
+}
+async function unkeepThread(t) { const x = Object.assign({}, t, { status: "dormant", cadence: null }); x.next_check_at = (x.last_checked_at || Date.now()) + 30 * DAY; await put("threads", x); toast("Back to quiet following."); }
+function threadBlockHit(t) { return blCheck([t.question, t.position, t.cl_q, answerText(t)].filter(Boolean).join(" ")); }
+async function runDisagree(id) {
+  const t0 = threadById(id); if (!t0) return;
+  const blocked = aiBlocked(); if (blocked) { S.ui.threadMsg[id] = blocked; render(); return; }
+  const hit = threadBlockHit(t0);
+  if (hit) { S.ui.threadMsg[id] = "Skipped: this Thread matches your private blocklist (\u201c" + hit + "\u201d). Nothing was sent."; render(); return; }
+  if (S.ui.busy) return;
+  const mode = modeById(t0.mode_id);
+  const ctl = new AbortController();
+  S.ui.busy = { kind: "disagree", ctl, id }; S.ui.status = "Writing the strongest disagreement\u2026"; render();
+  try {
+    const r = await askText(P5(t0), { webSearch: S.canSearch, modelTier: "default", cache: false, signal: ctl.signal, kind: "disagree" });
+    const d = parseLooseJSON(r.text) || {};
+    const ans = buildAnswer(d.sentences, d.sources, r, (t0.sources || []).map(s => Object.assign({}, s)), { blocked: mode.blocked });
+    const cur = threadById(id);
+    if (cur) await put("threads", Object.assign({}, cur, { disagreement: { sentences: ans.sentences, sources: ans.sources, at: Date.now() } }));
+  } catch (e) { const m = aiErrorMsg(e); if (m) S.ui.threadMsg[id] = m; }
+  finally { S.ui.busy = null; S.ui.status = ""; render(); }
+}
+// Fields a check owns. At the end of a check only these are copied onto the Thread as it is now,
+// so a Keep, Mute, position or new answer saved while the check ran is not overwritten.
+const CHECK_FIELDS = ["last_checked_at", "next_check_at", "seen", "minor", "verdicts", "last_verdict", "cl_note", "resurfaced_at"];
+async function checkThread(t0, signal, opts) {
+  opts = opts || {};
+  const t = Object.assign({}, t0);
+  const hit = threadBlockHit(t);
+  if (hit) return { verdict: "BLOCKED" };
+  if (!S.canSearch && !(t.legal && clReady())) return { verdict: "SKIPPED" };
+  const mode = modeById(t.mode_id);
+  const cutoff = ymd(new Date(t.last_checked_at || t.asked_at));
+  // Refresh now on an active legal Thread looks back 30 days in CourtListener (spec 8.6); the seen list drops repeats.
+  const clCutoff = opts.refresh && t.status === "active" ? ymd(new Date(Date.now() - 30 * DAY)) : cutoff;
+  const items = [];
+  if (S.canSearch) {
+    const r = await askText(RECHECK(t, mode, cutoff), { webSearch: true, modelTier: "default", cache: false, signal, kind: "recheck" });
+    const d = parseLooseJSON(r.text) || {};
+    const ver = verifiedSet(r);
+    for (const it of Array.isArray(d.items) ? d.items : []) {
+      const url = httpsOnly(String((it && it.url) || "")); const nu = url && normUrl(url);
+      if (!nu || !ver.has(nu) || isBlockedSite(url, mode.blocked)) continue;
+      const date = isYmd(it.date) ? it.date : null;
+      if (date && date < cutoff) continue;
+      items.push({ url, title: String(it.title || siteOf(url)), site: String(it.site || siteOf(url)), date, summary: trunc(it.summary, 400), kind: "web" });
+    }
+    recordHealth({ last_web_ok_at: Date.now() });
+  }
+  if (t.legal && clReady()) {
+    try {
+      const hits = await clSearch(t.cl_q || t.question, { after: clCutoff, order: "dateFiled desc", signal });
+      for (const x of hits) items.push({ url: x.url, title: x.caseName + (x.citation ? ", " + x.citation : ""), site: "courtlistener.com", date: x.dateFiled, summary: x.snippet, kind: "cl", court: x.court, unpublished: x.unpublished });
+    } catch (e) { if (e && e.code === "cancelled") throw e; t.cl_note = clErrorMsg(e); }
+  }
+  const seen = new Set((t.seen || []).map(normUrl));
+  const fresh = [], fs = new Set();
+  for (const it of items) { const nu = normUrl(it.url); if (!nu || seen.has(nu) || fs.has(nu)) continue; fs.add(nu); fresh.push(it); }
+  const now = Date.now();
+  t.last_checked_at = now;
+  t.verdicts = Object.assign({}, t.verdicts);
+  let verdict = "DUPLICATE";
+  if (fresh.length) {
+    fresh.forEach((it, i) => { it.n = i + 1; });
+    const m = await askJSON(P3(t, fresh), { modelTier: "default", cache: false, signal, kind: "materiality" }) || {};
+    verdict = String(m.verdict || "").toUpperCase();
+    if (!["MATERIAL", "MINOR", "DUPLICATE"].includes(verdict)) verdict = "MINOR";
+    const conf = Number(m.confidence);
+    // Spec 8.4: low confidence is MATERIAL in the first 14 days and MINOR afterward, whatever the verdict.
+    if (Number.isFinite(conf) && conf < MIN_CONF) verdict = inLean() ? "MATERIAL" : "MINOR";
+    t.seen = mergeSeen(t.seen, fresh.map(x => x.url));
+    if (verdict === "MATERIAL") {
+      const ids = (Array.isArray(m.material_item_ids) ? m.material_item_ids : []).map(Number);
+      let use = fresh.filter(f => ids.includes(f.n)); if (!use.length) use = fresh;
+      use = use.map((it, i) => Object.assign({}, it, { n: i + 1 }));
+      await writeUpdate(t, use, { signal, reason: m.reason, conf, replay: opts.replay });
+    } else if (verdict === "MINOR") {
+      t.minor = [...fresh.map(f => ({ title: f.title, url: f.url, site: f.site, date: f.date, at: now, reason: trunc(m.reason, 300) })), ...(t.minor || [])].slice(0, 50);
+    }
+  }
+  t.verdicts[verdict] = (t.verdicts[verdict] || 0) + 1;
+  t.last_verdict = verdict;
+  const cur = threadById(t.id);
+  if (!cur) return { verdict }; // deleted while the check ran: don't bring it back
+  const merged = Object.assign({}, cur);
+  for (const k of CHECK_FIELDS) if (t[k] !== undefined) merged[k] = t[k];
+  merged.next_check_at = now + intervalFor(merged);
+  await put("threads", merged);
+  return { verdict };
+}
+async function writeUpdate(t, items, { signal, reason, conf, replay }) {
+  const live = threadById(t.id) || t;
+  if (threadBlockHit(live)) return;
+  const d = await askJSON(P4(live, items), { modelTier: t.legal ? "complex" : "default", cache: false, signal, kind: "update" }) || {};
+  if (!threadById(t.id) && !replay) return;
+  const trusted = items.map(it => ({ n: it.n, url: it.url, title: it.title, site: it.site, date: it.date, kind: it.kind, court: it.court, unpublished: it.unpublished }));
+  let ans = buildAnswer(d.update, [], null, trusted);
+  if (!ans.sentences.length) ans = buildAnswer(items.map(it => ({ s: "New: " + it.title + ".", cite: [it.n] })), [], null, trusted);
+  if (t.legal) await citationCheck(ans.sentences, signal);
+  const eff = String(d.effect || "").toLowerCase();
+  const label = !t.legal ? null : eff.includes("against") ? "possible_adverse" : eff.includes("support") ? "supports" : "neutral";
+  const effect = !live.position ? null : eff.includes("against") ? "may cut against" : eff.includes("support") ? "supports" : "neutral";
+  const now = Date.now();
+  const resurface = (threadById(t.id) || t).status === "dormant" && !replay;
+  if (resurface) t.resurfaced_at = now;
+  await put("updates", {
+    id: newId("u"), thread_id: t.id, question: t.question, mode_name: t.mode_name, legal: !!t.legal, asked_at: t.asked_at,
+    created_at: now, body: ans.sentences, sources: ans.sources, legal_label: label, effect, effect_why: live.position ? String(d.why || "") : "",
+    reason: trunc(reason, 300), confidence: Number.isFinite(conf) ? conf : null, seen: false, rating: null, test: false, replay: !!replay, resurface
+  });
+}
+async function runChecks(limit) {
+  if (S.ui.checking) return;
+  const blocked = aiBlocked();
+  if (blocked) { S.ui.checkMsg = blocked; render(); return; }
+  const list = dueThreads().slice(0, limit);
+  if (!list.length) { S.ui.checkMsg = "Nothing is due right now."; render(); return; }
+  const ctl = new AbortController();
+  S.ui.checking = { ctl, n: list.length };
+  S.ui.checkMsg = null;
+  const tally = { MATERIAL: 0, MINOR: 0, DUPLICATE: 0, BLOCKED: 0, SKIPPED: 0, ERROR: 0 };
+  let stopMsg = null;
+  for (let i = 0; i < list.length; i++) {
+    if (ctl.signal.aborted) break;
+    S.ui.checkStatus = "Checking " + (i + 1) + " of " + list.length + "\u2026";
+    scheduleRender();
+    try {
+      const cur = threadById(list[i].id) || list[i];
+      if (!isDue(cur)) continue;
+      const r = await checkThread(cur, ctl.signal);
+      tally[r.verdict] = (tally[r.verdict] || 0) + 1;
+    } catch (e) {
+      if (e && e.code === "cancelled") break;
+      tally.ERROR++;
+      recordFailure("check", e);
+      const m = aiErrorMsg(e);
+      if (S.aiOff || (e && (e.code === "rate_limited" || e.code === "session_expired"))) { stopMsg = m; break; }
+    }
+  }
+  S.ui.checking = null; S.ui.checkStatus = "";
+  recordHealth({ last_check_run_at: Date.now() });
+  const parts = [];
+  if (tally.MATERIAL) parts.push(tally.MATERIAL + " with a material change");
+  if (tally.MINOR) parts.push(tally.MINOR + " with minor items");
+  if (tally.DUPLICATE) parts.push(tally.DUPLICATE + " with nothing new");
+  if (tally.BLOCKED) parts.push(tally.BLOCKED + " skipped by your blocklist");
+  if (tally.SKIPPED) parts.push(tally.SKIPPED + " skipped: no web search or CourtListener available (still due)");
+  if (tally.ERROR) parts.push(tally.ERROR + " that failed");
+  S.ui.checkMsg = stopMsg || (parts.length ? "Checked: " + parts.join(", ") + "." : "Stopped.");
+  render();
+}
+function afterLoad() {
+  if (!allLoaded()) return;
+  if (!S.swept) {
+    S.swept = true;
+    const cutoff = Date.now() - LIFETIME_DAYS * DAY;
+    for (const t of S.threads) if (t.status !== "expired" && t.asked_at && t.asked_at < cutoff) put("threads", Object.assign({}, t, { status: "expired", cadence: null }));
+  }
+  if (S.autoRan || !S.aiChecked) return;
+  S.autoRan = true;
+  if (settings().auto_check && !settings().paused && S.sample && !S.aiOff && dueThreads().length) runChecks(MAX_PER_OPEN);
+}
+async function injectTest(t) {
+  const now = Date.now();
+  await put("updates", {
+    id: newId("u"), thread_id: t.id, question: t.question, mode_name: t.mode_name, legal: !!t.legal, asked_at: t.asked_at, created_at: now,
+    body: [{ s: "TEST: Kept pretended a new item appeared so you can see how an update card looks.", cite: [1] }],
+    sources: [{ n: 1, url: "https://example.com/kept-test-item", title: "Made-up test item", site: "example.com", date: ymd(), kind: "test" }],
+    legal_label: t.legal ? "neutral" : null, seen: false, rating: null, test: true, replay: false, resurface: false
+  });
+  toast("Test change added to your feed.");
+}
+
+/* ---------- replay ---------- */
+function parseReplay(text) {
+  const def = ymd(new Date(Date.now() - 60 * DAY));
+  return String(text || "").split("\n").map(l => l.trim()).filter(Boolean).slice(0, REPLAY_MAX).map(l => {
+    const m = l.match(/^(.*?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*$/);
+    const q = (m ? m[1] : l).trim();
+    const date = m && isYmd(m[2]) ? m[2] : def;
+    return { q, date, hit: blCheck(q) };
+  }).filter(x => x.q);
+}
+function replayJob() { return S.meta.replay || null; }
+// Placeholders saved in place of a line's text when it must not be stored.
+const REPLAY_BLOCKED_Q = "(blocked on this device)", REPLAY_FLAGGED_Q = "(removed: looked like client details)";
+async function startReplay() {
+  const all = parseReplay(S.drafts["replay-text"] || "");
+  if (!all.length) { toast("Type at least one question."); return; }
+  if (S.ui.replayBusy) return;
+  const blocked = aiBlocked();
+  if (blocked) { toast(blocked); return; }
+  const old = replayJob();
+  const left = old ? old.lines.filter(l => l.status === "pending").length : 0;
+  if (left && !(await confirmBox("Your last replay has " + left + " question" + (left === 1 ? "" : "s") + " left. Replace it with this one?", "Replace"))) return;
+  // Lines that match the private blocklist are never saved, not even as text in the job.
+  const lines = all.filter(l => !l.hit);
+  const skipped = all.length - lines.length;
+  if (skipped) toast(skipped + " line" + (skipped === 1 ? "" : "s") + " skipped: on your private blocklist. Nothing was saved or sent.");
+  if (!lines.length) { S.drafts["replay-text"] = ""; S.ui.replayPreview = null; render(); return; }
+  const modeId = S.drafts["replay-mode"] || "general";
+  const mode = modeById(modeId);
+  const job = { id: "replay", created_at: Date.now(), mode_id: modeId, lines: lines.map(l => ({ q: l.q, date: l.date, status: "pending", note: "" })) };
+  // Litigator: run the client-facts guard on every line before any line's text is saved.
+  if (mode.courtlistener) {
+    const ctl = new AbortController();
+    S.ui.replayBusy = { ctl, n: job.lines.length, i: 0, what: "Checking" };
+    try {
+      for (let i = 0; i < job.lines.length; i++) {
+        S.ui.replayBusy.i = i + 1; render();
+        const flag = await guardText(job.lines[i].q, ctl.signal);
+        if (flag) Object.assign(job.lines[i], { q: REPLAY_FLAGGED_Q, status: "flagged", note: "Stopped: looked like client details. Rephrase it." });
+        else job.lines[i].guarded = true;
+      }
+    } catch (e) {
+      S.ui.replayBusy = null;
+      const m = aiErrorMsg(e); if (m) toast(m);
+      render(); return; // nothing saved
+    }
+    S.ui.replayBusy = null;
+  }
+  await put("meta", job);
+  S.drafts["replay-text"] = ""; S.ui.replayPreview = null;
+  await runReplayBatch();
+}
+async function runReplayBatch() {
+  const job = replayJob();
+  if (!job || S.ui.replayBusy) return;
+  const blocked = aiBlocked();
+  if (blocked) { toast(blocked); return; }
+  const mode = modeById(job.mode_id);
+  const idxs = job.lines.map((l, i) => l.status === "pending" ? i : -1).filter(i => i >= 0).slice(0, REPLAY_BATCH);
+  const ctl = new AbortController();
+  S.ui.replayBusy = { ctl, n: idxs.length, i: 0 };
+  for (let k = 0; k < idxs.length; k++) {
+    if (ctl.signal.aborted) break;
+    S.ui.replayBusy.i = k + 1; scheduleRender();
+    const i = idxs[k];
+    const cur = Object.assign({}, replayJob()); cur.lines = cur.lines.map(x => Object.assign({}, x));
+    const line = cur.lines[i];
+    try {
+      const res = await replayLine(line, mode, ctl.signal);
+      Object.assign(line, res);
+      if (line.status === "blocked") line.q = REPLAY_BLOCKED_Q;
+      if (line.status === "flagged") line.q = REPLAY_FLAGGED_Q;
+    } catch (e) {
+      if (e && e.code === "cancelled") break;
+      line.status = "error"; line.note = aiErrorMsg(e) || "Failed";
+      if (S.aiOff || (e && e.code === "rate_limited")) { await put("meta", cur); break; }
+    }
+    await put("meta", cur);
+  }
+  S.ui.replayBusy = null; render();
+}
+async function replayLine(line, mode, signal) {
+  if (blCheck(line.q)) return { status: "blocked", note: "Matched your private blocklist. Nothing was sent." };
+  if (mode.courtlistener && !line.guarded) { const flag = await guardText(line.q, signal); if (flag) return { status: "flagged", note: "Stopped: looked like client details. Rephrase it." }; }
+  let hits = [];
+  if (mode.courtlistener && clReady()) { try { hits = await clSearch(line.q, { before: line.date, signal }); } catch (e) { if (e && e.code === "cancelled") throw e; } }
+  if (!S.canSearch && !hits.length) return { status: "error", note: "No web search available" };
+  const trusted = hits.map((x, i) => ({ n: i + 1, url: x.url, title: x.caseName + (x.citation ? ", " + x.citation : ""), site: "courtlistener.com", date: x.dateFiled, kind: "cl", court: x.court, unpublished: x.unpublished }));
+  const r = await askText(P2(line.q, mode, hits, { before: line.date }), { webSearch: S.canSearch, modelTier: "default", cache: false, signal, kind: "replay" });
+  const data = parseLooseJSON(r.text) || {};
+  const ans = buildAnswer(data.answer, data.sources, r, trusted, { before: line.date, blocked: mode.blocked });
+  if (mode.courtlistener && ans.sentences.length) await citationCheck(ans.sentences, signal);
+  const now = Date.now();
+  const base = ymdToDate(line.date).getTime();
+  const t = { id: newId("t"), question: line.q, mode_id: mode.id, mode_name: mode.name, legal: !!mode.courtlistener, status: "dormant", cadence: null,
+    asked_at: now, baseline_date: line.date, last_checked_at: base, next_check_at: now + 30 * DAY, muted: false, position: "", minor: [], verdicts: {},
+    answer: ans.sentences, sources: ans.sources, removed_count: ans.removed, answered_at: now, replay: true, seen: mergeSeen([], ans.sources.map(s => s.url)), saved: true,
+    thin: ans.tooThin };
+  await put("threads", t);
+  const c = await checkThread(t, signal, { replay: true });
+  return { status: "done", thread_id: t.id, note: c.verdict === "MATERIAL" ? "Changed since then" : c.verdict === "MINOR" ? "Minor items only" : "Nothing new found" };
+}
+
+/* ---------- download my data ---------- */
+async function downloadData() {
+  if (!S.dl) return;
+  const dump = { exported_at: new Date().toISOString(), app: "Kept", note: "Your private blocklist is not included; it lives only on your device.",
+    threads: S.threads, updates: S.updates, modes: modes(), missed_changes: S.missed, settings: settings(), usage: S.meta.usage || null, replay: S.meta.replay || null, health: S.meta.health || null };
+  try {
+    await S.dl.save({ filename: "kept-data-" + ymd() + ".json", data: JSON.stringify(dump, null, 2) });
+    toast("Your data file was saved.");
+  } catch (e) {
+    const c = e && e.code;
+    if (c === "declined") return;
+    if (c === "rate_limited") toast("Too many downloads. Wait a moment and try again.");
+    else if (c === "too_large") toast("The file is too large. Delete some old updates first.");
+    else if (c === "host_unavailable") toast("Saving files isn't supported in this app. Open Kept in a browser instead.");
+    else if (c === "unavailable" || c === "not_granted" || c === "capability_disabled" || c === "capability_removed") { S.dl = null; toast("Downloads aren't available here."); }
+    else toast("The file couldn't be saved (" + (c || "error") + ").");
+  }
+}
+
+/* ---------- dialogs and toast ---------- */
+function confirmBox(text, okLabel) {
+  return new Promise(res => {
+    const root = document.getElementById("modal-root");
+    const done = v => { root.replaceChildren(); res(v); };
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => done(false) }, "Cancel");
+    const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", onkeydown: e => { if (e.key === "Escape") done(false); } },
+      h("div", { class: "card stack" }, h("p", { text }), h("div", { class: "row" }, cancel, h("button", { class: "btn primary", type: "button", onclick: () => done(true) }, okLabel || "OK"))));
+    root.replaceChildren(box);
+    cancel.focus();
+  });
+}
+let toastTimer = null;
+function toast(text) { S.ui.toast = text; scheduleRender(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.ui.toast = null; scheduleRender(); }, 3500); }
+
+/* ---------- rendering pieces ---------- */
+function field(tag, id, attrs, def) {
+  const val = Object.prototype.hasOwnProperty.call(S.drafts, id) ? S.drafts[id] : (def == null ? "" : def);
+  const el = h(tag, Object.assign({ id, name: id }, attrs));
+  el.value = val;
+  el.addEventListener("input", () => { S.drafts[id] = el.value; });
+  return el;
+}
+function scrollToSource(scope, n) {
+  const el = document.getElementById("src-" + scope + "-" + n);
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 1500);
+}
+function citeChip(c) {
+  const label = c.label === "verified" ? "Verified in CourtListener" : "Not found in CourtListener \u2014 verify";
+  const chip = c.label === "verified" && httpsOnly(c.url) ? h("a", { class: "chip ok", href: c.url, target: "_blank", rel: "noopener" }, label) : h("span", { class: "chip " + (c.label === "verified" ? "ok" : "warn") }, label);
+  return h("span", { class: "cites" }, " ", h("span", { class: "small muted", text: c.citation + " " }), chip);
+}
+const DUP_ADVERSE_RE = /^this is not a complete search for adverse authority\.?$/i;
+function renderSentences(sentences, scope) {
+  // The card always shows its own fixed adverse-authority line, so an answer sentence saying the same is skipped.
+  sentences = (sentences || []).filter(x => !(DUP_ADVERSE_RE.test(String(x.s || "").trim()) && !(x.cite || []).length));
+  const paras = [];
+  for (let i = 0; i < sentences.length; i += 3) {
+    paras.push(h("p", null, sentences.slice(i, i + 3).map(x => h("span", { class: "sent" },
+      x.s, (x.cite || []).map(n => h("sup", { class: "ref" }, h("button", { type: "button", "aria-label": "Source " + n, onclick: () => scrollToSource(scope, n) }, String(n)))),
+      (x.cl || []).map(citeChip), x.note ? h("span", { class: "note" }, " " + x.note) : null, " "))));
+  }
+  return paras;
+}
+function renderSources(sources, scope) {
+  if (!sources || !sources.length) return null;
+  return h("ol", { class: "sources" }, sources.map(s => {
+    const url = httpsOnly(s.url);
+    const meta = s.kind === "cl"
+      ? ["CourtListener", s.court, s.date ? "filed " + fmtYmd(s.date) : null, s.unpublished ? "unpublished" : null].filter(Boolean).join(" \u00b7 ")
+      : [s.site, s.date ? fmtYmd(s.date) + " (date as reported)" : null].filter(Boolean).join(" \u00b7 ");
+    return h("li", { id: "src-" + scope + "-" + s.n },
+      h("span", { class: "n" }, String(s.n)),
+      h("div", { class: "src" }, url ? h("a", { href: url, target: "_blank", rel: "noopener" }, s.title || url) : h("span", null, s.title || ""),
+        h("div", { class: "meta" }, meta, s.kind === "cl" ? h("span", null, " ", h("span", { class: "chip ok" }, "From CourtListener")) : null)));
+  }));
+}
+function legalLine() { return h("p", { class: "greyline" }, "Public legal questions only \u2014 no client names or facts."); }
+function sourcesWatched() { return h("p", { class: "small muted" }, "Sources watched: CourtListener: " + COURTS_TEXT + " \u00b7 Web: Claude web search"); }
+function keepControls(t) {
+  if (t.status === "active") {
+    return [h("span", { class: "chip ok" }, "Kept \u00b7 " + (t.cadence || "daily")), h("button", { class: "btn", type: "button", onclick: () => unkeepThread(t) }, "Unkeep")];
+  }
+  return [h("button", { class: "btn primary", type: "button", disabled: !!S.ui.busy, onclick: () => keepThread(t, "daily") }, "Keep daily"),
+          h("button", { class: "btn", type: "button", disabled: !!S.ui.busy, onclick: () => keepThread(t, "weekly") }, "Keep weekly")];
+}
+function busyLine() {
+  if (!S.ui.busy) return null;
+  return h("div", { class: "status", role: "status" }, h("span", null, h("span", { class: "dot", "aria-hidden": "true" }), h("span", { id: "status-text" }, S.ui.status || "Thinking\u2026")),
+    h("button", { class: "btn quiet", type: "button", onclick: () => S.ui.busy && S.ui.busy.ctl.abort() }, "Stop"));
+}
+function renderAnswerCard() {
+  const a = S.ui.answer;
+  if (!a) return null;
+  const t = threadById(a.id) || a;
+  return h("section", { class: "card answer", id: "answer-card", "aria-label": "Answer" },
+    h("div", { class: "cardhead" }, h("span", null, t.mode_name), t.deeper ? h("span", { class: "chip" }, "Deeper answer") : null, t.removed_count ? h("span", null, t.removed_count + " unsourced sentence" + (t.removed_count === 1 ? "" : "s") + " removed") : null),
+    h("h2", { style: "margin-top:6px" }, t.question),
+    t.cl_note ? h("p", { class: "banner" }, t.cl_note) : null,
+    renderSentences(t.answer || [], "a"),
+    t.legal ? h("p", { class: "small muted" }, "This is not a complete search for adverse authority.") : null,
+    h("h3", { style: "margin-top:14px" }, "Sources"),
+    renderSources(t.sources, "a"),
+    h("div", { class: "row", style: "margin-top:14px" },
+      keepControls(t),
+      h("button", { class: "btn", type: "button", disabled: !!S.ui.busy || deeperLeft() <= 0, onclick: () => runAsk({ q: t.question, modeId: t.mode_id, deeper: true, threadId: t.saved || threadById(t.id) ? t.id : null }) }, "Deeper answer (" + deeperLeft() + " left today)"),
+      h("button", { class: "btn quiet", type: "button", onclick: async () => { const x = await saveIfNeeded(t); location.hash = "thread-" + x.id; } }, "Open Thread")),
+    t.saved || threadById(t.id) ? h("p", { class: "small muted", style: "margin-top:10px" }, t.status === "active" ? "Following " + t.cadence + "." : "Saved as a quiet Thread. Kept re-checks it about every 30 days when you open Kept.") : h("p", { class: "small muted", style: "margin-top:10px" }, "Not saved (quiet following is off). Keep it to follow it."));
+}
+function updateTitle(u) {
+  if (u.replay) return "Since you asked: " + u.question;
+  if (u.resurface) return "You asked this on " + fmtMs(u.asked_at) + " \u2014 here's what changed. Keep following?";
+  return u.question;
+}
+async function rate(u, val) { await put("updates", Object.assign({}, u, { rating: u.rating === val ? null : val, seen: true })); }
+function renderUpdateCard(u, inThread) {
+  const t = threadById(u.thread_id);
+  const scope = "u" + u.id;
+  const label = u.legal_label === "possible_adverse" ? h("span", { class: "chip warn" }, "May cut against your position") : u.legal_label === "supports" ? h("span", { class: "chip ok" }, "Supports your position") : u.legal_label === "neutral" && !u.test ? h("span", { class: "chip" }, "Neutral") : null;
+  return h("article", { class: "card feedcard", "aria-label": "Update" },
+    h("div", { class: "cardhead" }, !u.seen ? h("span", null, h("span", { class: "dot", "aria-hidden": "true" }), "New") : null, u.test ? h("span", { class: "chip test" }, "TEST") : null,
+      u.replay ? h("span", { class: "chip" }, "Replay") : null, h("span", null, fmtWhen(u.created_at)), h("span", null, u.mode_name || ""), label),
+    inThread ? null : h("h3", null, updateTitle(u)),
+    renderSentences(u.body || [], scope),
+    u.effect || u.effect_why ? h("p", { class: "small muted" }, "Effect on your position: " + [u.effect || (u.legal_label === "possible_adverse" ? "may cut against" : u.legal_label === "supports" ? "supports" : "neutral"), u.effect_why].filter(Boolean).join(" \u2014 ")) : null,
+    renderSources(u.sources, scope),
+    h("div", { class: "row", style: "margin-top:12px" },
+      h("button", { class: "btn", type: "button", "aria-pressed": u.rating === "useful" ? "true" : "false", onclick: () => rate(u, "useful") }, "Useful"),
+      h("button", { class: "btn", type: "button", "aria-pressed": u.rating === "not_useful" ? "true" : "false", onclick: () => rate(u, "not_useful") }, "Not useful"),
+      !inThread && t ? h("button", { class: "btn quiet", type: "button", onclick: () => { if (!u.seen) put("updates", Object.assign({}, u, { seen: true })); location.hash = "thread-" + t.id; } }, "Open Thread") : null,
+      !inThread && u.resurface && t && t.status === "dormant" ? h("button", { class: "btn primary", type: "button", onclick: () => keepThread(t, "weekly") }, "Keep following") : null));
+}
+
+/* ---------- views ---------- */
+function viewHome() {
+  const ms = modes();
+  if (!ms.some(m => m.id === S.ui.modeId)) S.ui.modeId = ms[0].id;
+  const mode = modeById(S.ui.modeId);
+  const feed = S.updates.filter(u => !(threadById(u.thread_id) || {}).muted).sort((a, b) => b.created_at - a.created_at);
+  const unseen = feed.filter(u => !u.seen);
+  const due = dueThreads().length;
+  const form = h("form", { id: "ask-form", style: "margin-top:16px", onsubmit: e => { e.preventDefault(); runAsk({ q: S.drafts.q || "", modeId: S.ui.modeId }); } },
+    h("div", { class: "seg", role: "radiogroup", "aria-label": "Mode" }, ms.map(m => h("button", { type: "button", role: "radio", "aria-checked": m.id === S.ui.modeId ? "true" : "false", onclick: () => { S.ui.modeId = m.id; render(); } }, m.name))),
+    h("div", { class: "ask" }, field("input", "q", { type: "search", placeholder: mode.courtlistener ? "Ask a public legal question" : "Ask anything", "aria-label": "Question", autocomplete: "off", enterkeyhint: "search" }),
+      h("button", { class: "btn primary", type: "submit", disabled: !!S.ui.busy }, "Ask")),
+    mode.courtlistener ? legalLine() : null);
+  const msg = S.ui.answerMsg;
+  const msgEl = msg ? h("div", { class: "banner warn", role: "alert" }, h("p", { style: "margin:0" }, msg.text),
+    msg.kind === "thin" ? h("div", { class: "row", style: "margin-top:8px" },
+      msg.canStricter ? h("button", { class: "btn", type: "button", onclick: () => runAsk({ q: msg.q, modeId: msg.modeId, stricter: true }) }, "Try again with stricter sourcing") : null,
+      h("button", { class: "btn", type: "button", disabled: deeperLeft() <= 0, onclick: () => runAsk({ q: msg.q, modeId: msg.modeId, deeper: true }) }, "Deeper answer (" + deeperLeft() + " left today)")) : null) : null;
+  const checkCard = (S.ui.checking || S.ui.checkMsg || due) ? h("div", { class: "card" },
+    S.ui.checking ? h("div", { class: "status", role: "status", style: "margin:0" }, h("span", null, h("span", { class: "dot" }), S.ui.checkStatus), h("button", { class: "btn quiet", type: "button", onclick: () => S.ui.checking && S.ui.checking.ctl.abort() }, "Stop"))
+      : h("div", { class: "row" }, h("span", { style: "flex:1" }, S.ui.checkMsg || (due + " Thread" + (due === 1 ? " is" : "s are") + " due for a check.")),
+        due ? h("button", { class: "btn", type: "button", onclick: () => runChecks(MAX_PER_CLICK) }, "Check all due now") : null)) : null;
+  return [
+    h("h1", { style: "margin-top:8px" }, "Kept"),
+    form, busyLine(), msgEl, renderAnswerCard(), checkCard,
+    feed.length ? h("div", null,
+      h("div", { class: "row", style: "justify-content:space-between;margin-top:20px" }, h("h2", { style: "margin:0" }, "Feed"),
+        unseen.length ? h("button", { class: "btn quiet", type: "button", onclick: () => { for (const u of unseen) put("updates", Object.assign({}, u, { seen: true })); } }, "Mark all as seen") : null),
+      feed.slice(0, 60).map(u => renderUpdateCard(u, false)))
+      : (S.ui.answer || S.ui.busy ? null : loadingSaved() ? h("p", { class: "muted", style: "margin-top:20px" }, "Loading your Threads\u2026") : h("div", { class: "empty" }, h("h2", null, "Ask anything. Kept will tell you when it changes."),
+        h("p", { class: "muted" }, "Every question becomes a quiet Thread. Keep the ones that matter and Kept checks them daily or weekly."),
+        h("a", { class: "btn", href: "#replay", style: "display:inline-flex;align-items:center;text-decoration:none" }, "Replay past questions"))),
+    h("p", { class: "subtle" }, "Kept checks your Threads only while this page is open.")
+  ];
+}
+function viewThreads() {
+  const tabs = [["active", "Active"], ["dormant", "Dormant"], ["expired", "Expired"]];
+  const list = S.threads.filter(t => t.status === S.ui.threadTab).sort((a, b) => (b.asked_at || 0) - (a.asked_at || 0));
+  return [
+    h("h1", null, "Threads"),
+    h("div", { class: "seg", role: "radiogroup", "aria-label": "Thread status", style: "margin-top:16px" }, tabs.map(([k, l]) =>
+      h("button", { type: "button", role: "radio", "aria-checked": S.ui.threadTab === k ? "true" : "false", onclick: () => { S.ui.threadTab = k; render(); } }, l + " (" + S.threads.filter(t => t.status === k).length + ")"))),
+    list.length ? h("div", { class: "card list" }, list.map(t => h("a", { class: "item", href: "#thread-" + t.id },
+      h("div", { class: "q" }, t.question),
+      h("div", { class: "small muted" }, [t.mode_name, t.status === "active" ? "checked " + t.cadence : null, "last checked " + fmtMs(t.last_checked_at), t.muted ? "muted" : null, t.replay ? "replay" : null, isDue(t) ? "due now" : null].filter(Boolean).join(" \u00b7 ")))))
+      : h("p", { class: "muted", style: "margin-top:20px" }, loadingSaved() ? "Loading your Threads\u2026" : S.ui.threadTab === "active" ? "No active Threads yet. Tap Keep on an answer to follow it daily or weekly." : S.ui.threadTab === "dormant" ? "No quiet Threads yet. Every question you ask lands here." : "Nothing has expired. Threads expire " + LIFETIME_DAYS + " days after you ask.")
+  ];
+}
+function viewThread(id) {
+  const t = threadById(id);
+  if (!t) return [h("a", { class: "back", href: "#threads" }, "\u2190 Threads"), h("p", { class: "muted" }, allLoaded() ? "This Thread isn't here any more." : "Loading\u2026")];
+  const ups = S.updates.filter(u => u.thread_id === t.id).sort((a, b) => b.created_at - a.created_at);
+  const adverse = ups.filter(u => u.legal_label === "possible_adverse");
+  const tm = S.ui.threadMsg[t.id];
+  const editing = S.ui.editQ === t.id;
+  const statusText = t.status === "active" ? "Active \u00b7 checked " + t.cadence + " while Kept is open" : t.status === "expired" ? "Expired" : "Dormant \u00b7 re-checked about every 30 days while Kept is open";
+  return [
+    h("a", { class: "back", href: "#threads" }, "\u2190 Threads"),
+    h("div", { class: "cardhead" }, h("span", null, t.mode_name), h("span", null, statusText), t.muted ? h("span", { class: "chip" }, "Muted") : null),
+    editing ? h("form", { onsubmit: e => { e.preventDefault(); saveQuestion(t); } }, field("input", "edit-q-" + t.id, { type: "text", "aria-label": "Question" }, t.question),
+      h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn primary", type: "submit" }, "Save question"), h("button", { class: "btn", type: "button", onclick: () => { S.ui.editQ = null; render(); } }, "Cancel")))
+      : h("h1", { style: "font-size:30px;margin-top:6px" }, t.question),
+    t.legal ? [legalLine(), sourcesWatched()] : null,
+    tm ? h("p", { class: "banner warn" }, tm) : null,
+    busyLine(),
+    h("div", { class: "row", style: "margin:14px 0" },
+      t.status === "expired" ? null : keepControls(t),
+      t.status === "active" ? h("select", { id: "cad-" + t.id, "aria-label": "Cadence", style: "width:auto", onchange: e => put("threads", Object.assign({}, t, { cadence: e.target.value })) },
+        h("option", { value: "daily", selected: t.cadence === "daily" }, "Daily"), h("option", { value: "weekly", selected: t.cadence === "weekly" }, "Weekly")) : null,
+      h("button", { class: "btn", type: "button", disabled: !!S.ui.busy || !!S.ui.checking, onclick: () => refreshNow(t) }, "Refresh now"),
+      h("button", { class: "btn", type: "button", onclick: () => put("threads", Object.assign({}, t, { muted: !t.muted })) }, t.muted ? "Unmute" : "Mute"),
+      h("button", { class: "btn", type: "button", onclick: () => { S.ui.editQ = t.id; render(); } }, "Edit question"),
+      settings().test_mode ? h("button", { class: "btn", type: "button", onclick: () => injectTest(t) }, "Inject test change") : null,
+      h("button", { class: "btn danger", type: "button", onclick: () => deleteThread(t) }, "Delete")),
+    S.ui.threadCheck && S.ui.threadCheck.id === t.id ? h("p", { class: "small muted" }, S.ui.threadCheck.text) : null,
+    h("section", { class: "card answer" }, h("h3", null, "Current answer"), h("p", { class: "small muted" }, "Asked " + fmtMs(t.asked_at) + (t.baseline_date ? " \u00b7 baseline " + fmtYmd(t.baseline_date) : "") + " \u00b7 last checked " + fmtWhen(t.last_checked_at)),
+      t.cl_note ? h("p", { class: "banner" }, t.cl_note) : null,
+      (t.answer || []).length ? renderSentences(t.answer, "t") : h("p", { class: "muted" }, "No sourced answer was found for this question."),
+      h("h3", { style: "margin-top:12px" }, "Sources"), renderSources(t.sources, "t") || h("p", { class: "muted small" }, "No sources.")),
+    t.status === "active" || t.disagreement ? h("section", { class: "card" }, h("h3", null, "Strongest disagreement"),
+      t.disagreement ? [renderSentences(t.disagreement.sentences, "d"), renderSources(t.disagreement.sources, "d")]
+        : h("button", { class: "btn", type: "button", disabled: !!S.ui.busy, onclick: () => runDisagree(t.id) }, "Write the strongest disagreement")) : null,
+    t.legal ? h("section", { class: "card" }, h("h3", null, "Possible adverse authority"),
+      adverse.length ? adverse.map(u => h("div", { style: "margin-top:8px" }, renderSentences(u.body, "v" + u.id), renderSources(u.sources, "v" + u.id))) : null,
+      h("p", { class: "small muted" }, (adverse.length ? "" : "Kept hasn't flagged anything here yet. That doesn't mean none exists. ") + "This is not a complete search for adverse authority \u2014 check for it yourself before relying on this.")) : null,
+    h("h2", null, "Updates"),
+    ups.length ? h("div", { class: "timeline" }, ups.map(u => renderUpdateCard(u, true))) : h("p", { class: "muted" }, "No material changes yet."),
+    (t.minor || []).length ? h("details", null, h("summary", null, "Minor items (" + t.minor.length + ")"),
+      h("ul", null, t.minor.map(m => h("li", { class: "small" }, httpsOnly(m.url) ? h("a", { href: m.url, target: "_blank", rel: "noopener" }, m.title) : m.title, " \u2014 " + [m.site, m.date ? fmtYmd(m.date) : null].filter(Boolean).join(", "))))) : null,
+    h("section", { class: "card" }, h("h3", null, "Legal position (optional, generic)"),
+      h("label", { class: "lbl", for: "pos-" + t.id }, "Generic legal proposition only (e.g., \u2018Substantial compliance satisfies the notice requirement\u2019). No parties, facts, dates or places."),
+      field("textarea", "pos-" + t.id, { rows: "3", style: "min-height:80px" }, t.position || ""),
+      h("button", { class: "btn", type: "button", style: "margin-top:8px", disabled: !!S.ui.busy, onclick: () => savePosition(t) }, "Save position")),
+    h("section", { class: "card" }, h("h3", null, "Compare with Perplexity"),
+      h("label", { class: "lbl", for: "cmp-" + t.id }, "Who caught the change first?"),
+      h("select", { id: "cmp-" + t.id, onchange: e => put("threads", Object.assign({}, t, { compare: e.target.value })) },
+        [["", "Not compared"], ["kept_only", "Only Kept caught it"], ["perplexity_only", "Only Perplexity caught it"], ["both", "Both caught it"], ["neither", "Neither / no real change"]].map(([v, l]) => h("option", { value: v, selected: (t.compare || "") === v }, l))),
+      h("label", { class: "lbl", for: "cmpn-" + t.id }, "Note"),
+      field("input", "cmpn-" + t.id, { type: "text" }, t.compare_note || ""),
+      h("button", { class: "btn", type: "button", style: "margin-top:8px", onclick: () => put("threads", Object.assign({}, t, { compare_note: S.drafts["cmpn-" + t.id] || "" })) }, "Save note"))
+  ];
+}
+async function refreshNow(t) {
+  const blocked = aiBlocked();
+  if (blocked) { S.ui.threadMsg[t.id] = blocked; render(); return; }
+  const ctl = new AbortController();
+  S.ui.busy = { kind: "refresh", ctl }; S.ui.status = "Checking for anything new\u2026"; render();
+  try {
+    const r = await checkThread(threadById(t.id) || t, ctl.signal, { refresh: true });
+    S.ui.threadCheck = { id: t.id, text: r.verdict === "MATERIAL" ? "Found a material change \u2014 see Updates." : r.verdict === "MINOR" ? "Found minor items only." : r.verdict === "BLOCKED" ? "Skipped: this Thread matches your private blocklist." : r.verdict === "SKIPPED" ? "Skipped: no web search or CourtListener available. The Thread is still due." : "Nothing new since the last check." };
+  } catch (e) { const m = aiErrorMsg(e); if (m) S.ui.threadMsg[t.id] = m; }
+  finally { S.ui.busy = null; S.ui.status = ""; render(); }
+}
+async function deleteThread(t) {
+  if (!(await confirmBox("Delete this Thread and its updates? This can't be undone.", "Delete"))) return;
+  for (const u of S.updates.filter(u => u.thread_id === t.id)) del("updates", u.id);
+  await del("threads", t.id);
+  if (S.ui.answer && S.ui.answer.id === t.id) S.ui.answer = null;
+  location.hash = "threads";
+}
+async function saveQuestion(t) {
+  const q = String(S.drafts["edit-q-" + t.id] || "").trim();
+  if (!q) return;
+  const hit = blCheck(q);
+  if (hit) { S.ui.threadMsg[t.id] = "Not saved: \u201c" + hit + "\u201d is on your private blocklist."; render(); return; }
+  if (t.legal) {
+    const blocked = aiBlocked(); if (blocked) { S.ui.threadMsg[t.id] = blocked; render(); return; }
+    try { const flag = await guardText(q, undefined); if (flag) { S.ui.threadMsg[t.id] = "Not saved: " + flag + " Rephrase it as a general question."; render(); return; } }
+    catch (e) { S.ui.threadMsg[t.id] = aiErrorMsg(e) || "Not saved."; render(); return; }
+  }
+  S.ui.threadMsg[t.id] = null; S.ui.editQ = null;
+  await put("threads", Object.assign({}, threadById(t.id) || t, { question: q, cl_q: null }));
+  toast("Question saved. Tap Refresh now to check with the new wording.");
+}
+async function savePosition(t) {
+  const p = String(S.drafts["pos-" + t.id] || "").trim();
+  if (p) {
+    const hit = blCheck(p);
+    if (hit) { S.ui.threadMsg[t.id] = "Position not saved: \u201c" + hit + "\u201d is on your private blocklist."; render(); return; }
+    const blocked = aiBlocked(); if (blocked) { S.ui.threadMsg[t.id] = blocked; render(); return; }
+    try { const flag = await guardText(p, undefined); if (flag) { S.ui.threadMsg[t.id] = "Position not saved: " + flag + " Keep it to a general legal proposition."; render(); return; } }
+    catch (e) { S.ui.threadMsg[t.id] = aiErrorMsg(e) || "Position not saved."; render(); return; }
+  }
+  S.ui.threadMsg[t.id] = null;
+  await put("threads", Object.assign({}, threadById(t.id) || t, { position: p }));
+  toast("Position saved.");
+}
+function viewTools() {
+  const links = [["replay", "Replay past questions", "Run old questions to see what changed"], ["modes", "Modes", "General and Litigator instructions"], ["memory", "Memory", "What Kept stores about you"], ["missed", "Missed changes", "Log changes Kept didn't catch"], ["stats", "Stats and health", "How well Kept is doing"]];
+  return [h("h1", null, "Tools"), h("div", { class: "card toolgrid" }, links.map(([href, l, d]) => h("a", { href: "#" + href }, h("div", null, l, h("div", { class: "small muted" }, d)), h("span", { "aria-hidden": "true" }, "\u203a"))))];
+}
+function viewReplay() {
+  const job = replayJob();
+  const pending = job ? job.lines.filter(l => l.status === "pending").length : 0;
+  const prev = S.ui.replayPreview;
+  const busy = S.ui.replayBusy;
+  return [
+    h("a", { class: "back", href: "#tools" }, "\u2190 Tools"), h("h1", null, "Replay past questions"),
+    h("p", { class: "muted", style: "margin-top:10px" }, "One question per line. Add a date to set when you first asked, like \u201c| 2026-10-15\u201d. Without a date Kept uses 60 days ago. Kept writes the answer you would have got then, looks for what changed since, and saves each one as a quiet Thread."),
+    h("p", { class: "banner" }, "Type questions fresh. Do not paste from work tools or anything containing client information."),
+    h("label", { class: "lbl", for: "replay-mode" }, "Mode"),
+    h("select", { id: "replay-mode", onchange: e => { S.drafts["replay-mode"] = e.target.value; render(); } }, modes().map(m => h("option", { value: m.id, selected: (S.drafts["replay-mode"] || "general") === m.id }, m.name))),
+    modeById(S.drafts["replay-mode"] || "general").courtlistener ? legalLine() : null,
+    h("label", { class: "lbl", for: "replay-text" }, "Questions"),
+    field("textarea", "replay-text", { rows: "6", placeholder: "What did the state change about e-bike rules? | 2026-09-01" }),
+    h("div", { class: "row", style: "margin-top:10px" },
+      h("button", { class: "btn", type: "button", onclick: () => { S.ui.replayPreview = parseReplay(S.drafts["replay-text"] || ""); render(); } }, "Preview"),
+      h("button", { class: "btn primary", type: "button", disabled: !!busy, onclick: () => startReplay() }, "Run replay")),
+    prev ? h("div", { class: "card" }, h("h3", null, "Preview"), prev.length ? h("ol", null, prev.map(l => h("li", { class: "small", style: "margin:6px 0" }, l.q, h("span", { class: "muted" }, " \u2014 since " + fmtYmd(l.date)), l.hit ? h("span", null, " ", h("span", { class: "chip warn" }, "Blocked by \u201c" + l.hit + "\u201d")) : null))) : h("p", { class: "muted" }, "Nothing to replay yet.")) : null,
+    busy ? h("div", { class: "status", role: "status" }, h("span", null, h("span", { class: "dot" }), (busy.what || "Replaying") + " " + busy.i + " of " + busy.n + "\u2026"), h("button", { class: "btn quiet", type: "button", onclick: () => busy.ctl.abort() }, "Stop")) : null,
+    job ? h("div", { class: "card" }, h("h3", null, "Last replay"), h("p", { class: "small muted" }, "Started " + fmtWhen(job.created_at) + " \u00b7 " + modeById(job.mode_id).name + " \u00b7 runs " + REPLAY_BATCH + " at a time"),
+      h("ol", null, job.lines.map(l => h("li", { class: "small", style: "margin:6px 0" }, l.q, " ", h("span", { class: "chip" + (l.status === "done" ? " ok" : l.status === "pending" ? "" : " warn") }, l.status === "done" ? "Done" : l.status === "pending" ? "Waiting" : l.status === "blocked" ? "Blocked" : l.status === "flagged" ? "Stopped" : "Failed"),
+        l.note ? h("span", { class: "muted" }, " " + l.note) : null, l.thread_id ? h("span", null, " ", h("a", { href: "#thread-" + l.thread_id }, "Open")) : null))),
+      pending && !busy ? h("button", { class: "btn primary", type: "button", onclick: () => runReplayBatch() }, "Continue (" + pending + " left)") : null) : null
+  ];
+}
+function viewModes() {
+  return [h("a", { class: "back", href: "#tools" }, "\u2190 Tools"), h("h1", null, "Modes"),
+    h("p", { class: "muted", style: "margin-top:10px" }, "Modes shape how Kept answers. Litigator also searches CourtListener."),
+    modes().map(m => h("section", { class: "card" },
+      h("label", { class: "lbl", for: "m-name-" + m.id }, "Name"), field("input", "m-name-" + m.id, { type: "text" }, m.name),
+      h("label", { class: "lbl", for: "m-ins-" + m.id }, "Instructions"), field("textarea", "m-ins-" + m.id, { rows: "6" }, m.instructions),
+      h("label", { class: "lbl", for: "m-pref-" + m.id }, "Preferred sites (comma separated)"), field("input", "m-pref-" + m.id, { type: "text" }, (m.preferred || []).join(", ")),
+      h("label", { class: "lbl", for: "m-blk-" + m.id }, "Blocked sites (comma separated)"), field("input", "m-blk-" + m.id, { type: "text" }, (m.blocked || []).join(", ")),
+      h("p", { class: "small muted", style: "margin-top:8px" }, m.courtlistener ? "Sources: web + CourtListener" : "Sources: web"),
+      h("div", { class: "row", style: "margin-top:8px" },
+        h("button", { class: "btn primary", type: "button", onclick: () => saveMode(m) }, "Save"),
+        h("button", { class: "btn quiet", type: "button", onclick: () => resetMode(m) }, "Restore original text"))))];
+}
+function splitSites(s) { return String(s || "").split(/[,\n]/).map(x => x.trim().toLowerCase()).filter(Boolean); }
+async function saveMode(m) {
+  const g = k => S.drafts[k + m.id];
+  const next = Object.assign({}, m, { name: (g("m-name-") ?? m.name).trim() || m.name, instructions: (g("m-ins-") ?? m.instructions).trim() || m.instructions,
+    preferred: g("m-pref-") != null ? splitSites(g("m-pref-")) : m.preferred, blocked: g("m-blk-") != null ? splitSites(g("m-blk-")) : m.blocked });
+  // Mode text goes into every prompt, including web searches, so it is checked against the private blocklist first.
+  const hit = blCheck([next.name, next.instructions, (next.preferred || []).join(" "), (next.blocked || []).join(" ")].join(" "));
+  if (hit) { toast("Not saved: \u201c" + hit + "\u201d is on your private blocklist."); return; }
+  await put("modes", next);
+  toast("Mode saved.");
+}
+async function resetMode(m) {
+  const d = DEFAULT_MODES.find(x => x.id === m.id); if (!d) return;
+  for (const k of ["m-name-", "m-ins-", "m-pref-", "m-blk-"]) delete S.drafts[k + m.id];
+  await put("modes", Object.assign({}, d));
+  toast("Original text restored.");
+}
+function viewMemory() {
+  const act = S.threads.filter(t => t.status === "active"), dor = S.threads.filter(t => t.status === "dormant");
+  const rated = S.updates.filter(u => u.rating);
+  const row = t => h("div", { class: "toggle" }, h("a", { href: "#thread-" + t.id, style: "flex:1;color:var(--ink);text-decoration:none" }, t.question), h("button", { class: "btn quiet danger", type: "button", "aria-label": "Delete " + t.question, onclick: () => deleteThread(t) }, "Delete"));
+  return [h("a", { class: "back", href: "#tools" }, "\u2190 Tools"), h("h1", null, "Memory"),
+    h("p", { class: "muted", style: "margin-top:10px" }, "Everything Kept stores that shapes your results. It is saved in your private space in this Claude page, visible only to you."),
+    h("section", { class: "card" }, h("label", { class: "toggle", style: "border:0" }, h("span", null, "Follow every search quietly", h("div", { class: "small muted" }, "Each question becomes a dormant Thread that Kept re-checks about every 30 days.")),
+      h("input", { type: "checkbox", id: "mem-quiet", checked: settings().follow_quietly, onchange: e => setSetting("follow_quietly", e.target.checked) }))),
+    h("section", { class: "card" }, h("h3", null, "Modes"), modes().map(m => h("div", { class: "toggle" }, h("p", { class: "small", style: "margin:0;flex:1" }, h("strong", null, m.name + ": "), trunc(m.instructions, 120)),
+        DEFAULT_MODES.some(d => d.id === m.id) ? h("button", { class: "btn quiet", type: "button", "aria-label": "Restore original text for " + m.name, onclick: async () => { if (await confirmBox("Restore the original text for " + m.name + "? Your edits to it will be deleted.", "Restore")) resetMode(m); } }, "Restore original") : null)),
+      h("a", { href: "#modes" }, "Edit Modes")),
+    h("section", { class: "card" }, h("h3", null, "Active Threads (" + act.length + ")"), act.length ? act.map(row) : h("p", { class: "small muted" }, "None.")),
+    h("section", { class: "card" }, h("h3", null, "Dormant Threads (" + dor.length + ")"), dor.length ? dor.map(row) : h("p", { class: "small muted" }, "None."),
+      dor.length ? h("button", { class: "btn danger", type: "button", style: "margin-top:10px", onclick: async () => { if (await confirmBox("Delete all " + dor.length + " dormant Threads and their updates?", "Delete all")) { for (const t of dor) { for (const u of S.updates.filter(u => u.thread_id === t.id)) del("updates", u.id); del("threads", t.id); } toast("Dormant Threads deleted."); } } }, "Delete all dormant Threads") : null),
+    h("section", { class: "card" }, h("h3", null, "Ratings"), h("p", { class: "small" }, rated.filter(u => u.rating === "useful").length + " useful \u00b7 " + rated.filter(u => u.rating === "not_useful").length + " not useful \u00b7 " + (S.updates.length - rated.length) + " unrated"),
+      rated.length ? h("button", { class: "btn danger", type: "button", style: "margin-top:8px", onclick: async () => { if (await confirmBox("Clear all " + rated.length + " ratings? The updates stay.", "Clear ratings")) { for (const u of rated) put("updates", Object.assign({}, u, { rating: null })); toast("Ratings cleared."); } } }, "Clear all ratings") : null),
+    h("section", { class: "card" }, h("h3", null, "On this device only"), h("p", { class: "small" }, "Your private blocklist (" + BL.terms.length + " word" + (BL.terms.length === 1 ? "" : "s") + ") is never saved here or sent anywhere. Edit it in Settings."))];
+}
+const MISSED_SOURCES = [["westlaw", "Westlaw"], ["lexis", "Lexis"], ["nj_courts", "NJ Courts"], ["perplexity", "Perplexity"], ["news", "News"], ["other", "Other"]];
+const OLD_MISSED = { web: "News", court: "NJ Courts" };
+function missedLabel(v) { const f = MISSED_SOURCES.find(x => x[0] === v); return f ? f[1] : OLD_MISSED[v] || "Other"; }
+function viewMissed() {
+  const list = [...S.missed].sort((a, b) => b.created_at - a.created_at);
+  return [h("a", { class: "back", href: "#tools" }, "\u2190 Tools"), h("h1", null, "Missed changes"),
+    h("p", { class: "muted", style: "margin-top:10px" }, "When you learn about a real change Kept didn't show you, log it here. It keeps Kept honest."),
+    h("form", { class: "card", onsubmit: e => { e.preventDefault(); addMissed(); } },
+      h("label", { class: "lbl", for: "ms-thread" }, "Thread"),
+      h("select", { id: "ms-thread", onchange: e => { S.drafts["ms-thread"] = e.target.value; } }, h("option", { value: "" }, "Not tied to a Thread"), S.threads.map(t => h("option", { value: t.id, selected: S.drafts["ms-thread"] === t.id }, trunc(t.question, 70)))),
+      h("label", { class: "lbl", for: "ms-what" }, "What changed"), field("input", "ms-what", { type: "text", placeholder: "e.g., the agency posted new guidance" }),
+      h("label", { class: "lbl", for: "ms-src" }, "Where you saw it"),
+      h("select", { id: "ms-src", onchange: e => { S.drafts["ms-src"] = e.target.value; } }, MISSED_SOURCES.map(([v, l]) => h("option", { value: v, selected: (S.drafts["ms-src"] || "westlaw") === v }, l))),
+      h("label", { class: "lbl", for: "ms-date" }, "When the change happened (optional)"), field("input", "ms-date", { type: "date" }),
+      h("button", { class: "btn primary", type: "submit", style: "margin-top:12px" }, "Add")),
+    list.length ? h("div", { class: "card" }, list.map(m => h("div", { class: "toggle" }, h("div", { style: "flex:1" }, m.what, h("div", { class: "small muted" }, [m.date ? "changed " + fmtYmd(m.date) : null, "logged " + fmtMs(m.created_at), missedLabel(m.source), m.thread_id && threadById(m.thread_id) ? trunc(threadById(m.thread_id).question, 60) : null].filter(Boolean).join(" \u00b7 "))),
+      h("button", { class: "btn quiet danger", type: "button", onclick: () => del("missed", m.id) }, "Delete")))) : h("p", { class: "muted" }, "Nothing logged yet.")];
+}
+async function addMissed() {
+  const what = String(S.drafts["ms-what"] || "").trim();
+  if (!what) return;
+  const hit = blCheck(what);
+  if (hit) { toast("Not saved: \u201c" + hit + "\u201d is on your private blocklist."); return; }
+  const date = isYmd(S.drafts["ms-date"]) ? S.drafts["ms-date"] : null;
+  await put("missed", { id: newId("m"), created_at: Date.now(), what, source: S.drafts["ms-src"] || "westlaw", date, thread_id: S.drafts["ms-thread"] || null });
+  S.drafts["ms-what"] = ""; S.drafts["ms-date"] = "";
+  toast("Logged.");
+}
+function pct(a, b) { return b ? Math.round(100 * a / b) + "%" : "\u2014"; }
+function viewStats() {
+  const real = S.updates.filter(u => !u.test && !u.replay);
+  const act = S.threads.filter(t => t.status === "active");
+  const usefulFor = list => list.filter(t => real.some(u => u.thread_id === t.id && u.rating === "useful")).length;
+  const actG = act.filter(t => !t.legal), actL = act.filter(t => t.legal);
+  const dor = S.threads.filter(t => t.status === "dormant");
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const resurfaced = S.threads.filter(t => t.resurfaced_at);
+  const verdicts = { MATERIAL: 0, MINOR: 0, DUPLICATE: 0 };
+  for (const t of S.threads.filter(x => !x.replay)) for (const k of Object.keys(verdicts)) verdicts[k] += (t.verdicts && t.verdicts[k]) || 0;
+  const cmp = { kept_only: 0, perplexity_only: 0, both: 0, neither: 0 };
+  const compared = S.threads.filter(t => !t.replay && cmp[t.compare] != null);
+  for (const t of compared) cmp[t.compare]++;
+  const legalKeptOnly = compared.filter(t => t.legal && t.compare === "kept_only").length;
+  const realChanges = cmp.kept_only + cmp.perplexity_only + cmp.both + S.missed.length;
+  const caught = cmp.kept_only + cmp.both;
+  const comparedIds = new Set(compared.map(t => t.id));
+  const missedOnCompared = S.missed.filter(m => m.thread_id && comparedIds.has(m.thread_id)).length;
+  const bySource = {};
+  for (const m of S.missed) { const l = missedLabel(m.source); bySource[l] = (bySource[l] || 0) + 1; }
+  const litUseful = usefulFor(actL);
+  const gates = [
+    ["Litigator: at least 8 active, 40% with a Useful update", actL.length >= 8 && litUseful * 100 >= 40 * actL.length, actL.length + " active, " + pct(litUseful, actL.length) + " with a Useful update"],
+    ["Compare: 5 real changes, Kept beats Perplexity, 2 legal wins", realChanges >= 5 && cmp.kept_only > cmp.perplexity_only && legalKeptOnly >= 2, realChanges + " real changes \u00b7 Kept " + cmp.kept_only + " vs Perplexity " + cmp.perplexity_only + " \u00b7 " + legalKeptOnly + " legal wins"],
+    ["Recall: Kept caught two-thirds of real changes", caught + missedOnCompared > 0 && caught * 3 >= 2 * (caught + missedOnCompared), caught + " caught, " + missedOnCompared + " missed on compared Threads"],
+    ["Spend", null, "n/a \u2014 no dollar budget here; calls use your Claude plan (" + (usageToday().calls || 0) + " today)"]
+  ];
+  const hh = health();
+  const u = usageToday();
+  const kv = pairs => h("div", { class: "kv" }, pairs.map(([k, v]) => [h("div", null, k), h("div", { class: "v" }, String(v))]));
+  return [h("a", { class: "back", href: "#tools" }, "\u2190 Tools"), h("h1", null, "Stats and health"),
+    h("p", { class: "muted small", style: "margin-top:10px" }, "TEST and Replay updates are left out of these numbers."),
+    h("section", { class: "card" }, h("h3", null, "Active Threads"), kv([["Active", act.length], ["General with a Useful update", pct(usefulFor(actG), actG.length)], ["Litigator with a Useful update", pct(usefulFor(actL), actL.length)]])),
+    h("section", { class: "card" }, h("h3", null, "Updates"), kv([["Updates", real.length], ["Useful", pct(real.filter(x => x.rating === "useful").length, real.length)], ["Unrated", pct(real.filter(x => !x.rating).length, real.length)],
+      ["Checks: material", verdicts.MATERIAL], ["Checks: minor", verdicts.MINOR], ["Checks: nothing new", verdicts.DUPLICATE]])),
+    h("section", { class: "card" }, h("h3", null, "Dormant"), kv([["Dormant", dor.length], ["Checked this month", dor.filter(t => (t.last_checked_at || 0) >= monthStart.getTime() && t.last_checked_at !== t.asked_at).length],
+      ["Resurfaced", resurfaced.length], ["Resurfaced, then kept", resurfaced.filter(t => t.kept_at && t.kept_at > t.resurfaced_at).length]])),
+    h("section", { class: "card" }, h("h3", null, "Day-30 gates"),
+      gates.map(([name, ok, detail]) => h("div", { class: "toggle" }, h("div", { style: "flex:1" }, name, h("div", { class: "small muted" }, detail)),
+        h("span", { class: "chip" + (ok === true ? " ok" : ok === false ? " warn" : "") }, ok === true ? "Green" : ok === false ? "Red" : "n/a")))),
+    h("section", { class: "card" }, h("h3", null, "Compare with Perplexity"), kv([["Only Kept", cmp.kept_only], ["Only Perplexity", cmp.perplexity_only], ["Both", cmp.both], ["Neither", cmp.neither],
+      ["Legal topics, only Kept", legalKeptOnly], ["Topics with a real change", realChanges]])),
+    h("section", { class: "card" }, h("h3", null, "Recall"), kv([["Changes Kept caught (compared Threads)", caught], ["Missed changes logged", S.missed.length], ["Missed on compared Threads", missedOnCompared],
+      ...Object.keys(bySource).sort().map(k => ["Missed via " + k, bySource[k]])])),
+    h("section", { class: "card" }, h("h3", null, "Use today"), kv([["Claude calls today", u.calls || 0], ["Deeper answers left", deeperLeft()]]),
+      h("p", { class: "small muted", style: "margin-top:8px" }, "Calls use your own Claude plan's limits, not a dollar budget.")),
+    h("section", { class: "card" }, h("h3", null, "Health"), kv([["Last answer", fmtWhen(hh.last_answer_ok_at)], ["Last web check", fmtWhen(hh.last_web_ok_at)], ["Last CourtListener call", fmtWhen(hh.last_cl_ok_at)], ["Last check run", fmtWhen(hh.last_check_run_at)],
+      ["Claude", S.aiOff ? "off" : S.sample ? "available" : "not available"], ["Web search", S.canSearch ? "available" : "not available"], ["CourtListener", clReady() ? "connected" : "not available"], ["Threads due now", dueThreads().length]]),
+      (hh.failures || []).length ? h("details", null, h("summary", null, "Recent failures (" + hh.failures.length + ")"), h("ul", null, hh.failures.map(f => h("li", { class: "small" }, fmtWhen(f.at) + " \u2014 " + f.what + " (" + f.code + ")")))) : h("p", { class: "small muted", style: "margin-top:8px" }, "No failures recorded."),
+      h("p", { class: "small muted" }, "Kept has no servers: checks happen only while this page is open."))];
+}
+function viewPrefs() {
+  const st = settings();
+  const where = BL.where === "local" ? "Saved in this browser's storage on this device." : BL.where === "idb" ? "Saved in this browser's database on this device." : "This device won't remember your blocked words \u2014 re-enter them each visit.";
+  return [h("h1", null, "Settings"),
+    h("section", { class: "card" },
+      h("label", { class: "toggle" }, h("span", null, "Pause all checks and questions", h("div", { class: "small muted" }, "Stops every call to Claude and CourtListener. Nothing is deleted.")), h("input", { type: "checkbox", id: "set-paused", checked: st.paused, onchange: e => setSetting("paused", e.target.checked) })),
+      h("label", { class: "toggle" }, h("span", null, "Check due Threads when I open Kept", h("div", { class: "small muted" }, "Up to " + MAX_PER_OPEN + " per visit, oldest first.")), h("input", { type: "checkbox", id: "set-auto", checked: st.auto_check, onchange: e => setSetting("auto_check", e.target.checked) })),
+      h("label", { class: "toggle" }, h("span", null, "Follow every search quietly"), h("input", { type: "checkbox", id: "set-quiet", checked: st.follow_quietly, onchange: e => setSetting("follow_quietly", e.target.checked) })),
+      h("label", { class: "toggle" }, h("span", null, "Test mode", h("div", { class: "small muted" }, "Adds \u201cInject test change\u201d to each Thread. TEST cards are left out of Stats.")), h("input", { type: "checkbox", id: "set-test", checked: st.test_mode, onchange: e => setSetting("test_mode", e.target.checked) }))),
+    h("section", { class: "card" }, h("h3", null, "Private blocklist"),
+      h("p", { class: "small", style: "margin-top:8px" }, "Names you never want sent anywhere: clients, parties, towns, matter nicknames. One per line. Kept checks every question, Replay line and position against this list before anything leaves your device, and blocks a match."),
+      h("p", { class: "small muted" }, "It lives only in this browser/app on this device. It is never saved to Kept's storage, never sent to Claude, and never included in Download my data. On a new device, or in the Claude app versus the browser, enter it again."),
+      field("textarea", "bl-text", { rows: "5", "aria-label": "Blocked words", autocomplete: "off", spellcheck: "false" }, BL.terms.join("\n")),
+      h("p", { class: "small muted", style: "margin-top:6px" }, where),
+      h("button", { class: "btn primary", type: "button", style: "margin-top:8px", onclick: async () => { const terms = [...new Set(String(S.drafts["bl-text"] ?? BL.terms.join("\n")).split("\n").map(x => x.trim()).filter(Boolean))]; await blSave(terms); delete S.drafts["bl-text"]; toast("Blocklist saved on this device (" + terms.length + ")."); render(); } }, "Save blocklist")),
+    h("section", { class: "card" }, h("h3", null, "Your data"),
+      S.dl ? h("button", { class: "btn", type: "button", style: "margin-top:8px", onclick: () => downloadData() }, "Download my data") : h("p", { class: "small muted" }, S.dlChecked ? "Downloads aren't available in this view." : "Checking downloads\u2026"),
+      h("p", { class: "small muted", style: "margin-top:8px" }, "A JSON file of your Threads, updates, Modes, missed changes and settings. Your blocklist is not included.")),
+    h("section", { class: "card" }, h("h3", null, "How following works"),
+      h("p", { class: "small", style: "margin-top:8px" }, "Kept lives in this Claude page and has no servers. It checks Threads only while the page is open: active daily Threads after 24 hours, weekly after 7 days, quiet ones after 30 days. Threads expire " + LIFETIME_DAYS + " days after you ask. Kept can't be installed on the Home Screen; open it from the Claude app or its claude.ai link."))];
+}
+function viewPrivate() { return [h("h1", null, "Kept"), h("p", { style: "margin-top:12px" }, "This page is private to its owner.")]; }
+
+/* ---------- banners, routing, render ---------- */
+function banners() {
+  const out = [];
+  const b = (text, cls) => out.push(h("div", { class: "banner " + (cls || "") }, text));
+  if (!S.C) b("Kept works inside Claude. Open it from the Claude app or its claude.ai link.", "warn");
+  else {
+    if (S.aiOff) b(S.aiOff, "warn");
+    else if (S.aiChecked && !S.sample) b("Claude isn't available on this page right now, so Kept can't answer questions.", "warn");
+    else if (S.aiChecked && S.sample && !S.canSearch) b("Web search is off for this account, so General answers can't carry sources. Litigator can still use CourtListener.", "warn");
+    if (S.userKnown && !S.db) b("Sign in to claude.ai to save Threads. Answers will show but won't be kept.", "warn");
+    else if (S.userKnown && S.db && !S.uid) b("Private storage isn't available in this view, so Threads won't be saved.", "warn");
+    if (settings().paused) b("Everything is paused. Turn it back on in Settings.", "warn");
+    if (S.dbMsg) out.push(h("div", { class: "banner warn" }, S.dbMsg, " ", h("button", { class: "btn quiet", type: "button", onclick: () => { S.dbMsg = null; render(); } }, "Dismiss")));
+    if (S.loadSlow && !allLoaded()) b("Your saved Threads can't be reached yet. What you see may be out of date.");
+    const legalView = (S.route.name === "home" && modeById(S.ui.modeId).courtlistener) || S.route.name === "thread" && (threadById(S.route.id) || {}).legal;
+    if (legalView && S.clStatus !== "ok" && S.clStatus !== "unknown") b(clUnavailableMsg("Litigator answers will use the web only."));
+  }
+  return out;
+}
+const RESERVED = new Set(["settings", "sidebar", "customize", "upgrade", "downloads"]);
+function readRoute() {
+  const raw = (location.hash || "").replace(/^#/, "");
+  if (raw.startsWith("thread-")) return { name: "thread", id: raw.slice(7) };
+  const known = ["home", "threads", "tools", "replay", "modes", "memory", "missed", "stats", "prefs"];
+  if (known.includes(raw)) return { name: raw, id: null };
+  return { name: "home", id: null };
+}
+let renderQueued = false;
+// Background renders (saves, snapshots, check progress, toasts) come through scheduleRender.
+function scheduleRender() { if (renderQueued) return; renderQueued = true; setTimeout(() => { renderQueued = false; render({ bg: true }); }, 0); }
+let lastRouteKey = "", viewDeferred = false;
+function typingInView() {
+  const a = document.activeElement;
+  return !!a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio)$/i.test(a.type || "") && !!document.getElementById("view").contains(a);
+}
+function renderChrome() {
+  document.getElementById("banners").replaceChildren(...banners());
+  const r = S.route;
+  const tab = { thread: "threads", replay: "tools", modes: "tools", memory: "tools", missed: "tools", stats: "tools" }[r.name] || r.name;
+  for (const el of document.querySelectorAll(".tabs a")) { if (el.dataset.tab === tab) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current"); }
+  const due = dueThreads().length;
+  const hb = document.getElementById("hdr-check");
+  hb.hidden = !due || !!S.ui.checking || (S.userKnown && S.owner === false);
+  hb.textContent = "Check due (" + due + ")";
+  let tEl = document.getElementById("toast");
+  if (S.ui.toast) { if (!tEl) { tEl = h("div", { id: "toast", class: "toast", role: "status" }); document.body.append(tEl); } tEl.textContent = S.ui.toast; }
+  else if (tEl) tEl.remove();
+}
+function render(opts) {
+  const main = document.getElementById("main");
+  const view = document.getElementById("view");
+  const r = S.route;
+  const key = r.name + ":" + (r.id || "");
+  // Rebuilding a field while Adi types closes the iPhone keyboard, so a background render
+  // leaves the view alone and only updates banners, header and toast; the view catches up on blur.
+  if (opts && opts.bg && key === lastRouteKey && typingInView()) { viewDeferred = true; renderChrome(); return; }
+  viewDeferred = false;
+  const a = document.activeElement;
+  const fid = a && a.id && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) ? a.id : null;
+  let sel = null;
+  if (fid && a.tagName !== "SELECT") { try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
+  const scroll = main.scrollTop;
+  let nodes;
+  if (S.userKnown && S.owner === false) nodes = viewPrivate();
+  else switch (r.name) {
+    case "threads": nodes = viewThreads(); break;
+    case "thread": nodes = viewThread(r.id); break;
+    case "tools": nodes = viewTools(); break;
+    case "replay": nodes = viewReplay(); break;
+    case "modes": nodes = viewModes(); break;
+    case "memory": nodes = viewMemory(); break;
+    case "missed": nodes = viewMissed(); break;
+    case "stats": nodes = viewStats(); break;
+    case "prefs": nodes = viewPrefs(); break;
+    default: nodes = viewHome();
+  }
+  view.replaceChildren(...[nodes].flat(Infinity).filter(Boolean));
+  if (key === lastRouteKey) main.scrollTop = scroll; else main.scrollTop = 0;
+  lastRouteKey = key;
+  if (fid) { const n = document.getElementById(fid); if (n && n !== document.activeElement) { n.focus({ preventScroll: true }); if (sel) { try { n.setSelectionRange(sel[0], sel[1]); } catch (e) {} } } }
+  renderChrome();
+}
+
+/* ---------- boot ---------- */
+async function initCapabilities() {
+  const C = S.C;
+  if (!C || typeof C.use !== "function") { S.C = null; render(); return; }
+  C.use("sample").then(async s => {
+    S.sample = s || null; S.aiChecked = true;
+    if (s && typeof s.limits === "function") { const lim = await s.limits().catch(() => null); S.canSearch = !!(lim && lim.webSearch); }
+    render();
+    afterLoad();
+  }).catch(() => { S.aiChecked = true; render(); });
+  C.use("mcp").then(async m => {
+    S.mcp = m || null;
+    if (!m) { S.clStatus = "none"; render(); return; }
+    try {
+      const res = await m.listTools();
+      const cl = ((res && res.servers) || []).find(x => x.server === "CourtListener");
+      S.clStatus = !cl ? "not_connected" : cl.authStatus === "needs_reauth" ? "needs_reauth" : "ok";
+    } catch (e) { S.clStatus = "none"; }
+    render();
+  }).catch(() => { S.clStatus = "none"; render(); });
+  C.use("downloads").then(d => { S.dl = d || null; S.dlChecked = true; render(); }).catch(() => { S.dlChecked = true; render(); });
+  try {
+    const [db, user] = await Promise.all([C.use("db").catch(() => null), C.use("user").catch(() => null)]);
+    S.db = db || null;
+    if (user) {
+      try { S.uid = await user.id(); } catch (e) { S.uid = null; }
+      try { const o = await user.isOwner(); S.owner = o == null ? true : !!o; } catch (e) { S.owner = true; }
+    }
+    S.userKnown = true;
+    if (S.db && S.uid && S.owner !== false) {
+      try { P = S.db.doc("data/users/" + S.uid + "/profile"); subscribe(); }
+      catch (e) { P = null; S.dbMsg = "Private storage isn't available in this view."; }
+    }
+  } catch (e) { S.userKnown = true; }
+  render();
+  if (!P) afterLoad();
+}
+function start(data) {
+  if (S.started) return;
+  S.started = true;
+  data = data || {};
+  if (data.drafts && typeof data.drafts === "object") Object.assign(S.drafts, data.drafts);
+  if (data.modeId) S.ui.modeId = data.modeId;
+  if (data.threadTab) S.ui.threadTab = data.threadTab;
+  if (data.answer && typeof data.answer === "object") S.ui.answer = data.answer;
+  S.route = readRoute();
+  window.addEventListener("hashchange", () => { S.route = readRoute(); render(); });
+  document.getElementById("hdr-check").addEventListener("click", () => runChecks(MAX_PER_CLICK));
+  document.getElementById("view").addEventListener("focusout", function onViewBlur() { setTimeout(() => { if (viewDeferred && !typingInView()) render(); }, 0); });
+  try {
+    const hot = window.claude && window.claude.hot;
+    if (hot && typeof hot.snapshot === "function") hot.snapshot(() => {
+      const drafts = Object.assign({}, S.drafts); delete drafts["bl-text"];
+      return { drafts, modeId: S.ui.modeId, threadTab: S.ui.threadTab, answer: S.ui.answer };
+    });
+  } catch (e) {}
+  render();
+  // The blocklist must be loaded before any call can leave the device (aiBlocked waits for it too).
+  blLoad().catch(() => { BL.ready = true; }).then(() => { render(); initCapabilities(); });
+}
+const hotApi = window.claude && window.claude.hot;
+if (hotApi && typeof hotApi.ready === "function") hotApi.ready(start);
+else start((hotApi && hotApi.data) || {});
+}
+</script>
+</body>
+</html>

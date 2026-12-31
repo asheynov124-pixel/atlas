@@ -36,3 +36,22 @@ Each entry: what was decided, why, and what it means for Adi. Newest at the bott
 
 19. Webhook tests use fixtures shaped exactly like the vendors' documented payloads, with fictional content. Real payloads captured during the live check will be added as further recorded fixtures (no client data — the live check uses generic public queries).
 20. The icon "K" is rendered by `scripts/make-icons.mjs` in a Times-style serif (the build machine has no Apple fonts); on the iPhone, headings use Apple's New York serif.
+
+## Hosting accounts (2026-12-25)
+- Vercel: Adi chose his free Hobby team over a paid account. BUILD.md was written for Hobby (once-a-day cron), so nothing changes.
+- Vercel Authentication ("SSO protection") applies to previews only. Production must be reachable by Exa and CourtListener webhooks; the app's own sign-in protects every page.
+- Vercel project's Node version set to 24.x (Vercel defaulted to 26.x; package.json needs >=22 and 24 is the current LTS).
+
+## Claude artifact version (`claude-app/`, 2026-12-31)
+- Kept also exists as one self-contained page (`claude-app/index.html`) meant to be a private Claude artifact, with no Vercel, Supabase, Exa or email. Claude's web search replaces Exa; the CourtListener connector replaces the API key; the artifact's private per-viewer storage replaces Supabase.
+- **Following only works while the page is open.** A page has no servers, crons or webhooks. Due Threads (active daily 24 h, weekly 7 d, dormant 30 d) are checked when Kept is opened (up to 3, oldest first, setting can turn this off) or by "Check all due now" / "Check due (N)" (up to 10 per click, with Stop).
+- Web search can't be combined with tools in one Claude call, so Litigator runs CourtListener search from the page first and pastes the numbered results into the web-search answer call; then `analyze_citations` labels citations. Statutes and court rules are always "Not found in CourtListener — verify".
+- A cited web source is kept only if its URL is in the search results Claude actually returned (guards against made-up URLs). Source dates are "as reported".
+- Replay baseline: web search has no "published before" filter, so the prompt asks for sources before the date and any source dated on/after it is dropped. CourtListener uses `filed_before`.
+- Dollar budget and pacing are replaced by a calls-per-day counter and Claude's own usage-limit messages; the kill switch is "Pause all checks and questions". Deeper answer uses the "complex" tier, capped at 5 a day (spec `deeperPerDay`). Up to 100 active Threads and 50 Replay lines, as in the spec. Day-30 gate 4 (spend) shows "n/a" because there is no dollar budget.
+- The private blocklist is stored only in this browser's storage (IndexedDB fallback, then memory-only with a warning); it is never saved to artifact storage, sent in prompts, or included in Download my data.
+- Design follows BUILD.md §12 (paper/black, serif headlines, rust accent) even though the artifact design guide warns against "cream with a serif and rust": Adi's spec comes first.
+- Not possible as an artifact: installable Home Screen app, email alerts, Exa monitors/CourtListener alerts, webhook tests, orphan sweep.
+- A Mode's blocked sites are enforced by the page (any source or re-check item from that domain or a subdomain is dropped), not only asked for in the prompt.
+- Replay: lines that match the private blocklist are never saved; in Litigator mode every line passes the client-facts guard before any line's text is saved, and a flagged line is stored only as a placeholder.
+- A re-check with no web search and no CourtListener is recorded as "skipped" and the Thread stays due, rather than counting as "nothing new".
