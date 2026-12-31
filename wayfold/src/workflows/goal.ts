@@ -1,6 +1,7 @@
 import { sleep } from "workflow";
 import { start } from "workflow/api";
 import { HookConflictError } from "workflow/errors";
+import { tellGoal } from "@/lib/alerts";
 import { checkGoal } from "@/lib/goal-server";
 import { changeGoal, readGoals } from "@/lib/goal-store";
 import { LOST, alarmOf, record, take, type Result } from "@/lib/goals";
@@ -45,6 +46,12 @@ async function again(id: string, turn: number) {
 }
 again.maxRetries = 8;
 
+async function tell(id: string, turn: number) {
+  "use step";
+  await tellGoal(id, turn);
+}
+tell.maxRetries = 2;
+
 export async function goalAlarm(id: string, turn: number) {
   "use workflow";
   const at = await due(id, turn);
@@ -61,6 +68,8 @@ export async function goalAlarm(id: string, turn: number) {
     next = await save(id, turn, r);
   }
   if (next) await again(id, next);
+  // Last, so that an alert that can't be sent never costs a check.
+  if (go) await tell(id, turn).catch(() => {});
 }
 
 /** Asking twice for the same alarm sets one. */

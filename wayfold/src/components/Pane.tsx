@@ -31,6 +31,7 @@ import { I, Icon, Mark } from "./Figures";
 import { BigPicture, FileCard } from "./Files";
 import { Home } from "./Home";
 import { GoalPage, OnItView } from "./OnIt";
+import type { Alerts } from "./useAlerts";
 import type { Goals } from "./useGoals";
 import { KeptView, type CheckNote, type Checking } from "./KeptView";
 import { Question } from "./Question";
@@ -146,6 +147,7 @@ export type Shared = {
   hand: (f: File) => Promise<boolean>;
   trips: Trips;
   goals: Goals;
+  alerts: Alerts;
   checkKept: (k: Kept) => Promise<void>;
   stopCheck: () => void;
   removeKept: (id: string) => void;
@@ -1397,7 +1399,7 @@ export function Pane({ screen, sh, place, focused, many, onFocus, onSplit, onClo
               {screenButtons}
             </header>
             <div className="scroll" ref={scrollRef}>
-              <OnItView goals={sh.goals} notes={you.notes} room={() => roomToday() || (sh.openSpend(true), false)} onOpen={(id) => go({ view: "goal", id })} onToast={(text) => sh.setToast({ text })}>
+              <OnItView goals={sh.goals} alerts={sh.alerts} notes={you.notes} room={() => roomToday() || (sh.openSpend(true), false)} onOpen={(id) => go({ view: "goal", id })} onToast={(text) => sh.setToast({ text })}>
                 {kept.length > 0 && <KeptView
                 kept={kept}
                 checking={sh.checking}

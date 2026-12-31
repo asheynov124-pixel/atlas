@@ -122,6 +122,22 @@ export type Result =
   | { ok: true; cost: number; answer: string; sources: Source[]; news: string; need?: Omit<Need, "at">; finished?: string; next?: string }
   | { ok: false; cost: number; said: string };
 
+export type Alert = { title: string; body: string; url: string; tag: string };
+
+const short = (t: string, max: number) => (t.length <= max ? t : `${t.slice(0, max - 1).replace(/\s+\S*$/, "")}…`);
+
+/** What to tell your phone about the check that began at `turn`. Null when it found nothing new. */
+export function alertFor(g: Goal, turn: number): Alert | null {
+  const did = g.did.find((d) => d.id === `t${turn}`);
+  if (!did) return null;
+  const say = (title: string, body: string): Alert => ({ title: short(title, 90), body: short(body, 220), url: `/#/g/${g.id}`, tag: `goal:${g.id}` });
+  if (stuck(g) && did === g.did[0]) return say(`“${g.name}” has stopped`, "Its last three checks failed. Open it to try again.");
+  if (did.found === "trouble") return null;
+  if (g.need?.at === did.at) return say(g.need.title, `${g.name}. ${g.need.text}`);
+  if (g.state === "done" && did === g.did[0]) return say(`“${g.name}” is finished`, did.text);
+  return did.found === "changed" ? say(g.name, did.text) : null;
+}
+
 /** A check that died with its server. Nobody knows what it cost, so it counts as a usual one. */
 export const LOST: Result = { ok: false, cost: CHECK_USD, said: "The server lost this check partway." };
 
@@ -145,7 +161,7 @@ export function record(goal: Goal, turn: number, r: Result, now: number): Goal {
   // You may have said something while it looked. It hasn't seen that, so what it asks or concludes may be out of date.
   if (g.said.some((s) => s.at > began)) return wake(g, usual(g, now));
   if (r.finished) return { ...g, state: "done", need: undefined, at: now, did: [{ ...g.did[0], found: "changed" as const, text: r.finished }, ...before].slice(0, MOST_DID) };
-  g = { ...g, need: r.need && { ...r.need, at: now } };
+  g = { ...g, need: r.need && { ...r.need, at: goal.need?.at ?? now } }; // asked again, it's still the same question
   const soonest = usual(g, now);
   // It may say nothing can change before some date. Then there's nothing to pay for until then.
   const day = r.next && /^\d{4}-\d{2}-\d{2}$/.test(r.next) ? Date.parse(`${r.next}T17:00:00Z`) : NaN;

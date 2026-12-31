@@ -218,3 +218,19 @@ test("yesterday's numbered links don't come back as today's sources", async () =
   assert.match(r.answer, /\[1\]\(https:\/\/a\.com\/x\)/);
   assert.ok(!JSON.stringify(claude.seen.at(-1).messages).includes("old.com"));
 });
+
+test("your phone hears about news and questions, not about nothing", () => {
+  const need = { title: "Book it?", text: "It is low.", choices: [] };
+  const run = (g, r, at = NOW) => G.record(G.take(g, g.turn, at), g.turn, r, at);
+  const quiet = run(goal({ answer: "x" }), good({ news: "" }));
+  assert.equal(G.alertFor(quiet, 1), null);
+  assert.equal(G.alertFor(run(goal(), good()), 1).body, "It fell to $548.");
+  const asked = run(goal(), good({ need }));
+  assert.deepEqual([G.alertFor(asked, 1).title, G.alertFor(asked, 1).url], ["Book it?", "/#/g/goal01"]);
+  const still = run(asked, good({ news: "", need }), NOW + 86_400_000);
+  assert.equal(G.alertFor(still, 2), null); // the same question isn't worth a second buzz
+  assert.match(G.alertFor(run(goal(), good({ finished: "You booked it." })), 1).title, /finished/);
+  const no = { ok: false, cost: 0, said: "No." };
+  assert.equal(G.alertFor(run(goal(), no), 1), null);
+  assert.match(G.alertFor(run(goal({ misses: 2 }), no), 1).title, /stopped/);
+});

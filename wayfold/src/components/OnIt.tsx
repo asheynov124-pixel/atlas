@@ -8,6 +8,7 @@ import { money } from "@/lib/spend";
 import { I, Icon } from "./Figures";
 import { Markdown, Sources } from "./Markdown";
 import { Sheet } from "./Sheet";
+import type { Alerts } from "./useAlerts";
 import type { Goals } from "./useGoals";
 
 // What you've handed over: the page with all of it, and the page of each one.
@@ -206,8 +207,36 @@ function List({ title, list, onOpen }: { title: string; list: Goal[]; onOpen: (i
   );
 }
 
+/** Whether this device buzzes when there's news. */
+function AlertsLine({ alerts, onToast }: { alerts: Alerts; onToast: (text: string) => void }) {
+  const { state, busy } = alerts;
+  if (state === "none") return null;
+  const press = (what: "on" | "off") => void alerts[what]().then((wrong) => wrong && onToast(wrong));
+  return (
+    <div className="goal-alerts">
+      <Icon d={I.bell} size={20} />
+      <p>
+        <b>{state === "on" ? "Alerts are on" : "Alerts on this device"}</b>
+        <small>
+          {state === "home"
+            ? "Add Wayfold to your Home Screen first: press Share, then Add to Home Screen."
+            : state === "blocked"
+              ? "They’re turned off for Wayfold in this device’s settings, under Notifications."
+              : "When a goal has news, needs you, or is finished."}
+        </small>
+      </p>
+      {(state === "on" || state === "off") && (
+        <button className="switch" role="switch" aria-checked={state === "on"} aria-label="Alerts on this device" disabled={busy} onClick={() => press(state === "on" ? "off" : "on")}>
+          <i />
+        </button>
+      )}
+    </div>
+  );
+}
+
 type Props = {
   goals: Goals;
+  alerts: Alerts;
   notes: string; // what you've said about yourself
   room: () => boolean; // within today's limit
   onOpen: (id: string) => void;
@@ -215,7 +244,7 @@ type Props = {
   children?: React.ReactNode; // the answers you've kept
 };
 
-export function OnItView({ goals, notes, room, onOpen, onToast, children }: Props) {
+export function OnItView({ goals, alerts, notes, room, onOpen, onToast, children }: Props) {
   const text = goals.words[""] ?? "";
   const setText = (t: string) => goals.type("", t);
   const [from, setFrom] = useState(""); // the example it began as
@@ -313,6 +342,8 @@ export function OnItView({ goals, notes, room, onOpen, onToast, children }: Prop
           </ul>
         </section>
       )}
+
+      {goals.list.length > 0 && <AlertsLine alerts={alerts} onToast={onToast} />}
 
       <List title="Finished or paused" list={off} onOpen={onOpen} />
       {children}

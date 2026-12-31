@@ -25,6 +25,7 @@
     "remark-parse": "11.0.0",
     "server-only": "^0.0.1",
     "unified": "11.0.5",
+    "web-push": "4.0.0",
     "workflow": "^5.13.2"
   },
   "devDependencies": {

@@ -21,6 +21,7 @@ import { I, Icon, Mark } from "./Figures";
 import { Guard } from "./Guard";
 import { spentThisMonth } from "@/lib/goals";
 import type { CheckNote, Checking } from "./KeptView";
+import { useAlerts } from "./useAlerts";
 import { useGoals } from "./useGoals";
 import { Pane, patchChat, touch, type Shared, type Toast } from "./Pane";
 import { ChatMenu, Me, MenuSheet, SpendSheet, YouSheet } from "./Sheets";
@@ -494,6 +495,7 @@ export default function Wayfold() {
   const activeId = showing(using);
   const openIds = screens.map(showing).filter(Boolean).join(" ");
   const goals = useGoals(charge);
+  const alerts = useAlerts();
   const changed = changedCount(kept, aside) + goalCount(goals.list, aside);
   const under = goals.list.filter((g) => g.state === "on").length;
   const apps = useMemo(() => allApps(chats), [chats]);
@@ -535,6 +537,7 @@ export default function Wayfold() {
     hand,
     trips,
     goals,
+    alerts,
     checkKept,
     stopCheck: () => checkAbort.current?.abort(),
     removeKept,
