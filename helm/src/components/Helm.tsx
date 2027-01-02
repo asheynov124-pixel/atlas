@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENTS, DIRECTORS, SKILLS, TEMPLATES, WORKFLOWS, defaultAgentsFor, maxAgentsFor } from "@/lib/catalog";
 import type {
   AgentId,
@@ -14,6 +14,11 @@ import type {
 type View = "deck" | "missions" | "library" | "agents";
 
 const emptyStatus: StatusPayload = { sample: true, published: false, cliAllowed: true, connections: [] };
+const LIVE_STATUSES: Mission["status"][] = ["queued", "planning", "awaiting-approval", "running", "synthesizing"];
+
+function isLive(status: Mission["status"]): boolean {
+  return LIVE_STATUSES.includes(status);
+}
 
 export function Helm() {
   const [view, setView] = useState<View>("deck");
@@ -28,7 +33,12 @@ export function Helm() {
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false);
   const [openMenu, setOpenMenu] = useState<"crew" | "skills" | null>(null);
+  const refreshGen = useRef(0);
+  const activeIdRef = useRef<string | null>(null);
+  const hydrated = useRef(false);
+  activeIdRef.current = activeId;
 
   const active = missions.find((mission) => mission.id === activeId) ?? null;
 
@@ -48,6 +58,7 @@ export function Helm() {
   }, []);
 
   async function refresh(id?: string | null) {
+    const gen = ++refreshGen.current;
     const [statusRes, listRes] = await Promise.all([fetch("/api/status"), fetch("/api/missions")]);
     if (statusRes.status === 401 || listRes.status === 401) {
       if (!sessionStorage.getItem("helm-reauth")) {
@@ -57,14 +68,24 @@ export function Helm() {
       return;
     }
     sessionStorage.removeItem("helm-reauth");
+    if (gen !== refreshGen.current) return;
     if (statusRes.ok) setStatus((await statusRes.json()) as StatusPayload);
     if (listRes.ok) {
       const data = (await listRes.json()) as { missions: Mission[] };
+      if (gen !== refreshGen.current) return;
       setMissions(data.missions);
+      if (!hydrated.current) {
+        hydrated.current = true;
+        if (!activeIdRef.current) {
+          const live = data.missions.find((mission) => isLive(mission.status));
+          if (live) setActiveId(live.id);
+        }
+      }
     }
-    const watch = id ?? activeId;
+    const watch = id ?? activeIdRef.current;
     if (watch) {
       const one = await fetch(`/api/missions/${watch}`);
+      if (gen !== refreshGen.current) return;
       if (one.ok) {
         const data = (await one.json()) as { mission: Mission };
         setMissions((current) => {
@@ -85,6 +106,8 @@ export function Helm() {
     setSkillIds(template.skillIds);
     setAgentIds(template.agentIds);
     setActiveId(null);
+    setError("");
+    hydrated.current = true;
     setView("deck");
   }
 
@@ -102,7 +125,7 @@ export function Helm() {
     });
   }
 
-  const running = Boolean(active && ["queued", "planning", "awaiting-approval", "running", "synthesizing"].includes(active.status));
+  const running = Boolean(active && isLive(active.status));
 
   async function start() {
     if (busy || running || !goal.trim()) return;
@@ -116,8 +139,9 @@ export function Helm() {
       });
       const data = (await response.json()) as { mission?: Mission; error?: string };
       if (!response.ok || !data.mission) throw new Error(data.error || "Could not start");
+      refreshGen.current += 1;
       setActiveId(data.mission.id);
-      setMissions((current) => [data.mission!, ...current]);
+      setMissions((current) => [data.mission!, ...current.filter((mission) => mission.id !== data.mission!.id)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start");
     } finally {
@@ -126,27 +150,37 @@ export function Helm() {
   }
 
   async function stop() {
-    if (!active) return;
-    const response = await fetch(`/api/missions/${active.id}/stop`, { method: "POST" });
-    if (!response.ok) setError("Could not stop this mission.");
-    else setError("");
-    await refresh(active.id);
+    if (!active || acting) return;
+    setActing(true);
+    try {
+      const response = await fetch(`/api/missions/${active.id}/stop`, { method: "POST" });
+      if (!response.ok) setError("Could not stop this mission.");
+      else setError("");
+      await refresh(active.id);
+    } finally {
+      setActing(false);
+    }
   }
 
   async function approve(ok: boolean) {
-    if (!active) return;
-    const response = await fetch(`/api/missions/${active.id}/approve`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ok }),
-    });
-    if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as { error?: string } | null;
-      setError(data?.error || "Could not approve this plan.");
-    } else {
-      setError("");
+    if (!active || acting) return;
+    setActing(true);
+    try {
+      const response = await fetch(`/api/missions/${active.id}/approve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ok }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        setError(data?.error || "Could not approve this plan.");
+      } else {
+        setError("");
+      }
+      await refresh(active.id);
+    } finally {
+      setActing(false);
     }
-    await refresh(active.id);
   }
 
   const idle = view === "deck" && !active;
@@ -175,11 +209,14 @@ export function Helm() {
               key={id}
               aria-current={view === id ? "page" : undefined}
               onClick={() => {
+                setError("");
+                hydrated.current = true;
                 if (id === "deck") {
-                  const live = missions.find((mission) =>
-                    ["queued", "planning", "awaiting-approval", "running", "synthesizing"].includes(mission.status),
-                  );
-                  setActiveId(live?.id ?? null);
+                  const current = missions.find((mission) => mission.id === activeId);
+                  if (!current || !isLive(current.status)) {
+                    const live = missions.find((mission) => isLive(mission.status));
+                    setActiveId(live?.id ?? null);
+                  }
                 }
                 setView(id);
               }}
@@ -224,11 +261,13 @@ export function Helm() {
             <MissionView
               mission={active}
               running={running}
+              acting={acting}
               error={error}
               stop={stop}
               approve={approve}
               onNew={() => {
                 setError("");
+                hydrated.current = true;
                 setActiveId(null);
               }}
             />
@@ -246,6 +285,7 @@ export function Helm() {
                 key={mission.id}
                 className="row-btn"
                 onClick={() => {
+                  setError("");
                   setActiveId(mission.id);
                   setView("deck");
                 }}
@@ -362,6 +402,7 @@ function Composer(props: {
 function MissionView(props: {
   mission: Mission;
   running: boolean;
+  acting: boolean;
   error: string;
   stop: () => void;
   approve: (ok: boolean) => void;
@@ -383,16 +424,16 @@ function MissionView(props: {
         <div className="actions">
           {props.mission.status === "awaiting-approval" ? (
             <>
-              <button className="go" onClick={() => props.approve(true)}>
+              <button className="go" disabled={props.acting} onClick={() => props.approve(true)}>
                 Approve
               </button>
-              <button className="ghost" onClick={() => props.approve(false)}>
+              <button className="ghost" disabled={props.acting} onClick={() => props.approve(false)}>
                 Decline
               </button>
             </>
           ) : null}
           {props.running ? (
-            <button className="ghost" onClick={props.stop}>
+            <button className="ghost" disabled={props.acting} onClick={props.stop}>
               Stop
             </button>
           ) : (
