@@ -8,6 +8,10 @@ An idle tycoon: tap, buy, hire, hit milestones, sell up for investors, open new 
 - Festivals run noon Thursday to noon Monday (New York winter time), three themes in turn, set by the clock alone
 - Four lasting worlds sit in slots 0 to 3 of a save; the festival is in the slot after them. Saves are version 2, and version 1 is moved over on load
 - The Volcano builds pressure for ten minutes, then the player can set off a minute of five times earnings
+- Each world has its own bar: a crowd to draw (Shore), a current to steer (Deep), a wind to spin for (Sky), an eruption worth waiting for (Volcano). Passing bursts sit in `S.fx` and never count in a time skip
+- From 100 owned a business can be express, deluxe or lucky. Six landmarks per world survive selling up. A voyage restarts all four worlds for shells, which buy charts that last
+- World prices: `open` for new games, `mid` and `was` for games begun under older prices (`S.fare` 2 and 1)
+- `node more.mjs <folder>` plays all of that with real taps at three sizes
 - `tales.js` holds the crew stories: a hello for each of the 38 crew and 19 bigger scenes, with one mystery running through all four worlds. A story stays unlocked after selling up and pays pearls once
 
 ## Where a game is saved
