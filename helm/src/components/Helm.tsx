@@ -6,7 +6,6 @@ import type {
   AgentId,
   DirectorId,
   Mission,
-  Skill,
   StatusPayload,
   Template,
   WorkflowId,
@@ -29,14 +28,24 @@ export function Helm() {
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openMenu, setOpenMenu] = useState<"crew" | "skills" | null>(null);
 
-  const active = missions.find((mission) => mission.id === activeId) ?? missions[0] ?? null;
+  const active = missions.find((mission) => mission.id === activeId) ?? null;
 
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => void refresh(activeId), 700);
     return () => clearInterval(timer);
   }, [activeId]);
+
+  useEffect(() => {
+    function closeMenu(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest(".menu")) setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", closeMenu);
+    return () => document.removeEventListener("mousedown", closeMenu);
+  }, []);
 
   async function refresh(id?: string | null) {
     const [statusRes, listRes] = await Promise.all([fetch("/api/status"), fetch("/api/missions")]);
@@ -52,7 +61,6 @@ export function Helm() {
     if (listRes.ok) {
       const data = (await listRes.json()) as { missions: Mission[] };
       setMissions(data.missions);
-      if (!id && data.missions[0] && !activeId) setActiveId(data.missions[0].id);
     }
     const watch = id ?? activeId;
     if (watch) {
@@ -76,6 +84,7 @@ export function Helm() {
     setWorkflowId(template.workflowId);
     setSkillIds(template.skillIds);
     setAgentIds(template.agentIds);
+    setActiveId(null);
     setView("deck");
   }
 
@@ -118,23 +127,33 @@ export function Helm() {
 
   async function stop() {
     if (!active) return;
-    await fetch(`/api/missions/${active.id}/stop`, { method: "POST" });
+    const response = await fetch(`/api/missions/${active.id}/stop`, { method: "POST" });
+    if (!response.ok) setError("Could not stop this mission.");
+    else setError("");
     await refresh(active.id);
   }
 
   async function approve(ok: boolean) {
     if (!active) return;
-    await fetch(`/api/missions/${active.id}/approve`, {
+    const response = await fetch(`/api/missions/${active.id}/approve`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ok }),
     });
+    if (!response.ok) {
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      setError(data?.error || "Could not approve this plan.");
+    } else {
+      setError("");
+    }
     await refresh(active.id);
   }
 
+  const idle = view === "deck" && !active;
+
   return (
     <div className="app">
-      <aside className="rail">
+      <header className="bar">
         <div className="brand">
           <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <circle cx="32" cy="32" r="14" stroke="currentColor" strokeWidth="3" />
@@ -152,56 +171,80 @@ export function Helm() {
               ["agents", "Agents"],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
+            <button
+              key={id}
+              aria-current={view === id ? "page" : undefined}
+              onClick={() => {
+                if (id === "deck") {
+                  const live = missions.find((mission) =>
+                    ["queued", "planning", "awaiting-approval", "running", "synthesizing"].includes(mission.status),
+                  );
+                  setActiveId(live?.id ?? null);
+                }
+                setView(id);
+              }}
+            >
               {label}
             </button>
           ))}
         </nav>
-        <p className="hint">Codex, Claude Code, Antigravity, Grok Build. Hermes can direct the crew.</p>
-      </aside>
-      <section className="main">
-        <header className="top">
-          <h1>{titleFor(view)}</h1>
-          {active && view === "deck" ? <span className="muted">{labelStatus(active.status)}</span> : null}
-        </header>
-        {status.sample ? (
-          <p className="banner">
-            <strong>Sample mode.</strong> Lanes play a dry run until a CLI or API key is available. Missions still plan, approve, and synthesize.
-          </p>
-        ) : (
-          <p className="banner">Live connections are on. Sample lanes fill in only where a CLI or key is missing.</p>
-        )}
-        {view === "deck" ? (
-          <Deck
-            goal={goal}
-            setGoal={setGoal}
-            workflowId={workflowId}
-            setWorkflowId={(id) => {
-              setWorkflowId(id);
-              setAgentIds(defaultAgentsFor(id));
-            }}
-            directorId={directorId}
-            setDirectorId={setDirectorId}
-            skillIds={skillIds}
-            toggleSkill={toggleSkill}
-            agentIds={agentIds}
-            toggleAgent={toggleAgent}
-            error={error}
-            busy={busy}
-            start={start}
-            stop={stop}
-            approve={approve}
-            active={active}
-            running={running}
-          />
-        ) : null}
-        {view === "missions" ? (
-          <div className="list">
-            {missions.length === 0 ? <p className="muted">No missions yet. Start one from the deck.</p> : null}
+        <span className="mode">{status.sample ? "Sample mode" : "Live"}</span>
+      </header>
+
+      {view === "deck" ? (
+        <section className={idle ? "stage idle" : "stage"}>
+          {idle ? (
+            <div className="intro">
+              <h1>What should the crew build?</h1>
+              <p>One brief. A director plans it. The agents build together.</p>
+            </div>
+          ) : null}
+          {idle ? (
+            <Composer
+              goal={goal}
+              setGoal={setGoal}
+              workflowId={workflowId}
+              setWorkflowId={(id) => {
+                setWorkflowId(id);
+                setAgentIds(defaultAgentsFor(id));
+              }}
+              directorId={directorId}
+              setDirectorId={setDirectorId}
+              skillIds={skillIds}
+              toggleSkill={toggleSkill}
+              agentIds={agentIds}
+              toggleAgent={toggleAgent}
+              error={error}
+              busy={busy}
+              start={start}
+              openMenu={openMenu}
+              setOpenMenu={setOpenMenu}
+            />
+          ) : active ? (
+            <MissionView
+              mission={active}
+              running={running}
+              error={error}
+              stop={stop}
+              approve={approve}
+              onNew={() => {
+                setError("");
+                setActiveId(null);
+              }}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
+      {view === "missions" ? (
+        <section className="page">
+          <h1>Missions</h1>
+          {missions.length === 0 ? <p className="empty">No missions yet.</p> : null}
+          <div className="stack">
             {missions.map((mission) => (
               <button
                 key={mission.id}
-                className="item"
+                className="row-btn"
                 onClick={() => {
                   setActiveId(mission.id);
                   setView("deck");
@@ -210,23 +253,24 @@ export function Helm() {
                 <span>
                   <b>{mission.title}</b>
                   <br />
-                  <small>
+                  <span>
                     {mission.workflowId} · {mission.directorId} · {labelStatus(mission.status)}
-                  </small>
+                  </span>
                 </span>
-                <small>{new Date(mission.createdAt).toLocaleString()}</small>
+                <span>{new Date(mission.createdAt).toLocaleString()}</span>
               </button>
             ))}
           </div>
-        ) : null}
-        {view === "library" ? <Library applyTemplate={applyTemplate} toggleSkill={toggleSkill} skillIds={skillIds} /> : null}
-        {view === "agents" ? <Agents status={status} /> : null}
-      </section>
+        </section>
+      ) : null}
+
+      {view === "library" ? <Library applyTemplate={applyTemplate} toggleSkill={toggleSkill} skillIds={skillIds} /> : null}
+      {view === "agents" ? <Agents status={status} /> : null}
     </div>
   );
 }
 
-function Deck(props: {
+function Composer(props: {
   goal: string;
   setGoal: (value: string) => void;
   workflowId: WorkflowId;
@@ -240,128 +284,153 @@ function Deck(props: {
   error: string;
   busy: boolean;
   start: () => void;
+  openMenu: "crew" | "skills" | null;
+  setOpenMenu: (menu: "crew" | "skills" | null) => void;
+}) {
+  return (
+    <div className="composer">
+      <textarea
+        value={props.goal}
+        onChange={(event) => props.setGoal(event.target.value)}
+        placeholder="Describe the work"
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !props.busy && props.goal.trim()) {
+            props.start();
+          }
+        }}
+      />
+      <div className="tools">
+        <select aria-label="Workflow" value={props.workflowId} onChange={(event) => props.setWorkflowId(event.target.value as WorkflowId)}>
+          {WORKFLOWS.map((workflow) => (
+            <option key={workflow.id} value={workflow.id}>
+              {workflow.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Director" value={props.directorId} onChange={(event) => props.setDirectorId(event.target.value as DirectorId)}>
+          {DIRECTORS.map((director) => (
+            <option key={director.id} value={director.id}>
+              {director.name}
+            </option>
+          ))}
+        </select>
+        <details className="menu" open={props.openMenu === "crew"}>
+          <summary
+            onClick={(event) => {
+              event.preventDefault();
+              props.setOpenMenu(props.openMenu === "crew" ? null : "crew");
+            }}
+          >
+            Crew · {props.agentIds.length}
+          </summary>
+          <div className="menu-panel">
+            {AGENTS.map((agent) => (
+              <label key={agent.id}>
+                <input type="checkbox" checked={props.agentIds.includes(agent.id)} onChange={() => props.toggleAgent(agent.id)} />
+                {agent.name}
+              </label>
+            ))}
+          </div>
+        </details>
+        <details className="menu" open={props.openMenu === "skills"}>
+          <summary
+            onClick={(event) => {
+              event.preventDefault();
+              props.setOpenMenu(props.openMenu === "skills" ? null : "skills");
+            }}
+          >
+            Skills · {props.skillIds.length}
+          </summary>
+          <div className="menu-panel tall">
+            {SKILLS.map((skill) => (
+              <label key={skill.id}>
+                <input type="checkbox" checked={props.skillIds.includes(skill.id)} onChange={() => props.toggleSkill(skill.id)} />
+                {skill.name}
+              </label>
+            ))}
+          </div>
+        </details>
+        <button className="go" disabled={props.busy || !props.goal.trim()} onClick={props.start}>
+          Start
+        </button>
+      </div>
+      {props.error ? <p className="error">{props.error}</p> : null}
+    </div>
+  );
+}
+
+function MissionView(props: {
+  mission: Mission;
+  running: boolean;
+  error: string;
   stop: () => void;
   approve: (ok: boolean) => void;
-  active: Mission | null;
-  running: boolean;
+  onNew: () => void;
 }) {
-  const lanes = useMemo(() => AGENTS, []);
+  const lanes = useMemo(
+    () => AGENTS.filter((agent) => props.mission.agentIds.includes(agent.id)),
+    [props.mission.agentIds],
+  );
   return (
-    <div className="deck">
-      <div className="composer">
-        <textarea
-          value={props.goal}
-          onChange={(event) => props.setGoal(event.target.value)}
-          placeholder="What should the crew build?"
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !props.running && !props.busy && props.goal.trim()) {
-              props.start();
-            }
-          }}
-        />
-        <div className="row">
-          {WORKFLOWS.map((workflow) => (
-            <button
-              key={workflow.id}
-              className="chip"
-              aria-pressed={props.workflowId === workflow.id}
-              title={workflow.blurb}
-              onClick={() => props.setWorkflowId(workflow.id)}
-            >
-              {workflow.name}
-            </button>
-          ))}
+    <div className="mission">
+      <div className="mission-head">
+        <div>
+          <h1>{props.mission.title}</h1>
+          <p>
+            {labelStatus(props.mission.status)} · {props.mission.workflowId} · {props.mission.directorId}
+          </p>
         </div>
-        <div className="row">
-          {DIRECTORS.map((director) => (
-            <button
-              key={director.id}
-              className="chip"
-              aria-pressed={props.directorId === director.id}
-              title={director.blurb}
-              onClick={() => props.setDirectorId(director.id)}
-            >
-              {director.name}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          {AGENTS.map((agent) => (
-            <button
-              key={agent.id}
-              className="chip"
-              aria-pressed={props.agentIds.includes(agent.id)}
-              onClick={() => props.toggleAgent(agent.id)}
-            >
-              {agent.name}
-            </button>
-          ))}
-        </div>
-        <div className="row">
-          {SKILLS.map((skill) => (
-            <button
-              key={skill.id}
-              className="chip"
-              aria-pressed={props.skillIds.includes(skill.id)}
-              title={skill.blurb}
-              onClick={() => props.toggleSkill(skill.id)}
-            >
-              {skill.name}
-            </button>
-          ))}
+        <div className="actions">
+          {props.mission.status === "awaiting-approval" ? (
+            <>
+              <button className="go" onClick={() => props.approve(true)}>
+                Approve
+              </button>
+              <button className="ghost" onClick={() => props.approve(false)}>
+                Decline
+              </button>
+            </>
+          ) : null}
           {props.running ? (
             <button className="ghost" onClick={props.stop}>
               Stop
             </button>
           ) : (
-            <button className="go" disabled={props.busy || !props.goal.trim()} onClick={props.start}>
-              Start crew
+            <button className="ghost" onClick={props.onNew}>
+              New brief
             </button>
           )}
         </div>
-        {props.error ? <p className="muted">{props.error}</p> : null}
-        {props.active?.status === "awaiting-approval" ? (
-          <div className="row">
-            <span className="muted">Director plan is ready. Approve to send the crew.</span>
-            <button className="go" onClick={() => props.approve(true)}>
-              Approve
-            </button>
-            <button className="ghost" onClick={() => props.approve(false)}>
-              Decline
-            </button>
-          </div>
-        ) : null}
       </div>
-      {props.active?.plan ? (
+      {props.error ? <p className="error">{props.error}</p> : null}
+      {props.mission.plan ? (
         <div className="panel">
-          <h2>Director plan</h2>
-          <p className="muted">{props.active.plan.summary}</p>
+          <h2>Plan</h2>
+          <p className="plan">{props.mission.plan.summary}</p>
         </div>
       ) : null}
       <div className="lanes">
         {lanes.map((agent) => {
-          const runs = props.active?.runs.filter((run) => run.agentId === agent.id) ?? [];
+          const runs = props.mission.runs.filter((run) => run.agentId === agent.id);
           const latest = runs[runs.length - 1];
           return (
             <article key={agent.id} className="lane">
               <header>
                 <div>
                   <h2>{agent.name}</h2>
-                  <small>
-                    {latest ? `${latest.mode} · ${latest.status}` : agent.blurb}
-                  </small>
+                  <small>{latest ? `${latest.mode} · ${latest.status}` : "Waiting"}</small>
                 </div>
                 <span className={`dot ${dotClass(latest?.status)}`} />
               </header>
-              <pre className="log">{runs.map((run) => run.output).filter(Boolean).join("\n\n") || "Idle"}</pre>
+              <pre className="log">{runs.map((run) => run.output).filter(Boolean).join("\n\n") || "Waiting"}</pre>
             </article>
           );
         })}
       </div>
-      {props.active?.synthesis ? (
+      {props.mission.synthesis ? (
         <div className="panel">
           <h2>Synthesis</h2>
-          <div className="synth">{props.active.synthesis}</div>
+          <div className="synth">{props.mission.synthesis}</div>
         </div>
       ) : null}
     </div>
@@ -370,88 +439,91 @@ function Deck(props: {
 
 function Library(props: { applyTemplate: (template: Template) => void; toggleSkill: (id: string) => void; skillIds: string[] }) {
   return (
-    <>
-      <div className="grid">
-        {TEMPLATES.map((template) => (
-          <button key={template.id} className="card" onClick={() => props.applyTemplate(template)}>
-            <b>{template.name}</b>
-            <span>{template.blurb}</span>
-          </button>
-        ))}
+    <section className="page">
+      <h1>Library</h1>
+      <div className="section">
+        <h2>Templates</h2>
+        <div className="stack">
+          {TEMPLATES.map((template) => (
+            <button key={template.id} className="row-btn" onClick={() => props.applyTemplate(template)}>
+              <span>
+                <b>{template.name}</b>
+                <br />
+                <span>{template.blurb}</span>
+              </span>
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="grid">
-        {WORKFLOWS.map((workflow) => (
-          <div key={workflow.id} className="card">
-            <b>{workflow.name}</b>
-            <span>{workflow.blurb}</span>
-          </div>
-        ))}
+      <div className="section">
+        <h2>Workflows</h2>
+        <div className="stack">
+          {WORKFLOWS.map((workflow) => (
+            <div key={workflow.id} className="row">
+              <span>
+                <b>{workflow.name}</b>
+                <br />
+                <span>{workflow.blurb}</span>
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="grid">
-        {SKILLS.map((skill: Skill) => (
-          <button key={skill.id} className="card" onClick={() => props.toggleSkill(skill.id)}>
-            <b>
-              {skill.name}
-              {props.skillIds.includes(skill.id) ? " · on" : ""}
-            </b>
-            <span>{skill.blurb}</span>
-          </button>
-        ))}
+      <div className="section">
+        <h2>Skills</h2>
+        <div className="stack">
+          {SKILLS.map((skill) => (
+            <button key={skill.id} className="row-btn" onClick={() => props.toggleSkill(skill.id)}>
+              <span>
+                <b>{skill.name}</b>
+                <br />
+                <span>{skill.blurb}</span>
+              </span>
+              <span>{props.skillIds.includes(skill.id) ? "On" : "Off"}</span>
+            </button>
+          ))}
+        </div>
       </div>
-    </>
+    </section>
   );
 }
 
 function Agents({ status }: { status: StatusPayload }) {
   return (
-    <div className="agents">
-      {AGENTS.map((agent) => {
-        const connection = status.connections.find((item) => item.id === agent.id);
-        return (
-          <div key={agent.id} className="agent">
-            <span className="swatch" style={{ background: agent.color }} />
-            <div>
-              <b>{agent.name}</b>
-              <div className="muted">
-                {agent.maker} · CLI {agent.cli} · {connection?.detail ?? "Checking…"}
-              </div>
+    <section className="page">
+      <h1>Agents</h1>
+      <div className="stack">
+        {AGENTS.map((agent) => {
+          const connection = status.connections.find((item) => item.id === agent.id);
+          return (
+            <div key={agent.id} className="row">
+              <span>
+                <b>{agent.name}</b>
+                <br />
+                <span>
+                  {agent.maker} · {connection?.detail ?? "Checking…"}
+                </span>
+              </span>
+              <span>{connection?.ready ? "Live" : "Sample"}</span>
             </div>
-            <small>{connection?.ready ? "Live" : "Sample"}</small>
-          </div>
-        );
-      })}
-      {DIRECTORS.map((director) => {
-        const connection = status.connections.find((item) => item.id === director.id);
-        return (
-          <div key={director.id} className="agent">
-            <span className="swatch" style={{ background: "#9eb6d4" }} />
-            <div>
-              <b>{director.name}</b>
-              <div className="muted">{connection?.detail ?? director.blurb}</div>
+          );
+        })}
+        {DIRECTORS.map((director) => {
+          const connection = status.connections.find((item) => item.id === director.id);
+          return (
+            <div key={director.id} className="row">
+              <span>
+                <b>{director.name}</b>
+                <br />
+                <span>{connection?.detail ?? director.blurb}</span>
+              </span>
+              <span>{connection?.ready ? "Live" : "Director"}</span>
             </div>
-            <small>{connection?.ready ? "Live" : "Planner"}</small>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </section>
   );
-}
-
-function titleFor(view: View): string {
-  switch (view) {
-    case "deck":
-      return "Deck";
-    case "missions":
-      return "Missions";
-    case "library":
-      return "Library";
-    case "agents":
-      return "Agents";
-    default: {
-      const exhaustive: never = view;
-      return exhaustive;
-    }
-  }
 }
 
 function labelStatus(status: Mission["status"]): string {
