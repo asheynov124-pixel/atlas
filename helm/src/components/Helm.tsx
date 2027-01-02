@@ -20,6 +20,12 @@ function isLive(status: Mission["status"]): boolean {
   return LIVE_STATUSES.includes(status);
 }
 
+function mergeMissionList(incoming: Mission[], current: Mission[], keepMissingActive: boolean, activeId: string | null): Mission[] {
+  if (!keepMissingActive || !activeId || incoming.some((mission) => mission.id === activeId)) return incoming;
+  const local = current.find((mission) => mission.id === activeId);
+  return local ? [local, ...incoming] : incoming;
+}
+
 export function Helm() {
   const [view, setView] = useState<View>("deck");
   const [status, setStatus] = useState<StatusPayload>(emptyStatus);
@@ -33,9 +39,12 @@ export function Helm() {
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [acting, setActing] = useState(false);
+  const [actingId, setActingId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<"crew" | "skills" | null>(null);
   const refreshGen = useRef(0);
+  const appliedGen = useRef(0);
+  const listEpoch = useRef(0);
+  const actingRef = useRef<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const hydrated = useRef(false);
   activeIdRef.current = activeId;
@@ -59,43 +68,49 @@ export function Helm() {
 
   async function refresh(id?: string | null) {
     const gen = ++refreshGen.current;
-    const [statusRes, listRes] = await Promise.all([fetch("/api/status"), fetch("/api/missions")]);
-    if (statusRes.status === 401 || listRes.status === 401) {
-      if (!sessionStorage.getItem("helm-reauth")) {
-        sessionStorage.setItem("helm-reauth", "1");
-        window.location.reload();
+    const epoch = listEpoch.current;
+    try {
+      const [statusRes, listRes] = await Promise.all([fetch("/api/status"), fetch("/api/missions")]);
+      if (statusRes.status === 401 || listRes.status === 401) {
+        if (gen < appliedGen.current) return;
+        if (!sessionStorage.getItem("helm-reauth")) {
+          sessionStorage.setItem("helm-reauth", "1");
+          window.location.reload();
+        }
+        return;
       }
-      return;
-    }
-    sessionStorage.removeItem("helm-reauth");
-    if (gen !== refreshGen.current) return;
-    if (statusRes.ok) setStatus((await statusRes.json()) as StatusPayload);
-    if (listRes.ok) {
-      const data = (await listRes.json()) as { missions: Mission[] };
-      if (gen !== refreshGen.current) return;
-      setMissions(data.missions);
-      if (!hydrated.current) {
-        hydrated.current = true;
-        if (!activeIdRef.current) {
-          const live = data.missions.find((mission) => isLive(mission.status));
-          if (live) setActiveId(live.id);
+      sessionStorage.removeItem("helm-reauth");
+      const statusData = statusRes.ok ? ((await statusRes.json()) as StatusPayload) : null;
+      const listData = listRes.ok ? ((await listRes.json()) as { missions: Mission[] }) : null;
+      if (gen < appliedGen.current) return;
+      appliedGen.current = gen;
+      if (statusData) setStatus(statusData);
+      if (listData) {
+        const stale = epoch !== listEpoch.current;
+        setMissions((current) => mergeMissionList(listData.missions, current, stale, activeIdRef.current));
+        if (!hydrated.current) {
+          hydrated.current = true;
+          if (!activeIdRef.current) {
+            const live = listData.missions.find((mission) => isLive(mission.status));
+            if (live) setActiveId(live.id);
+          }
         }
       }
-    }
-    const watch = id ?? activeIdRef.current;
-    if (watch) {
+      const watch = id ?? activeIdRef.current;
+      if (!watch) return;
       const one = await fetch(`/api/missions/${watch}`);
-      if (gen !== refreshGen.current) return;
-      if (one.ok) {
-        const data = (await one.json()) as { mission: Mission };
-        setMissions((current) => {
-          const index = current.findIndex((mission) => mission.id === data.mission.id);
-          if (index === -1) return [data.mission, ...current];
-          const next = current.slice();
-          next[index] = data.mission;
-          return next;
-        });
-      }
+      if (!one.ok) return;
+      const data = (await one.json()) as { mission: Mission };
+      if (gen < appliedGen.current) return;
+      setMissions((current) => {
+        const index = current.findIndex((mission) => mission.id === data.mission.id);
+        if (index === -1) return [data.mission, ...current];
+        const next = current.slice();
+        next[index] = data.mission;
+        return next;
+      });
+    } catch {
+      // A later poll retries. A failed refresh must not block newer results.
     }
   }
 
@@ -139,7 +154,7 @@ export function Helm() {
       });
       const data = (await response.json()) as { mission?: Mission; error?: string };
       if (!response.ok || !data.mission) throw new Error(data.error || "Could not start");
-      refreshGen.current += 1;
+      listEpoch.current += 1;
       setActiveId(data.mission.id);
       setMissions((current) => [data.mission!, ...current.filter((mission) => mission.id !== data.mission!.id)]);
     } catch (err) {
@@ -150,36 +165,46 @@ export function Helm() {
   }
 
   async function stop() {
-    if (!active || acting) return;
-    setActing(true);
+    if (!active || actingRef.current === active.id) return;
+    const id = active.id;
+    actingRef.current = id;
+    setActingId(id);
     try {
-      const response = await fetch(`/api/missions/${active.id}/stop`, { method: "POST" });
-      if (!response.ok) setError("Could not stop this mission.");
-      else setError("");
-      await refresh(active.id);
+      const response = await fetch(`/api/missions/${id}/stop`, { method: "POST" });
+      if (activeIdRef.current === id) {
+        if (!response.ok) setError("Could not stop this mission.");
+        else setError("");
+      }
+      await refresh(id);
     } finally {
-      setActing(false);
+      if (actingRef.current === id) actingRef.current = null;
+      setActingId((current) => (current === id ? null : current));
     }
   }
 
   async function approve(ok: boolean) {
-    if (!active || acting) return;
-    setActing(true);
+    if (!active || actingRef.current === active.id) return;
+    const id = active.id;
+    actingRef.current = id;
+    setActingId(id);
     try {
-      const response = await fetch(`/api/missions/${active.id}/approve`, {
+      const response = await fetch(`/api/missions/${id}/approve`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ok }),
       });
-      if (!response.ok) {
-        const data = (await response.json().catch(() => null)) as { error?: string } | null;
-        setError(data?.error || "Could not approve this plan.");
-      } else {
-        setError("");
+      if (activeIdRef.current === id) {
+        if (!response.ok) {
+          const data = (await response.json().catch(() => null)) as { error?: string } | null;
+          setError(data?.error || "Could not approve this plan.");
+        } else {
+          setError("");
+        }
       }
-      await refresh(active.id);
+      await refresh(id);
     } finally {
-      setActing(false);
+      if (actingRef.current === id) actingRef.current = null;
+      setActingId((current) => (current === id ? null : current));
     }
   }
 
@@ -210,8 +235,7 @@ export function Helm() {
               aria-current={view === id ? "page" : undefined}
               onClick={() => {
                 setError("");
-                hydrated.current = true;
-                if (id === "deck") {
+                if (id === "deck" && hydrated.current) {
                   const current = missions.find((mission) => mission.id === activeId);
                   if (!current || !isLive(current.status)) {
                     const live = missions.find((mission) => isLive(mission.status));
@@ -261,7 +285,7 @@ export function Helm() {
             <MissionView
               mission={active}
               running={running}
-              acting={acting}
+              acting={actingId === active.id}
               error={error}
               stop={stop}
               approve={approve}
