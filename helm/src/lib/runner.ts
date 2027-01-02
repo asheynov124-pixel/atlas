@@ -19,8 +19,12 @@ import type { AgentId, AgentRun, Mission, PlanStep, RunMode } from "./types";
 import type { MissionInput } from "./validate";
 
 const MAX_ACTIVE = 2;
-const controllers = new Map<string, AbortController>();
-const approvals = new Map<string, { resolve: (ok: boolean) => void }>();
+const runtime = globalThis as unknown as {
+  helmControllers?: Map<string, AbortController>;
+  helmApprovals?: Map<string, { resolve: (ok: boolean) => void }>;
+};
+const controllers = (runtime.helmControllers ??= new Map<string, AbortController>());
+const approvals = (runtime.helmApprovals ??= new Map<string, { resolve: (ok: boolean) => void }>());
 
 export function activeCount(): number {
   return controllers.size;
@@ -115,9 +119,10 @@ async function runMission(id: string, controller: AbortController): Promise<void
 
     const workflow = workflowById(mission.workflowId);
     if (workflow?.needsApproval) {
+      const pending = waitForApproval(id, controller.signal);
       await updateMission(id, { status: "awaiting-approval" });
       await appendEvent(id, "status", null, { status: "awaiting-approval" });
-      const ok = await waitForApproval(id, controller.signal);
+      const ok = await pending;
       if (!ok) {
         await updateMission(id, { status: "stopped" });
         await appendEvent(id, "status", null, { status: "stopped" });

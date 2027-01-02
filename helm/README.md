@@ -2,7 +2,7 @@
 
 One deck for **Codex**, **Claude Code**, **Antigravity**, and **Grok Build**. A director — Hermes by default, or Claude, GPT, Grok, or Gemini — plans the work, can wait for your approval, and merges what the crew returns.
 
-The layout stays quiet: a composer, four lanes, a library of templates, skills, and workflows.
+The layout stays quiet: a composer, then the mission lanes, and a library of templates, skills, and workflows.
 
 ## Run it
 
